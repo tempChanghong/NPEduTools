@@ -2,12 +2,22 @@ using System.IO.Pipes;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using NPEduTools.App;
 using NPEduTools.Contracts;
 
 internal static partial class Program
 {
     private static void RunClassroomAcceptedFeedbackChecks()
     {
+        var live = new NoiseProtectionState(true, true, Guid.NewGuid(), Guid.NewGuid());
+        var switchTarget = new HostRequest(1, Guid.NewGuid(), "classroom.retry", ExpectedRevision: 7,
+            ClassroomMode: new("Daily", true, true));
+        var proof = new ClassroomActionPolicyState(new string('a', 64), "usb", "both", "either");
+        Assert(ClassroomActionAccess.AuthorizeCommand(live, switchTarget, "default", "fixture-only").Purpose == "change-environment" &&
+            ClassroomActionAccess.Blocked(live with { ClassroomPolicy = proof }, "either", "switch-classroom-mode")?.Contains("先到") == true &&
+            ClassroomActionAccess.Blocked(live with { ClassroomPolicy = proof with { SwitchClassroomMode = "deny" } }, "deny", "switch-classroom-mode")?.Contains("禁止现场") == true,
+            "inherited switch must retain the old ticket; deny and protected-stop rules must precede a new switch authorization");
+        Checks.Add("Scheduled classroom switching distinguishes deny, independent stop, and legacy interruption scope");
         foreach (string scenario in new[] { "success", "failure", "incomplete", "superseded", "older", "fast-success", "fast-failure" })
             RunClassroomAcceptedFeedbackCheck(scenario);
     }
@@ -38,13 +48,37 @@ internal static partial class Program
         async Task Accept()
         {
             var protection = await Read();
-            Assert(protection.Capability == "noise.management.status", "confirmation path did not check scheduled protection");
+            Assert(protection.Capability == ClassroomActionAccess.SwitchStatusCapability, "confirmation path did not check classroom mode permissions");
+            if (scenario == "older")
+            {
+                foreach (var fallback in new[] { ClassroomActionAccess.StatusCapability, "noise.management.status" })
+                {
+                    await Protocol.WriteAsync(server, new HostResponse(1, protection.RequestId, "Rejected", "UnknownCapability", "older host"), deadline.Token);
+                    server.Disconnect(); protection = await Read();
+                    Assert(protection.Capability == fallback, "older host capability negotiation lost its current stop policy");
+                }
+            }
+            var policy = scenario == "fast-success" ? new ClassroomActionPolicyState(new string('b',64), "deny", "deny", "allow") : null;
+            var current = new NoiseProtectionState(false, false, Guid.NewGuid(), null, ManagementSource: "School", ClassroomPolicy: policy);
             await Protocol.WriteAsync(server, new HostResponse(1, protection.RequestId, "Succeeded", null, "fixture",
-                NoiseProtection: new(false, false, Guid.NewGuid(), null)), deadline.Token);
+                NoiseProtection: current), deadline.Token);
             server.Disconnect();
+            Guid? confirmedId = null, ticket = null;
+            if (policy is not null)
+            {
+                var grant = await Read();
+                Assert(grant.Capability == "noise.management.command" && grant.NoiseManagement is
+                    { Purpose: "switch-classroom-mode", Secret: null, SessionId: null } && grant.NoiseManagement.ClassroomPolicyVersion == policy.Version,
+                    "managed idle switch must use the classroom action, current version and no password for allow");
+                confirmedId = grant.NoiseManagement!.TargetRequestId; ticket = Guid.NewGuid();
+                await Protocol.WriteAsync(server, new HostResponse(1, grant.RequestId, "Succeeded", null, "fixture", NoiseProtection: current with { Ticket = ticket }), deadline.Token);
+                server.Disconnect();
+            }
             var request = await Read();
             Assert(request.Capability == "classroom.set" && request.ClassroomMode?.Target == "Daily" && request.ExpectedRevision == 7,
                 "wrong mode or revision on confirmed switch");
+            Assert(request.NoiseAuthorization == ticket && (confirmedId is null || request.RequestId == confirmedId),
+                "switch used a different operation or inherited an unrelated ticket");
             accepted = initialState with { Revision = 8, Phase = "Checking", Message = "正在检查切换条件", RecentRequests = [request.RequestId] };
             if (scenario == "fast-success") accepted = accepted with { Mode = "Daily", Phase = "Idle", Actual = startup,
                 CheckedAt = DateTimeOffset.UtcNow, MatchesMode = true, Message = "已核实并完成" };
@@ -66,7 +100,7 @@ internal static partial class Program
                 var state = accepted!;
                 if (!scenario.StartsWith("fast-", StringComparison.Ordinal))
                 {
-                    Assert(Text().Contains("正在切换") && !Text().Contains("已完成"), "acceptance falsely claims completion or gives no progress");
+                    Assert(Text().Contains("设置进行中") && !Text().Contains("本次仅更新设置"), "acceptance falsely claims completion or gives no progress");
                     state = state with { Revision = scenario == "older" ? 7 : 9, Phase = "Idle", Mode = "Daily",
                         Actual = startup, CheckedAt = DateTimeOffset.UtcNow, MatchesMode = true, Message = "已核实并完成" };
                     if (scenario == "failure") state = state with { Mode = "Unconfigured", Actual = null,
@@ -76,10 +110,10 @@ internal static partial class Program
                     if (scenario == "superseded") state = state with { RecentRequests = [state.RecentRequests![0], Guid.NewGuid()] };
                     ShowClassroom(window, state);
                 }
-                if (scenario is "success" or "fast-success") Assert(Text().Contains("本次切换已完成"), "confirmed result lacks completion feedback");
+                if (scenario is "success" or "fast-success") Assert(Text().Contains("本次仅更新设置"), "settings-only result lacks scoped completion feedback");
                 else if (scenario is "failure" or "fast-failure" or "incomplete") Assert(Text().Contains("未完成") && Text().Contains("隔离"), "async failure loses its cause");
                 else if (scenario == "superseded") Assert(Text().Contains("待核对") && !Text().Contains("已完成"), "another request completed the wrong switch");
-                else Assert(Text().Contains("正在切换") && !Text().Contains("已完成"), "older snapshot completed the switch");
+                else Assert(Text().Contains("设置进行中") && !Text().Contains("本次仅更新设置"), "older snapshot completed the switch");
                 ShowClassroom(window, state);
                 Assert(((TextBlock)window.FindName("OperationFeedbackText")).Visibility == Visibility.Visible, "ordinary rendering hides operation result");
                 Checks.Add(scenario + ": post-confirmation/private Host exchange reports progress and request-bound completion or failure; no external software or capture");

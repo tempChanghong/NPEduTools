@@ -17,8 +17,10 @@ public partial class MainWindow : Window
     private Task? _watch;
     private Task? _management;
     private long _configurationRevision;
+    private long? _classIslandPathDraftRevision;
     private string? _savedPath;
     private bool _configurationLoaded;
+    private bool _hasReadLaunchConfiguration;
     private long _launchUiGeneration;
     private bool _actionInProgress;
     private Guid? _pendingStartId;
@@ -39,9 +41,15 @@ public partial class MainWindow : Window
         _pipe = pipe;
         _upstream = upstream;
         InitializeComponent();
+        InitializeNotificationWorkspace();
         InitializeDensity(initializeServices);
         InitializeStudyWorkspace();
         InitializeBridgeClock();
+        ExecutablePathBox.TextChanged += (_, _) =>
+        {
+            if (!HasClassIslandPathDraft) _classIslandPathDraftRevision = null;
+        };
+        StateChanged += (_, _) => UpdateExamAwareWindowState();
         Closed += (_, _) => ShutdownExitWarning();
         DataContext = _model;
         if (initializeServices)
@@ -60,7 +68,7 @@ public partial class MainWindow : Window
             if (_exiting || !initializeServices) return;
             e.Cancel = true;
             if (_quick is not null || _tray is not null) HideToEdge();
-            else StopClicked(this, new RoutedEventArgs());
+            else HomeMessage.Text = "托盘和侧边入口不可用，已保留主窗口。若需结束后台，请使用「退出后台」。";
         };
         Closed += (_, _) => { _lifetime.Cancel(); CloseWorkspaceCalibration(); _noiseWindow?.Shutdown(); _studyMonitoringWindow?.Shutdown(); _scheduledNoiseWindow?.Shutdown(); _scheduledNoiseWindow = null; _studyWindow?.Shutdown();_manualStudyWindow?.Shutdown(); _studyWindow = null; _studyReportWindow?.Shutdown(); _studyReportWindow = null; _schoolNotification?.Shutdown(); _notificationPreview?.Shutdown(); _onboardingWindow?.Shutdown(); _quick?.Shutdown(); _tray?.Dispose(); _trayIcon?.Dispose(); _recordingWindow?.Shutdown(); _autoRecordingWindow?.Shutdown(); _examAwareWindow?.Shutdown(); _secRandomWindow?.Shutdown(); _recording?.Detach(); };
         _model.PropertyChanged += (_, _) =>
@@ -143,7 +151,7 @@ public partial class MainWindow : Window
             _trayPause.Click += (_, _) => Dispatcher.Invoke(() => TouchPauseClicked(this, new RoutedEventArgs()));
             menu.Items.Add(_trayPause);
             menu.Items.Add(new Forms.ToolStripSeparator());
-            menu.Items.Add("停止后台并退出", null, (_, _) => Dispatcher.Invoke(() => StopClicked(this, new RoutedEventArgs())));
+            menu.Items.Add("退出后台…", null, (_, _) => Dispatcher.Invoke(() => StopClicked(this, new RoutedEventArgs())));
             using var resource = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/npedutools.ico")).Stream;
             using var source = new System.Drawing.Icon(resource, Forms.SystemInformation.SmallIconSize);
             _trayIcon = (System.Drawing.Icon)source.Clone();
@@ -160,33 +168,59 @@ public partial class MainWindow : Window
     public void RestoreWindow()
     {
         _quick?.Collapse(false);
-        if (!IsVisible) Show(); if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         Activate();
     }
 
-    private void ShowSettings() { SelectPage(true); RestoreWindow(); }
-    private void HomeNavClicked(object sender, RoutedEventArgs e) => SelectPage(false);
-    private void SettingsNavClicked(object sender, RoutedEventArgs e) => SelectPage(true);
-    private void SelectPage(bool settings)
+    private void ShowSettings()
     {
-        HideStudyWorkspace();
+        if (NpepSettingsPanel.Visibility == Visibility.Visible) SelectSettingsCategory("General");
+        SelectPage(true);
+        if (ConnectionsSettingsPanel.Visibility == Visibility.Visible) _ = RefreshAdminAsync();
+        RestoreWindow();
+    }
+    private void HomeNavClicked(object sender, RoutedEventArgs e) => SelectPage(false);
+    private void SettingsNavClicked(object sender, RoutedEventArgs e) => ShowSettings();
+    private void SelectPage(bool settings) => SelectPageCore(settings);
+    private void SelectPageCore(bool settings, bool keepCalibration = false)
+    {
+        HideStudyWorkspace(keepCalibration);
         HideRecordingWorkspace();
+        HideExamAwareWorkspace();
+        HideSecRandomWorkspace();
+        HideClassroomModeWorkspace();
         AboutPageView.Visibility = Visibility.Collapsed;
         AboutNav.Tag = null;
-        PageBreadcrumb.Text = settings ? "设备与连接" : "主页";
+        if (!settings) PageBreadcrumb.Text = "主页";
         ShortcutPage.Visibility = Visibility.Collapsed;
         ShortcutNav.Tag = null;
         HomePage.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
+        if (!settings) HideNotificationWorkspace();
         SettingsPage.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
         HomeNav.Tag = settings ? null : "active";
-        SettingsNav.Tag = settings ? "active" : null;
-        if (settings && ConnectionsSettingsPanel.Visibility == Visibility.Visible) _ = RefreshAdminAsync();
+        UpdateSettingsNavigation();
     }
     private void RefreshToday() => TodayText.Text = DateTime.Now.ToString("M月d日 dddd", System.Globalization.CultureInfo.GetCultureInfo("zh-CN"));
     private void OpenQuickClicked(object sender, RoutedEventArgs e) { Hide(); _quick?.OpenPanel(); }
-    private void MinimizeClicked(object sender, RoutedEventArgs e) => HideToEdge();
+    private void MinimizeClicked(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+    private void MaximizeRestoreClicked(object sender, RoutedEventArgs e)
+    {
+        if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
+        else SystemCommands.MaximizeWindow(this);
+    }
+    private void CollapseToSideRailClicked(object sender, RoutedEventArgs e)
+    {
+        if (_quick is not null) HideToEdge();
+        else if (_tray is not null) Hide();
+    }
     private void DockLeftClicked(object sender, RoutedEventArgs e) => _quick?.SetSide(true);
     private void DockRightClicked(object sender, RoutedEventArgs e) => _quick?.SetSide(false);
+    private void SyncDockSide(bool leftSide)
+    {
+        DockLeft.IsChecked = leftSide;
+        DockRight.IsChecked = !leftSide;
+    }
 
     private void HideToEdge()
     {
@@ -333,7 +367,34 @@ public partial class MainWindow : Window
     private bool CurrentLaunchQuery(long generation) => generation == _launchUiGeneration &&
         !_lifetime.IsCancellationRequested && !_actionInProgress && !_exitBusy;
 
-    private void ShowLaunchData(HostResponse response)
+    private bool HasClassIslandPathDraft =>
+        !string.Equals(ExecutablePathBox.Text.Trim(), _savedPath ?? "", StringComparison.OrdinalIgnoreCase);
+
+    private void ShowLaunchData(HostResponse response) => ApplyLaunchData(response, rebaseDraft: false);
+
+    private void ApplyClassIslandConfiguration(LaunchData data, bool rebaseDraft)
+    {
+        if (_configurationLoaded) return;
+        bool keepDraft = HasClassIslandPathDraft &&
+            !string.Equals(ExecutablePathBox.Text.Trim(), data.Settings.ExecutablePath ?? "", StringComparison.OrdinalIgnoreCase);
+        if (keepDraft && !rebaseDraft && _hasReadLaunchConfiguration)
+            _classIslandPathDraftRevision ??= _configurationRevision;
+        else
+            _classIslandPathDraftRevision = null;
+        _configurationRevision = data.Settings.Revision;
+        _savedPath = data.Settings.ExecutablePath;
+        if (_restartOfferedFor != _savedPath) { _restartOfferedFor = null; StartButton.Content = "启动"; }
+        if (!keepDraft) ExecutablePathBox.Text = _savedPath ?? "";
+        _configurationLoaded = true;
+        _hasReadLaunchConfiguration = true;
+        ConfigurationMessage.Text = keepDraft
+            ? _classIslandPathDraftRevision is { } revision && revision != _configurationRevision
+                ? "后台的路径配置已更新。输入已保留，请先重新读取配置再决定是否保存。"
+                : "已读取保存的路径，保留未保存的输入。"
+            : _savedPath is null ? "请选择本机 ClassIsland 程序，然后保存路径。" : "已读取保存的程序路径。";
+    }
+
+    private void ApplyLaunchData(HostResponse response, bool rebaseDraft)
     {
         if (response.Launch is not { } data)
         {
@@ -341,15 +402,7 @@ public partial class MainWindow : Window
             StartButton.IsEnabled = false;
             return;
         }
-        if (!_configurationLoaded)
-        {
-            _configurationRevision = data.Settings.Revision;
-            _savedPath = data.Settings.ExecutablePath;
-            if (_restartOfferedFor != _savedPath) { _restartOfferedFor = null; StartButton.Content = "启动"; }
-            ExecutablePathBox.Text = _savedPath ?? "";
-            _configurationLoaded = true;
-            ConfigurationMessage.Text = _savedPath is null ? "请选择本机 ClassIsland 程序，然后保存路径。" : "已读取保存的程序路径。";
-        }
+        ApplyClassIslandConfiguration(data, rebaseDraft);
         if (data.StorageWarning is not null) ConfigurationMessage.Text = data.StorageWarning;
         var operation = data.Execution;
         if (_unifiedVerification is { } verifying && operation?.RequestId == verifying)
@@ -401,7 +454,7 @@ public partial class MainWindow : Window
         try
         {
             var request = new HostRequest(Protocol.Version, Guid.NewGuid(), "classisland.config.set",
-                ExecutablePath: ExecutablePathBox.Text.Trim(), ExpectedRevision: _configurationRevision);
+                ExecutablePath: ExecutablePathBox.Text.Trim(), ExpectedRevision: _classIslandPathDraftRevision ?? _configurationRevision);
             if (Protocol.Validate(request) is not null) { ConfigurationMessage.Text = "请先选择有效的程序路径。"; return; }
             var response = await ManagementRequestAsync(request);
             if (_lifetime.IsCancellationRequested) return;
@@ -414,7 +467,7 @@ public partial class MainWindow : Window
             if (response.Outcome == "Succeeded")
             {
                 _configurationLoaded = false;
-                ShowLaunchData(response);
+                ApplyLaunchData(response, rebaseDraft: true);
             }
             ConfigurationMessage.Text = response.Message;
         }
@@ -440,7 +493,7 @@ public partial class MainWindow : Window
             var response = await ManagementRequestAsync(new(Protocol.Version, Guid.NewGuid(), "classisland.config.get"));
             if (!CurrentLaunchQuery(generation)) return;
             _configurationLoaded = false;
-            ShowLaunchData(response);
+            ApplyLaunchData(response, rebaseDraft: true);
         }
         catch (Exception ex) when (IsManagementError(ex))
         { if (CurrentLaunchQuery(generation)) ConfigurationMessage.Text = "后台未连接，暂时无法读取配置。"; }
@@ -454,20 +507,57 @@ public partial class MainWindow : Window
         if (_exitBusy || _adminBusy || _actionInProgress) return;
         _exitBusy = true;
         ExitButton.IsEnabled = false;
-        HomeMessage.Text = "正在停止辅助与后台…";
         RefreshTouchControls();
         // _exitBusy prevents a new Host launch while shutdown is being negotiated.
-        bool shutdownDispatched = false;
+        bool shutdownDispatched = false, exitPrepared = false;
+        const string partialExit = "退出尚未完成。本场监测或录课设置可能已变化，请核对当前状态。";
         try
         {
-            // Prepare the verification owner before exit.begin starts its timed
-            // audit/photo intent. Quiet login must remain hidden throughout.
-            NoiseManagementDialog.PrepareOwner(this);
+            if (!StudyActionConfirmation.Ask(this, "退出后台",
+                "退出会停止本机后台及本场自习监测，后续排程保留。自动录课会关闭，当前录制将尝试保存。\n确认后会先核对本机适用的现场退出权限。")) return;
+            HomeMessage.Text = "正在核对能否退出后台…";
             var shutdownRequest = new HostRequest(Protocol.Version, Guid.NewGuid(), "host.stop");
             if (Mutex.TryOpenExisting($@"Local\{_pipe}.Host", out var modeHost))
             {
                 modeHost.Dispose();
-                // The click precedes management verification. Hiding the study display never sends this capability.
+                var classroom = await ManagementRequestAsync(new(Protocol.Version, Guid.NewGuid(), "classroom.status"));
+                if (classroom is not { Outcome: "Succeeded", ClassroomMode: not null } &&
+                    classroom.ErrorCode is not ("UnknownCapability" or "ClassroomUnavailable"))
+                {
+                    HomeMessage.Text = "课堂模式状态未确认，未发起退出验证。请刷新后再试。";
+                    RestoreWindow();
+                    return;
+                }
+                if (classroom.ClassroomMode?.Busy == true)
+                {
+                    HomeMessage.Text = "课堂模式正在切换，请等待完成或处理提示后再退出。";
+                    ShowClassroomMode();
+                    return;
+                }
+                var recording = await ManagementRequestAsync(new(Protocol.Version, Guid.NewGuid(), "recording.status"));
+                if (recording is not { Outcome: "Succeeded", Recording: not null, Automatic: not null })
+                {
+                    HomeMessage.Text = "当前录制状态未确认，未发起退出验证。请等待后台重新连接。";
+                    RestoreWindow();
+                    return;
+                }
+                using var accessDeadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+                accessDeadline.CancelAfter(5000);
+                var protection = await ClassroomActionAccess.ReadAsync(_pipe, accessDeadline.Token);
+                if (protection is not { Outcome: "Succeeded", NoiseProtection: { } protectionState })
+                {
+                    HomeMessage.Text = "退出权限暂未确认，请刷新后台连接。";
+                    RestoreWindow();
+                    return;
+                }
+                var exitMode = ClassroomActionAccess.Mode(protectionState, "maintenance");
+                if (ClassroomActionAccess.Blocked(protectionState, exitMode) is { } blocked)
+                {
+                    HomeMessage.Text = $"退出后台：{blocked}";
+                    RestoreWindow();
+                    return;
+                }
+                // Start a timed exit attempt only after confirmation and read-only checks.
                 StudyExitState? exitState=null;
                 try {
                     var begun=await ManagementRequestAsync(shutdownRequest with{Capability="study.exit.begin"});
@@ -476,14 +566,7 @@ public partial class MainWindow : Window
                     else if(begun.Outcome=="Rejected"){HomeMessage.Text=begun.Message;return;}
                     else if(begun.StudyExit is {State:"Waiting"} waiting && waiting.AttemptId==shutdownRequest.RequestId)exitState=waiting;
                 }catch(Exception e2)when(IsManagementError(e2)){HomeMessage.Text="无法确认本次退出验证，后台继续运行。";return;}
-                var classroom = await ManagementRequestAsync(new(Protocol.Version, Guid.NewGuid(), "classroom.status"));
-                if (classroom.ClassroomMode?.Busy == true)
-                {
-                    HomeMessage.Text = "课堂模式正在切换，请等待完成或处理提示后再退出。";
-                    ShowClassroomMode();
-                    return;
-                }
-                var authorized = await NoiseManagementDialog.AuthorizeAsync(this, _pipe, shutdownRequest,exitState,ReadStudyExitAsync,ShowStudyExitWarning);
+                var authorized = await NoiseManagementDialog.AuthorizeAsync(this, _pipe, shutdownRequest,exitState,ReadStudyExitAsync,ShowStudyExitWarning, expectedAccess: protectionState);
                 if (authorized is null) { HomeMessage.Text = "未验证，后台与录课设置保持原状态。"; return; }
                 shutdownRequest = authorized;
                 try
@@ -493,29 +576,36 @@ public partial class MainWindow : Window
                 }
                 catch (Exception e2) when (IsManagementError(e2)) { }
                 // Fence scheduled starts and journal authorized intent before touching automatic recording.
+                if (!_recording.StateAvailable || !_recording.AutomaticAvailable)
+                {
+                    HomeMessage.Text = "当前录制状态未确认，未发送停止后台请求。请等待状态恢复。";
+                    ShowRecording();
+                    return;
+                }
+                exitPrepared = true;
                 var prepared = await NoiseManagementDialog.Request(_pipe, shutdownRequest with { Capability = "noise.management.prepare-exit" });
-                if (prepared.Outcome != "Succeeded") { HomeMessage.Text = prepared.Message; return; }
+                if (prepared.Outcome != "Succeeded") { HomeMessage.Text = prepared.Message; RestoreWindow(); return; }
             }
             // Do not skip saving based on a cached idle snapshot while the Host
             // still exists. Closing the window alone remains independent of this command.
             if ((!_recording.StateAvailable || !_recording.AutomaticAvailable) && Mutex.TryOpenExisting($@"Local\{_pipe}.Host", out var recordingHost))
             {
                 recordingHost.Dispose();
-                HomeMessage.Text = "当前录制状态未确认，请等待后台重新连接后再停止并退出。";
+                HomeMessage.Text = exitPrepared ? partialExit : "当前录制状态未确认，请等待后台重新连接后再退出。";
                 ShowRecording(); return;
             }
             if (_recording.Automatic.Enabled) await _recording.SetAutomaticAsync("disable");
             if ((!_recording.StateAvailable || !_recording.AutomaticAvailable) && Mutex.TryOpenExisting($@"Local\{_pipe}.Host", out var receiptHost))
             {
                 receiptHost.Dispose();
-                HomeMessage.Text = "自动录课开关已处理，但当前录制状态未确认，请核对后再退出。";
+                HomeMessage.Text = partialExit;
                 ShowRecording(); return;
             }
             if (_recording.State.Active)
             {
                 HomeMessage.Text = "正在保存微课，完成后退出…";
                 if (!await _recording.StopAndSaveAsync())
-                { HomeMessage.Text = "微课未能完成保存，请先查看录制状态和保留片段。"; ShowRecording(); return; }
+                { HomeMessage.Text = partialExit + " 微课未能确认保存，请检查录制状态和保留片段。"; ShowRecording(); return; }
             }
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
             if (!Mutex.TryOpenExisting($@"Local\{_pipe}.Host", out var existing)) { await _recording.DisposeAsync(); _exiting = true; Close(); return; }
@@ -525,7 +615,7 @@ public partial class MainWindow : Window
             if (response.Outcome != "Succeeded")
             {
                 shutdownDispatched = false;
-                HomeMessage.Text = response.Message;
+                HomeMessage.Text = exitPrepared ? partialExit + " " + response.Message : response.Message;
                 if (response.ErrorCode == "ClassroomBusy") ShowClassroomMode();
                 return;
             }
@@ -547,8 +637,8 @@ public partial class MainWindow : Window
         {
             if (shutdownDispatched) _lifetime.Cancel(); // An uncertain accepted stop must not silently launch a replacement Host.
             ShowClassroomModeState(null);
-            _model.Disconnected("未能确认后台已停止。可重试停止，或关闭窗口后重新打开。 ");
-            HomeMessage.Text = "未能确认后台已停止，请重试“停止后台并退出”。";
+            _model.Disconnected("未能确认后台已停止。请先核对当前状态。");
+            HomeMessage.Text = exitPrepared || shutdownDispatched ? partialExit : "未能核对后台状态，未发送停止命令。";
             RestoreWindow();
         }
         finally { _exitBusy = false; ExitButton.IsEnabled = true; }

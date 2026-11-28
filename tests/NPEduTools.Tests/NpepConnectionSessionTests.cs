@@ -6,6 +6,109 @@ namespace NPEduTools.Tests;
 
 public sealed class NpepConnectionSessionTests
 {
+    [Theory]
+    [InlineData(null, "查找完成")]
+    [InlineData("NETWORK_UNAVAILABLE", "班级查找失败，请重试或重新检查服务。")]
+    [InlineData("RATE_LIMIT", "查找过于频繁，请稍后重试。")]
+    public async Task AcceptedLookupWaitsForItsOwnHostCompletion(string? error, string message)
+    {
+        var state = State() with { Server = Server(), Catalogue = new JsonObject { ["supportsLookup"] = true, ["items"] = new JsonArray() } };
+        var session = new NpepConnectionSession((request, _) =>
+        {
+            if (request.Npep is not { } command) return Task.FromResult(Response(request, state));
+            var pending = LookupResult(command.SchoolQuery!, command.ClassQuery!, null);
+            pending["items"] = new JsonArray();
+            state = state with { Busy = true, OperationId = request.RequestId, Catalogue = pending };
+            return Task.FromResult(Response(request, state, "Accepted"));
+        });
+        await session.RefreshAsync(); session.ServerConfirmed = true;
+        session.SchoolQuery = "SCHOOL"; session.ClassQuery = "三班";
+        Assert.True(await session.FindClassAsync());
+        Assert.Empty(session.Classes);
+        Assert.Contains("正在查找", session.ClassCatalogueHint);
+        Assert.False(session.ShowRetryClassPage);
+        await session.RefreshAsync(); // The Host is still busy.
+        Assert.Contains("正在查找", session.ClassCatalogueHint);
+        var completed = error is null ? LookupResult("SCHOOL", "三班", null) : (JsonObject)state.Catalogue!.DeepClone();
+        state = state with { Busy = false, Catalogue = completed, Error = error, Message = message };
+        await session.RefreshAsync();
+        if (error is null) Assert.Equal("result-screen", Assert.Single(session.Classes).Id);
+        else
+        {
+            Assert.Empty(session.Classes);
+            Assert.Equal(message, session.ClassCatalogueHint);
+            Assert.True(session.CanRetryClassPage);
+        }
+    }
+
+    [Fact]
+    public async Task ExactLookupRejectsTheWrongPageAndDoesNotRestoreFailedRowsFromPolling()
+    {
+        var state = State() with { Server = Server(), Catalogue = new JsonObject { ["supportsLookup"] = true, ["items"] = new JsonArray() } };
+        string? afterReturned = "wrong-page";
+        var commands = new List<NpepCommand>();
+        var session = new NpepConnectionSession((request, _) =>
+        {
+            if (request.Npep is { } command)
+            {
+                commands.Add(command);
+                state = state with { Catalogue = LookupResult(command.SchoolQuery!, command.ClassQuery!, afterReturned) };
+            }
+            return Task.FromResult(Response(request, state));
+        });
+        await session.RefreshAsync();
+        session.SchoolQuery = "  SCHOOL  "; session.ClassQuery = " 高二（3）班 ";
+        Assert.False(await session.FindClassAsync());
+        session.ServerConfirmed = true;
+        Assert.False(await session.FindClassAsync());
+        Assert.True(session.CanRetryClassPage);
+        var command = Assert.Single(commands);
+        Assert.Equal("SCHOOL", command.SchoolQuery);
+        Assert.Equal("高二（3）班", command.ClassQuery);
+        Assert.Null(command.ManagementSecret);
+        Assert.Empty(session.Classes);
+        state = state with { Catalogue = LookupResult(command.SchoolQuery!, command.ClassQuery!, null) };
+        await session.RefreshAsync();
+        Assert.Empty(session.Classes);
+        afterReturned = null;
+        Assert.True(await session.RetryClassPageAsync());
+        Assert.Equal("result-screen", Assert.Single(session.Classes).Id);
+        Assert.Equal(command, commands.Last());
+    }
+
+    [Fact]
+    public async Task ChangingServiceInvalidatesAnInFlightLookupAndCachedRows()
+    {
+        var state = State() with { Server = Server(), Catalogue = new JsonObject { ["supportsLookup"] = true, ["items"] = new JsonArray() } };
+        var paused = new TaskCompletionSource<HostResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        HostRequest? sent = null;
+        var session = new NpepConnectionSession((request, _) =>
+        {
+            if (request.Npep is null) return Task.FromResult(Response(request, state));
+            sent = request;
+            return paused.Task;
+        });
+        await session.RefreshAsync(); session.ServerConfirmed = true;
+        session.SchoolQuery = "学校"; session.ClassQuery = "三班";
+        var oldLookup = session.FindClassAsync();
+        Assert.NotNull(sent);
+        session.Origin = "https://other.example";
+        state = state with { Catalogue = LookupResult("学校", "三班", null) };
+        paused.SetResult(Response(sent!, state));
+        Assert.False(await oldLookup);
+        await session.RefreshAsync();
+        Assert.Empty(session.Classes);
+        Assert.False(session.ShowClassLookup);
+        Assert.False(await session.ConnectClassAsync("result-screen", null));
+        Assert.False(session.ServerConfirmed);
+    }
+
+    private static JsonObject LookupResult(string school, string classroom, string? after) => new()
+    {
+        ["supportsLookup"] = true, ["schoolQuery"] = school, ["classQuery"] = classroom, ["after"] = after,
+        ["nextCursor"] = null, ["items"] = new JsonArray(new JsonObject { ["screenBindingId"] = "result-screen", ["className"] = "三班" })
+    };
+
     [Fact]
     public async Task WebCodeRequiresInspectedProviderAndConsentThenUsesNormalizedCode()
     {
@@ -29,6 +132,7 @@ public sealed class NpepConnectionSessionTests
     private const string ServerId = "bf85f73d-de6a-4f71-8457-dd897eb97b35";
     private const string Epoch = "a340c0f2-e8cb-4198-a805-1e0d783886ea";
     private const string ApprovalId = "48d7c7f0-7d27-4b51-bf86-b79257516d75";
+    private const string LastReceipt = "2026-10-14T12:00:00.000Z";
     private static JsonObject Server() => new() { ["serverInstanceId"] = ServerId, ["deploymentEpoch"] = Epoch };
     private static JsonObject Approval(string school = "测试学校") => new()
     {
@@ -54,6 +158,64 @@ public sealed class NpepConnectionSessionTests
             return Task.FromResult(Response(request, request.Npep is null ? Snapshot : AcceptedSnapshot ?? Snapshot,
                 request.Npep is null ? "Succeeded" : "Accepted"));
         }
+    }
+
+    [Theory]
+    [InlineData("CLASS_PASSWORD", "BINDING_OCCUPIED", true)]
+    [InlineData("CLASS_APPLY", "BINDING_OCCUPIED", true)]
+    [InlineData("REPLACEMENT", "MANAGEMENT_SECRET_INVALID", true)]
+    [InlineData("CLASS_PASSWORD", "NETWORK_UNAVAILABLE", false)]
+    [InlineData("REPLACEMENT", "NETWORK_UNAVAILABLE", false)]
+    [InlineData("REPLACEMENT", "REPLACEMENT_UNSUPPORTED", false)]
+    [InlineData("SCREEN", "BINDING_OCCUPIED", false)]
+    public async Task ReplacementUsesTheStoppedCandidateAndFreshPassword(string source, string error, bool offered)
+    {
+        var host = new Host { Snapshot = State("CREATING", 7) with { PairingSource = source, Error = error, Server = Server(),
+            Catalogue = new() { ["replacementTarget"] = new JsonObject
+            { ["screenBindingId"] = "screen-01", ["screenName"] = "一班前屏", ["deviceName"] = "新讲台机" } } } };
+        var session = new NpepConnectionSession(host.Send) { Origin = "https://draft.example", DeviceName = "另一设备" };
+        await session.RefreshAsync();
+        Assert.Equal(offered, session.CanRequestReplacement);
+        Assert.False(await session.RequestReplacementAsync("short"));
+        Assert.Equal(offered, await session.RequestReplacementAsync("fixture-class-password"));
+        var mutations = host.Requests.Where(x => x.Npep is not null).ToArray();
+        if (!offered) { Assert.Empty(mutations); return; }
+        Assert.Equal(new NpepCommand("replacement-class", 7, Origin, "新讲台机", ServerId, Epoch,
+            ScreenBindingId: "screen-01", ManagementSecret: "fixture-class-password"), Assert.Single(mutations).Npep);
+        host.Snapshot = host.Snapshot with { Catalogue = null };
+        await session.RefreshAsync();
+        Assert.False(session.ShowReplacementRequest);
+        Assert.False(await session.RequestReplacementAsync("fixture-class-password"));
+    }
+
+    [Theory]
+    [InlineData("PAIRING_CANCELLED", "已取消")]
+    [InlineData("PAIRING_EXPIRED", "已过期")]
+    public async Task ClosedReplacementShowsCleanupWithoutReplayingOrDisplayingPairingCode(string error, string title)
+    {
+        var host = new Host { Snapshot = State("PENDING", 8) with { PairingSource = "REPLACEMENT", Error = error,
+            Pairing = new JsonObject { ["userCode"] = "TEST2345", ["expiresAt"] = "2026-11-22T01:15:00Z" } } };
+        var session = new NpepConnectionSession(host.Send);
+        await session.RefreshAsync();
+        Assert.Contains(title, session.Title);
+        Assert.True(session.CanUnpair);
+        Assert.False(session.CanFinish);
+        Assert.False(session.ShowCode);
+        Assert.False(session.ShowRecover);
+        Assert.False(await session.RecoverAsync());
+        Assert.All(host.Requests, request => Assert.Null(request.Npep));
+    }
+
+    [Fact]
+    public async Task UnsupportedReplacementRequiresSchoolUpgradeAndAllowsOriginalRequestRecovery()
+    {
+        var host = new Host { Snapshot = State("CREATING", 8) with { PairingSource = "REPLACEMENT", Error = "REPLACEMENT_UNSUPPORTED" } };
+        var session = new NpepConnectionSession(host.Send);
+        await session.RefreshAsync();
+        Assert.Contains("升级 KV", session.NextAction);
+        Assert.False(session.ShowReplacementRequest);
+        Assert.True(await session.RecoverAsync());
+        Assert.Equal("resume-create", host.Requests.Last().Npep?.Action);
     }
 
     [Fact]
@@ -138,7 +300,11 @@ public sealed class NpepConnectionSessionTests
     [InlineData("ONLINE", true, "互联已暂停")]
     public async Task ExistingPairingCanFinishWithoutNetworkOrReRegistration(string connection, bool paused, string title)
     {
-        var host = new Host { Snapshot = State("ACTIVE") with { Connection = connection, ReportingPaused = paused, Approval = Approval() } };
+        var host = new Host { Snapshot = State("ACTIVE") with
+            {
+                Connection = connection, ReportingPaused = paused, Approval = Approval(), LastReceivedAt = LastReceipt,
+                Error = connection == "OFFLINE" ? "NETWORK_UNAVAILABLE" : null
+            } };
         var session = new NpepConnectionSession(host.Send); await session.RefreshAsync();
         Assert.True(session.CanFinish); Assert.False(session.ShowCreate); Assert.False(session.ShowConfirm);
         Assert.Contains(title, session.Title); Assert.False(await session.PairAsync());
@@ -192,11 +358,75 @@ public sealed class NpepConnectionSessionTests
         disconnected = true; await session.RefreshAsync();
         Assert.Contains("未确认", session.Title); Assert.False(session.CanPause);
         Assert.DoesNotContain("TLS_VALIDATION_FAILED", session.TechnicalDetails);
-        disconnected = false; host.Snapshot = host.Snapshot with { Connection = "ONLINE", Error = null };
+        disconnected = false; host.Snapshot = host.Snapshot with { Connection = "ONLINE", Error = null, LastReceivedAt = LastReceipt };
         await session.RefreshAsync();
         Assert.Contains("当前在线", session.Title); Assert.Equal("", session.Error);
         Assert.DoesNotContain("HOST_UNAVAILABLE", session.TechnicalDetails);
         Assert.DoesNotContain(host.Requests, r => r.Npep is not null);
+    }
+
+    [Theory]
+    [InlineData("ACTIVE", true)]
+    [InlineData("SUSPENDED", true)]
+    [InlineData("UNPAIRING", true)]
+    [InlineData("UNPAIRED", false)]
+    [InlineData("PENDING", false)]
+    [InlineData("APPROVED", false)]
+    public async Task Only_binding_states_use_the_summary_and_hide_routine_poll_messages(string state, bool hasSummary)
+    {
+        var host = new Host { Snapshot = State(state) };
+        var session = new NpepConnectionSession(host.Send);
+        Assert.True(await session.RefreshAsync());
+        Assert.Equal(hasSummary, session.ShowBindingManagement);
+        Assert.Equal(hasSummary ? "" : host.Snapshot.Message, session.Message);
+        Assert.Equal(hasSummary ? "最近有效回执：暂无" : "", session.Receipt);
+        Assert.Contains(host.Snapshot.Message, session.TechnicalDetails);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("invalid", false)]
+    [InlineData("12:00", false)]
+    [InlineData("2026-10-14T12:00:00", false)]
+    [InlineData("2026-10-14T12:00:00Z", true)]
+    [InlineData(LastReceipt, true)]
+    public async Task Online_title_requires_a_valid_receipt_time(string? receipt, bool confirmed)
+    {
+        var host = new Host { Snapshot = State("ACTIVE") with { Connection = "ONLINE", LastReceivedAt = receipt } };
+        var session = new NpepConnectionSession(host.Send);
+        Assert.True(await session.RefreshAsync());
+        if (confirmed)
+        {
+            Assert.Contains("当前在线", session.Title);
+            Assert.StartsWith("最近有效回执：", session.Receipt);
+            Assert.EndsWith("（本机时间）", session.Receipt);
+            Assert.StartsWith("无需操作", session.NextAction);
+        }
+        else
+        {
+            Assert.Contains("等待学校回执", session.Title);
+            Assert.Equal("最近有效回执：暂无", session.Receipt);
+            Assert.Contains("收到新的回执后会自动更新", session.NextAction);
+        }
+    }
+
+    [Fact]
+    public async Task Rejected_command_message_does_not_hide_the_current_TLS_cause_or_advice()
+    {
+        var host = new Host { Snapshot = State("ACTIVE") with { Connection = "OFFLINE", Error = "TLS_VALIDATION_FAILED" } };
+        const string feedback = "状态已变化，请刷新后再试。";
+        var session = new NpepConnectionSession((request, token) => request.Npep is null ? host.Send(request, token) :
+            Task.FromResult(Response(request, host.Snapshot, "Rejected") with { ErrorCode = "NpepStateChanged", Message = feedback }));
+        Assert.True(await session.RefreshAsync());
+        Assert.False(await session.PauseOrResumeAsync());
+        Assert.Equal(feedback, session.Message);
+        Assert.Contains("HTTPS 证书验证失败", session.Error);
+        Assert.Contains("学校地址、本机系统时间和服务器证书", session.NextAction);
+        Assert.Contains("持续自动重试", session.NextAction);
+        Assert.Contains("操作错误码：NpepStateChanged", session.TechnicalDetails);
+        Assert.True(await session.RefreshAsync());
+        Assert.Equal("", session.Message);
+        Assert.DoesNotContain("NpepStateChanged", session.TechnicalDetails);
     }
 
     [Fact]

@@ -10,6 +10,7 @@ public sealed class NpepVault : IDisposable
 {
     private readonly string _path;
     private readonly FileStream _lease;
+    internal string? LoadedFingerprint { get; private set; }
     public NpepVault(string directory)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
@@ -22,8 +23,15 @@ public sealed class NpepVault : IDisposable
     {
         if (!File.Exists(_path)) return null;
         if (new FileInfo(_path).Length > 131072) throw new NpepException("CREDENTIAL_STORE_INVALID");
-        byte[] clear = Protect(File.ReadAllBytes(_path), false);
-        try { return NpepProtocol.Parse(clear); }
+        byte[] encrypted = File.ReadAllBytes(_path);
+        if (encrypted.Length > 131072) throw new NpepException("CREDENTIAL_STORE_INVALID");
+        byte[] clear = Protect(encrypted, false);
+        try
+        {
+            var record = NpepProtocol.Parse(clear);
+            LoadedFingerprint = Convert.ToHexStringLower(SHA256.HashData(encrypted));
+            return record;
+        }
         finally { CryptographicOperations.ZeroMemory(clear); }
     }
     internal void Save(JsonObject value)
@@ -37,13 +45,30 @@ public sealed class NpepVault : IDisposable
         {
             using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
             { file.Write(encrypted); file.Flush(true); }
-            if (File.Exists(_path)) File.Replace(temp, _path, null);
+            if (File.Exists(_path)) ReplaceCredential(temp);
             else File.Move(temp, _path);
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
+
+    private void ReplaceCredential(string temporary)
+    {
+        const int sharingViolation = unchecked((int)0x80070020);
+        const int unableToRemoveReplaced = unchecked((int)0x80070497);
+        for (int attempt = 0; ; attempt++)
+        {
+            try { File.Replace(temporary, _path, null); return; }
+            // Both names must still be intact. Never retry errors that can move either file.
+            catch (IOException error) when (attempt < 4 && error.HResult is sharingViolation or unableToRemoveReplaced &&
+                File.Exists(temporary) && File.Exists(_path))
+            { Thread.Sleep(50 * (attempt + 1)); }
+        }
+    }
+
     internal void Clear() { if (File.Exists(_path)) File.Delete(_path); }
     public void Dispose() => _lease.Dispose();
+
+    public static byte[] ProtectUninstallGrant(byte[] bytes, bool encrypt) => Protect(bytes, encrypt);
 
     [StructLayout(LayoutKind.Sequential)] private struct Blob { public int Size; public IntPtr Data; }
     [DllImport("crypt32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

@@ -30,37 +30,39 @@ public partial class MainWindow
         RefreshLoginStartup();
     }
 
-    public void Start(bool atLogin, bool guardRecovery = false)
+    public void Start(bool atLogin, bool guardRecovery = false, bool debugExternalHost = false)
     {
         if (guardRecovery) _startupTouchPending = false;
-        StartGuard();
-        try { EnsureHostStarted(); }
-        catch (Exception e) when (NPEduTools.Core.GuardTasks.StartupError(e))
-        { HomeMessage.Text = "后台未启动：" + e.Message; }
+        if (!debugExternalHost)
+        {
+            StartGuard();
+            try { EnsureHostStarted(); }
+            catch (Exception e) when (NPEduTools.Core.GuardTasks.StartupError(e))
+            { HomeMessage.Text = "后台未启动：" + e.Message; }
+        }
         // Initialize the edge and services without ever showing the main window on a quiet login.
         _quick = new QuickAccessWindow(_pipe, () => TouchPowerClicked(this, new RoutedEventArgs()),
             () => TouchPauseClicked(this, new RoutedEventArgs()), () => StartClicked(this, new RoutedEventArgs()), ShowSettings,
-            entry => _ = OpenShortcutAsync(entry), ShowShortcutManager, RepairShortcut);
+            OpenShortcutFromRail, ShowShortcutManager, RepairShortcut);
         _quick.SetShortcuts(_shortcuts);
         _quick.SetExamAwareAction(OpenExamAwareQuick);
         _quick.SetSecRandomAction(ShowSecRandom);
-        _quick.SetSecRandomQuickDrawAction(QuickDrawSecRandomAsync);
+        _quick.SetSecRandomQuickDrawAction(QuickDrawSecRandomAsync, VerifySidebarDrawAsync);
         _quick.SetClassroomModeAction(ShowClassroomMode);
         _quick.SetStudyAction(() => ShowStudyWorkspace(_homeStudyTarget));
         RefreshWorkspaceHome();
         _ = ClassroomModePollAsync();
-        _quick.SetRecordingActions(ShowRecording,
-            () => _ = _recording.SendAsync(_recording.State.Phase == "Paused" ? "resume" : "pause"),
-            () => _ = _recording.SendAsync("stop"), ShowRecordingPlan, SkipAutomaticToday);
+        ConfigureQuickRecording();
         _quick.UpdateAutomaticRecording(_recording.Automatic, _recording.AutomaticAvailable);
         RefreshRecording(_recording.State);
         RefreshShortcutControls();
         _quick.Show();
-        DockLeft.IsChecked = _quick.LeftSide;
-        DockRight.IsChecked = !_quick.LeftSide;
+        _quick.SideChanged += SyncDockSide;
+        SyncDockSide(_quick.LeftSide);
         RefreshQuick();
         if (!guardRecovery && (!atLogin || !_startupPreferences.EdgeOnlyAtLogin)) Show();
         _watch = WatchAsync(_lifetime.Token);
+        _ = WatchSchoolMaintenanceAsync();
         _management = ManagementLoopAsync(_lifetime.Token);
         _ = NpepPollAsync();
         _ = NotificationPollAsync();

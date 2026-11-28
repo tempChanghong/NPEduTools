@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using NPEduTools.Contracts;
 using NPEduTools.Core;
 
@@ -12,14 +13,27 @@ public partial class MainWindow
     private ManualStudyState? _workspaceManual;
     private string _workspaceTab = "Manual";
     private string _homeStudyTarget = "Manual";
+    private string _workspaceDevicesOrigin = "Home";
+    private double _workspaceDeviceReportOffset;
     private Window? _workspaceCalibrationController;
+    private SoundMeterDevice? _usbPreviousMeter;
+    private NoiseCalibrationWindow? _workspaceQuickCalibrationController;
+    private NoiseReferenceWindow? _workspaceManualReferenceController;
+    private StudySeatingUploadWindow? _workspaceSeatingController;
     private long _workspaceReportGeneration;
     private CancellationTokenSource? _workspaceReportRead;
+    private ContentControl? _workspaceOpenReport;
 
     private void InitializeStudyWorkspace()
     {
         InitializeWorkspaceSidebar();
-        Closed += (_, _) => CancelWorkspaceReports();
+        Closed += (_, _) =>
+        {
+            CancelWorkspaceReports();
+            _workspaceSeatingController?.Dismiss();
+            _workspaceManualReferenceController?.Close();
+            _workspaceQuickCalibrationController?.Close();
+        };
     }
     private void RefreshWorkspaceHome()
     {
@@ -64,12 +78,13 @@ public partial class MainWindow
     private void SchoolWorkspaceClicked(object sender, RoutedEventArgs e) => ShowStudyWorkspace("School");
     private void ReportWorkspaceClicked(object sender, RoutedEventArgs e) => ShowStudyWorkspace("Reports");
 
-    private void HideStudyWorkspace()
+    private void HideStudyWorkspace(bool keepCalibration)
     {
         CancelWorkspaceReports();
-        StudyWorkspace.Visibility = WorkspaceCalibration.Visibility = Visibility.Collapsed;
+        StudyWorkspace.Visibility = WorkspaceCalibration.Visibility = WorkspaceSeating.Visibility =
+            WorkspaceManualReference.Visibility = WorkspaceQuickCalibration.Visibility = WorkspaceDevices.Visibility = Visibility.Collapsed;
         StudyNav.Tag = null;
-        CloseWorkspaceCalibration();
+        if (!keepCalibration) CloseWorkspaceCalibration();
     }
     private void ShowStudyWorkspace(string tab)
     {
@@ -86,35 +101,330 @@ public partial class MainWindow
         WorkspaceReports.Visibility = tab == "Reports" ? Visibility.Visible : Visibility.Collapsed;
         if (tab == "Manual" && _noiseWindow is null)
         {
-            _noiseWindow = new NoiseWindow(_pipe);
+            _noiseWindow = new NoiseWindow(_pipe)
+            {
+                OpenWorkspaceDevices = ShowWorkspaceDevices,
+                OpenWorkspaceCalibration = ShowWorkspaceCalibration,
+                OpenWorkspaceReport = ShowManualWorkspaceReport
+            };
             ManualWorkspaceHost.Content = new WorkspacePanel(_noiseWindow, this, _noiseWindow.WorkspaceVisibilityChanged);
         }
-        if (tab == "School" && _studyMonitoringWindow is null)
-        {
-            _studyMonitoringWindow = new StudyMonitoringWindow(_pipe, () => ShowStudyWorkspace("Manual"))
-            { OpenCalibration = () => WorkspaceCalibrationClicked(this, new RoutedEventArgs()) };
-            SchoolWorkspaceHost.Content = new WorkspacePanel(_studyMonitoringWindow, this, _studyMonitoringWindow.WorkspaceVisibilityChanged);
-        }
+        if (tab == "School") EnsureSchoolWorkspace();
         RestoreWindow();
-        if (tab == "Reports") _ = RefreshWorkspaceReportsAsync();
+        if (tab == "Reports")
+        {
+            WorkspaceReportScroll.ScrollToTop();
+            _ = RefreshWorkspaceReportsAsync();
+        }
     }
-    private void WorkspaceDevicesClicked(object sender, RoutedEventArgs e)
+    private void EnsureSchoolWorkspace()
+    {
+        if (_studyMonitoringWindow is not null) return;
+        var school = new StudyMonitoringWindow(_pipe, () => ShowStudyWorkspace("Manual"))
+        {
+            OpenCalibration = ShowWorkspaceCalibration,
+            OpenQuickCalibration = ShowWorkspaceQuickCalibration,
+            OpenManualReference = ShowWorkspaceManualReference,
+            OpenSeatingWorkspace = ShowWorkspaceSeating,
+            OpenDevicesWorkspace = ShowWorkspaceDevices
+        };
+        _studyMonitoringWindow = school;
+        WorkspaceDevicesHost.Content = school.TakeDevicesForWorkspace();
+        SchoolWorkspaceHost.Content = new WorkspacePanel(school, this, school.WorkspaceVisibilityChanged);
+    }
+    private void ShowManualWorkspaceReport()
+    {
+        SelectWorkspaceReportDetails(null);
+        ShowStudyWorkspace("Reports");
+        FocusWorkspaceReport(WorkspaceManualReport);
+    }
+
+    private void FocusWorkspaceReport(ContentControl summary)
+    {
+        WorkspaceReportScroll.UpdateLayout();
+        summary.BringIntoView(new Rect(0, 0, 1, 1));
+        summary.Focus();
+    }
+
+    private void WorkspaceReportDetailsClicked(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is not Button button) return;
+        var summary = button.Tag switch
+        {
+            "CloseStudyReportDetails" => _workspaceOpenReport,
+            "StudyReportDetails" when button.DataContext is StudyWorkspaceReport { HasData: true } report =>
+                ReferenceEquals(WorkspaceSchoolReport.Content, report) ? WorkspaceSchoolReport :
+                ReferenceEquals(WorkspaceManualReport.Content, report) ? WorkspaceManualReport : null,
+            _ => null
+        };
+        if (summary is null) return;
+        e.Handled = true;
+        if (ReferenceEquals(_workspaceOpenReport, summary))
+        {
+            SelectWorkspaceReportDetails(null);
+            FocusWorkspaceReport(summary);
+            return;
+        }
+        SelectWorkspaceReportDetails(summary);
+        WorkspaceReportDetails.Focus();
+        RevealWorkspaceReportDetails();
+    }
+
+    private void SelectWorkspaceReportDetails(ContentControl? summary)
+    {
+        var previous = _workspaceOpenReport;
+        _workspaceOpenReport = summary;
+        if (previous?.Content is StudyWorkspaceReport { IsDetailsOpen: true } old)
+            previous.Content = old with { IsDetailsOpen = false };
+        if (summary?.Content is StudyWorkspaceReport { HasData: true } current)
+            summary.Content = current with { IsDetailsOpen = true };
+        UpdateWorkspaceReportDetails();
+    }
+
+    private void UpdateWorkspaceReportDetails()
+    {
+        var report = _workspaceOpenReport?.Content as StudyWorkspaceReport;
+        WorkspaceReportDetails.Content = report is { HasData: true } ? report : null;
+        WorkspaceReportDetails.Visibility = WorkspaceReportDetails.Content is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void RevealWorkspaceReportDetails()
+    {
+        WorkspaceReportScroll.UpdateLayout();
+        WorkspaceReportDetails.BringIntoView(new Rect(0, 0, 1, Math.Min(WorkspaceReportDetails.ActualHeight, 100)));
+    }
+
+    private void WorkspaceDevicesClicked(object sender, RoutedEventArgs e) => ShowWorkspaceDevices();
+    private void ShowWorkspaceDevices()
+    {
+        if (WorkspaceDevices.IsVisible) return;
+        _workspaceDevicesOrigin = StudyWorkspace.IsVisible ? _workspaceTab : "Home";
+        _workspaceDeviceReportOffset = WorkspaceReportScroll.VerticalOffset;
+        RestoreWorkspaceDevices();
+    }
+
+    private void RestoreWorkspaceDevices()
+    {
+        SelectPage(false);
+        EnsureSchoolWorkspace();
+        HomePage.Visibility = Visibility.Collapsed;
+        HomeNav.Tag = null;
+        StudyNav.Tag = "active";
+        PageBreadcrumb.Text = "自习 / 麦克风与摄像头";
+        WorkspaceDevicesBack.Content = _workspaceDevicesOrigin switch
+        {
+            "School" => "← 返回学校定时自习",
+            "Manual" => "← 返回手动自习",
+            "Reports" => "← 返回本机报告",
+            _ => "← 返回主页"
+        };
+        WorkspaceDevices.Visibility = Visibility.Visible;
+        WorkspaceDevicesScroll.ScrollToTop();
+        RestoreWindow();
+        WorkspaceDevicesBack.Focus();
+    }
+
+    private void ReturnFromDevicesClicked(object sender, RoutedEventArgs e)
+    {
+        string origin = _workspaceDevicesOrigin;
+        if (origin == "Home") SelectPage(false);
+        else ShowStudyWorkspace(origin);
+        Dispatcher.InvokeAsync(() =>
+        {
+            var anchor = origin switch
+            {
+                "School" => _studyMonitoringWindow?.DeviceWorkspaceEntry,
+                "Manual" => _noiseWindow?.ManualDeviceLink,
+                "Reports" => ReportDevicesButton,
+                _ => HomeStudyDevicesButton
+            };
+            if (anchor is not { IsVisible: true }) return;
+            if (origin == "Reports") WorkspaceReportScroll.ScrollToVerticalOffset(_workspaceDeviceReportOffset);
+            anchor.BringIntoView();
+            anchor.Focus();
+        }, DispatcherPriority.Input);
+    }
+    private void WorkspaceCalibrationClicked(object sender, RoutedEventArgs e) => ShowWorkspaceCalibration();
+    private void ShowWorkspaceSeating()
+    {
+        if (WorkspaceSeating.Visibility == Visibility.Visible) return;
+        SelectPage(false);
+        HomePage.Visibility = Visibility.Collapsed;
+        HomeNav.Tag = null;
+        StudyNav.Tag = "active";
+        PageBreadcrumb.Text = "自习 / 自习座位表";
+        if (_workspaceSeatingController is null)
+        {
+            var controller = new StudySeatingUploadWindow(_pipe)
+            {
+                ReturnToSchool = ReturnFromSeating,
+                WriteStateChanged = writing => WorkspaceSeatingBack.IsEnabled = !writing
+            };
+            _workspaceSeatingController = controller;
+            WorkspaceSeatingHost.Content = new WorkspacePanel(controller, this, controller.WorkspaceVisibilityChanged);
+        }
+        WorkspaceSeating.Visibility = Visibility.Visible;
+        RestoreWindow();
+        WorkspaceSeatingBack.Focus();
+    }
+
+    private void ReturnFromSeatingClicked(object sender, RoutedEventArgs e) => ReturnFromSeating();
+    private void ReturnFromSeating()
+    {
+        if (_workspaceSeatingController?.IsWriting == true) return;
+        ShowStudyWorkspace("School");
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (SchoolWorkspaceHost.IsVisible && _studyMonitoringWindow?.SchoolSeatingButton is { IsVisible: true } button)
+            {
+                button.BringIntoView();
+                button.Focus();
+            }
+        }, DispatcherPriority.Input);
+    }
+
+    private void ShowWorkspaceManualReference()
+    {
+        if (WorkspaceManualReference.Visibility == Visibility.Visible) return;
+        SelectPage(false);
+        HomePage.Visibility = Visibility.Collapsed;
+        HomeNav.Tag = null;
+        StudyNav.Tag = "active";
+        PageBreadcrumb.Text = "自习 / 手动声级计参考";
+        if (_workspaceManualReferenceController is null)
+        {
+            var controller = new NoiseReferenceWindow(_pipe);
+            controller.EnableManualWorkspace();
+            _workspaceManualReferenceController = controller;
+            WorkspaceManualReferenceHost.Content = new WorkspacePanel(controller, this, controller.ManualWorkspaceVisibilityChanged);
+        }
+        WorkspaceManualReference.Visibility = Visibility.Visible;
+        RestoreWindow();
+        WorkspaceManualReferenceBack.Focus();
+    }
+
+    private void ReturnFromManualReferenceClicked(object sender, RoutedEventArgs e)
     {
         ShowStudyWorkspace("School");
-        if (_studyMonitoringWindow?.FindName("DeviceSettings") is Expander devices) devices.IsExpanded = true;
-        if (_studyMonitoringWindow?.FindName("Devices") is FrameworkElement picker) picker.BringIntoView();
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (SchoolWorkspaceHost.IsVisible && _studyMonitoringWindow?.ManualReferenceButton is { IsVisible: true } button)
+            {
+                button.BringIntoView();
+                button.Focus();
+            }
+        }, DispatcherPriority.Input);
     }
-    private void WorkspaceCalibrationClicked(object sender, RoutedEventArgs e)
+
+    private void ShowWorkspaceCalibration()
     {
+        if (WorkspaceCalibration.IsVisible) { RestoreWindow(); return; }
         SelectPage(false); HomePage.Visibility = Visibility.Collapsed;
         HomeNav.Tag = null; StudyNav.Tag = "active"; PageBreadcrumb.Text = "自习 / 联机校准 (Beta)";
         WorkspaceCalibration.Visibility = Visibility.Visible;
-        var meter = new SoundMeterWindow(_pipe) { OpenWorkspaceReference = ShowWorkspaceReference };
-        SetWorkspaceCalibration(meter);
+        WorkspaceUsbBack.Content = _workspaceTab switch
+        {
+            "School" => "← 返回学校定时自习",
+            "Reports" => "← 返回自习报告",
+            _ => "← 返回手动自习"
+        };
+        ShowUsbMeterPicker();
         RestoreWindow();
+        WorkspaceUsbBack.Focus();
     }
-    private void ShowWorkspaceReference(NoiseReferenceWindow reference)
-    { SetWorkspaceCalibration(reference); }
+
+    private void ShowUsbMeterPicker()
+    {
+        var meter = new SoundMeterWindow(_pipe) { OpenWorkspaceReference = ShowWorkspaceReference };
+        meter.UseUsbWorkspace(_usbPreviousMeter, RefreshUsbWorkspace);
+        SetWorkspaceCalibration(meter);
+        RefreshUsbWorkspace();
+    }
+
+    private void ShowWorkspaceQuickCalibration()
+    {
+        if (WorkspaceQuickCalibration.Visibility == Visibility.Visible) return;
+        SelectPage(false);
+        HomePage.Visibility = Visibility.Collapsed;
+        HomeNav.Tag = null;
+        StudyNav.Tag = "active";
+        PageBreadcrumb.Text = "自习 / 快速校准";
+        if (_workspaceQuickCalibrationController is null)
+        {
+            var controller = new NoiseCalibrationWindow(_pipe);
+            _workspaceQuickCalibrationController = controller;
+            WorkspaceQuickCalibrationHost.Content = new WorkspacePanel(controller, this, controller.WorkspaceVisibilityChanged);
+        }
+        WorkspaceQuickCalibration.Visibility = Visibility.Visible;
+        RestoreWindow();
+        WorkspaceQuickCalibrationBack.Focus();
+    }
+
+    private void ReturnFromQuickCalibrationClicked(object sender, RoutedEventArgs e)
+    {
+        ShowStudyWorkspace("School");
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (SchoolWorkspaceHost.IsVisible && _studyMonitoringWindow?.QuickCalibrationButton is { IsVisible: true } button)
+            {
+                button.BringIntoView();
+                button.Focus();
+            }
+        }, DispatcherPriority.Input);
+    }
+    private void RestoreWorkspaceCalibration()
+    {
+        SelectPageCore(false, keepCalibration: true);
+        HomePage.Visibility = Visibility.Collapsed;
+        HomeNav.Tag = null; StudyNav.Tag = "active"; PageBreadcrumb.Text = "自习 / 联机校准 (Beta)";
+        WorkspaceCalibration.Visibility = Visibility.Visible;
+    }
+    private void ShowWorkspaceReference(NoiseReferenceWindow reference, SoundMeterDevice meter)
+    {
+        _usbPreviousMeter = meter;
+        reference.UseUsbWorkspace(meter, RefreshUsbWorkspace);
+        SetWorkspaceCalibration(reference);
+        RefreshUsbWorkspace();
+    }
+
+    private void RefreshUsbWorkspace()
+    {
+        var reference = _workspaceCalibrationController as NoiseReferenceWindow;
+        int active = reference?.UsbWorkspaceStep ?? 0;
+        WorkspaceUsbConnection.Content = reference?.UsbNeedsMeterCheck == true ? "重新查找仪表" :
+            reference is null ? "连接仪表" : "更换或重查仪表";
+        WorkspaceUsbConnection.IsEnabled = reference is null || reference.CanChangeUsbMeter;
+        WorkspaceUsbSampling.IsEnabled = reference?.CanShowUsbSampling == true;
+        WorkspaceUsbReview.IsEnabled = reference?.CanShowUsbReview == true;
+        WorkspaceUsbPrepare.Visibility = reference is { UsbWorkspaceStep: > 0 } &&
+            reference.CanShowUsbPreparation ? Visibility.Visible : Visibility.Collapsed;
+        WorkspaceUsbContext.Text = _workspaceCalibrationController switch
+        {
+            SoundMeterWindow picker => picker.UsbWorkspaceContext,
+            NoiseReferenceWindow page => page.UsbWorkspaceContext,
+            _ => ""
+        };
+        var tabs = new[] { WorkspaceUsbConnection, WorkspaceUsbSampling, WorkspaceUsbReview };
+        for (int i = 0; i < tabs.Length; i++)
+        {
+            tabs[i].Tag = i == active ? "active" : null;
+            System.Windows.Automation.AutomationProperties.SetItemStatus(tabs[i],
+                i == active ? "当前步骤" : i < active ? "已进入后续步骤" : "后续步骤");
+        }
+    }
+
+    private void UsbConnectionClicked(object sender, RoutedEventArgs e)
+    {
+        if (_workspaceCalibrationController is not NoiseReferenceWindow { CanChangeUsbMeter: true }) return;
+        ShowUsbMeterPicker();
+        if (_workspaceCalibrationController is SoundMeterWindow meter) meter.FocusUsbCredential();
+    }
+    private void UsbPreparationClicked(object sender, RoutedEventArgs e) =>
+        (_workspaceCalibrationController as NoiseReferenceWindow)?.ShowUsbPreparation();
+    private void UsbSamplingClicked(object sender, RoutedEventArgs e) =>
+        (_workspaceCalibrationController as NoiseReferenceWindow)?.ShowUsbSampling();
+    private void UsbReviewClicked(object sender, RoutedEventArgs e) =>
+        (_workspaceCalibrationController as NoiseReferenceWindow)?.ShowUsbReview();
     private void SetWorkspaceCalibration(Window controller)
     {
         CloseWorkspaceCalibration();
@@ -130,7 +440,23 @@ public partial class MainWindow
         previous?.Close();
         WorkspaceCalibrationHost.Content = null;
     }
-    private void ReturnFromCalibrationClicked(object sender, RoutedEventArgs e) => ShowStudyWorkspace(_workspaceTab);
+    private void ReturnFromCalibrationClicked(object sender, RoutedEventArgs e)
+    {
+        string origin = _workspaceTab;
+        ShowStudyWorkspace(origin);
+        Dispatcher.InvokeAsync(() =>
+        {
+            var source = origin switch
+            {
+                "School" => _studyMonitoringWindow?.OpenMeterCalibration,
+                "Reports" => ReportCalibrationButton,
+                _ => _noiseWindow?.ManualCalibrationLink
+            };
+            if (source is not { IsVisible: true }) return;
+            source.BringIntoView();
+            source.Focus();
+        }, DispatcherPriority.Input);
+    }
     private async void RefreshWorkspaceReportsClicked(object sender, RoutedEventArgs e) => await RefreshWorkspaceReportsAsync();
     private void CancelWorkspaceReports()
     {
@@ -141,8 +467,7 @@ public partial class MainWindow
     private async Task RefreshWorkspaceReportsAsync()
     {
         CancelWorkspaceReports();
-        long generation = ++_workspaceReportGeneration;
-        WorkspaceSchoolReport.Text = WorkspaceManualReport.Text = "正在读取本机最近报告…";
+        long generation = _workspaceReportGeneration;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _workspaceReportRead = deadline;
         deadline.CancelAfter(5000);
@@ -150,45 +475,38 @@ public partial class MainWindow
         {
             // Each source owns its feedback. A broken or slow reply must not
             // hide the other report, and both requests share navigation cancellation.
-            await Task.WhenAll(ReadReportAsync("study.report.status", WorkspaceSchoolReport),
-                ReadReportAsync("manual.study.report.status", WorkspaceManualReport));
+            await Task.WhenAll(ReadReportAsync("study.report.status", "学校定时自习", WorkspaceSchoolReport),
+                ReadReportAsync("manual.study.report.status", "手动自习", WorkspaceManualReport));
         }
         finally { if (ReferenceEquals(_workspaceReportRead, deadline)) _workspaceReportRead = null; }
 
-        async Task ReadReportAsync(string capability, System.Windows.Controls.TextBlock target)
+        async Task ReadReportAsync(string capability, string title, ContentControl target)
         {
-            string text;
-            try { text = ReportText(await HostClient.RequestAsync(_pipe, capability, deadline.Token)); }
+            target.Content = StudyWorkspaceReport.Loading(title);
+            if (ReferenceEquals(_workspaceOpenReport, target)) UpdateWorkspaceReportDetails();
+            StudyWorkspaceReport report;
+            try { report = StudyWorkspaceReport.FromResponse(title, await HostClient.RequestAsync(_pipe, capability, deadline.Token)); }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or TimeoutException or System.Text.Json.JsonException)
-            { text = "报告状态未确认，请检查后台连接后刷新；不沿用旧结果。"; }
+            { report = StudyWorkspaceReport.Failed(title); }
             if (!_lifetime.IsCancellationRequested && generation == _workspaceReportGeneration)
-                target.Text = text;
+            {
+                // Only compensate for a growing school row if the user is still reading the manual report.
+                ContentControl? anchor = null;
+                if (target == WorkspaceSchoolReport)
+                    anchor = _workspaceOpenReport == WorkspaceManualReport && WorkspaceReportDetails.IsKeyboardFocusWithin
+                        ? WorkspaceReportDetails : WorkspaceManualReport.IsKeyboardFocusWithin ? WorkspaceManualReport : null;
+                double top = anchor?.TranslatePoint(new Point(), WorkspaceReportScroll).Y ?? 0;
+                bool keepPosition = anchor is not null && top + anchor.ActualHeight > 0 && top < WorkspaceReportScroll.ViewportHeight;
+                bool selected = ReferenceEquals(_workspaceOpenReport, target);
+                target.Content = selected && report.HasData ? report with { IsDetailsOpen = true } : report;
+                if (selected) UpdateWorkspaceReportDetails();
+                if (keepPosition)
+                {
+                    WorkspaceReportScroll.UpdateLayout();
+                    double newTop = anchor!.TranslatePoint(new Point(), WorkspaceReportScroll).Y;
+                    WorkspaceReportScroll.ScrollToVerticalOffset(WorkspaceReportScroll.VerticalOffset + newTop - top);
+                }
+            }
         }
-    }
-    private static string ReportText(HostResponse response)
-    {
-        if (response.Outcome != "Succeeded") return "后台未确认报告，请刷新或在学校后台查看历史报告。";
-        if (response.StudyReport?.Data is not { } data) return "本机暂未返回报告；历史报告请在学校后台查看。";
-        static string Number(double? value) => value is { } v ? v.ToString("F1") : "—";
-        static string Seconds(double value) => value is > 0 and < .01 ? "不足 0.01 秒" : $"{value:0.##} 秒";
-        static string Thresholds(string name, StudyReportChannel channel)
-        {
-            // Samples in another unit or without this threshold are unclassified,
-            // not evidence that no exceedance occurred over the whole session.
-            if (channel.ThresholdSampledSeconds <= 0) return name + "阈值超限：本单位没有有效阈值判定数据";
-            string medium = channel.MediumThresholdSampledSeconds > 0
-                ? $"中线 {Seconds(channel.MediumSeconds)}（判定采样 {Seconds(channel.MediumThresholdSampledSeconds)}）"
-                : "中线没有有效判定数据";
-            return $"{name}阈值超限：{medium} · 高线 {Seconds(channel.HighSeconds)}（判定采样 {Seconds(channel.ThresholdSampledSeconds)}）";
-        }
-        var text = $"{StudySchedulePresentation.Span(data.Window)}\n" +
-            $"有效采样 {Seconds(data.SampledSeconds)} · 覆盖率 {data.Coverage:P0} · 提醒 {data.DisciplineReminders} 次 · 削波 {data.ClippedPercent:F2}%\n" +
-            $"dBFS：能量均值 {Number(data.Raw.EnergyMean)} · 最高值 {Number(data.Raw.Maximum)}\n" +
-            Thresholds("原始", data.Raw);
-        if (data.Estimated is { } estimate)
-            text += $"\n估算 dB(A)：能量均值 {Number(estimate.EnergyMean)} · 最高值 {Number(estimate.Maximum)}\n" +
-                Thresholds("估算", estimate);
-        return text + $"\n时间来源：{data.ClockSource} · " + (data.Complete ? "会话完整" : "会话不完整") +
-            (data.Notes.Count > 0 ? "\n" + string.Join("\n", data.Notes) : "");
     }
 }

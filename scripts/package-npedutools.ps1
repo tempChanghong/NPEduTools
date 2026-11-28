@@ -4,14 +4,17 @@ param(
     [string]$RecordingToolsDirectory = '.tools/recording-bundled',
     [string]$ReleaseNotesPath,
     [switch]$Installer,
+    [switch]$ManagedUpdate,
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')][string]$InstallerVersion,
     [string]$IsccPath
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
+if ($ManagedUpdate -and !$Installer) { throw '-ManagedUpdate requires -Installer.' }
 if ($Installer) {
     if (-not $InstallerVersion) { throw 'Specify -InstallerVersion (four numeric components) when building an installer.' }
     foreach ($part in $InstallerVersion.Split('.')) { if ([long]$part -gt 65535) { throw 'Each installer version component must be 0..65535.' } }
+    if ($ManagedUpdate -and ([version]$InstallerVersion).ToString(4) -cne $InstallerVersion) { throw 'Managed update versions must use canonical four-part notation.' }
     $IsccPath = & (Join-Path $PSScriptRoot 'resolve-inno-setup.ps1') -IsccPath $IsccPath
 }
 if (-not $ReleaseVersion) { throw 'Specify -ReleaseVersion for the next version; no published version is selected by default.' }
@@ -27,7 +30,8 @@ if (-not (Test-Path -LiteralPath (Join-Path $projectRoot $ReleaseNotesPath) -Pat
 $recordingRuntime = [IO.Path]::GetFullPath((Join-Path $projectRoot $RecordingToolsDirectory))
 & (Join-Path $PSScriptRoot 'verify-recording-bundle.ps1') -RuntimeRoot $recordingRuntime
 $recordingManifest = Get-Content (Join-Path $recordingRuntime 'manifest.json') -Raw | ConvertFrom-Json
-$output = [IO.Path]::GetFullPath((Join-Path $projectRoot $OutputRoot))
+$output = if ([IO.Path]::IsPathRooted($OutputRoot)) { [IO.Path]::GetFullPath($OutputRoot) }
+    else { [IO.Path]::GetFullPath((Join-Path $projectRoot $OutputRoot)) }
 $id = 'NPEduTools-' + $ReleaseVersion
 $buildId = $id + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
 $work = Join-Path $output $buildId
@@ -50,9 +54,12 @@ try {
         @{Project='NPEduTools.ClassIsland.Admin';Directory=(Join-Path $app 'Admin')},
         @{Project='NPEduTools.Recorder';Directory=(Join-Path $work 'recorder')},
         @{Project='NPEduTools.Camera';Directory=(Join-Path $app 'Host/Camera')})
+    $managedVersionArgument = @()
+    if ($ManagedUpdate) { $managedVersionArgument = @("-p:NPEduToolsManagedVersion=$InstallerVersion") }
     foreach ($component in $components) {
-        & $runner @('publish',("src/" + $component.Project),'--configuration','Release','--runtime','win-x64','--self-contained','true','--output',$component.Directory,
-            '-m:1','-p:PublishTrimmed=false','-p:PublishSingleFile=false','-p:ExcludeRecordingTools=true',"-p:PackageLockDirectory=$locks")
+        $publishArguments = @('publish',("src/" + $component.Project),'--configuration','Release','--runtime','win-x64','--self-contained','true','--output',$component.Directory,
+            '-m:1','-p:PublishTrimmed=false','-p:PublishSingleFile=false','-p:ExcludeRecordingTools=true',"-p:PackageLockDirectory=$locks") + $managedVersionArgument
+        & $runner @publishArguments
         if ($LASTEXITCODE) { throw "Publish failed: $($component.Project)" }
     }
     $recorder = Join-Path $work 'recorder'
@@ -110,12 +117,23 @@ start "" "%~dp0app\NPEduTools.App.exe"
     Copy-Item -LiteralPath (Join-Path $projectRoot 'docs/FFMPEG-BUNDLED-BUILD.md') -Destination $package
     & (Join-Path $PSScriptRoot 'collect-third-party-sources.ps1') -OutputDirectory (Join-Path $notices 'sources')
     Copy-Item -LiteralPath (Join-Path $projectRoot 'docs/THIRD-PARTY-MATERIALS.md') -Destination $package
-    foreach ($runtimeId in @('microsoft.netcore.app.runtime.win-x64','microsoft.windowsdesktop.app.runtime.win-x64')) {
-        $runtimeCache = Join-Path $env:NUGET_PACKAGES "$runtimeId/10.0.11"
-        $runtimeNotices = Join-Path $notices "$runtimeId-10.0.11"
+    $runtimePacks = @(Get-ChildItem -LiteralPath $app -Filter '*.runtimeconfig.json' -Recurse -File | ForEach-Object {
+        $runtime = Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json
+        foreach ($framework in $runtime.runtimeOptions.includedFrameworks) {
+            if ($framework.name -notmatch '^Microsoft\.[A-Za-z0-9.]+$' -or $framework.version -notmatch '^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$') {
+                throw "Invalid bundled runtime identity: $($framework.name) $($framework.version)"
+            }
+            "$($framework.name.ToLowerInvariant()).runtime.win-x64/$($framework.version.ToLowerInvariant())"
+        }
+    } | Sort-Object -Unique)
+    if (-not $runtimePacks.Count) { throw 'No bundled runtime packs found in the published application.' }
+    foreach ($runtimePack in $runtimePacks) {
+        $runtimeId, $runtimeVersion = $runtimePack -split '/', 2
+        $runtimeCache = Join-Path $env:NUGET_PACKAGES $runtimePack
+        $runtimeNotices = Join-Path $notices "$runtimeId-$runtimeVersion"
         New-Item -ItemType Directory -Path $runtimeNotices -Force | Out-Null
         $runtimeFiles = @(Get-ChildItem -LiteralPath $runtimeCache -File | Where-Object { $_.Name -match '^(LICENSE|THIRD.PARTY.NOTICES)(\.|$)|\.nuspec$' })
-        if (-not @($runtimeFiles | Where-Object Name -match '^LICENSE').Count) { throw "Runtime license missing: $runtimeId" }
+        if (-not @($runtimeFiles | Where-Object Name -match '^LICENSE').Count) { throw "Runtime license missing: $runtimePack" }
         $runtimeFiles | Copy-Item -Destination $runtimeNotices
     }
     $dependencies = @{}
@@ -154,7 +172,8 @@ start "" "%~dp0app\NPEduTools.App.exe"
     Copy-Item -LiteralPath $locks -Destination (Join-Path $package 'build-locks') -Recurse
     $manifest = @{packageId=$id;buildId=$buildId;version=$ReleaseVersion;channel= $(if ($ReleaseVersion -match '^v\d+\.\d+\.\d+$') { 'stable' } elseif ($ReleaseVersion.StartsWith('Pre-')) { 'pre' } else { 'indev' });rid='win-x64';selfContained=$true;recordingToolsBundled=$true;createdAt=[DateTimeOffset]::Now;
         sourceCommit=(git rev-parse HEAD);workingTreeDirty=([bool](git status --porcelain));sourceArchiveSha256=(Get-FileHash $sourceZip).Hash;
-        sdk=(& $env:NPEEDUTOOLS_DOTNET_HOST --version);classIslandValidated='2.1.0.1 local build';bridgeVersion='0.2.0.0';examAwareValidated='1.5.2 local build';examAwareBridgeVersion=$examManifest.version;files=@()}
+        sdk=(& $env:NPEEDUTOOLS_DOTNET_HOST --version);runtimePacks=$runtimePacks;classIslandValidated='2.1.0.1 local build';bridgeVersion='0.2.0.0';
+        examAwareDesktopRange=$examManifest.examaware.engines.desktop;examAwareValidated='1.5.2 local build, 1.6.1 official Windows x64';examAwareBridgeVersion=$examManifest.version;files=@()}
     $manifest.files = @(Get-ChildItem -LiteralPath $package -File -Recurse | Sort-Object FullName | ForEach-Object {
         @{path=[IO.Path]::GetRelativePath($package,$_.FullName).Replace('\','/');length=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName).Hash}
     })
@@ -168,7 +187,7 @@ start "" "%~dp0app\NPEduTools.App.exe"
     $result = @{packageRoot=$package;zip=$zip;sha256=$sha;installerRequested=[bool]$Installer;installer=$null;status='ZIP_READY'}
     $result | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $work 'result.json') -Encoding utf8
     if ($Installer) {
-        $installerOutput = @(& (Join-Path $PSScriptRoot 'package-installer.ps1') -PackageRoot $package -InstallerVersion $InstallerVersion -IsccPath $IsccPath -OutputRoot $output)
+        $installerOutput = @(& (Join-Path $PSScriptRoot 'package-installer.ps1') -PackageRoot $package -InstallerVersion $InstallerVersion -IsccPath $IsccPath -OutputRoot $output -ManagedUpdate:$ManagedUpdate)
         $installerLine = @($installerOutput | Where-Object { $_ -is [string] -and $_.StartsWith('INSTALLER_RESULT: ') })
         if ($installerLine.Count -ne 1) { throw 'Installer result was not returned.' }
         $result.installer = $installerLine[0].Substring('INSTALLER_RESULT: '.Length)

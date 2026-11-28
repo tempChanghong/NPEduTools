@@ -9,9 +9,32 @@ public partial class App : Application
     private Mutex? _instance;
     private EventWaitHandle? _activation;
     private RegisteredWaitHandle? _activationWait;
+    private DesktopWebsitePolicy? _websitePolicy;
+    private static readonly Uri TeacherContrastSource = new("/NPEduTools.App;component/Resources/TeacherControls.HighContrast.xaml", UriKind.Relative);
+
+    private void TeacherSystemSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SystemParameters.HighContrast))
+            Dispatcher.InvokeAsync(() => SetTeacherContrast(Resources, SystemParameters.HighContrast));
+    }
+
+    internal static void SetTeacherContrast(ResourceDictionary resources, bool enabled)
+    {
+        var overlay = resources.MergedDictionaries.FirstOrDefault(dictionary => dictionary.Source == TeacherContrastSource);
+        if (enabled && overlay is null) resources.MergedDictionaries.Add(new ResourceDictionary { Source = TeacherContrastSource });
+        else if (!enabled && overlay is not null) resources.MergedDictionaries.Remove(overlay);
+    }
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.Length > 0 && e.Args[0] == SchoolAccessPreset.ProvisionArgument)
+        {
+            Shutdown(e.Args.Length == 2 ? SchoolAccessPreset.ProvisionMachine(e.Args[1]) : 2);
+            return;
+        }
+        SetTeacherContrast(Resources, SystemParameters.HighContrast);
+        SystemParameters.StaticPropertyChanged += TeacherSystemSettingsChanged;
         AppLaunchOptions options;
         try { options = AppLaunchOptions.Parse(e.Args, PipeEndpoint.DefaultName); }
         catch (ArgumentException error)
@@ -23,7 +46,7 @@ public partial class App : Application
         string pipe = options.Pipe;
         try
         {
-            if (!StartupElevation.Ensure(e.Args)) { Shutdown(); return; }
+            if (!StartupElevation.Ensure(e.Args, relaunch: !options.DebugExternalHost)) { Shutdown(); return; }
             await StartupElevation.CheckExistingHostAsync(pipe);
         }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or System.IO.IOException or
@@ -57,12 +80,16 @@ public partial class App : Application
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         _activationWait = ThreadPool.RegisterWaitForSingleObject(_activation, (_, _) =>
             Dispatcher.BeginInvoke(() => ((MainWindow)MainWindow).RestoreWindow()), null, Timeout.Infinite, false);
-        ((MainWindow)MainWindow).Start(options.AtLogin, options.GuardRecovery);
+        ((MainWindow)MainWindow).Start(options.AtLogin, options.GuardRecovery, options.DebugExternalHost);
+        _websitePolicy = new DesktopWebsitePolicy(pipe);
+        _websitePolicy.Start();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         // App exit never stops the persistent guardian. Verified Host exit suppresses only this window.
+        SystemParameters.StaticPropertyChanged -= TeacherSystemSettingsChanged;
+        _websitePolicy?.Dispose();
         _activationWait?.Unregister(null); _activation?.Dispose(); _instance?.Dispose();
         base.OnExit(e);
     }

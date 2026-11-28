@@ -18,6 +18,18 @@ if (args.Contains("--help"))
     return 0;
 }
 
+if (args is ["--managed-uninstall", "initialize", "fresh" or "upgrade" or "legacy-upgrade"])
+{
+    try { return ManagedUninstall.Initialize(args[2]); }
+    catch (Exception error) when (ManagedUninstall.CheckFailure(error)) { return 1; }
+}
+if (args is ["--managed-uninstall", "probe" or "consume", var uninstallAttempt])
+{
+    if (uninstallAttempt != "-" && !Guid.TryParseExact(uninstallAttempt, "D", out _)) return 1;
+    try { return await ManagedUninstall.NativeGateAsync(args[1], uninstallAttempt == "-" ? null : Guid.Parse(uninstallAttempt)); }
+    catch (Exception error) when (ManagedUninstall.CheckFailure(error)) { return 1; }
+}
+
 if (args.SequenceEqual(["--powerpoint-worker"]))
 {
     var thread = new Thread(() => { if (OperatingSystem.IsWindows()) NPEduTools.PowerPoint.Diagnostics.PowerPointTouchAssist.RunProbeWorker(); });
@@ -66,7 +78,7 @@ if (monitorMode || bridgeMode)
             while (input.ReadByte() != -1) Interlocked.Exchange(ref lastLease, Stopwatch.GetTimestamp());
         }
         catch (IOException) { }
-        Environment.Exit(124);
+        Environment.Exit(125); // The parent lease pipe closed, rather than timing out.
     }) { IsBackground = true, Name = "Host lease reader" };
     leaseReader.Start();
     var output = Console.OpenStandardOutput();
@@ -94,6 +106,25 @@ if (workerMode || scheduleMode || calendarMode)
 }
 
 if (options.ContainsKey("--observe-ms") || options.ContainsKey("--school-date")) return 2;
+var managedUninstall = ManagedUninstall.IsInstalled() ? new ManagedUninstall() : null;
+if (managedUninstall is not null && (pipeName != PipeEndpoint.DefaultName || options.ContainsKey("--data-dir")))
+{
+    Console.Error.WriteLine("The installed Host requires its registered endpoint and policy location.");
+    return 2;
+}
+FileStream? machinePolicyLease;
+try { machinePolicyLease = managedUninstall?.AcquirePolicyLease(); }
+catch (Exception error) when (ManagedUninstall.CheckFailure(error))
+{
+    Console.Error.WriteLine("The installed Host cannot open its protected policy store or another session owns it.");
+    return 3;
+}
+using var heldMachinePolicy = machinePolicyLease;
+bool verifySchoolPolicy = managedUninstall?.RequiresVerifiedPolicy() == true;
+Func<string, bool>? canUseSchoolScope = managedUninstall is null ? null :
+    scope => OperatingSystem.IsWindows() && managedUninstall.AllowsPolicyScope(scope);
+string dataDirectory = options.GetValueOrDefault("--data-dir", GuardFiles.DataDirectory(pipeName));
+HostCrashReport.Register(dataDirectory);
 using var instance = new Mutex(false, $@"Local\{pipeName}.Host", out bool createdNew);
 if (!createdNew)
 {
@@ -127,7 +158,6 @@ ProcessStartInfo WorkerStart(bool monitor, int observeMs = 0, bool schedule = fa
 using var reader = new IsolatedStatusReader(query => WorkerStart(false, (int)query.ObservationWindow.TotalMilliseconds, query.IncludeSchedule, schoolDate: query.SchoolDate));
 await using var monitor = new StatusMonitor(() => WorkerStart(true), Console.Error.WriteLine);
 await using var schoolClock = new SchoolClockMonitor(() => WorkerStart(true, bridge: true), Console.Error.WriteLine);
-string dataDirectory = options.GetValueOrDefault("--data-dir", GuardFiles.DataDirectory(pipeName));
 var runtimeGate = new RuntimeOperationGate(coordinateDesktop: true);
 await using var secRandom = new SecRandomService(dataDirectory, runtimeGate);
 await using var launch = new LaunchService(dataDirectory, new ClassIslandLaunchTarget(), reader, runtimeGate: runtimeGate);
@@ -143,11 +173,7 @@ await using var touch = new TouchAssistService(() =>
 var classroomStore = new ClassroomModeStore(dataDirectory);
 // Load the independent N3 protection before the scheduler. No remote execute entry is exposed yet.
 var remoteExamStore = new RemoteExamStore(dataDirectory);
-await using var recording = new RecordingService(pipeName, dataDirectory, schoolClock.Snapshot,
-    () => classroomStore.State.AutomaticPaused, () => remoteExamStore.State.AutomaticPaused, runtimeGate);
-await using var examAware = new ExamAwareService(dataDirectory, new ExamAwareTarget(), runtimeGate);
-await using var classroom = new ClassroomModeService(classroomStore, new ClassroomModeEffects(launch, examAware, recording, reader), runtimeGate);
-var noiseManagement = new NoiseManagementStore(dataDirectory);
+var noiseManagement = new NoiseManagementStore(dataDirectory, null, managedUninstall?.PolicyDirectory, verifySchoolPolicy, canUseSchoolScope);
 NoiseService? meterNoise = null;
 var soundMeter = new SoundMeterService(() => OperatingSystem.IsWindows() ? new WindowsSoundMeterHid() : throw new PlatformNotSupportedException(),
     secret => meterNoise is null ? "MANAGEMENT_NOT_CONFIGURED" : meterNoise.VerifyCalibrationSecret(secret), () => meterNoise?.MeterUnavailable == true);
@@ -155,13 +181,22 @@ await using var noise = new NoiseService(id => OperatingSystem.IsWindows()
     ? new WasapiNoiseCapture(id) : throw new PlatformNotSupportedException(), WasapiNoiseCapture.Enumerate, directory: dataDirectory,
     management: noiseManagement,
     referenceCreate: id => OperatingSystem.IsWindows() ? WasapiNoiseCapture.CreateReference(id) : throw new PlatformNotSupportedException(),
-    referencePaused: () => classroom.Snapshot.AutomaticPaused || remoteExamStore.State.AutomaticPaused || runtimeGate.Switching || runtimeGate.ExamRequested,
+    referencePaused: () => classroomStore.State.AutomaticPaused || remoteExamStore.State.AutomaticPaused || runtimeGate.Switching || runtimeGate.ExamRequested,
     referenceMeterOpen: soundMeter.OpenReferenceAsync);
 meterNoise = noise;
+await using var recording = new RecordingService(pipeName, dataDirectory, schoolClock.Snapshot,
+    () => classroomStore.State.AutomaticPaused, () => remoteExamStore.State.AutomaticPaused, runtimeGate, classroomActions: noise);
+await using var examAware = new ExamAwareService(dataDirectory, new ExamAwareTarget(), runtimeGate);
+await using var classroom = new ClassroomModeService(classroomStore, new ClassroomModeEffects(launch, examAware, recording, reader), runtimeGate);
 var studyDevices = new StudyDeviceService(() => OperatingSystem.IsWindows()
     ? WindowsStudyCameras.Enumerate() : [], dataDirectory, () => noise.CaptureBusy);
 var noiseTransport = new NoiseTransport(noise, Path.Combine(dataDirectory, "npep"));
-var schoolManagement=new SchoolManagementService(noise,studyDevices,Path.Combine(dataDirectory,"npep"));
+var edgeWebsitePolicy = OperatingSystem.IsWindows() ? new EdgeWebsitePolicy(dataDirectory, () =>
+    OperatingSystem.IsWindows() ? new EdgeWebsitePolicyStore() : throw new PlatformNotSupportedException(),
+    monitor.WebsitePhase) : null;
+var schoolManagement = new SchoolManagementService(noise, studyDevices, Path.Combine(dataDirectory, "npep"), edgeWebsitePolicy,
+    managedUninstall?.PolicyDirectory, verifySchoolPolicy, canUseSchoolScope,
+    managedUninstall is null ? null : (scope, origin) => OperatingSystem.IsWindows() && managedUninstall.AllowsPolicyScope(scope, origin));
 var studyClock = new StudyModeClock(() => classroom.Snapshot.Mode, schoolClock.Snapshot);
 Func<bool> studyPaused = () => classroom.Snapshot.Phase != "Idle" || runtimeGate.Switching || runtimeGate.ExamRequested;
 Func<bool> projecting = () => StudyProjection.Active(examAware.Snapshot());
@@ -193,7 +228,7 @@ studySettings.PresentationObservation = studyDisplay.ObservePresentation;
 await using var studyPhotos = new StudyPhotoService(()=>manualStudy.Status().State is "Starting" or "Active"?manualStudy.PhotoSource():studySettings.DisplaySnapshot(), noise, studyDevices, StudyPhotoProcess.CaptureAsync,
     new StudyPhotoJournal(Path.Combine(dataDirectory, "npep", "photos"), NpepPhotoProtection.Protect));
 studySettings.Photos = studyPhotos;
-await using var studyExit=new StudyExitService(studySettings.DisplaySnapshot,noise.Protection,studyPhotos,
+await using var studyExit=new StudyExitService(studySettings.DisplaySnapshot,noise.ClassroomProtection,studyPhotos,
     new StudyExitJournal(Path.Combine(dataDirectory,"npep","exit-events"),NpepPhotoProtection.Protect),resume:studyDisplay.ResumeAfterExitWarning);
 await using var studyRecovery=new StudyRecoveryService(new GuardFiles(Path.Combine(dataDirectory,"guard")),studySettings.DisplaySnapshot,studyPhotos,
     new StudyExitJournal(Path.Combine(dataDirectory,"npep","recovery-events"),NpepPhotoProtection.Protect),resume:studyDisplay.ResumeAfterExitWarning);
@@ -221,16 +256,74 @@ Console.CancelKeyPress += (_, e) => { e.Cancel = true; if (PrepareGuardStop()) s
 var remoteExamActions = new RemoteExamActions(launch, examAware, recording, classroom, new WindowsRemoteExamPlatform());
 var remoteExam = new RemoteExamExecutor(remoteExamStore, runtimeGate, remoteExamActions);
 string npepVersion = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "unknown";
+async Task<IDisposable?> ReserveUpdateAsync(CancellationToken token)
+{
+    var runtime = runtimeGate.TryReserveMaintenance();
+    if (runtime is null) return null;
+    IDisposable? recorder = null;
+    bool manual = false, audio = false, mode = false, owned = false;
+    void Release()
+    {
+        if (mode) classroom.AbortShutdown();
+        if (audio) noise.AbortShutdown();
+        if (manual) manualStudy.CancelUpdateReservation();
+        recorder?.Dispose(); runtime.Dispose();
+    }
+    try
+    {
+        recorder = await recording.ReserveIdleForRuntimeAsync(token);
+        if (!(manual = manualStudy.ReserveIdleForUpdate()) || !(audio = noise.ReserveIdleForUpdate()) ||
+            !(mode = classroom.BeginShutdown())) return null;
+        owned = true;
+        return new SchoolUpdateMaintenance.Reservation(Release);
+    }
+    catch (RemoteExamException) { return null; }
+    finally { if (!owned) Release(); }
+}
+string? UpdateDeferral()
+{
+    var calendar = schoolClock.Snapshot();
+    var studyState = studySettings.Snapshot();
+    if (calendar.SchoolNow is {} now && (studyState.Next is {} next && next.Start >= now && next.Start - now < TimeSpan.FromMinutes(10) ||
+        recording.Automatic.Next is {} upcoming && upcoming.Start >= now && upcoming.Start - now < TimeSpan.FromMinutes(10))) return "UPCOMING_ACTIVITY";
+    return SchoolUpdateMaintenance.Deferral(calendar, studyState, manualStudy.Status(), recording.State, noise.CaptureBusy,
+        classroom.Snapshot.Phase != "Idle" || studyClock.Mode == "Exam" || runtimeGate.Switching || runtimeGate.ExamRequested);
+}
+bool DesktopRunning()
+{
+    if (!Mutex.TryOpenExisting($@"Local\{pipeName}.App", out var app)) return false;
+    app.Dispose(); return true;
+}
+var updates = pipeName == PipeEndpoint.DefaultName && !options.ContainsKey("--data-dir")
+    ? new SchoolUpdateMaintenance(UpdateDeferral, ReserveUpdateAsync, DesktopRunning, () => guard.ExpectedStop(false), guard.CancelExpectedStop, shutdown.Cancel)
+    : null;
 await using var npep = new NpepRuntime(Path.Combine(dataDirectory, "npep"), npepVersion,
     () => new(Protocol.Version, Guid.Empty, "Succeeded", null, "已有本地缓存", SchoolClock: schoolClock.PeekSnapshot(),
         Recording: recording.State, Automatic: recording.Automatic, ExamAware: examAware.Snapshot(), ClassroomMode: classroom.Snapshot),
     new RemoteExamTransport(remoteExam, remoteExamActions, recording, classroom),
-    new ExamPlanTransport(examAware, recording, classroom, new WindowsRemoteExamPlatform()), noiseTransport, noiseSchedules, studySettings,schoolManagement);
-var seatingUploads = new StudySeatingUploadService(pipeName, () => studySettings.DisplaySnapshot().State, npep.PrepareSeatingUploadAsync, npep.PublishSeatingAsync);
+    new ExamPlanTransport(examAware, recording, classroom, new WindowsRemoteExamPlatform()), noiseTransport, noiseSchedules, studySettings,schoolManagement, updates,
+    managedUninstall is null ? null : managedUninstall.ObserveBinding);
+async Task RecoverLegacyUninstall()
+{
+    if (managedUninstall is null || npep.LegacyUninstallFingerprint is null) return;
+    using var retry = new PeriodicTimer(TimeSpan.FromSeconds(15));
+    do
+    {
+        try { await managedUninstall.RecoverLegacyBindingAsync(npep, shutdown.Token); return; }
+        catch (NpepException error) when (error.Code is "UNINSTALL_LEGACY_EVIDENCE_REQUIRED" or "UNINSTALL_BINDING_CHANGED") { return; }
+        catch (Exception error) when (ManagedUninstall.CheckFailure(error)) { }
+        try { if (!await retry.WaitForNextTickAsync(shutdown.Token)) return; }
+        catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { return; }
+    } while (!shutdown.IsCancellationRequested);
+}
+var legacyRecovery = RecoverLegacyUninstall();
+var seatingUploads = new StudySeatingUploadService(pipeName, () => studySettings.DisplaySnapshot().State, npep.PrepareSeatingUploadAsync,
+    npep.PublishSeatingAsync, verifyBinding: npep.VerifySeatingBindingAsync);
+var websiteClock = schoolManagement.RunWebsitePolicyClockAsync(shutdown.Token);
 try
 {
     var serving = new PipeServer(pipeName, reader, Console.Error.WriteLine, monitor, shutdown.Cancel, launch, touch, schoolClock, recording, examAware, classroom, npep,
-        runtimeGate, remoteExam, noise, secRandom, noiseDisplay, PrepareGuardStop, studySettings, studyDisplay, studyDevices, soundMeter, studyPhotos, studyExit, studyReport, manualStudy,studyRecovery,seatingUploads).RunAsync(shutdown.Token);
+        runtimeGate, remoteExam, noise, secRandom, noiseDisplay, PrepareGuardStop, studySettings, studyDisplay, studyDevices, soundMeter, studyPhotos, studyExit, studyReport, manualStudy,studyRecovery,seatingUploads,updates,schoolManagement,managedUninstall).RunAsync(shutdown.Token);
     // RunAsync binds the accept loops before yielding. Do not announce failed startup as ready.
     if (!serving.IsCompleted) Console.WriteLine($"Host ready: {pipeName}");
     await serving;
@@ -240,4 +333,10 @@ catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 {
     Console.Error.WriteLine($"Host transport failed: {ex.GetType().Name}");
     return 1;
+}
+finally
+{
+    await shutdown.CancelAsync();
+    await websiteClock;
+    await legacyRecovery;
 }
