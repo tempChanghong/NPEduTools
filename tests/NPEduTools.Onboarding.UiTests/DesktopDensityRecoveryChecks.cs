@@ -51,7 +51,7 @@ internal static partial class Program
             {
                 window = new Window { Width = 520, Height = 360, Content = new Border() };
                 windows.Add(window);
-                assembly.GetType("NPEduTools.App.DesktopDialogSizing")!.GetMethod("Attach")!.Invoke(null, [window, endpoint]);
+                DesktopDialogSizing.Attach(window, endpoint);
             }
             new WindowInteropHelper(window).EnsureHandle();
             window.Show(); window.UpdateLayout();
