@@ -1,0 +1,37 @@
+name: PR checks (isolated pilot)
+
+on:
+  pull_request:
+    branches: ['ci/pr-pilot/v2-base']
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-pilot-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+
+jobs:
+  quick-check:
+    name: PR quick check
+    runs-on: windows-2022
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Restore the locked NPEP test project
+        run: dotnet restore tests/NPEduTools.Npep.Tests --locked-mode
+      - name: Run NPEP device protocol regressions
+        run: |
+          dotnet test tests/NPEduTools.Npep.Tests -c Release --no-restore --logger 'trx;LogFileName=npep-device.trx' --results-directory test-results
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/assert-test-results.ps1 -Path test-results/npep-device.trx
