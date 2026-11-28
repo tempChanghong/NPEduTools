@@ -54,7 +54,8 @@ internal static partial class Program
                 Recording(recording with { Seconds = 124 }, upcoming); main.UpdateLayout();
                 Assert(Element<Button>("WorkspacePrimary").TranslatePoint(new Point(), main) == before, "recording clock refresh moved study control");
                 Snapshot(main, "home-two-active-tasks.png");
-                foreach (var size in new[] { new Size(1280, 700), new Size(1024, 540), new Size(760, 520) })
+                var wide = WideFixtureViewport();
+                foreach (var size in new[] { wide, new Size(1024, 540), new Size(760, 520) })
                 {
                     main.MinWidth = main.MinHeight = 0;
                     SizeFixtureWindow(main, size);
@@ -76,7 +77,7 @@ internal static partial class Program
                     Snapshot(main, $"home-first-screen-{size.Width}-{size.Height}.png");
                     CheckTeacherDpi(main, size);
                 }
-                CheckTeacherThemeAndFont(main);
+                CheckTeacherThemeAndFont(main, wide);
                 Checks.Add("Actual homepage: independent study and recording, source-specific next items, 44-DIP task targets and upcoming summaries on the first screen at all three logical sizes");
                 Recording(recording, upcoming with { NextState = "ClockPending" });
                 Assert(!Element<TextBlock>("HomeRecordingNext").Text.Contains("数学"), "clock loss retained stale future recording time");

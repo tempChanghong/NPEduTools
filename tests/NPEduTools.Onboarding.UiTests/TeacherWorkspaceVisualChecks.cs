@@ -9,6 +9,16 @@ using NPEduTools.App;
 
 internal static partial class Program
 {
+    private static Size WideFixtureViewport()
+    {
+        // The native window cannot exceed the runner's desktop bounds. Keep a
+        // genuine wide viewport and record its size instead of assuming 1280 DIP.
+        var area = SystemParameters.WorkArea;
+        var size = new Size(Math.Min(1280, Math.Floor(area.Width)), Math.Min(700, Math.Floor(area.Height)));
+        Assert(size.Width >= 960 && size.Height >= 600, $"desktop work area {area.Size} is too small for the wide fixture");
+        return size;
+    }
+
     private static void SizeFixtureWindow(Window window, Size size)
     {
         // Finish first-show density and work-area callbacks before requesting the test viewport.
@@ -44,7 +54,7 @@ internal static partial class Program
         }
     }
 
-    private static void CheckTeacherThemeAndFont(MainWindow main)
+    private static void CheckTeacherThemeAndFont(MainWindow main, Size wide)
     {
         var app = Application.Current.Resources;
         var nav = (Button)main.FindName("HomeNav");
@@ -77,6 +87,6 @@ internal static partial class Program
         }
         main.UpdateLayout();
         Assert(((SolidColorBrush)mark.Foreground).Color == originalMark, "the default palette was not restored");
-        Checks.Add($"Home tasks rendered at 760×520, 1024×540 and 1280×700 DIP, each at 96/120/144 render DPI. Native window DPI {VisualTreeHelper.GetDpi(main).PixelsPerInchX:F0}. Live system colors and Microsoft YaHei UI glyphs verified.");
+        Checks.Add($"Home tasks rendered at 760×520, 1024×540 and {wide.Width}×{wide.Height} DIP, each at 96/120/144 render DPI. Native window DPI {VisualTreeHelper.GetDpi(main).PixelsPerInchX:F0}. Live system colors and Microsoft YaHei UI glyphs verified.");
     }
 }

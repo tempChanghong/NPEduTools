@@ -211,7 +211,8 @@ internal static partial class Program
                 Click(plan, "ToggleReal");
                 PumpUntil(() => automatic.Enabled && Button(plan, "RealSkip").IsVisible && Button(plan, "RealSkip").IsEnabled,
                     "confirmed upcoming course did not reveal skip action");
-                CaptureRecordingPlanFirstScreen(main, plan, 1280, 700, "automatic-upcoming-1280-700.png");
+                var wide = WideFixtureViewport();
+                CaptureRecordingPlanFirstScreen(main, plan, (int)wide.Width, (int)wide.Height, $"automatic-upcoming-{wide.Width}-{wide.Height}.png");
                 CaptureRecordingPlanFirstScreen(main, plan, 840, 600, "automatic-upcoming-840-600.png");
                 Click(plan, "RealSkip");
                 PumpUntil(() => requests.Any(r => r.Automatic?.Action == "skip-upcoming"), "skip-next action used the old stop-current command");
