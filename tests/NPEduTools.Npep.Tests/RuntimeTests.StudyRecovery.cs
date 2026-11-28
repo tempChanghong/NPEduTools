@@ -147,7 +147,7 @@ public sealed partial class RuntimeTests
     [InlineData("configuration", "TEMPORARILY_UNAVAILABLE", 503, false)]
     [InlineData("receipt", "POLICY_CHANGED", 409, false)]
     [InlineData("execution", "AUTH_INVALID", 401, false)]
-    [InlineData("resume-exchange", "INVALID_RESPONSE", 503, false)]
+    [InlineData("resume-exchange", "INVALID_RESPONSE", 503, true)]
     [InlineData("resume-exchange", "paused", 503, false)]
     public async Task Fresh_download_survives_only_transient_downstream_failures(string stage, string error, int status, bool retain)
     {
@@ -157,12 +157,14 @@ public sealed partial class RuntimeTests
         var time = new ReceiptTime();
         NpepRuntime? activeRuntime = null;
         bool fail = true;
+        int resumeRequests = 0;
         async Task<HttpResponseMessage> Send(HttpRequestMessage request)
         {
             var path = request.RequestUri!.AbsolutePath;
             if (!path.Contains("/device/study-settings", StringComparison.Ordinal)) return await server.Send(request);
             string endpoint = path.Split('/').Last();
             if (endpoint == "study-settings") endpoint = "configuration";
+            if (endpoint == "resume-exchange") resumeRequests++;
             string version = endpoint == "resume-exchange" ? "0.11" : "0.10";
             HttpResponseMessage response;
             if (fail && endpoint == stage)
@@ -223,12 +225,14 @@ public sealed partial class RuntimeTests
             {
                 await runtime.StudyCycleAsync(study, CancellationToken.None);
                 Assert.Equal(2, study.Applied); // Fresh GETs continue while the exchange is cooling down.
-                Assert.Equal(1, study.Granted);
+                Assert.Equal(2, study.Granted); // Execution receipts have their own exchange.
+                Assert.Equal(1, resumeRequests);
                 time.Advance(TimeSpan.FromSeconds(6));
             }
             await runtime.StudyCycleAsync(study, CancellationToken.None);
             Assert.Equal(error == "RATE_LIMITED" ? 3 : 2, study.Applied);
-            Assert.Equal(stage == "resume-exchange" ? 2 : 1, study.Granted);
+            Assert.Equal(error == "RATE_LIMITED" ? 3 : stage == "resume-exchange" ? 2 : 1, study.Granted);
+            if (stage == "resume-exchange") Assert.Equal(2, resumeRequests);
         }
     }
 }

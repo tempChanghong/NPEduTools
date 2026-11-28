@@ -378,6 +378,8 @@ public sealed partial class NpepRuntime : IAsyncDisposable
     {
         bool tls = IsTlsFailure(e);
         string code = tls ? "TLS_VALIDATION_FAILED" : e is NpepException n ? n.Code : e is HttpRequestException or OperationCanceledException ? "NETWORK_UNAVAILABLE" : "CREDENTIAL_STORE_UNAVAILABLE";
+        if (e is NpepException { Code: "DEVICE_SUSPENDED", Status: 0 } &&
+            _device?.View().Text("state") == "SUSPENDED") return;
         bool localSampleExpired = e is NpepException { Code: "SAMPLE_TOO_OLD", Status: 0 };
         bool unconfirmedDeviceResponse = e is NpepException { Code: "DEVICE_RESPONSE_UNCONFIRMED" };
         bool retry = localSampleExpired || unconfirmedDeviceResponse || tls || e is HttpRequestException or OperationCanceledException ||

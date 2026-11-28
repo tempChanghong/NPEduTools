@@ -15,14 +15,16 @@ public sealed class NpepVaultContentionTests
         Task save;
         using (var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            save = Task.Run(() =>
+            using var started = new ManualResetEventSlim();
+            save = Task.Factory.StartNew(() =>
             {
-                started.SetResult();
+                started.Set();
                 vault.Save(new() { ["revision"] = 2 });
-            });
-            await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
-            await Task.WhenAny(save, Task.Delay(120));
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            Assert.True(started.Wait(TimeSpan.FromSeconds(2)));
+            // Release the reader on this thread, without competing for a pool continuation
+            // against the writer's synchronous Windows file-replacement retries.
+            Thread.Sleep(120);
         }
         await save.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(JsonNode.DeepEquals(new JsonObject { ["revision"] = 2 }, vault.Load()));

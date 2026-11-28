@@ -118,7 +118,10 @@ public sealed partial class NpepRuntime
                         _ => "通知同步未完成，将重试；错误：" + code
                     });
                 }
-                if (auth) Publish("STOPPED", "设备授权已失效，通知与状态上报均已停止。", code, requireSuspended: true);
+                // Another channel can suspend the binding before an in-flight notification finishes.
+                // A local failure in that notification must not replace its authorization evidence.
+                if (auth && error is NpepException { Status: 401 or 403 })
+                    Publish("STOPPED", "设备授权已失效，通知与状态上报均已停止。", code, requireSuspended: true);
                 delay = code == "NOTIFICATIONS_UNSUPPORTED" ? 300 : Math.Max(Math.Min(60, 5 * (1 << Math.Min(failures++, 4))), (error as NpepException)?.RetryAfterSeconds ?? 0) * (1 + Random.Shared.NextDouble() * .2);
             }
             finally
