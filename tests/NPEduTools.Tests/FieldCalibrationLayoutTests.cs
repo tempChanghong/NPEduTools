@@ -16,7 +16,11 @@ public sealed class FieldCalibrationLayoutTests
         Assert.Equal("2026-10-12 19:00:10", ClassIslandClockPresentation.From(tracker.Read(TimeSpan.Zero)).Clock);
         Assert.Equal("--:--:--", ClassIslandClockPresentation.From(tracker.Read(TimeSpan.FromSeconds(4))).Clock);
         tracker.Unavailable("disconnected", TimeSpan.FromSeconds(4));
-        Assert.Contains("不会用 Windows", ClassIslandClockPresentation.From(tracker.Read(TimeSpan.FromSeconds(4))).Detail);
+        var unavailable = tracker.Read(TimeSpan.FromSeconds(4));
+        var presentation = ClassIslandClockPresentation.From(unavailable);
+        Assert.False(unavailable.CanStart);
+        Assert.Equal("--:--:--", presentation.Clock);
+        Assert.Contains("等待新鲜样本", presentation.Detail);
     }
     [Fact]
     public async Task NodeSchoolCredentialVerifiesWithoutSensorsOrAnExitGrant()
