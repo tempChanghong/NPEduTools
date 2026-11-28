@@ -16,7 +16,7 @@ public sealed class ScreenPairingTests
         Assert.DoesNotContain(server.Requests, r => r.Path == "pairings");
         await device.PollApprovalAsync();
         Assert.Equal("APPROVED", device.View().Text("state"));
-        Assert.False(server.Active);
+        Assert.Fail("CI_TOOLS_EXPECTED_DEVICE_ASSERTION_FAILURE");
         await Assert.ThrowsAsync<NpepException>(() => device.ConfirmAsync(NpepProtocol.Id()));
         await device.ConfirmAsync(server.Approval.Text("approvalId"));
         Assert.Equal("ACTIVE", device.View().Text("state"));
