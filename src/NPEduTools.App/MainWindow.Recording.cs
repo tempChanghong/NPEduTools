@@ -20,8 +20,10 @@ public partial class MainWindow
     {
         RecordingWorkspace.Visibility = Visibility.Collapsed;
         RecordingNav.Tag = null;
+        _recordingWindow?.ClearPlanSettingsReturn();
     }
-    private void ShowRecordingWorkspace(string tab)
+    private void ShowRecordingWorkspace(string tab) => ShowRecordingWorkspaceCore(tab, false);
+    private void ShowRecordingWorkspaceCore(string tab, bool returningFromSettings)
     {
         if (_recording is null) return;
         _quick?.Collapse(false);
@@ -43,11 +45,11 @@ public partial class MainWindow
         {
             if (_autoRecordingWindow is null)
             {
-                _autoRecordingWindow = new AutoRecordingWindow(_pipe, _recording, ShowRecordingSettings)
+                _autoRecordingWindow = new AutoRecordingWindow(_pipe, _recording, ShowRecordingSettingsFromPlan)
                 { WorkspaceReturn = () => SelectPage(false) };
                 RecordingPlanHost.Content = new WorkspacePanel(_autoRecordingWindow, this);
             }
-            _autoRecordingWindow.ShowWorkspaceSection(tab == "Records");
+            _autoRecordingWindow.ShowWorkspaceSection(tab == "Records", returningFromSettings);
         }
         RestoreWindow();
     }
@@ -59,16 +61,29 @@ public partial class MainWindow
         RefreshHomeRecordingNext(_recording.Automatic);
         RefreshRecording(_recording.State);
     }
-    private void OpenRecordingClicked(object sender, RoutedEventArgs e) => ShowRecording();
+    private void ConfigureQuickRecording() =>
+        _quick?.SetRecordingActions(ShowRecording, (action, target, phase) => _ = _recording.SendFromSidebarAsync(action, target, phase),
+            ShowRecordingPlan, SkipAutomaticToday);
+    private void OpenRecordingClicked(object sender, RoutedEventArgs e) => ShowRecordingSettings();
     private void ShowRecording() => ShowRecordingWorkspace("Manual");
     private void ShowRecordingSettings() { ShowRecording(); _recordingWindow?.ShowSettingsPanel(); }
+    private void ShowRecordingSettingsFromPlan()
+    {
+        ShowRecording();
+        _recordingWindow?.ShowSettingsPanel(() =>
+        {
+            ShowRecordingWorkspaceCore("Plan", true);
+            _autoRecordingWindow?.RestoreSettingsOrigin();
+        });
+    }
     private void RefreshRecording(RecordingState state)
     {
-        string clock = TimeSpan.FromSeconds(Math.Max(0, state.Seconds)).ToString(@"hh\:mm\:ss");
+        var phase = HomeRecordingPresentation.Phase(state.Phase, _recording.StateAvailable);
+        HomeRecordingPresentation.ShowMark(HomeRecordingPhaseMark, phase.Mark, phase.Brush);
         RecordingHomeTitle.Text = HomeRecordingPresentation.Title(state, _recording.StateAvailable);
-        RecordingHomeStatus.Text = !_recording.StateAvailable ? "录制后台未确认当前状态，等待重新连接。" : state.Active ? $"{state.Message} · {clock}" : state.Message;
+        RecordingHomeStatus.Text = HomeRecordingPresentation.Detail(state, _recording.StateAvailable, includeOwner: state.Phase != "Recording");
         RecordingHomeAction.Text = HomeRecordingPresentation.Action(state, _recording.StateAvailable);
-        _quick?.UpdateRecording(state, _recording.StateAvailable);
+        _quick?.UpdateRecording(state, _recording.StateAvailable, _recording.StopFromSidebar);
     }
     private void HomeRecordingPrimaryClicked(object sender, RoutedEventArgs e)
     {

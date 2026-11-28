@@ -5,15 +5,16 @@ namespace NPEduTools.Host;
 
 public sealed partial class NoiseManagementStore
 {
-    private string SchoolPath => _path + ".school";
+    private string SchoolPath => _schoolPathPrefix + ".school";
     private string? _schoolScope;
     private long _schoolRevision;
     private sealed record SchoolCredential(int Version, string? Scope, long Revision, Credential? Credential);
     public string Source => _schoolScope is null ? "Local" : "School";
     public long SchoolRevision => _schoolRevision;
-    private void LoadSchool()
+    internal bool MatchesSchool(string scope) => _schoolScope == scope;
+    private void LoadSchool(bool requireVerifiedPolicy, Func<string, bool>? canUseSchoolScope)
     {
-        if (!File.Exists(SchoolPath)) return;
+        if (!requireVerifiedPolicy && !File.Exists(SchoolPath)) return;
         // A durable latch prevents a stale local password from coming back after a restart or unpair.
         _credential = null; _schoolScope = "UNAVAILABLE";
         try
@@ -21,11 +22,14 @@ public sealed partial class NoiseManagementStore
             if (new FileInfo(SchoolPath).Length > 8192) throw new InvalidDataException();
             var saved = JsonSerializer.Deserialize<SchoolCredential>(File.ReadAllText(SchoolPath)) ?? throw new InvalidDataException();
             if (saved.Version != 1 || saved.Revision < 0 || saved.Revision > NPEduTools.Integrations.Npep.NpepProtocol.MaxInteger || saved.Scope is {Length: > 4096} ||
+                saved.Scope is { } scope && canUseSchoolScope?.Invoke(scope) == false ||
                 saved.Credential is { } c && (c.Version != 1 || string.IsNullOrWhiteSpace(c.Salt) || string.IsNullOrWhiteSpace(c.Hash) ||
                     Convert.FromBase64String(c.Salt).Length != 16 || Convert.FromBase64String(c.Hash).Length != 32))
                 throw new InvalidDataException();
             _schoolScope = saved.Scope; _schoolRevision = saved.Revision; _credential = saved.Credential; _error = null;
         }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        { _error = "MANAGEMENT_NOT_CONFIGURED"; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or FormatException)
         { _error = "MANAGEMENT_STORE_UNAVAILABLE"; }
     }
@@ -33,6 +37,7 @@ public sealed partial class NoiseManagementStore
     {
         if (_schoolScope == scope) return _error;
         // Retire local credentials in memory before attempting IO. A failure stays closed.
+        ClassroomPasswordEpoch++;
         _credential = null; _schoolScope = scope; _schoolRevision = 0; _tickets.Clear();
         return SaveSchool();
     }
@@ -48,6 +53,7 @@ public sealed partial class NoiseManagementStore
         if (v["iterations"]!.GetValue<int>() != Iterations || Convert.FromBase64String(credential.Salt).Length != 16 || Convert.FromBase64String(credential.Hash).Length != 32)
             return "INVALID_RESPONSE";
         if (revision == _schoolRevision && credential == _credential && _error is null) return null;
+        ClassroomPasswordEpoch++;
         _credential = credential; _schoolRevision = revision; _tickets.Clear(); _failures = 0; _lockedAt = null;
         return SaveSchool();
     }
@@ -55,7 +61,7 @@ public sealed partial class NoiseManagementStore
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(SchoolPath)!);
             using(var stream = new FileStream(SchoolPath + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
             { JsonSerializer.Serialize(stream, new SchoolCredential(1, _schoolScope, _schoolRevision, _credential)); stream.Flush(true); }
             File.Move(SchoolPath + ".tmp", SchoolPath, true);

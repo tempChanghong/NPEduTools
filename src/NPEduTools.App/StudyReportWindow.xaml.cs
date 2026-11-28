@@ -48,7 +48,12 @@ public partial class StudyReportWindow : Window
             Draw(d);
         }
         Countdown();
-        if (state.Available && _remaining > 0 && _dismissed != _current) { if (!IsVisible) Show(); _timer.Start(); }
+        if (state.Available && _remaining > 0 && _dismissed != _current)
+        {
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Maximized;
+            if (!IsVisible) Show();
+            _timer.Start();
+        }
         else HideDisplay();
     }
     private static bool SameData(StudyReportData a, StudyReportData b) =>

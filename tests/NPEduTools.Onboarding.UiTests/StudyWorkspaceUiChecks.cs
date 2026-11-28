@@ -12,6 +12,7 @@ internal static partial class Program
 {
     private static void RunStudyWorkspaceChecks()
     {
+        RunSchoolStudyOverviewChecks();
         RunWorkspaceReportThresholdChecks();
         RunStudyReturnChecks();
         var previous = SynchronizationContext.Current;
@@ -32,9 +33,29 @@ internal static partial class Program
         var manual = new ManualStudyService(noise, () => (null, false, StudyFixture()), () => false, folder, background: false);
         var devices = new StudyDeviceService(() => [], folder);
         string pipe = "NPEduTools.Test.workspace." + Guid.NewGuid().ToString("N");
+        string hostPipe = pipe + ".host";
         using var stop = new CancellationTokenSource();
-        var server = Task.Run(() => new PipeServer(pipe, new DeviceReader(), _ => { }, noise: noise,
+        var server = Task.Run(() => new PipeServer(hostPipe, new DeviceReader(), _ => { }, noise: noise,
             studyDevices: devices, soundMeter: meter, manualStudy: manual).RunAsync(stop.Token));
+        int dropReservationReply = 0, offline = 0, offlineReads = 0, startRequests = 0;
+        var transport = Task.Run(() => WorkspaceProxy(pipe, async request =>
+        {
+            if (Volatile.Read(ref offline) != 0 &&
+                (NoiseCalibrationStatusContract.BaseCapability(request.Capability) ?? request.Capability) is "noise.status" or "manual.study.status")
+            {
+                Interlocked.Increment(ref offlineReads);
+                throw new IOException("Fixture transport disconnected.");
+            }
+            bool starts = request.Capability == "manual.study.command" && request.ManualStudy?.Action == "start";
+            if (starts) Interlocked.Increment(ref startRequests);
+            var response = await HostClient.RequestAsync(hostPipe, request, stop.Token);
+            if (starts && response.Outcome == "Succeeded" && Interlocked.Exchange(ref dropReservationReply, 0) != 0)
+            {
+                Volatile.Write(ref offline, 1);
+                throw new IOException("Fixture lost the original successful reply.");
+            }
+            return response;
+        }, stop.Token, supportsCalibrationStatus: true, supportsSchoolMicrophonePolicy: true));
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var main = (MainWindow)typeof(MainWindow).GetConstructors(flags).Single().Invoke([pipe, null, false]);
         void Invoke(string method, params object[] values) => typeof(MainWindow).GetMethod(method, flags)!.Invoke(main, values);
@@ -60,21 +81,117 @@ internal static partial class Program
                 Assert(!panel.IsVisible && Element<FrameworkElement>("StudyWorkspace").IsVisible, "manual opened another native window");
                 Assert(((FrameworkElement)panel.FindName("StartFields")).Visibility == Visibility.Collapsed &&
                     ((FrameworkElement)panel.FindName("EndFields")).Visibility == Visibility.Collapsed, "optional dates crowd immediate workflow");
+                Assert(!Element<FrameworkElement>("WorkspaceReportTools").IsVisible, "manual workspace has a second action bar");
+                var microphone = (ComboBox)panel.FindName("Microphone");
+                var devicesGroup = (Expander)panel.FindName("ManualDeviceSettings");
+                microphone.SelectedIndex = -1;
+                Assert(Button(panel, "ManualChooseDevice").IsVisible && !Button(panel, "StartButton").IsEnabled, "missing microphone has no inline action");
+                Click(panel, "ManualChooseDevice");
+                Assert(devicesGroup.IsExpanded && microphone.IsKeyboardFocusWithin, "choose microphone did not open and focus the picker");
+                microphone.SelectedIndex = 0;
+                devicesGroup.IsExpanded = false;
                 RunManualDateBoundaryChecks(panel, manual);
                 Assert(formalCapture == 0, "rejected date started capture");
-                Check(panel, "UseStart").IsChecked = Check(panel, "UseEnd").IsChecked = false;
+                SelectManualTimeOptions(panel, reserve: false, timedEnd: false);
+                Assert(((TextBlock)panel.FindName("MessageText")).Text == "", "immediate start retained the previous draft's invalid date error");
+                ((ScrollViewer)panel.FindName("ManualPageScroll")).ScrollToTop();
                 Snapshot(owner, "workspace-manual-immediate.png");
-                ((CheckBox)panel.FindName("UseStart")).IsChecked = true;
+                SelectManualTimeOptions(panel, reserve: true, timedEnd: true);
                 Assert(((FrameworkElement)panel.FindName("StartFields")).IsVisible && ((Button)panel.FindName("StartButton")).Content.ToString() == "保存预约", "future start did not unfold or change primary action");
                 var future = DateTime.Now.AddDays(1);
                 ((DatePicker)panel.FindName("ManualStartDate")).SelectedDate = future.Date;
-                ((TextBox)panel.FindName("ManualStartTime")).Text = "19:15";
-                ((Button)panel.FindName("StartButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                ((TextBox)panel.FindName("ManualStartTime")).Text = "23:45";
+                ((DatePicker)panel.FindName("ManualEndDate")).SelectedDate = future.AddDays(1).Date;
+                ((TextBox)panel.FindName("ManualEndTime")).Text = "00:15";
+                var idleReturn = Descendants<Expander>(WorkspacePanel.View(panel)!).Single(e => Equals(e.Header, "临时使用电脑后返回"));
+                var scroll = (ScrollViewer)panel.FindName("ManualPageScroll");
+                void Resize(int width, int height)
+                {
+                    main.MinWidth = main.MinHeight = 0;
+                    main.Width = width;
+                    main.Height = height;
+                    scroll.ScrollToTop();
+                    main.UpdateLayout();
+                    PumpUntil(() => Math.Abs(main.ActualWidth - width) < 1 && Math.Abs(main.ActualHeight - height) < 1,
+                        "manual workspace window did not resize");
+                }
+                void InViewport(FrameworkElement control)
+                {
+                    Rect bounds = control.TransformToAncestor(scroll).TransformBounds(new Rect(control.RenderSize));
+                    Assert(control.IsVisible && bounds.Width > 0 && bounds.Height > 0 && bounds.Left >= -1 && bounds.Top >= -1 &&
+                        bounds.Right <= scroll.ViewportWidth + 1 && bounds.Bottom <= scroll.ViewportHeight + 1,
+                        $"{control.Name} is clipped in the manual workspace at {main.Width}x{main.Height}: {bounds.Bottom:0}/{scroll.ViewportHeight:0}");
+                }
+                foreach (var (width, height) in new[] { (1040, 760), (840, 600) })
+                {
+                    Resize(width, height);
+                    Snapshot(owner, $"manual-reservation-draft-{width}-{height}.png");
+                    var side = (FrameworkElement)panel.FindName("ManualSidePanel");
+                    Assert(Grid.GetColumn(side) == (width == 1040 ? 1 : 0),
+                        $"manual workspace layout did not reflow at {width} with a {scroll.ActualWidth:0}-DIP content viewport");
+                    foreach (string name in new[] { "ManualStartDate", "ManualStartTime", "ManualEndDate", "ManualEndTime", "LevelText" })
+                        InViewport((FrameworkElement)panel.FindName(name));
+                    InViewport(idleReturn);
+                    Assert(Window.GetWindow(scroll) == main && !panel.IsVisible &&
+                        new[] { "MinimizeWindow", "MaximizeRestoreWindow", "CloseWindow" }.All(id => Find(main, id) is Button { IsVisible: true }),
+                        "handling a manual reservation changed the native window or lost a main-window caption action");
+                    var primary = Button(panel, "StartButton");
+                    var primaryBounds = primary.TransformToAncestor(main).TransformBounds(new Rect(primary.RenderSize));
+                    Assert(primary.IsVisible && primary.IsEnabled && primaryBounds.Left >= 0 &&
+                        primaryBounds.Right <= main.ActualWidth && primaryBounds.Bottom < main.ActualHeight - 4,
+                        "reservation cannot be saved from the first screen");
+                }
+
+                int previousStarts = Volatile.Read(ref startRequests);
+                Volatile.Write(ref dropReservationReply, 1);
+                Click(panel, "StartButton");
+                PumpUntil(() => Volatile.Read(ref offlineReads) >= 2 && !Button(panel, "StartButton").IsEnabled,
+                    "manual panel did not encounter repeated transport loss after the Host committed the reservation");
+                string uncertain = ((TextBlock)panel.FindName("MessageText")).Text;
+                Assert(uncertain.Contains("待确认") && manual.Status().State == "Waiting",
+                    "a failed status poll erased the unconfirmed original reservation result");
+                var original = manual.Status();
+                Snapshot(owner, "manual-reservation-unconfirmed-840-600.png");
+                Invoke("ShowStudyWorkspace", "School");
+                Invoke("ShowStudyWorkspace", "Manual");
+                Assert(((TextBox)panel.FindName("ManualStartTime")).Text == "23:45" &&
+                    ((TextBox)panel.FindName("ManualEndTime")).Text == "00:15" && !Button(panel, "StartButton").IsEnabled &&
+                    ((TextBlock)panel.FindName("MessageText")).Text.Contains("待确认"),
+                    "returning while disconnected lost the cross-midnight draft or original unconfirmed state");
+                Volatile.Write(ref offline, 0);
                 PumpUntil(() => manual.Status().State == "Waiting" && ((Button)panel.FindName("StopButton")).IsEnabled, "future manual reservation not accepted");
+                Assert(Volatile.Read(ref startRequests) == previousStarts + 1 && manual.Status() == original &&
+                    ((TextBlock)panel.FindName("MessageText")).Text == "",
+                    "recovery replayed the same reservation or left it unconfirmed after reading its original status");
                 Assert(((FrameworkElement)panel.FindName("ManualConfiguration")).Visibility == Visibility.Collapsed &&
                     ((Button)panel.FindName("StopButton")).Content.ToString() == "取消预约", "waiting session still shows a duplicate start form");
+                string booking = ((TextBlock)panel.FindName("ManualStatus")).Text;
+                Assert(booking.Contains($"{future:yyyy-MM-dd} 23:45") && booking.Contains($"{future.AddDays(1):yyyy-MM-dd} 00:15") &&
+                    booking.Contains("计划结束") && booking.Contains("尚未开始采集"), "cross-day reservation mislabels the scheduled period or capture status");
                 Snapshot(owner, "workspace-manual-reservation.png");
+                Snapshot(owner, "manual-reservation-confirmed-840-600.png");
+                Resize(1040, 760);
+                Assert(Grid.GetColumn((FrameworkElement)panel.FindName("ManualSidePanel")) == 0,
+                    "the confirmed reservation left an empty form column in the wide window");
+                InViewport((TextBlock)panel.FindName("ManualStatus"));
+                InViewport((TextBlock)panel.FindName("LevelText"));
+                Snapshot(owner, "manual-reservation-confirmed-1040-760.png");
+                Resize(840, 600);
+                Checks.Add("Manual study at 1040x760/840x600: time fields, signal and temporary-use entry fit the first viewport inside the main window. A real cross-midnight reservation survives a dropped reply, repeated failed reads and navigation, with exactly one start write.");
+                devicesGroup.IsExpanded = true;
+                Click(panel, "ManualDeviceLink");
+                var schoolPanel = Field<StudyMonitoringWindow>("_studyMonitoringWindow");
+                main.UpdateLayout();
+                Assert(Element<FrameworkElement>("WorkspaceDevices").IsVisible &&
+                    ReferenceEquals(Element<ContentControl>("WorkspaceDevicesHost").Content, schoolPanel.FindName("Devices")),
+                    "device link did not open the shared picker in the main workspace");
+                Click(main, "WorkspaceDevicesBack");
+                Assert(Element<FrameworkElement>("ManualWorkspaceHost").IsVisible,
+                    "device page did not return to the manual reservation view");
                 Invoke("ShowStudyWorkspace", "School");
+                PumpUntil(() => Button(schoolPanel, "SchoolSeatingButton").IsVisible, "school seating action is missing");
+                Assert(!Button(schoolPanel, "SchoolManualLink").IsVisible && !Element<FrameworkElement>("WorkspaceReportTools").IsVisible,
+                    "school workspace still has duplicate navigation");
                 Assert(manual.Status().State == "Waiting" && formalCapture == 0, "switching tabs stopped/resumed capture");
                 Invoke("HomeNavClicked", main, new RoutedEventArgs());
                 Assert(!Element<FrameworkElement>("StudyWorkspace").IsVisible && Element<FrameworkElement>("HomePage").IsVisible, "home left a workspace overlay");
@@ -83,6 +200,9 @@ internal static partial class Program
                 PumpUntil(() => ((Button)panel.FindName("StopButton")).IsEnabled,"returned manual state was not freshly confirmed");
                 ((Button)panel.FindName("StopButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 PumpUntil(() => manual.Status().State == "Cancelled" && ((Button)panel.FindName("StartButton")).IsEnabled, "bound manual cancel did not restore idle form");
+                Assert(((TextBlock)panel.FindName("ManualHeading")).Text == "自习预约已取消" &&
+                    !((TextBlock)panel.FindName("ManualStatus")).Text.Contains("CancelledBeforeStart") && !Button(panel, "ManualReportButton").IsVisible,
+                    "cancelled reservation exposed an internal reason or suggested it generated a report");
                 Checks.Add("Actual WPF/private Host: one study entry, progressive manual form, real future reservation/cancel, tab switching preserves session and controller; zero formal capture");
 
                 foreach (var size in new[] { new Size(1040, 760), new Size(840, 580), new Size(760, 520) })
@@ -94,7 +214,8 @@ internal static partial class Program
                         point.Y + action.ActualHeight < main.ActualHeight - 4, "manual primary action clipped in compact layout");
                     Snapshot(owner, $"workspace-manual-{size.Width}-{size.Height}.png");
                 }
-                Invoke("WorkspaceCalibrationClicked", main, new RoutedEventArgs());
+                devicesGroup.IsExpanded = true;
+                Click(panel, "ManualCalibrationLink");
                 var connected = Field<SoundMeterWindow>("_workspaceCalibrationController");
                 PumpUntil(() => ((TextBlock)connected.FindName("ManagementLabel")).Text.Contains("本机"), "embedded access status not loaded");
                 Assert(backend.Opens == 0 && backend.Enumerations == 0, "opening embedded calibration touched hardware");
@@ -135,15 +256,13 @@ internal static partial class Program
                 Assert(formalCapture == 0 && manual.Status().State == "Cancelled", "calibration navigation mutated formal monitoring");
                 Checks.Add("Actual embedded USB flow: denied/verified credentials, same-page reference transition, compact pinned actions, owned sample cancellation and secret cleanup; synthetic HID/microphone only");
                 Invoke("ShowStudyWorkspace", "Reports");
-                PumpUntil(() => !Element<TextBlock>("WorkspaceSchoolReport").Text.Contains("正在读取"), "report refresh stalled");
-                Assert(Element<TextBlock>("WorkspaceSchoolReport").Text.Contains("后台") && !Element<TextBlock>("WorkspaceSchoolReport").Text.Contains("已上传"), "unsupported report claims successful upload");
-                var reportData = new StudyReportData(StudyFixture().Window!, 600, 590, 590d / 600, .1, 100, 2,
-                    new("dBFS", 590, -55, -30, 580, 30, 10, []), new("dB(A)", 580, 60, 70, 570, 20, 5, []), true, []);
-                var reportResponse = new HostResponse(1, Guid.NewGuid(), "Succeeded", null, "fixture",
-                    StudyReport: new(Guid.NewGuid(), "fixture", true, "Ended", 0, reportData));
-                var reportText = (string)typeof(MainWindow).GetMethod("ReportText", flags | BindingFlags.Static)!.Invoke(null, [reportResponse])!;
-                Assert(reportText.Contains("dBFS") && reportText.Contains("估算 dB(A)") && reportText.Contains("覆盖率") &&
-                    reportText.Contains("提醒 2 次") && reportText.Contains("ClassIsland") && !reportText.Contains("已上传"), "report mixed units, dropped coverage or claimed upload");
+                var schoolReport = Element<ContentControl>("WorkspaceSchoolReport");
+                var manualReport = Element<ContentControl>("WorkspaceManualReport");
+                PumpUntil(() => schoolReport.Content is StudyWorkspaceReport { State: WorkspaceReportState.Failed } &&
+                    manualReport.Content is StudyWorkspaceReport { State: WorkspaceReportState.Empty }, "unsupported and empty reports were not distinguished");
+                main.UpdateLayout();
+                Assert(!Descendants<Expander>(schoolReport).Any(e => e.IsVisible) && !Descendants<Expander>(manualReport).Any(e => e.IsVisible),
+                    "an unavailable report shows sampling details");
                 Invoke("SettingsNavClicked", main, new RoutedEventArgs());
                 Assert(!Element<FrameworkElement>("StudyWorkspace").IsVisible && !Element<FrameworkElement>("WorkspaceCalibration").IsVisible, "settings leaves an overlapping workspace");
                 Checks.Add("Reports/settings navigation: unknown/unsupported report stays explicit, no upload claim and no overlapping page");
@@ -152,7 +271,7 @@ internal static partial class Program
         }
         finally
         {
-            main.Close(); stop.Cancel(); try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
+            main.Close(); stop.Cancel(); try { Task.WhenAll(server, transport).GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
             manual.DisposeAsync().AsTask().GetAwaiter().GetResult(); noise.DisposeAsync().AsTask().GetAwaiter().GetResult();
             SynchronizationContext.SetSynchronizationContext(previous);
         }

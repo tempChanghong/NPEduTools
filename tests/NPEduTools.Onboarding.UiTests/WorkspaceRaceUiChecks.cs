@@ -52,7 +52,9 @@ internal static partial class Program
     {
         string folder = Path.Combine(_output, "background-fixture"), pipe = "NPEduTools.Test.workspace-background." + Guid.NewGuid().ToString("N");
         var noise = new NoiseService(_ => new WorkspaceSyntheticCapture(), () => [new("synthetic", "隔离合成监测输入")], directory: folder);
-        var manual = new ManualStudyService(noise, () => (null, false, StudyFixture()), () => false, folder);
+        bool schoolPriority = false;
+        var manual = new ManualStudyService(noise, () => (null, false, StudyFixture()), () => Volatile.Read(ref schoolPriority),
+            folder, inactivity: () => TimeSpan.Zero);
         using var stop = new CancellationTokenSource();
         var server = Task.Run(() => new PipeServer(pipe, new DeviceReader(), _ => { }, noise: noise, manualStudy: manual).RunAsync(stop.Token));
         var main = PrivateWorkspace(pipe);
@@ -76,13 +78,52 @@ internal static partial class Program
                 Assert(noise.Snapshot().SessionId == session, "returning page replaced the monitoring session");
                 WorkspaceCall(main, "ShowStudyWorkspace", "School");
                 var school = WorkspaceField<StudyMonitoringWindow>(main, "_studyMonitoringWindow");
-                typeof(StudyMonitoringWindow).GetMethod("Render", WorkspaceFlags | BindingFlags.DeclaredOnly)!.Invoke(school,
-                    [StudyFixture() with { PolicyState = "APPLIED", ClockReady = true, Phase = "Active", Execution = new("Schedule", "Active", Guid.NewGuid(), "fixture", true, null, null, true) }]);
+                main.UpdateLayout();
+                var scheduled = StudyFixture();
+                school.Render(scheduled with { Display = scheduled.Display! with { Available = false, HiddenRemainingSeconds = 600 } });
+                Assert(Button(school, "ReturnStudyButton").IsVisible && !Button(school, "SchoolManualLink").IsVisible, "wrong school actions for an embedded, hidden display");
+                Snapshot(owner, "teacher-school-footer.png");
                 WorkspaceCall(main, "HomeNavClicked", main, new RoutedEventArgs());
                 WorkspaceCall(main, "ShowStudyWorkspace", "School"); main.UpdateLayout();
                 Assert(!((TextBlock)school.FindName("StudyCapture")).Text.Contains("正在采集"), "school page reuses a hidden fresh-signal claim");
                 Assert(noise.Snapshot().SessionId == session, "school page navigation stopped manual capture");
                 Checks.Add("Private Host + synthetic continuous samples: page navigation preserves session and growing frames; returning manual/school pages withdraw stale state before refresh");
+
+                Click(main, "ManualWorkspaceTab");
+                PumpUntil(() => Button(view, "StopButton").IsEnabled && manual.Status().State == "Active", "active session missing after tab switch");
+                Assert(((TextBlock)view.FindName("ManualStatus")).Text.Contains("最晚结束"), "three-hour cap displayed as a planned end");
+                var display = manual.Display.Snapshot();
+                var hidden = manual.Display.Handle(new(1, Guid.NewGuid(), "study.hide",
+                    StudyHide: new(display.Display!.InstanceId, display.Version!, display.Window!)));
+                Assert(hidden.Outcome == "Succeeded", "classroom hide fixture failed");
+                PumpUntil(() => Button(view, "ReturnStudyButton").IsEnabled, "manual footer lost its return action");
+                Snapshot(owner, "teacher-manual-active.png");
+                Click(view, "ReturnStudyButton");
+                PumpUntil(() => manual.Display.Snapshot().Display!.HiddenRemainingSeconds <= 0 && Button(view, "StopButton").IsEnabled,
+                    "returning from temporary computer use changed or stalled the manual session");
+                Assert(noise.Snapshot().SessionId == session, "return restarted capture");
+                Click(view, "StopButton");
+                Click(view, "StopButton");
+                PumpUntil(() => Button(view, "ManualReportButton").IsVisible && manual.Status().State == "Ended", "finished session did not offer the report");
+                Assert(((TextBlock)view.FindName("ManualStatus")).Text.Contains("实际结束") &&
+                    ((TextBlock)view.FindName("ManualStatus")).Text.Contains("主动结束"), "finished report lost its actual end or reason");
+                Click(view, "ManualReportButton");
+                var report = (ContentControl)main.FindName("WorkspaceManualReport");
+                PumpUntil(() => report.IsVisible && report.Content is StudyWorkspaceReport { HasData: true }, "manual report link did not load the Host report");
+                Assert(report.IsKeyboardFocused && Button(main, "ReportWorkspaceTab").Tag as string == "active",
+                    $"manual report link focus was {System.Windows.Input.Keyboard.FocusedElement} instead of the manual group");
+                Checks.Add("Immediate manual session, temporary hide and return, one end, actual end time and direct navigation to its local report");
+
+                Click(main, "ManualWorkspaceTab");
+                PumpUntil(() => Button(view, "StartButton").IsEnabled, "second synthetic session unavailable");
+                Click(view, "StartButton");
+                PumpUntil(() => manual.Status().State == "Active", "next synthetic session never became active");
+                Volatile.Write(ref schoolPriority, true);
+                PumpUntil(() => manual.Status() is { State: "Ended", Reason: "ScheduledTakeover" } &&
+                    ((TextBlock)view.FindName("ManualStatus")).Text.Contains("学校定时自习已接管"), "school takeover not identified in the manual management page");
+                Assert(!Button(view, "ReturnStudyButton").IsVisible && !Button(view, "StopButton").IsVisible,
+                    "old manual controls survived school takeover");
+                Checks.Add("School takeover ends the manual session and clears its return and end actions");
                 main.Close();
             });
         }
@@ -93,7 +134,8 @@ internal static partial class Program
             var disposal = noise.DisposeAsync().AsTask(); PumpUntil(() => disposal.IsCompleted,"noise fixture cleanup stalled"); disposal.GetAwaiter().GetResult();
         }
     }
-    private static async Task WorkspaceProxy(string pipe, Func<HostRequest, Task<HostResponse>> handle, CancellationToken token, bool supportsCalibrationStatus = false)
+    private static async Task WorkspaceProxy(string pipe, Func<HostRequest, Task<HostResponse>> handle, CancellationToken token,
+        bool supportsCalibrationStatus = false, bool supportsSchoolMicrophonePolicy = false)
     {
         async Task Loop()
         {
@@ -105,7 +147,8 @@ internal static partial class Program
                     await socket.WaitForConnectionAsync(token);
                     var request = await Protocol.ReadAsync<HostRequest>(socket, token);
                     // Existing fixtures emulate an older Host; new metadata is opt-in and must fall back.
-                    var response = !supportsCalibrationStatus && NoiseCalibrationStatusContract.BaseCapability(request.Capability) is not null
+                    var response = (!supportsCalibrationStatus && NoiseCalibrationStatusContract.BaseCapability(request.Capability) is not null ||
+                        !supportsSchoolMicrophonePolicy && request.Capability == "study.devices.refresh-microphone-policy")
                         ? new HostResponse(1, request.RequestId, "Rejected", "UnknownCapability", "old fixture Host")
                         : await handle(request);
                     await Protocol.WriteAsync(socket, response, token);
@@ -163,7 +206,7 @@ internal static partial class Program
                 bool referenceClosed = false;
                 view.Closed += (_, _) => referenceClosed = true;
                 ((PasswordBox)view.FindName("ManagementSecret")).Password = secret;
-                WorkspaceCall(main, "ShowWorkspaceReference", view);
+                WorkspaceCall(main, "ShowWorkspaceReference", view, new SoundMeterDevice("synthetic-meter", "隔离测试仪表"));
                 PumpUntil(() => Button(view, "StartSample").IsEnabled, "reference fixture not connected");
                 Click(view, "StartSample"); PumpUntil(() => delayed.Task.IsCompleted && backend.Opens == 1, "start did not reach backend before receipt");
                 WorkspaceCall(main, "HomeNavClicked", main, new RoutedEventArgs());
@@ -237,16 +280,17 @@ internal static partial class Program
             Exercise(main, owner =>
             {
                 WorkspaceCall(main, "ShowStudyWorkspace", "Reports");
-                var school = (TextBlock)main.FindName("WorkspaceSchoolReport");
-                var manual = (TextBlock)main.FindName("WorkspaceManualReport");
-                try { PumpUntil(() => !school.Text.Contains("正在读取") && !manual.Text.Contains("正在读取"), "independent reports did not settle", 7); }
+                var school = (ContentControl)main.FindName("WorkspaceSchoolReport");
+                var manual = (ContentControl)main.FindName("WorkspaceManualReport");
+                try { PumpUntil(() => school.Content is StudyWorkspaceReport { State: not WorkspaceReportState.Loading } &&
+                    manual.Content is StudyWorkspaceReport { State: not WorkspaceReportState.Loading }, "independent reports did not settle", 7); }
                 finally { File.WriteAllText(Path.Combine(_output, successfulCapability + (invalidProtocol ? ".protocol" : ".disconnect") + ".txt"),
-                    string.Join(",", requests) + "\n" + school.Text + "\n" + manual.Text + "\n" +
+                    string.Join(",", requests) + "\n" + school.Content + "\n" + manual.Content + "\n" +
                     typeof(MainWindow).GetField("_workspaceReportGeneration", WorkspaceFlags)!.GetValue(main)); }
                 var successful = successfulCapability == "study.report.status" ? school : manual;
                 var failed = ReferenceEquals(successful, school) ? manual : school;
-                Assert(successful.Text.Contains("dBFS") && successful.Text.Contains("提醒 2 次"), "one failed report erased the independently available report");
-                Assert(failed.Text.Contains("未确认") && !failed.Text.Contains("dBFS"), "failed report reused a successful or stale report");
+                Assert(successful.Content is StudyWorkspaceReport { State: WorkspaceReportState.Complete, Raw: not null, ReminderCount: "2 次" }, "one failed report erased the independently available report");
+                Assert(failed.Content is StudyWorkspaceReport { State: WorkspaceReportState.Failed, HasData: false, Raw: null }, "failed report reused a successful or stale report");
                 Checks.Add(successfulCapability + ": private " + (invalidProtocol ? "protocol mismatch" : "disconnect") + " in the other source preserves this report and labels only the failed source unknown");
                 main.Close();
             });
@@ -283,14 +327,20 @@ internal static partial class Program
                 // Invoke without showing: exercise real IPC/UI state, never Load a
                 // device loop or start hardware. Await instead of crashing async void.
                 string method = kind == "Usb" ? "ExecuteAsync" : "ReadCoreAsync";
-                var task = (Task)view.GetType().GetMethod(method, WorkspaceFlags)!.Invoke(view, kind == "Usb" ? ["list"] : [true])!;
+                object[] arguments = kind switch
+                {
+                    "Usb" => ["list"],
+                    "Quick" => [true, CancellationToken.None],
+                    _ => [true],
+                };
+                var task = (Task)view.GetType().GetMethod(method, WorkspaceFlags)!.Invoke(view, arguments)!;
                 PumpUntil(() => task.IsCompleted, "protocol fixture timed out");
                 task.GetAwaiter().GetResult();
                 string message = ((TextBlock)view.FindName(kind == "Usb" ? "Message" : "OperationMessage")).Text;
                 Assert(message.Contains("后台") && (message.Contains("未确认") || message.Contains("不可用")), "protocol failure lacks usable retry feedback");
                 Assert((bool)view.GetType().GetField("_busy", WorkspaceFlags)!.GetValue(view)! == false, "protocol failure left calibration busy");
                 Volatile.Write(ref recovered, 1);
-                var retry = (Task)view.GetType().GetMethod(method, WorkspaceFlags)!.Invoke(view, kind == "Usb" ? ["list"] : [true])!;
+                var retry = (Task)view.GetType().GetMethod(method, WorkspaceFlags)!.Invoke(view, arguments)!;
                 PumpUntil(() => retry.IsCompleted, "recovered calibration retry timed out");
                 retry.GetAwaiter().GetResult();
                 Assert(kind == "Usb" ? ((TextBlock)view.FindName("Message")).Text.Contains("验证通过") :

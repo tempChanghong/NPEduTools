@@ -43,10 +43,10 @@ public partial class MainWindow
         if (_onboardingWindow is null)
         {
             _onboardingWindow = new OnboardingWindow(_pipe, _onboarding, SaveOnboarding, SchoolConnectionSession,
-                new(ShowSettings, ShowClassIslandPathSettings, ShowRecording, ShowShortcutManager,
-                    ShowClassroomMode, ShowExamAware,
-                    () => { ShowSettings(); SelectSettingsCategory("Npep"); },
-                    () => OpenNoiseClicked(this, new RoutedEventArgs()), ShowSecRandom),
+                new(() => ShowSettingsCategory("General"), ShowClassIslandPathSettings, ShowRecordingSettings, ShowShortcutManager,
+                    () => ShowClassroomModeFrom(returnTo: ShowOnboarding), () => ShowExamAwareFrom(returnTo: ShowOnboarding),
+                    () => ShowSettingsCategory("Npep"),
+                    () => OpenNoiseClicked(this, new RoutedEventArgs()), () => ShowSecRandomFrom(returnTo: ShowOnboarding)),
                 automatic => { if (automatic) ShowRecordingPlan(); else { SelectPage(false); RestoreWindow(); } },
                 _onboardingError);
             _onboardingWindow.Closed += (_, _) => _onboardingWindow = null;

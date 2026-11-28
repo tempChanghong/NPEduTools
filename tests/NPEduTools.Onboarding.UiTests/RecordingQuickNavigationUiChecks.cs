@@ -76,13 +76,15 @@ internal static partial class Program
         {
             WorkspaceCall(main, "InitializeRecording");
             typeof(MainWindow).GetField("_quick", WorkspaceFlags)!.SetValue(main, quick);
-            quick.SetRecordingActions(() => { }, () => { }, () => { }, () => WorkspaceCall(main, "ShowRecordingPlan"), () => { });
+            quick.SetRecordingActions(() => { }, (_, _, _) => { }, () => WorkspaceCall(main, "ShowRecordingPlan"), () => { });
             if (scenario != "cold-hidden") { main.Show(); main.UpdateLayout(); main.Hide(); }
             if (scenario == "minimized") { main.Show(); main.WindowState = WindowState.Minimized; }
             quick.OpenPanel(); quick.UpdateLayout();
+            ((Expander)quick.FindName("AutomaticRecordingDetails")).IsExpanded = true;
+            quick.UpdateLayout();
             Click(quick, "QuickRecordingPlan", automation: true);
             main.UpdateLayout();
-            Assert(main.IsVisible && main.WindowState == WindowState.Normal, scenario + ": quick navigation did not restore the main window");
+            PumpUntil(() => main.IsVisible && main.WindowState == WindowState.Normal, scenario + ": quick navigation did not restore the main window");
             var plan = WorkspaceField<AutoRecordingWindow>(main, "_autoRecordingWindow");
             PumpUntil(() => ((TextBlock)plan.FindName("SourceStatus")).Text.Contains("日程暂不可用"), scenario + ": embedded plan did not settle its school-clock read");
             if (scenario == "repeated")

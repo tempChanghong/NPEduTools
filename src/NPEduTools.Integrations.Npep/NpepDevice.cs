@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using NPEduTools.Contracts;
 
 namespace NPEduTools.Integrations.Npep;
 
@@ -8,11 +9,13 @@ public sealed partial class NpepDevice : IDisposable
     private readonly NpepVault _vault;
     private readonly Func<string, NpepApi> _factory;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private JsonObject? _saved;
-    private JsonObject? _sessionRequest, _session;
+    private volatile JsonObject? _saved;
+    private readonly JsonObject? _legacyRecoveryCandidate;
+    private JsonObject? _sessionRequest;
+    private volatile JsonObject? _session;
     private readonly string _runId = NpepProtocol.Id();
     private long _sequence;
-    private bool _suspended;
+    private volatile bool _suspended;
     internal string DataDirectory { get; }
     internal Action<NPEduTools.Contracts.NpepConnectionEvent>? Observation { get; set; }
     public NpepDevice(string directory) : this(directory, origin => new(origin)) { }
@@ -20,24 +23,57 @@ public sealed partial class NpepDevice : IDisposable
     {
         DataDirectory = Path.GetFullPath(directory);
         _vault = new(directory);
-        try { _saved = _vault.Load(); _suspended = _saved?.Text("stage") is "SUSPENDED" or "UNPAIRING"; }
+        try
+        {
+            _saved = _vault.Load();
+            _suspended = _saved?.Text("stage") is "SUSPENDED" or "UNPAIRING";
+            if (_saved?.Text("stage") == "ACTIVE") _legacyRecoveryCandidate = _saved.Copy();
+        }
         catch { _vault.Dispose(); throw; }
         _factory = factory;
     }
 
     // Only this explicitly redacted view can be printed by a caller.
-    public JsonObject View() => new()
+    public JsonObject View()
     {
-        ["state"] = _saved?["stage"]?.DeepClone() ?? JsonValue.Create("UNPAIRED"),
-        ["origin"] = _saved?["origin"]?.DeepClone(),
-        ["pairing"] = _saved?["pairing"]?.DeepClone(),
-        ["approval"] = _saved?["approval"]?.DeepClone(),
-        ["registration"] = _saved?["registration"]?.DeepClone(),
-        ["pairingSource"] = _saved?["source"]?.DeepClone(),
-        ["reportingPaused"] = _saved?["reportingPaused"]?.DeepClone() ?? JsonValue.Create(false),
-        ["suspended"] = _suspended
+        var saved = _saved;
+        var stage = saved?["stage"]?.GetValue<string>();
+        bool showTarget = stage is "CREATING" or "PENDING" or "APPROVED" or "CONFIRMING";
+        var view = new JsonObject
+        {
+            ["state"] = stage ?? "UNPAIRED",
+            ["origin"] = saved?["origin"]?.DeepClone(),
+            ["pairing"] = saved?["pairing"]?.DeepClone(),
+            ["approval"] = saved?["approval"]?.DeepClone(),
+            ["registration"] = saved?["registration"]?.DeepClone(),
+            ["pairingSource"] = saved?["source"]?.DeepClone(),
+            ["reportingPaused"] = saved?["reportingPaused"]?.DeepClone() ?? JsonValue.Create(false),
+            ["suspended"] = _suspended
+        };
+        if (showTarget && saved?["requestedBindingId"] is JsonNode binding)
+        {
+            view["replacementTarget"] = new JsonObject { ["screenBindingId"] = binding.DeepClone(),
+                ["screenName"] = saved["requestedScreenName"]?.DeepClone(), ["deviceName"] = saved["create"]?["deviceName"]?.DeepClone() };
+            view["requestedServer"] = saved["info"]?.DeepClone();
+        }
+        if (saved?["pairingError"] is JsonNode error) view["pairingError"] = error.DeepClone();
+        return view;
+    }
+    private void Save(JsonObject next)
+    {
+        bool newRegistration = next["registration"] is not null && !JsonNode.DeepEquals(next["registration"], _saved?["registration"]);
+        string? nextStage = next["stage"]?.GetValue<string>();
+        bool stateChanges = (nextStage is "CONFIRMING" or "UNPAIRING" or "SUSPENDED") && _saved?["stage"]?.GetValue<string>() != nextStage;
+        if (newRegistration || stateChanges) BeforeUninstallBindingChange?.Invoke(UninstallBindingView(next));
+        _vault.Save(next);
+        _saved = next;
+    }
+
+    private static JsonObject UninstallBindingView(JsonObject saved) => new()
+    {
+        ["state"] = saved["stage"]?.DeepClone(), ["origin"] = saved["origin"]?.DeepClone(),
+        ["registration"] = saved["registration"]?.DeepClone()
     };
-    private void Save(JsonObject next) { _vault.Save(next); _saved = next; }
     private JsonObject Required() => _saved ?? throw new NpepException("NOT_PAIRED");
     private string PairBearer => "npepp1." + ((JsonObject)Required()["pairing"]!).Text("pairingId") + "." + Required().Text("pairingSecret");
     private string DeviceBearer => "npep1." + Required().Text("credentialId") + "." + Required().Text("deviceSecret");
@@ -65,7 +101,9 @@ public sealed partial class NpepDevice : IDisposable
     public async Task<JsonObject> ClaimScreenPairingAsync(string origin, JsonObject confirmedInfo, string deviceName, string appVersion, string userCode, CancellationToken token = default)
         => await BeginCoreAsync(origin, confirmedInfo, deviceName, appVersion, userCode, token);
 
-    private async Task<JsonObject> BeginCoreAsync(string origin, JsonObject confirmedInfo, string deviceName, string appVersion, string? userCode, CancellationToken token, string? classBinding = null, string? managementSecret = null)
+    private async Task<JsonObject> BeginCoreAsync(string origin, JsonObject confirmedInfo, string deviceName, string appVersion, string? userCode, CancellationToken token,
+        string? classBinding = null, string? managementSecret = null, string? expectedSchool = null, string? expectedClass = null,
+        string? screenName = null)
     {
         await _gate.WaitAsync(token);
         try
@@ -93,8 +131,44 @@ public sealed partial class NpepDevice : IDisposable
             }
             NpepProtocol.Validate(classBinding is not null ? managementSecret is null ? "applyClassPairing" : "passwordClassPairing" : userCode is null ? "createPairing" : "claimScreenPairing", request);
             Save(new() { ["stage"] = "CREATING", ["origin"] = api.Origin, ["info"] = actual.Copy(),
-                ["create"] = request, ["pairingSecret"] = secret, ["requestedBindingId"]=classBinding,["source"] = classBinding is not null ? managementSecret is null ? "CLASS_APPLY" : "CLASS_PASSWORD" : userCode is null ? "ADMIN" : "SCREEN" });
+                ["create"] = request, ["pairingSecret"] = secret, ["requestedBindingId"]=classBinding,
+                ["requestedSchoolId"] = expectedSchool, ["requestedClassId"] = expectedClass, ["requestedScreenName"] = screenName,
+                ["source"] = classBinding is not null ? managementSecret is null ? "CLASS_APPLY" : "CLASS_PASSWORD" : userCode is null ? "ADMIN" : "SCREEN" });
             return await ResumeCreateCoreAsync(token);
+        }
+        finally { _gate.Release(); }
+    }
+    internal async Task RequestReplacementAsync(NpepCommand command, CancellationToken token)
+    {
+        await _gate.WaitAsync(token);
+        try
+        {
+            var saved = Required();
+            string? error = saved["pairingError"]?.GetValue<string>();
+            string? source = saved["source"]?.GetValue<string>();
+            bool matchedRejection = (source is "CLASS_PASSWORD" or "CLASS_APPLY" && error == "BINDING_OCCUPIED") ||
+                (source == "REPLACEMENT" && error == "MANAGEMENT_SECRET_INVALID");
+            if (saved.Text("stage") != "CREATING" || !matchedRejection || command.Action != "replacement-class" || !NpepContract.Valid(command) ||
+                NpepApi.ValidateOrigin(command.Origin!) != saved.Text("origin") || command.DeviceName != saved["create"]!.AsObject().Text("deviceName") ||
+                command.ScreenBindingId != saved["requestedBindingId"]?.GetValue<string>() ||
+                command.ServerInstanceId != saved["info"]!.AsObject().Text("serverInstanceId") ||
+                command.DeploymentEpoch != saved["info"]!.AsObject().Text("deploymentEpoch"))
+                throw new NpepException("LOCAL_CONFIRMATION_REQUIRED");
+            var origin = new Uri(saved.Text("origin"));
+            if (origin.Scheme != "https" && !origin.IsLoopback) throw new NpepException("HTTPS_REQUIRED");
+            // Replace only a definitively rejected candidate. A lost reply must replay the original operation.
+            var next = saved.Copy();
+            var body = next["create"]!.AsObject();
+            body["requestId"] = NpepProtocol.Id();
+            body["secret"] = command.ManagementSecret;
+            string secret = Secret();
+            body["pairingSecret"] = secret;
+            next["pairingSecret"] = secret;
+            next["source"] = "REPLACEMENT";
+            next.Remove("pairingError");
+            NpepProtocol.Validate("passwordClassPairing", body);
+            Save(next);
+            await ResumeCreateCoreAsync(token);
         }
         finally { _gate.Release(); }
     }
@@ -109,9 +183,40 @@ public sealed partial class NpepDevice : IDisposable
         if (Required().Text("stage") != "CREATING") throw new NpepException("PAIRING_STATE_CONFLICT");
         using var api = Api();
         string source=Required()["source"]?.GetValue<string>()??"ADMIN";
-        string path=source switch{"SCREEN"=>"pairings/claim","CLASS_APPLY"=>"pairings/apply","CLASS_PASSWORD"=>"pairings/password",_=>"pairings"};
-        string definition=source switch{"SCREEN"=>"claimScreenPairing","CLASS_APPLY"=>"applyClassPairing","CLASS_PASSWORD"=>"passwordClassPairing",_=>"createPairing"};
-        var pairing = await api.SendAsync(path,"createdPairingResponse",(JsonObject)Required()["create"]!,definition,token:token);
+        if (source == "REPLACEMENT" && Required()["pairingError"]?.GetValue<string>() == "MANAGEMENT_SECRET_INVALID")
+            throw new NpepException("MANAGEMENT_SECRET_INVALID", 403);
+        if (Required().ContainsKey("pairingError"))
+        {
+            var retry = Required().Copy();
+            retry.Remove("pairingError");
+            Save(retry);
+        }
+        var body = Required()["create"]!.AsObject();
+        JsonObject pairing;
+        try
+        {
+            if (source == "REPLACEMENT")
+            {
+                NpepProtocol.Validate("passwordClassPairing", body);
+                pairing = await api.SchoolManagementAsync(null, "pairings/replacement", body, token);
+                NpepProtocol.Validate("createdPairing", pairing);
+            }
+            else
+            {
+                string path=source switch{"SCREEN"=>"pairings/claim","CLASS_APPLY"=>"pairings/apply","CLASS_PASSWORD"=>"pairings/password",_=>"pairings"};
+                string definition=source switch{"SCREEN"=>"claimScreenPairing","CLASS_APPLY"=>"applyClassPairing","CLASS_PASSWORD"=>"passwordClassPairing",_=>"createPairing"};
+                pairing = await api.SendAsync(path,"createdPairingResponse",body,definition,token:token);
+            }
+        }
+        catch (NpepException e) when ((source is "CLASS_APPLY" or "CLASS_PASSWORD" && e is { Code: "BINDING_OCCUPIED", Status: 409 }) ||
+            (source == "REPLACEMENT" && (e is {Code: "MANAGEMENT_SECRET_INVALID", Status: 403} || e.Code == "REPLACEMENT_UNSUPPORTED")))
+        {
+            var rejected = Required().Copy();
+            rejected["pairingError"] = e.Code;
+            if (e.Code == "MANAGEMENT_SECRET_INVALID") rejected["create"]!.AsObject().Remove("secret");
+            Save(rejected);
+            throw;
+        }
         var next = Required().Copy(); next["pairing"] = pairing; next["stage"] = "PENDING"; next["create"]!.AsObject().Remove("secret"); Save(next);
         return View();
     }
@@ -126,9 +231,23 @@ public sealed partial class NpepDevice : IDisposable
             var response = await api.SendAsync("pairings/" + pairingId, "pairing", bearer: PairBearer, token: token);
             if (response.Text("pairingId") != pairingId) throw new NpepException("INVALID_RESPONSE");
             if (response.Text("state") == "ACTIVATED") throw new NpepException("PAIRING_STATE_CONFLICT");
+            if (response.Text("state") == "CANCELLED")
+            {
+                var stopped = Required().Copy();
+                stopped.Remove("approval");
+                stopped["stage"] = "PENDING";
+                stopped["pairingError"] = "PAIRING_CANCELLED";
+                Save(stopped);
+                throw new NpepException("PAIRING_CANCELLED");
+            }
             if (response.Text("state") == "APPROVED")
             {
-                if (_saved?["approval"] is JsonObject approved && !NpepProtocol.Equal(approved, response)) throw new NpepException("BINDING_CHANGED");
+                if (Required()["source"]?.GetValue<string>() == "REPLACEMENT") CheckRequestedTarget(response);
+                if (_saved?["approval"] is JsonObject approved)
+                {
+                    if (!NpepProtocol.Equal(approved, response)) throw new NpepException("BINDING_CHANGED");
+                    return View();
+                }
                 var next = Required().Copy(); next["approval"] = response; next["stage"] = "APPROVED"; Save(next);
             }
             return View();
@@ -142,6 +261,8 @@ public sealed partial class NpepDevice : IDisposable
         {
             if (Required().Text("stage") != "APPROVED" || ((JsonObject)Required()["approval"]!).Text("approvalId") != locallyConfirmedApprovalId)
                 throw new NpepException("LOCAL_CONFIRMATION_REQUIRED");
+            var approval = Required()["approval"]!.AsObject();
+            CheckRequestedTarget(approval);
             var body = IdentityBody(); body["approvalId"] = locallyConfirmedApprovalId;
             body["credentialId"] = NpepProtocol.Id(); body["deviceSecret"] = Secret();
             var next = Required().Copy(); next["confirm"] = body; next["credentialId"] = body["credentialId"]!.DeepClone();
@@ -150,6 +271,14 @@ public sealed partial class NpepDevice : IDisposable
             return await SubmitConfirmCoreAsync(token);
         }
         finally { _gate.Release(); }
+    }
+    private void CheckRequestedTarget(JsonObject approval)
+    {
+        var saved = Required();
+        if ((saved["requestedBindingId"] is JsonNode binding && !JsonNode.DeepEquals(binding, approval["screenBindingId"])) ||
+            (saved["requestedSchoolId"] is JsonNode school && !JsonNode.DeepEquals(school, approval["schoolId"])) ||
+            (saved["requestedClassId"] is JsonNode room && !JsonNode.DeepEquals(room, approval["administrativeClassId"])))
+            throw new NpepException("BINDING_CHANGED");
     }
     private async Task<JsonObject> SubmitConfirmCoreAsync(CancellationToken token)
     {
@@ -219,13 +348,13 @@ public sealed partial class NpepDevice : IDisposable
             using var api = Api();
             if (_sessionRequest is null)
             {
-                var registration = await api.SendAsync("device/me", "registrationResponse", bearer: DeviceBearer, token: token);
+                var registration = await api.SendDeviceLinkAsync("device/me", "registrationResponse", DeviceBearer, token);
                 CheckRegistration(registration);
                 if (registration.Number("statusEpoch") == NpepProtocol.MaxInteger) throw new NpepException("SESSION_EPOCH_EXHAUSTED");
                 var body = IdentityBody(); body["runId"] = _runId; body["expectedStatusEpoch"] = registration["statusEpoch"]!.DeepClone();
                 _sessionRequest = body;
             }
-            var session = await api.SendAsync("device/sessions", "sessionResponse", _sessionRequest, "openSession", DeviceBearer, token);
+            var session = await api.SendDeviceLinkAsync("device/sessions", "sessionResponse", DeviceBearer, token, _sessionRequest, "openSession");
             if (session.Text("runId") != _runId || session.Number("statusEpoch") != _sessionRequest.Number("expectedStatusEpoch") + 1) throw new NpepException("INVALID_RESPONSE");
             _session = session; return session.Copy();
         }
@@ -256,7 +385,7 @@ public sealed partial class NpepDevice : IDisposable
             if (age is < 0 or > 5000) throw new NpepException("SAMPLE_TOO_OLD");
             body["sequence"] = ++_sequence; body["sampleAgeMs"] = age; body["status"] = (current?.Status ?? sampledStatus!).Copy();
             using var api = Api();
-            var receipt = await api.SendAsync("device/status", "statusReceiptResponse", body, "reportStatus", DeviceBearer, token);
+            var receipt = await api.SendDeviceLinkAsync("device/status", "statusReceiptResponse", DeviceBearer, token, body, "reportStatus");
             if (receipt.Number("acceptedSequence") != _sequence) throw new NpepException("INVALID_RESPONSE");
             return receipt;
         }
@@ -283,6 +412,11 @@ public sealed partial class NpepDevice : IDisposable
             string outcome = "LOCAL_ONLY";
             if (_saved is not null)
             {
+                if (_saved["pairingError"]?.GetValue<string>() is "BINDING_OCCUPIED" or "MANAGEMENT_SECRET_INVALID" or "REPLACEMENT_UNSUPPORTED" or "PAIRING_CANCELLED")
+                {
+                    _vault.Clear(); _saved = null;
+                    return "CANCELLED";
+                }
                 // A crash during remote cleanup must not resume reporting on the next launch.
                 var stopping = Required().Copy(); stopping["stage"] = "UNPAIRING"; Save(stopping);
                 try
@@ -306,6 +440,9 @@ public sealed partial class NpepDevice : IDisposable
                         var body = NpepProtocol.Body(); body["expectedBindingRevision"] = registered["bindingRevision"]!.DeepClone();
                         var reply = await api.SendAsync("device/revoke", "revokedDeviceResponse", body, "revokeDevice", DeviceBearer, token);
                         if (reply.Text("deviceId") != registered.Text("deviceId")) throw new NpepException("INVALID_RESPONSE");
+                        var revoked = UninstallBindingView(Required());
+                        revoked["state"] = "REVOKED";
+                        BeforeUninstallBindingChange?.Invoke(revoked);
                         outcome = "REVOKED";
                     }
                     else if (_saved["pairing"] is JsonObject pairing)

@@ -15,7 +15,7 @@ $pipe = 'NPEduTools.Test.examaware-ui.' + [Guid]::NewGuid().ToString('N')
 & (Join-Path $PSScriptRoot 'initialize-test-agreements.ps1') -Pipe $pipe
 $out = Join-Path $root ('.artifacts/examaware-ui/' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $out -Force | Out-Null
-$title = '考试看板 · ExamAware2'
+$title = 'NPEduTools'
 $checks = [Collections.Generic.List[string]]::new()
 function Window([string]$name = $title) {
     [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Descendants,
@@ -54,41 +54,44 @@ try {
     foreach ($arg in @('--pipe',$pipe,'--classisland-pipe',($pipe + '.absent'))) { $start.ArgumentList.Add($arg) }
     $app = [Diagnostics.Process]::Start($start)
     Click 'OobeLater' 'NPEduTools · 初始设置'
+    $mainHandle = (Window).Current.NativeWindowHandle
     Click 'OpenExamAware' 'NPEduTools'
-    $null = Wait-Control 'ExamAwareConnection' '尚未连接'
-    $null = Wait-Control 'ExamAwareAutoStart' '未知'
+    $null = Wait-Control 'ExamAwareBridgeState' '待登记程序'
+    if ((Window).Current.NativeWindowHandle -ne $mainHandle) { throw 'ExamAware management did not stay in the original window.' }
+    $plan = Wait-Control 'ExamAwarePlanSection'
+    if ($plan.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -ne 'Collapsed') {
+        throw 'Local playback tools must start folded.'
+    }
     $quit = Control 'ExamAwareQuit'
-    if (-not $quit -or $quit.Current.IsEnabled) { throw 'Quit must be disabled while disconnected.' }
-    $null = Wait-Control 'ExamAwareQuitStatus' '连接桥接'
-    $checks.Add('Normal quit is unavailable without a connected bridge and saved executable')
+    if ($quit -and -not $quit.Current.IsOffscreen -and $quit.Current.IsEnabled) { throw 'Quit must be unavailable before setup.' }
+    $checks.Add('First setup stays in the original window with playback folded and no runnable quit action')
+    (Wait-Control 'ExamAwareAutoStartConfiguration').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    $null = Wait-Control 'ExamAwareAutoStart' '未知'
     foreach ($id in @('ExamAwareAutoStartEnable','ExamAwareAutoStartDisable')) {
         $item = Control $id
         if (-not $item -or $item.Current.IsEnabled) { throw 'Auto-start controls must be disabled while disconnected.' }
     }
     $null = Wait-Control 'ExamAwareAutoStartMessage' '连接桥接'
     $checks.Add('Explicit enable/disable controls stay disabled while disconnected; unknown is not off')
-    Click 'ExamAwareResetPairing'
-    $deadline = [DateTime]::UtcNow.AddSeconds(5)
-    do { $confirm = Window '撤销当前配对'; if (-not $confirm) { Start-Sleep -Milliseconds 100 } } while (-not $confirm -and [DateTime]::UtcNow -lt $deadline)
-    if (-not $confirm) { throw 'Pairing revocation must ask for confirmation.' }
-    $confirm.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
-    $null = Wait-Control 'ExamAwareResetPairing'
-    $checks.Add('Pairing revocation shows a cancellable confirmation')
-    Click 'ExamAwareStart'
-    $null = Wait-Control 'ExamAwareMessage' '先选择'
-    $checks.Add('Unconfigured start directs user to select a path; disconnected autostart is unknown')
+    $startExamAware = Control 'ExamAwareStart'
+    if ($startExamAware -and -not $startExamAware.Current.IsOffscreen -and $startExamAware.Current.IsEnabled) { throw 'Start must stay unavailable until an executable is registered.' }
+    Click 'ExamAwareStepPath'
+    $null = Wait-Control 'ExamAwarePath'
+    $checks.Add('The initial primary action opens path registration; disconnected auto-start remains unknown')
     (Wait-Control 'ExamAwarePath').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('C:\不存在的中文 目录\ExamAware.exe')
     Click 'ExamAwareSave'
     $null = Wait-Control 'ExamAwareMessage' '不存在'
     $checks.Add('Invalid path is rejected without launching another application')
     Snapshot 'management.png'
-    (Window).GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+    Click 'ExamAwareBack'
+    Click 'OpenQuick'
     Click 'RailTools' 'NPEduTools 快捷工具'
     Click 'QuickExamAware' 'NPEduTools 快捷工具'
-    $null = Wait-Control 'ExamAwareConnection' '尚未连接'
-    $checks.Add('Sidebar entry opens setup when no path is configured; management window can reopen')
-    (Window).GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
-    Click 'RailSettings' 'NPEduTools 快捷工具'
+    $null = Wait-Control 'ExamAwareBridgeState' '待登记程序'
+    $draft = (Wait-Control 'ExamAwarePath').GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+    if ($draft -notlike '*不存在的中文*' -or (Window).Current.NativeWindowHandle -ne $mainHandle) { throw 'Sidebar fallback lost the draft or opened another window.' }
+    $checks.Add('Sidebar launch fallback restores the original management page and its path draft')
+    Click 'ExamAwareBack'
     Click 'StopHost' 'NPEduTools'
     if (-not $app.WaitForExit(20000)) { throw 'App did not exit.' }
     @{passed=$true;checks=$checks.ToArray();completedAt=[DateTimeOffset]::Now} | ConvertTo-Json -Depth 4 |

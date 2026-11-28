@@ -14,12 +14,13 @@ internal static partial class Program
         var screen=typeof(QuickAccessWindow).GetProperty("Screen",flags)!.GetValue(quick)!;
         var area=(System.Drawing.Rectangle)screen.GetType().GetProperty("WorkingArea")!.GetValue(screen)!;
         void Invoke(string name,params object[] args)=>typeof(QuickAccessWindow).GetMethod(name,flags)!.Invoke(quick,args);
-        var start=quick.PointToScreen(new Point(40,20));var top=quick.PointToScreen(new Point(0,0));
-        double height=quick.PointToScreen(new Point(0,quick.ActualHeight)).Y-top.Y;Invoke("BeginDrag",start);
-        Invoke("MoveHandle",new Point(start.X,area.Bottom-height+start.Y-top.Y));quick.UpdateLayout();
+        EnterQuickMove(quick);
+        var start=quick.PointToScreen(QuickHandleCenter(quick));var top=quick.PointToScreen(new Point(0,0));
+        double height=quick.PointToScreen(new Point(0,quick.ActualHeight)).Y-top.Y;Invoke("BeginHandlePress",start);
+        Invoke("TrackHandlePress",new Point(start.X,area.Bottom-height+start.Y-top.Y));quick.UpdateLayout();
         double bottom=quick.PointToScreen(new Point(0,quick.ActualHeight)).Y;
         Assert(Math.Abs(bottom-area.Bottom)<=2,$"compact handle could not reach lower work area: bottom={bottom}, expected={area.Bottom}");
-        Invoke("CancelDrag");
+        Invoke("ReleaseHandle",new Point(start.X,area.Bottom-height+start.Y-top.Y));
         quick.SetAutoHidden(true);quick.SetAutoHidden(false);quick.UpdateLayout();
         Assert(Math.Abs(quick.PointToScreen(new Point(0,quick.ActualHeight)).Y-bottom)<=2,"auto-hide changed compact drag placement");
     }
@@ -35,7 +36,7 @@ internal static partial class Program
             Field("_quick",quick);Field("_studyWindow",study);Field("_studyReportWindow",report);quick.Show();
             Refresh();Assert(quick.IsVisible,"ordinary main/editor state hid rail");
             Field("_quickProjectionAt",System.Diagnostics.Stopwatch.GetTimestamp());Refresh();Assert(!quick.IsVisible,"projector did not hide rail");
-            study.ShowDisplay();Field("_quickProjectionAt",null);Refresh();Assert(!quick.IsVisible,"projector-to-study transition restored rail");
+            study.Apply(StudyFixture(), null); study.ShowDisplay();Field("_quickProjectionAt",null);Refresh();Assert(!quick.IsVisible,"projector-to-study transition restored rail");
             study.HideDisplay();Refresh();Assert(quick.IsVisible,"temporary computer use did not restore rail");
             report.Show();Refresh();Assert(!quick.IsVisible,"study report failed to hide rail");report.HideDisplay();Refresh();Assert(quick.IsVisible && !quick.IsActive,"report exit activated or failed to restore rail");
             Click(main,"TeachingSettingsTab");((TextBox)main.FindName("ManualDisplayLead")).Text="1.5";Click(main,"SaveManualDisplayLeadButton");

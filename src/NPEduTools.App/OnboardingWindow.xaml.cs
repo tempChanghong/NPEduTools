@@ -27,6 +27,7 @@ public partial class OnboardingWindow : Window
     private DateOnly? _confirmedDate;
     private Guid _bridgeInstance;
     private long _epoch;
+    private bool _schoolPresetRead;
     private bool _schoolAdvanceBusy, _deviceAdvanceBusy, _deviceReadinessFailed;
 
     internal OnboardingWindow(string endpoint, OnboardingState state, Action<OnboardingState> save, NpepConnectionSession schoolConnection,
@@ -40,7 +41,6 @@ public partial class OnboardingWindow : Window
         InitializeComponent();
         DesktopDialogSizing.Attach(this, endpoint);
         SchoolConnection.Bind(schoolConnection);
-        SchoolConnection.UseGuidedSetup();
         StudyDevices.Bind(endpoint);
         _schoolConnection.PropertyChanged += PreparationStatusChanged;
         StudyDevices.StatusChanged += PreparationStatusChanged;
@@ -120,8 +120,7 @@ public partial class OnboardingWindow : Window
         StepList.ItemsSource = stages.Select((title, index) => new
         {
             Title = $"{index + 1}  {title}",
-            Background = index == stage ? "#EAF6F2" : "#EEF2F0",
-            Foreground = index == stage ? "#147D68" : "#718089"
+            Current = index == stage
         }).ToArray();
     }
     private void ChoicesChanged(object sender, RoutedEventArgs e)
@@ -154,10 +153,11 @@ public partial class OnboardingWindow : Window
         StepSubtitle.Text = _state.Step switch {
             "welcome" => "选择这台电脑的用途，只准备你需要的功能。",
             "preferences" => "核对常用偏好，默认设置也可以直接保留。",
-            "school" => "填写学校服务地址，申请连接或使用预授权班级的管理口令。",
+            "school" => "",
             "noise" => "选择并保存麦克风。摄像头、实测与校准可以稍后准备。",
             "review" => "检查已保存的内容和待办项，完成后进入工作台。",
             _ => "先完成本页的主要操作，其他说明可按需查看。" };
+        StepSubtitle.Visibility = StepSubtitle.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         PageScroll.ScrollToTop();
         RefreshProgress(_state);
         BackButton.Visibility = _state.Step == "welcome" ? Visibility.Hidden : Visibility.Visible;
@@ -170,7 +170,17 @@ public partial class OnboardingWindow : Window
         ShortcutHelp.Visibility = _state.Features.HasFlag(OnboardingFeatures.Shortcuts) ? Visibility.Visible : Visibility.Collapsed;
         TouchHelp.Visibility = _state.Features.HasFlag(OnboardingFeatures.Touch) ? Visibility.Visible : Visibility.Collapsed;
         if (_state.Step is "classroom" or "noise" or "secrandom") _ = RefreshPreparationAsync();
-        if (_state.Step == "school") _ = _schoolConnection.RefreshAsync();
+        if (_state.Step == "school")
+        {
+            if (!_schoolPresetRead)
+            {
+                _schoolPresetRead = true;
+                // An isolated debug or test pipe must not import the installed user's draft.
+                if (StringComparer.Ordinal.Equals(_endpoint, PipeEndpoint.DefaultName))
+                    _schoolConnection.OfferSchoolAccessPreset(SchoolAccessPreset.ReadForOnboarding());
+            }
+            _ = _schoolConnection.RefreshAsync();
+        }
         if (_state.Step == "preferences") RefreshPreferences();
         if (_state.Step == "classisland")
         {

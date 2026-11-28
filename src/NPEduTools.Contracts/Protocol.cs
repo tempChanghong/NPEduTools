@@ -38,7 +38,10 @@ public sealed record HostRequest(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NoiseReferenceCommand? NoiseReference = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SoundMeterCommand? SoundMeter = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ManualStudyCommand? ManualStudy = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StudySeatingUploadCommand? SeatingUpload = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StudySeatingUploadCommand? SeatingUpload = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SoftwareUpdateConsent? SoftwareUpdateConsent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsitePolicyBrowserEvidence? WebsitePolicyEvidence = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ManagedUninstallInput? UninstallInput = null);
 
 public sealed record LessonStatusDto(
     DateTimeOffset SampleStartedAt,
@@ -90,7 +93,37 @@ public sealed record HostResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StudySeatingUploadState? SeatingUpload = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NpepConnectionHistory? ConnectionHistory = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NoiseCalibrationStatus? NoiseCalibrationStatus = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StudyPresentationEpoch? PresentationEpoch = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StudyPresentationEpoch? PresentationEpoch = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SoftwareUpdateStatus? SoftwareUpdate = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsitePolicyDesktopState? WebsitePolicy = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ManagedUninstallStatus? UninstallStatus = null);
+
+public sealed record ManagedUninstallInput(string PolicyVersion, string? Password);
+public sealed record ManagedUninstallStatus(string State, string? Target = null, string? Factor = null,
+    string? PolicyVersion = null, Guid? Attempt = null);
+
+public sealed record WebsitePolicyDesktopState(Guid ObservationId, string Source, string[] BlockedHosts);
+public sealed record WebsitePolicyBrowserEvidence(Guid ObservationId, string Host);
+
+public sealed record SoftwareUpdateConsent(Guid EnrollmentId, bool Accepted);
+public sealed record SoftwareMaintenanceReceipt(Guid PlanId, string? DeviceId, string? SchoolName, string? ClassName,
+    string? DeviceName, string State, string? Reason, string PreviousVersion, string TargetVersion,
+    string? RunningVersion, string? UpdatedAt, string? ObservedAt, string? RollbackConfirmedAt, bool IsHistorical = false);
+public sealed record SoftwareUpdateStatus(string Enrollment, Guid? EnrollmentId, bool LocalConsent, string RunningVersion,
+    string? SchoolName = null, string? ClassName = null, string? DeviceName = null, string? State = null,
+    string? Reason = null, string? TargetVersion = null, Guid? PlanId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PreviousVersion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool RollbackConfirmed = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SoftwareMaintenanceReceipt? MaintenanceReceipt = null)
+{
+    // Keep both earlier status shapes intact. The read-only details are opt-in.
+    public SoftwareUpdateStatus ForStatusReply(string capability) => capability switch
+    {
+        "software.update.status.details" => this,
+        "software.update.status.recovery" => this with { MaintenanceReceipt = null },
+        _ => this with { PreviousVersion = null, RollbackConfirmed = false, MaintenanceReceipt = null }
+    };
+}
 
 public sealed record TouchAssistState(bool Running, bool Paused, bool AllowUnmarkedMouse, string State, string? Error = null);
 
@@ -129,6 +162,32 @@ public static class Protocol
 
     public static string? Validate(HostRequest request)
     {
+        if (request.Capability == "website.policy.observed")
+        {
+            if (request.WebsitePolicyEvidence is not { ObservationId: var observation, Host.Length: > 0 and <= 253 } || observation == Guid.Empty)
+                return "InvalidWebsitePolicyEvidence";
+            return Validate(request with { Capability = "host.ping", WebsitePolicyEvidence = null });
+        }
+        if (request.WebsitePolicyEvidence is not null) return "InvalidWebsitePolicyEvidence";
+        if (request.Capability == "website.policy.status") return Validate(request with { Capability = "host.ping" });
+        if (request.Capability == "software.update.consent")
+        {
+            if (request.SoftwareUpdateConsent is not { Accepted: true } consent || consent.EnrollmentId == Guid.Empty)
+                return "InvalidSoftwareUpdateConsent";
+            return Validate(request with { Capability = "host.ping", SoftwareUpdateConsent = null });
+        }
+        if (request.SoftwareUpdateConsent is not null) return "InvalidSoftwareUpdateConsent";
+        if (request.Capability is "software.uninstall.check" or "software.uninstall.authorize")
+        {
+            if (request.Capability == "software.uninstall.authorize" ?
+                request.UninstallInput is not { PolicyVersion: { Length: 64 } version } input ||
+                version.Any(ch => ch is not (>= 'a' and <= 'f' or >= '0' and <= '9')) || input.Password is { Length: > 128 } :
+                request.UninstallInput is not null) return "InvalidManagedUninstallInput";
+            return Validate(request with { Capability = "host.ping", UninstallInput = null });
+        }
+        if (request.UninstallInput is not null) return "InvalidManagedUninstallInput";
+        if (request.Capability is "software.update.status" or "software.update.status.recovery" or "software.update.status.details" or "software.update.desktop-ready")
+            return Validate(request with { Capability = "host.ping" });
         if (NoiseCalibrationStatusContract.BaseCapability(request.Capability) is { } calibrationBase)
             return Validate(request with { Capability = calibrationBase });
         if (request.Version != Version) return "ProtocolVersionMismatch";
@@ -152,7 +211,7 @@ public static class Protocol
             pulse.State is not ("Visible" or "Hidden" or "Stale") || pulse.ObservationEpoch == Guid.Empty ||
             (pulse.State == "Visible" ? pulse.RenderAgeMs is not (>= 0 and < 1000) : pulse.RenderAgeMs is not null)
             : request.StudyPresentation is not null) return "InvalidStudyPresentation";
-        if (request.Capability == "study.seating.upload" ? request.SeatingUpload is not { TicketId: var ticket, UploadId: var upload, Version.Length: 64, Hash.Length: 64, ExpectedRevision: >= 0 and < int.MaxValue, ByteCount: > 0 and <= 2097152, Width: > 0 and <= 4096, Height: > 0 and <= 4096 } image ||
+        if (request.Capability is "study.seating.upload" or "study.seating.upload.scoped" ? request.SeatingUpload is not { TicketId: var ticket, UploadId: var upload, Version.Length: 64, Hash.Length: 64, ExpectedRevision: >= 0 and < int.MaxValue, ByteCount: > 0 and <= 2097152, Width: > 0 and <= 4096, Height: > 0 and <= 4096 } image ||
             ticket == Guid.Empty || upload == Guid.Empty || (long)image.Width * image.Height > 6000000 ||
             !image.Hash.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') || !image.Version.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') : request.SeatingUpload is not null)
             return "InvalidStudySeatingUpload";
@@ -179,7 +238,9 @@ public static class Protocol
             return "InvalidNoiseDisplayCommand";
         if (request.Capability == "noise.management.command" ? request.NoiseManagement is null || !NoiseManagementContract.Valid(request.NoiseManagement) : request.NoiseManagement is not null)
             return "InvalidNoiseManagementCommand";
-        if (request.NoiseAuthorization is { } grant && (grant == Guid.Empty || !NoiseInterruption(request))) return "UnexpectedParameters";
+        if (request.NoiseAuthorization is { } grant && (grant == Guid.Empty || !NoiseInterruption(request) &&
+            !(request.Capability == "manual.study.command" && request.ManualStudy?.Action == "start") &&
+            !(request.Capability == "recording.command" && request.Recording?.Action == "start"))) return "UnexpectedParameters";
         if (request.Capability == "secrandom.command" ? request.SecRandom is null || !SecRandomContract.Valid(request.SecRandom) : request.SecRandom is not null)
             return "InvalidSecRandomCommand";
         if (request.Capability.StartsWith("secrandom.", StringComparison.Ordinal) && request.ObserveMs != 0) return "UnexpectedParameters";
@@ -190,9 +251,10 @@ public static class Protocol
         if (request.Capability == "npep.notifications" ? request.Notification is null || !NpepNotificationContract.Valid(request.Notification) : request.Notification is not null) return "InvalidNotificationCommand";
         if (request.RequestId == Guid.Empty) return "InvalidRequestId";
         if (request.Capability is not ("remoteexam.preflight" or "remoteexam.inspect" or "remoteexam.status" or "remoteexam.command" or "npep.status" or "npep.diagnostics" or "npep.command" or "npep.notifications" or "host.ping" or "host.stop" or "host.cached-status" or "classroom.status" or "classroom.refresh" or "classroom.set" or "classroom.restore" or "classroom.retry" or "classisland.status" or "classisland.watch" or
-            "manual.study.command" or "manual.study.status" or "manual.study.report.status" or "study.recovery.status" or "study.report.status" or "study.exit.begin" or "study.exit.status" or "study.photos.exit-intent" or "study.photos.flush" or "study.status.photos" or "study.devices.microphone" or "study.devices.status" or "study.devices.refresh" or "study.devices.select" or "study.status.seating" or "study.seating" or "study.seating.upload.status" or "study.seating.upload" or "study.seating.presentation" or "study.status" or "study.hide" or "study.show" or "study.reminder" or "study.homework" or "study.presentation" or "study.presentation.epoch" or "secrandom.status" or "secrandom.config.set" or "secrandom.command" or
+            "study.devices.refresh-microphone-policy" or
+            "manual.study.command" or "manual.study.status" or "manual.study.report.status" or "study.recovery.status" or "study.report.status" or "study.exit.begin" or "study.exit.status" or "study.photos.exit-intent" or "study.photos.flush" or "study.status.photos" or "study.devices.microphone" or "study.devices.status" or "study.devices.refresh" or "study.devices.select" or "study.status.seating" or "study.seating" or "study.seating.upload.status" or "study.seating.upload" or "study.seating.upload.status.scoped" or "study.seating.upload.scoped" or "study.seating.presentation" or "study.status" or "study.hide" or "study.show" or "study.reminder" or "study.homework" or "study.presentation" or "study.presentation.epoch" or "secrandom.status" or "secrandom.receipt" or "secrandom.config.set" or "secrandom.command" or
             "examaware.status" or "examaware.config.set" or "examaware.start" or "examaware.settings" or "examaware.plugins" or "examaware.pairing.get" or "examaware.pairing.reset" or "examaware.quit" or "examaware.autostart.set" or "examaware.plan" or
-            "noise.meter.command" or "noise.reference.status" or "noise.reference.command" or "noise.calibration.status" or "noise.calibration.command" or "noise.status" or "noise.devices" or "noise.command" or "noise.display.status" or "noise.display.return" or "noise.management.status" or "noise.management.command" or "noise.management.prepare-exit" or "recording.status" or "recording.command" or "recording.automatic" or
+            "noise.meter.command" or "noise.reference.status" or "noise.reference.command" or "noise.calibration.status" or "noise.calibration.command" or "noise.status" or "noise.devices" or "noise.command" or "noise.display.status" or "noise.display.return" or "noise.management.status" or "noise.management.status.classroom-policy" or "noise.management.status.classroom-policy.v2" or "noise.management.status.classroom-policy.v4" or "noise.management.status.classroom-policy.v5" or "noise.management.command" or "noise.management.prepare-exit" or "recording.status" or "recording.command" or "recording.automatic" or
             "classisland.day-plan" or "classisland.school-clock" or "classisland.schedule" or "classisland.config.get" or "classisland.config.set" or "classisland.start" or "classisland.verify" or "classisland.execution.get" or
             "presentation.touch.status" or "presentation.touch.enable" or "presentation.touch.disable" or
             "presentation.touch.pause" or "presentation.touch.resume" or "presentation.touch.compat.on" or "presentation.touch.compat.off")) return "UnknownCapability";
@@ -219,7 +281,8 @@ public static class Protocol
              (mode.ExamWorkSaved && (!mode.SwitchRunning || mode.Target != "Daily")) ||
              (request.Capability == "classroom.retry" && !mode.SwitchRunning))) return "InvalidRuntimeConfirmation";
         if (request.Capability.StartsWith("classroom.", StringComparison.Ordinal) && request.ObserveMs != 0) return "UnexpectedParameters";
-        if (request.OperationId is not null && (request.Capability != "classisland.execution.get" || request.OperationId == Guid.Empty))
+        if (request.Capability == "secrandom.receipt" ? request.OperationId is null || request.OperationId == Guid.Empty :
+            request.OperationId is not null && (request.Capability != "classisland.execution.get" || request.OperationId == Guid.Empty))
             return "UnexpectedParameters";
         if (request.TimeoutMs is < 250 or > 15000) return "InvalidTimeout";
         if (request.Capability == "npep.command" ? request.Npep is null || !NpepContract.Valid(request.Npep) : request.Npep is not null) return "InvalidNpepCommand";
@@ -263,6 +326,9 @@ public static class Protocol
         window.Start.Offset == TimeSpan.Zero && window.End.Offset == TimeSpan.Zero && window.Start.Year >= 2000 && window.End.Year <= 9998 &&
         window.End > window.Start && window.End - window.Start <= TimeSpan.FromHours(3);
 
-    public static string NoisePurpose(HostRequest r) => r.Capability is "host.stop" or "noise.management.prepare-exit" ? "maintenance" :
-        r.Capability == "noise.command" ? "stop" : "change-environment";
+    public static string NoisePurpose(HostRequest r) => r.Capability == "manual.study.command" && r.ManualStudy?.Action == "start" ? "start-manual-study" :
+        r.Capability == "recording.command" && r.Recording?.Action == "start" ? "start-manual-recording" :
+        r.Capability is "host.stop" or "noise.management.prepare-exit" ? "maintenance" :
+        r.Capability == "noise.command" ? "stop" :
+        r.Capability is "classroom.set" or "classroom.retry" or "classroom.restore" ? "switch-classroom-mode" : "change-environment";
 }

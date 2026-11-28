@@ -49,12 +49,17 @@ public sealed partial class NpepApi
         int status = (int)response.StatusCode;
         if (status is >= 300 and < 400) throw new NpepException("REDIRECT_REJECTED");
         if (status is 404 or 426) throw new NpepException(version == "0.14" ? "STUDY_SEATING_UNSUPPORTED" : version == "0.13" ? "STUDY_PRESENTATION_UNSUPPORTED" : version == "0.12" ? "STUDY_HOMEWORK_UNSUPPORTED" : version == "0.11" ? "STUDY_RESUME_UNSUPPORTED" : "STUDY_UNSUPPORTED", status);
-        var envelope = await ReadEnvelopeAsync(response, 65536, deadline.Token, request);
+        JsonObject envelope;
+        try { envelope = await ReadEnvelopeAsync(response, 65536, deadline.Token, request); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested && status is 401 or 403 or 429 or >= 500 and <= 599)
+        { throw UnreadableResponse(response); }
         if (envelope.Text("protocolVersion") != version || envelope.Text("requestId") != requestId) throw new NpepException("INVALID_RESPONSE");
         if (!response.IsSuccessStatusCode)
         {
-            string code = envelope["error"]?["code"]?.GetValue<string>() ?? "INVALID_RESPONSE";
-            throw new NpepException(System.Text.RegularExpressions.Regex.IsMatch(code, "^[A-Z0-9_]{1,100}$") ? code : "INVALID_RESPONSE", status);
+            var error = envelope["error"]!.AsObject();
+            string code = error.Text("code");
+            throw new NpepException(code.Length <= 100 ? code : "INVALID_RESPONSE", status,
+                RetryAfterSeconds(response, error["retryAfterSeconds"]?.GetValue<int>()));
         }
         if (envelope.Count != 4 || !envelope.ContainsKey("serverTime") || envelope["data"] is not JsonObject data) throw new NpepException("INVALID_RESPONSE");
         if (version == "0.14") NpepSeatingProtocol.Validate(definition, data); else NpepStudyProtocol.Validate(definition, data); return data.Copy();
@@ -63,54 +68,41 @@ public sealed partial class NpepApi
 
 public sealed partial class NpepDevice
 {
-    internal async Task<JsonObject?> StudyPresentationAsync(Func<JsonObject?> observe, CancellationToken token)
-    {
-        await _gate.WaitAsync(token);
-        try
+    internal Task<JsonObject?> StudyPresentationAsync(JsonObject context, Func<JsonObject?> observe, CancellationToken token) =>
+        WithBoundSchoolConnectionAsync<JsonObject?>(token, async (api, bearer, requireCurrent) =>
         {
-            RequireNotificationConnection();
-            // Sample after waiting for the network gate, then reserve the entire 1s HTTP budget.
+            // Sample after capturing the connection, then reserve the entire 1s HTTP budget.
             // A queued old visible sample must not become a fresh server-side claim.
             if (observe() is not { } body) return null;
             var status = body["status"]!.AsObject(); int remaining = Math.Max(0, status["remainingMs"]!.GetValue<int>() - 1000);
             if (remaining == 0 && status.Text("state") is "Visible" or "Hidden")
             { status["state"] = "Unknown"; status["reason"] = "APP_STALE"; status["appInstanceId"] = null; status["pulse"] = null; }
             status["remainingMs"] = remaining;
-            using var api = Api(); return await api.StudyPresentationAsync(DeviceBearer, body, token);
-        }
-        catch (NpepException error) { if (error.Status == 401) SuspendIfTerminal(error); throw; }
-        finally { _gate.Release(); }
-    }
-    internal async Task<JsonObject> StudyHomeworkAsync(JsonObject body, CancellationToken token)
-    {
-        await _gate.WaitAsync(token);
-        try { RequireNotificationConnection(); using var api = Api(); return await api.StudyHomeworkAsync(DeviceBearer, body, token); }
-        catch (NpepException error) { if (error.Status == 401) SuspendIfTerminal(error); throw; }
-        finally { _gate.Release(); }
-    }
-    internal async Task<JsonObject> StudyResumeAsync(JsonObject body, CancellationToken token)
-    {
-        await _gate.WaitAsync(token);
-        try { RequireNotificationConnection(); using var api = Api(); return await api.StudyResumeAsync(DeviceBearer, body, token); }
-        catch (NpepException error) { if (error.Status == 401) SuspendIfTerminal(error); throw; }
-        finally { _gate.Release(); }
-    }
-    internal async Task<JsonObject> StudyExecutionAsync(JsonObject body, CancellationToken token)
-    {
-        await _gate.WaitAsync(token);
-        try { RequireNotificationConnection(); using var api = Api(); return await api.StudyExecutionAsync(DeviceBearer, body, token); }
-        catch (NpepException error) { if (error.Status == 401) SuspendIfTerminal(error); throw; }
-        finally { _gate.Release(); }
-    }
-    internal async Task<JsonObject> StudyAsync(JsonObject? receipt, CancellationToken token)
-    {
-        await _gate.WaitAsync(token);
-        try
+            requireCurrent();
+            return await api.StudyPresentationAsync(bearer, body, token);
+        }, studyContext: context);
+    internal Task<JsonObject> StudyHomeworkAsync(JsonObject body, CancellationToken token) =>
+        WithBoundSchoolConnectionAsync(token, (api, bearer, _) => api.StudyHomeworkAsync(bearer, body, token),
+            studyContext: body["context"]?.AsObject() ?? throw new NpepException("INVALID_REQUEST"));
+    internal Task<JsonObject> StudyResumeAsync(JsonObject context, JsonObject body, Action requireOriginalConnection, CancellationToken token) =>
+        WithBoundSchoolConnectionAsync(token, (api, bearer, requireCurrent) =>
         {
-            RequireNotificationConnection(); using var api = Api();
-            return receipt is null ? await api.StudySettingsAsync(DeviceBearer, token) : await api.StudyReceiptAsync(DeviceBearer, receipt, token);
-        }
-        catch (NpepException error) { if (error.Status == 401) SuspendIfTerminal(error); throw; }
-        finally { _gate.Release(); }
-    }
+            requireOriginalConnection();
+            requireCurrent();
+            return api.StudyResumeAsync(bearer, body, token);
+        }, studyContext: context);
+    internal Task<JsonObject> StudyExecutionAsync(JsonObject context, JsonObject body, Action requireOriginalConnection, CancellationToken token) =>
+        WithBoundSchoolConnectionAsync(token, (api, bearer, requireCurrent) =>
+        {
+            requireOriginalConnection();
+            requireCurrent();
+            return api.StudyExecutionAsync(bearer, body, token);
+        }, studyContext: context);
+    internal Task<JsonObject> StudyAsync(JsonObject context, JsonObject? receipt, CancellationToken token, Action? requireOriginalConnection = null) =>
+        WithBoundSchoolConnectionAsync(token, (api, bearer, requireCurrent) =>
+        {
+            requireOriginalConnection?.Invoke();
+            requireCurrent();
+            return receipt is null ? api.StudySettingsAsync(bearer, token) : api.StudyReceiptAsync(bearer, receipt, token);
+        }, studyContext: context);
 }

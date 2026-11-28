@@ -30,6 +30,11 @@ public partial class MainWindow
     private Task<HostResponse> NotificationRequestAsync(NpepNotificationCommand command) =>
         ManagementRequestAsync(new(Protocol.Version, Guid.NewGuid(), "npep.notifications", Notification: command));
 
+    private static NpepNotice? VerifiedNotice(HostResponse reply, string? scope, string publicationId, long revision) =>
+        reply.Outcome == "Succeeded" && scope is not null &&
+        reply.Inbox is { CanPresent: true, Current: { } current } inbox && inbox.Scope == scope &&
+        current.PublicationId == publicationId && current.Revision == revision ? current : null;
+
     private async Task NotificationPollAsync()
     {
         while (!_lifetime.IsCancellationRequested)
@@ -40,7 +45,7 @@ public partial class MainWindow
                 _schoolNotification?.Shutdown();
                 _notificationPreview?.Shutdown();
             }
-            if (!_notificationReading && !_notificationOpening)
+            if (!_notificationReading)
             {
                 _notificationReading = true;
                 var navigationVersion = _inboxNavigationVersion;
@@ -50,8 +55,8 @@ public partial class MainWindow
                     if (reply.Inbox is not { } inbox)
                     {
                         if (navigationVersion == _inboxNavigationVersion)
-                            NotificationInboxMessage.Text = "请更新并重启后台以接收学校通知。";
-                        InvalidateUnverifiedNotification(navigationVersion == _inboxNavigationVersion);
+                            ClearNotificationInbox(0, "请更新并重启后台以接收学校通知。");
+                        InvalidateUnverifiedNotification();
                     }
                     else
                     {
@@ -59,11 +64,8 @@ public partial class MainWindow
                         // Keep verifying any shown notice even when these page rows are obsolete.
                         if (navigationVersion == _inboxNavigationVersion)
                         {
-                            _inboxScope = inbox.Scope;
-                            NotificationInboxMessage.Text = inbox.Message + $"（当前有效通知 {inbox.Total} 条）";
-                            NotificationInboxItems.ItemsSource = inbox.Items; _inboxNext = inbox.NextOffset;
-                            if (_inboxOffset >= inbox.Total && _inboxOffset != 0) _inboxOffset = 0;
-                            NotificationNext.IsEnabled = _inboxNext is not null; NotificationPrevious.IsEnabled = _inboxOffset > 0;
+                            ApplyNotificationInbox(inbox);
+                            navigationVersion = _inboxNavigationVersion;
                         }
                         bool bodyVerified = true;
                         if (_schoolNotification is { Invalidated: false } notification && _shownNotice is { } shown)
@@ -71,7 +73,7 @@ public partial class MainWindow
                             bodyVerified = await VerifySchoolNotificationAsync(notification, _shownScope, shown);
                         }
                         else if (_schoolNotification is null && inbox.CanPresent && inbox.Current is { } candidate && NotificationDesktopAvailable())
-                            await ShowSchoolNotificationAsync(inbox.Scope!, candidate);
+                            await ShowSchoolNotificationAsync(inbox.Scope!, candidate.PublicationId, candidate.Revision);
                         // A readable list alone does not verify the body of an already displayed notice.
                         if (bodyVerified) _lastNotificationRead = Stopwatch.GetTimestamp();
                     }
@@ -79,14 +81,15 @@ public partial class MainWindow
                 catch (Exception error) when (IsManagementError(error))
                 {
                     if (navigationVersion == _inboxNavigationVersion)
-                        NotificationInboxMessage.Text = "通知后台暂不可用，正在重试。";
-                    InvalidateUnverifiedNotification(navigationVersion == _inboxNavigationVersion);
+                        ClearNotificationInbox(0, "通知后台暂不可用，正在重试。");
+                    InvalidateUnverifiedNotification();
                 }
                 finally { _notificationReading = false; }
             }
             try { await Task.Delay(1000, _lifetime.Token); } catch (OperationCanceledException) { break; }
         }
         _schoolNotification?.InvalidateNotice("学校互联后台已停止。请关闭此窗口，重新启动 NPEduTools 后再核对通知。");
+        InvalidateNotificationReader("学校互联后台已停止，正文已隐藏。");
     }
 
     private async Task<bool> VerifySchoolNotificationAsync(SchoolNotificationWindow window, string? scope, NpepNotice notice)
@@ -97,7 +100,7 @@ public partial class MainWindow
         {
             var current = await NotificationRequestAsync(new("get", scope, notice.PublicationId, notice.Revision));
             if (!StillCurrent()) return false;
-            if (current.Inbox is not { CanPresent: true, Current: not null } || current.Inbox.Scope != scope)
+            if (VerifiedNotice(current, scope, notice.PublicationId, notice.Revision) is null)
                 window.InvalidateNotice("通知已撤回、更新、过期，或学校互联已停用。请关闭此窗口。新通知会继续按顺序显示。");
             return true;
         }
@@ -108,31 +111,15 @@ public partial class MainWindow
         }
     }
 
-    private void InvalidateUnverifiedNotification(bool clearInbox = true)
+    private void InvalidateUnverifiedNotification()
     {
-        if (clearInbox) ClearNotificationInbox(0);
         if (Stopwatch.GetElapsedTime(_lastNotificationRead).TotalSeconds > 60)
             _schoolNotification?.InvalidateNotice("无法核对通知的有效性，正文已暂时隐藏。请关闭窗口，连接恢复后会重新核对通知。");
     }
 
-    private void ClearNotificationInbox(int offset)
+    private async Task ShowSchoolNotificationAsync(string scope, string publicationId, long revision, long? inboxVersion = null)
     {
-        _inboxScope = null; _inboxNext = null; _inboxOffset = offset;
-        NotificationInboxItems.ItemsSource = null;
-        NotificationNext.IsEnabled = false; NotificationPrevious.IsEnabled = offset > 0;
-    }
-
-    private void SelectNotificationPage(int offset)
-    {
-        if (offset == _inboxOffset) return;
-        _inboxNavigationVersion++;
-        ClearNotificationInbox(offset);
-        NotificationInboxMessage.Text = "正在读取通知列表…";
-    }
-
-    private async Task ShowSchoolNotificationAsync(string scope, NpepNotice notice)
-    {
-        if (_schoolNotification is not null || _notificationPreview is not null || _notificationOpening || _lifetime.IsCancellationRequested) return;
+        if (NotificationPresentationActive || _lifetime.IsCancellationRequested) return;
         _notificationOpening = true;
         IDisposable? reservation = null;
         try
@@ -140,66 +127,106 @@ public partial class MainWindow
             // Hold through the visible window, not merely through Show(). A switch defers
             // presentation only; inbox polling and delivery continue for every priority.
             reservation = NPEduTools.Core.RuntimeOperationFile.TryAcquire(false);
-            if (reservation is null) return;
-            // Check this exact version just before opening, including manual opens from an older list.
-            var check = await NotificationRequestAsync(new("get", scope, notice.PublicationId, notice.Revision));
-            if (_lifetime.IsCancellationRequested || check.Inbox is not { CanPresent: true, Current: not null } || !NotificationDesktopAvailable()) return;
-            notice = check.Inbox.Current;
+            if (reservation is null)
+            {
+                if (inboxVersion.HasValue) NotificationInboxMessage.Text = "正在切换运行环境，请稍后重新打开通知。";
+                return;
+            }
+            // The first click and automatic delivery share one reservation and one exact-version read.
+            var check = await NotificationRequestAsync(new("get", scope, publicationId, revision));
+            if (_lifetime.IsCancellationRequested || NPEduTools.Core.RuntimeOperationFile.PriorityRequested ||
+                inboxVersion.HasValue && (inboxVersion != _inboxNavigationVersion || scope != _inboxScope)) return;
+            if (VerifiedNotice(check, scope, publicationId, revision) is not { } notice)
+            {
+                if (inboxVersion.HasValue) NotificationInboxMessage.Text = "通知已变化或尚未完成在线核对，请等待刷新。";
+                return;
+            }
+            if (!NotificationDesktopAvailable()) return;
             var priority = Enum.Parse<SchoolNotificationPriority>(notice.Priority, true);
             var window = new SchoolNotificationWindow(new(string.IsNullOrWhiteSpace(notice.Title) ? "学校通知" : notice.Title,
                 string.IsNullOrWhiteSpace(notice.Content) ? "（此通知没有正文）" : notice.Content,
                 string.IsNullOrWhiteSpace(notice.Source) ? "学校通知" : notice.Source, notice.PublishAt, priority));
-            HideStudyPresentations();
             _schoolNotification = window; _shownNotice = notice; _shownScope = scope;
+            _lastNotificationRead = Stopwatch.GetTimestamp();
+            bool Current() => !_lifetime.IsCancellationRequested && ReferenceEquals(_schoolNotification, window) && !window.Invalidated;
+            bool rendered = false;
+            Task<bool>? displayReceipt = null;
             async Task<bool> Mark(string action)
             {
+                if (!Current()) return false;
                 try
                 {
                     var response = await NotificationRequestAsync(new(action, scope, notice.PublicationId, notice.Revision));
-                    if (response.ErrorCode == "NoticeChanged") { window.InvalidateNotice("通知或连接已变化，请关闭此窗口。"); return true; }
-                    return response.Outcome == "Succeeded";
+                    if (!Current()) return false;
+                    if (response.ErrorCode == "NoticeChanged")
+                    {
+                        window.InvalidateNotice("通知或连接已变化，请关闭此窗口。");
+                        return false;
+                    }
+                    return response.Outcome == "Succeeded" && response.Inbox?.Scope == scope;
                 }
                 catch (Exception error) when (IsManagementError(error)) { return false; }
             }
-            window.BeforeDismissAsync = async () => await Mark("displayed") && await Mark("dismissed");
+            Task<bool> MarkDisplayed()
+            {
+                // A close can arrive while ContentRendered is still waiting for its receipt.
+                if (displayReceipt is { IsCompletedSuccessfully: true, Result: false }) displayReceipt = null;
+                return displayReceipt ??= Mark("displayed");
+            }
+            window.BeforeDismissAsync = async () =>
+            {
+                if (!rendered || !NotificationDesktopAvailable()) return false;
+                if (!await MarkDisplayed() || !Current()) return window.Invalidated;
+                return await Mark("dismissed") || window.Invalidated;
+            };
             window.ContentRendered += async (_, _) =>
             {
-                if (!window.Invalidated && NotificationDesktopAvailable()) await Mark("displayed");
+                rendered = true;
+                if (Current() && NotificationDesktopAvailable()) await MarkDisplayed();
             };
             var visibleReservation = reservation;
             window.Closed += (_, _) =>
             {
                 _schoolNotification = null; _shownNotice = null; _shownScope = null;
                 visibleReservation.Dispose();
+                if (!_lifetime.IsCancellationRequested) UpdateQuickPresentationVisibility();
+                if (inboxVersion is { } version && window.RequiresResponse)
+                    Dispatcher.InvokeAsync(() => RestoreNotificationRowFocus(scope, version, notice),
+                        System.Windows.Threading.DispatcherPriority.Input);
             };
-            window.Show();
+            ShowNotificationWindow(window);
             reservation = null; // Ownership transferred to Closed.
         }
-        finally { reservation?.Dispose(); _notificationOpening = false; }
+        finally
+        {
+            reservation?.Dispose();
+            _notificationOpening = false;
+            if (NotificationPreviewMessage.Text == OpeningNotificationMessage) NotificationPreviewMessage.Text = "";
+        }
     }
 
     private async void OpenSchoolNotificationClicked(object sender, RoutedEventArgs e) => await OpenSchoolNotificationAsync(sender);
 
     private async Task OpenSchoolNotificationAsync(object sender)
     {
+        if (_lifetime.IsCancellationRequested || sender is not Button { Tag: NpepNoticeSummary summary } || _inboxScope is not { } scope) return;
+        if (!summary.PopupEnabled || summary.Dismissed)
+        {
+            await OpenNotificationReaderAsync(scope, summary);
+            return;
+        }
         if (_schoolNotification is not null) { _schoolNotification.Activate(); return; }
-        if (sender is not Button { Tag: NpepNoticeSummary summary } || _inboxScope is null) return;
-        var scope = _inboxScope;
+        if (_notificationPreview is not null) { _notificationPreview.Activate(); return; }
+        if (_notificationOpening) return;
         var navigationVersion = _inboxNavigationVersion;
-        bool StillCurrent() => !_lifetime.IsCancellationRequested &&
-            navigationVersion == _inboxNavigationVersion && scope == _inboxScope;
         try
         {
-            var response = await NotificationRequestAsync(new("get", scope, summary.PublicationId, summary.Revision));
-            if (!StillCurrent()) return;
-            if (response.Inbox is { CanPresent: true, Current: not null }) await ShowSchoolNotificationAsync(scope, response.Inbox.Current);
-            else NotificationInboxMessage.Text = "通知已变化或尚未完成在线核对，请等待刷新。";
+            await ShowSchoolNotificationAsync(scope, summary.PublicationId, summary.Revision, navigationVersion);
         }
         catch (Exception error) when (IsManagementError(error))
         {
-            if (StillCurrent()) NotificationInboxMessage.Text = "无法打开通知，请稍后重试。";
+            if (!_lifetime.IsCancellationRequested && navigationVersion == _inboxNavigationVersion && scope == _inboxScope)
+                NotificationInboxMessage.Text = "无法打开通知，请稍后重试。";
         }
     }
-    private void NotificationPreviousClicked(object sender, RoutedEventArgs e) => SelectNotificationPage(Math.Max(0, _inboxOffset - 10));
-    private void NotificationNextClicked(object sender, RoutedEventArgs e) { if (_inboxNext is { } offset) SelectNotificationPage(offset); }
 }

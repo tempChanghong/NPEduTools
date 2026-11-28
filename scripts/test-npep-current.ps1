@@ -92,6 +92,9 @@ try {
     $record.runtimes = @{ node = $nodeVersion; dotnet = $dotnetVersion; powershell = $PSVersionTable.PSVersion.ToString() }
     Save-Record
     Suite 'CI source selection and failure record regression' $driverRoot 'node' @('--test', 'tests/currentCiSources.test.mjs', 'tests/currentCiRunner.test.mjs', 'tests/pairingSources.test.mjs')
+    $shell = (Get-Process -Id $PID).Path
+    Suite 'Desktop adjusted clock, density and school calibration' $DesktopRoot $shell @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+        (Join-Path $DesktopRoot 'scripts/test-desktop-field-fixes.ps1'))
     Suite 'Pairing contract' $DesktopRoot 'node' @('scripts/check-npep-pairing-contract.mjs', $DesktopRoot, $BackendRoot)
     Suite 'Exam contract and actual web requests' $DesktopRoot 'node' @('scripts/check-npep-n3-contract.mjs', $DesktopRoot, $WebRoot, $BackendRoot)
     Suite 'Exam plan contract and web file input' $DesktopRoot 'node' @('scripts/check-npep-exam-plan-contract.mjs', $DesktopRoot, $WebRoot, $BackendRoot)
@@ -119,9 +122,6 @@ try {
         '--verbosity', 'quiet', '--logger', 'trx;LogFileName=exam-onboarding.trx', '--results-directory', $runRoot)
     # Reuse the existing schedule suite: it exports fresh C# fixtures for web/KV,
     # verifies shared rules, and uses test peers rather than the installed Host.
-    $shell = (Get-Process -Id $PID).Path
-    Suite 'Desktop adjusted clock, density and school calibration' $DesktopRoot $shell @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
-        (Join-Path $DesktopRoot 'scripts/test-desktop-field-fixes.ps1'))
     $scheduleArgs = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
         (Join-Path $DesktopRoot 'scripts/test-npep-noise-schedules.ps1'), '-WebRoot', $WebRoot, '-BackendRoot', $BackendRoot,
         '-Display', '-Protection', '-Presence', '-Guard')

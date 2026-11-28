@@ -1,5 +1,7 @@
 using System.IO;
+using System.Text.Json.Nodes;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -10,6 +12,8 @@ internal static partial class Program
 {
     private static void RunSchoolConnectionChecks()
     {
+        RunSchoolAdmissionJourney(occupied: false);
+        RunSchoolAdmissionJourney(occupied: true);
         NpepState state = new(1, "ACTIVE", "OFFLINE", "证书恢复后将自动连接。", Error: "TLS_VALIDATION_FAILED",
             Origin: "https://school.example", LastReceivedAt: "2026-10-07T01:00:00Z");
         bool unavailable = false;
@@ -22,6 +26,8 @@ internal static partial class Program
             if (unavailable) throw new IOException("isolated Host unavailable");
             if (invalidProtocol) throw new InvalidDataException("isolated invalid Host receipt");
             if (accessDenied) throw new UnauthorizedAccessException("isolated Host access denied");
+            if (request.Npep?.Action == "apply-class")
+                return Task.FromResult(new HostResponse(Protocol.Version, request.RequestId, "Rejected", "FIXTURE", "学校暂未开放申请", Npep: state));
             return Task.FromResult(new HostResponse(Protocol.Version, request.RequestId, "Succeeded", null, "隔离状态", Npep: state));
         });
         session.RefreshAsync().GetAwaiter().GetResult();
@@ -45,10 +51,23 @@ internal static partial class Program
                 Assert(((TextBlock)Find(view, "NpepStatusTitle")).Text.Contains("自动重试"), "retry title binding missing");
                 Assert(((TextBlock)Find(view, "NpepNextAction")).Text.Contains("每次仍验证证书"), "TLS validation advice missing");
                 Assert(((TextBlock)Find(view, "NpepError")).Text.Contains("证书验证失败"), "Chinese cause binding missing");
+                Assert(((TextBlock)Find(view, "NpepReceipt")).Text.Contains("2026-10-07") &&
+                    !((TextBlock)Find(view, "NpepMessage")).IsVisible && !((TextBlock)Find(view, "NpepPairingStage")).IsVisible,
+                    "bound summary lost the last receipt or repeated normal polling/setup text");
+                Assert(!((Expander)Find(view, "NpepBindingManagement")).IsExpanded, "binding controls expanded before use");
                 var expander = (Expander)Find(view, "NpepTechnicalDetailsPanel");
                 Assert(!expander.IsExpanded, "technical details expanded by default");
             }
             Snapshot(window, "school-retry.png");
+            var bindingPanel = (Expander)Find(settings, "NpepBindingManagement");
+            bindingPanel.IsExpanded = true; window.UpdateLayout();
+            Assert(((TextBox)Find(bindingPanel, "NpepCurrentOrigin")).Text == state.Origin &&
+                ((Button)Find(bindingPanel, "NpepChangeProvider")).IsVisible && ((Button)Find(bindingPanel, "NpepUnpair")).IsVisible,
+                "bound provider and removal controls must be reachable together");
+            session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
+            Assert(bindingPanel.IsExpanded && !((Expander)Find(onboarding, "NpepBindingManagement")).IsExpanded,
+                "polling or another view changed the teacher's disclosure");
+            bindingPanel.IsExpanded = false;
             var detailPanel = (Expander)Find(settings, "NpepTechnicalDetailsPanel");
             detailPanel.IsExpanded = true; window.UpdateLayout();
             var details = (TextBox)Find(settings, "NpepTechnicalDetails");
@@ -59,11 +78,11 @@ internal static partial class Program
             state = state with { Connection = "PAUSED", ReportingPaused = true, Error = null };
             session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
             Assert(((TextBlock)Find(onboarding, "NpepStatusTitle")).Text.Contains("互联已暂停"), "shared pause title stale");
-            Assert(((Button)Find(settings, "NpepPause")).Content.ToString() == "恢复互联", "resume button changed");
+            Assert(OpenPauseAction(settings).Content.ToString() == "恢复互联", "resume button changed");
             state = state with { State = "SUSPENDED", Connection = "STOPPED", ReportingPaused = false, Error = "AUTH_INVALID" };
             session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
             Assert(((TextBlock)Find(settings, "NpepStatusTitle")).Text.Contains("已停用"), "suspension title missing");
-            Assert(!((Button)Find(onboarding, "NpepPause")).IsVisible, "suspended device shows pause/resume");
+            Assert(!session.CanPause && NoAvailableAction(onboarding, "NpepPause"), "suspended device shows pause/resume");
             Snapshot(window, "school-suspended.png");
             unavailable = true; session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
             Assert(((TextBlock)Find(onboarding, "NpepStatusTitle")).Text.Contains("未确认"), "missing Host retains old suspension/online title");
@@ -82,7 +101,7 @@ internal static partial class Program
             foreach (var view in new[] { settings, onboarding })
             {
                 Assert(((TextBlock)Find(view, "NpepStatusTitle")).Text.Contains("未确认"), "invalid protocol retained the online title");
-                Assert(!((Button)Find(view, "NpepPause")).IsEnabled && !((Button)Find(view, "NpepUnpair")).IsEnabled,
+                Assert(!session.CanPause && NoAvailableAction(view, "NpepPause") && !session.CanUnpair && NoAvailableAction(view, "NpepUnpair"),
                     "invalid protocol retained school mutation controls");
                 Assert(((Button)Find(view, "NpepRefresh")).IsEnabled, "invalid protocol blocked refresh");
             }
@@ -93,8 +112,8 @@ internal static partial class Program
             Assert(session.RefreshAsync().GetAwaiter().GetResult(), "fresh school state did not recover"); window.UpdateLayout();
             foreach (var view in new[] { settings, onboarding })
                 Assert(((TextBlock)Find(view, "NpepStatusTitle")).Text.Contains("互联已暂停") &&
-                    ((Button)Find(view, "NpepPause")).Content.ToString() == "恢复互联" &&
-                    ((Button)Find(view, "NpepPause")).IsEnabled, "valid recovery did not refresh both shared controls");
+                    OpenPauseAction(view).Content.ToString() == "恢复互联" &&
+                    OpenPauseAction(view).IsEnabled, "valid recovery did not refresh both shared controls");
             Assert(requests.All(r => r.Capability == "npep.status" && r.Npep is null), "protocol recovery sent a mutation");
             Checks.Add("Invalid protocol clears both shared online views and completion eligibility; read-only refresh restores the latest paused state without losing the device draft");
 
@@ -117,7 +136,7 @@ internal static partial class Program
                 foreach (var view in new[] { settings, onboarding })
                 {
                     Assert(((TextBlock)Find(view, "NpepStatusTitle")).Text.Contains("未确认"), "access denial retained shared connected status");
-                    Assert(!((Button)Find(view, "NpepPause")).IsEnabled && !((Button)Find(view, "NpepUnpair")).IsEnabled &&
+                    Assert(!session.CanPause && NoAvailableAction(view, "NpepPause") && !session.CanUnpair && NoAvailableAction(view, "NpepUnpair") &&
                         ((Button)Find(view, "NpepRefresh")).IsEnabled, "access denial retained mutation controls or blocked recovery");
                 }
                 Assert(!session.CanFinish && !session.IsWorking && session.DeviceName == "隔离设备草稿",
@@ -126,7 +145,7 @@ internal static partial class Program
                 Assert(session.RefreshAsync().GetAwaiter().GetResult(), "read-only refresh after access denial failed"); window.UpdateLayout();
                 foreach (var view in new[] { settings, onboarding })
                     Assert(((TextBlock)Find(view, "NpepStatusTitle")).Text.Contains("当前在线") &&
-                        ((Button)Find(view, "NpepPause")).IsEnabled, "fresh status failed to restore both shared views");
+                        OpenPauseAction(view).IsEnabled, "fresh status failed to restore both shared views");
                 Assert(requests.All(r => r.Capability == "npep.status" && r.Npep is null), "access recovery replayed a school mutation");
                 Checks.Add("Access-denied real refresh event does not crash; both shared views become unknown and recover on read-only status without losing the draft or replaying commands");
             }
@@ -158,6 +177,8 @@ internal static partial class Program
             var school = (NpepConnectionControl)window.FindName("SchoolConnection");
             Assert(ReferenceEquals(school.DataContext, session), "actual OOBE uses another connection session");
             Assert(((TextBlock)Find(school, "NpepStatusTitle")).Text.Contains("自动重试"), "actual OOBE loses retry title");
+            Assert(!((TextBlock)window.FindName("StepSubtitle")).IsVisible, "bound wizard still directs teacher to enter a new service address");
+            CheckSchoolFirstScreen(school, (ScrollViewer)window.FindName("PageScroll"));
             Assert(Button(window, "NextButton").IsEnabled && Button(window, "NextButton").ActualHeight > 0,
                 "minimum OOBE layout or offline pairing blocks the existing next button");
             Snapshot(window, "oobe-school-minimum.png");
@@ -165,5 +186,130 @@ internal static partial class Program
         });
         Assert(requests.All(r => r.Capability == "npep.status" && r.Npep is null), "OOBE rendering mutated school state");
         Checks.Add("Actual OOBE school step uses the shared session at 720x600; existing next action remains available for a completed offline pairing");
+
+        var main = PrivateWorkspace("NPEduTools.Test.school-summary." + Guid.NewGuid().ToString("N"));
+        typeof(MainWindow).GetField("_schoolConnection", WorkspaceFlags)!.SetValue(main, session);
+        WorkspaceCall(main, "InitializeNpepConnection");
+        Exercise(main, window =>
+        {
+            Click(window, "HomeSchoolConnection", true);
+            window.Width = 900; window.Height = 650;
+            window.UpdateLayout();
+            var view = (NpepConnectionControl)window.FindName("SettingsSchoolConnection");
+            var scroll = (ScrollViewer)window.FindName("SettingsScroll");
+            CheckSchoolFirstScreen(view, scroll);
+            Snapshot(window, "school-settings-summary.png");
+            state = state with { Error = null };
+            session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
+            CheckSchoolFirstScreen(view, scroll, expectError: false);
+            Assert(((TextBlock)Find(view, "NpepStatusTitle")).Text == "等待学校新回执" &&
+                ((TextBlock)Find(view, "NpepNextAction")).Text.Contains("无需操作"), "expiry without a network failure looked like a connection fault");
+            Snapshot(window, "school-settings-waiting.png");
+            state = state with { State = "UNPAIRED", Connection = "WAITING", Origin = null, Error = null, LastReceivedAt = null };
+            session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
+            Assert(((TextBox)Find(view, "NpepOrigin")).IsVisible && ((TextBlock)Find(view, "NpepPairingStage")).IsVisible &&
+                ((Button)Find(view, "NpepInspect")).IsVisible, "pairing form remained folded after leaving the binding");
+            state = state with { Origin = "https://school.example", Server = new JsonObject {
+                ["serverInstanceId"] = Guid.NewGuid().ToString(), ["deploymentEpoch"] = Guid.NewGuid().ToString() },
+                Catalogue = new JsonObject { ["items"] = new JsonArray(
+                    new JsonObject { ["screenBindingId"] = "room-a", ["className"] = "一班" },
+                    new JsonObject { ["screenBindingId"] = "room-b", ["className"] = "二班" }) } };
+            session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
+            var target = (ComboBox)view.FindName("RequestedClass");
+            var secret = (PasswordBox)view.FindName("ClassManagementSecret");
+            var serverConfirmation = (CheckBox)Find(view, "NpepServerConfirmed");
+            Assert(serverConfirmation.IsVisible && serverConfirmation.IsEnabled && !target.IsVisible && !secret.IsVisible,
+                "unverified service exposed class or password inputs");
+            serverConfirmation.IsChecked = true; window.UpdateLayout();
+            Assert(target.IsVisible && !secret.IsVisible && target.Items.Count == 2, "class catalogue should wait for a manual target");
+            target.SelectedIndex = 0; window.UpdateLayout();
+            var apply = (Button)Find(view, "NpepApplyClass");
+            Assert(apply.IsVisible && apply.IsEnabled && secret.IsVisible, "class pairing fixture did not reach confirmed provider");
+            apply.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert(((TextBlock)view.FindName("ClassInputMessage")).Text == "学校暂未开放申请",
+                "class pairing replaced the school's rejection with an input error");
+            var alternativeMethods = (Expander)view.FindName("WebPairingOptions");
+            Assert(alternativeMethods.IsVisible && alternativeMethods.IsEnabled, "alternative routes are unreachable after checking a service");
+            alternativeMethods.IsExpanded = true; window.UpdateLayout();
+            var code = (TextBox)Find(view, "NpepWebPairingCode");
+            Assert(code.IsVisible && code.IsEnabled, "web pairing code entry missing");
+            secret.Password = "fixture-only"; code.Text = "ABCD1234";
+            session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
+            Assert(secret.Password == "fixture-only" && code.Text == "ABCD1234", "status poll erased pairing drafts");
+            target.SelectedIndex = 1;
+            Assert(secret.Password.Length == 0 && code.Text == "ABCD1234", "switching classes retained the previous class password");
+            secret.Password = "fixture-only";
+            state.Server!["deploymentEpoch"] = Guid.NewGuid().ToString();
+            session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
+            Assert(secret.Password.Length == 0 && code.Text.Length == 0 && !session.ServerConfirmed,
+                "a new deployment at the same address inherited pairing drafts or consent");
+            serverConfirmation.IsChecked = true; window.UpdateLayout();
+            target.SelectedIndex = 0; window.UpdateLayout();
+            Assert(secret.IsVisible, "new deployment could not explicitly select a class");
+            secret.Password = "fixture-only";
+            Click(window, "HomeNav"); window.UpdateLayout();
+            Click(window, "HomeSchoolConnection", true); window.UpdateLayout();
+            Assert(secret.Password.Length == 0 && target.SelectedIndex == -1, "inputs survived leaving the pairing form");
+            target.SelectedIndex = 0; window.UpdateLayout();
+            Assert(secret.IsVisible, "class target was not usable after returning");
+            secret.Password = "fixture-only";
+            ((Button)Find(view, "NpepEditServer")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); window.UpdateLayout();
+            var editableAddress = (TextBox)Find(view, "NpepOrigin");
+            Assert(editableAddress.IsVisible && editableAddress.IsEnabled && !session.ServerConfirmed, "edit school failed to reopen address entry");
+            editableAddress.Text = "https://other-school.example";
+            Assert(secret.Password.Length == 0 && code.Text.Length == 0, "changing school service retained pairing inputs");
+            Checks.Add("Periodic reads preserve pairing drafts; switching classes, changing provider and leaving the form clear scoped inputs");
+            state = state with { State = "APPROVED", Approval = new JsonObject {
+                ["approvalId"] = Guid.NewGuid().ToString(), ["schoolName"] = "测试学校", ["screenBindingName"] = "测试大屏" } };
+            session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
+            var consent = (CheckBox)Find(view, "NpepBindingConfirmed");
+            var confirm = (Button)Find(view, "NpepConfirm");
+            Assert(((TextBlock)Find(view, "NpepBinding")).Text.Contains("测试学校") && consent.IsVisible && !confirm.IsEnabled,
+                "approved pairing hid the ownership review or allowed unconfirmed binding");
+            consent.IsChecked = true;
+            Assert(confirm.IsEnabled, "reviewing the current binding did not enable the existing confirmation action");
+            state = state with { State = "ACTIVE", Connection = "WAITING" };
+            session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
+            Assert(!((Expander)Find(view, "NpepBindingManagement")).IsExpanded && ((TextBlock)Find(view, "NpepReceipt")).Text.Contains("暂无"),
+                "newly bound device exposed setup actions or fabricated a receipt");
+            window.Close();
+        });
+        Assert(requests.Count(r => r.Npep?.Action == "apply-class" && r.Npep.ScreenBindingId == "room-a") == 1 &&
+            requests.All(r => r.Npep?.Action == "apply-class" || (r.Capability == "npep.status" && r.Npep is null)),
+            "opening disclosures, editing inputs or changing pages issued an unexpected command");
+        Checks.Add("Settings home entry shows status, receipt and guidance before scrolling; pairing and ownership consent stay inline until bound");
+        RunClassCatalogueUiChecks();
+    }
+
+    private static Button OpenPauseAction(NpepConnectionControl view)
+    {
+        var management = (Expander)Find(view, "NpepBindingManagement");
+        Assert(management.IsVisible && management.IsEnabled, "binding management cannot be opened");
+        management.IsExpanded = true;
+        view.UpdateLayout();
+        var pause = (Button)Find(management, "NpepPause");
+        Assert(pause.IsVisible, "pause/resume cannot be reached through binding management");
+        return pause;
+    }
+    private static bool NoAvailableAction(NpepConnectionControl view, string id) => !FlowElements<Button>(view)
+        .Any(button => AutomationProperties.GetAutomationId(button) == id && button.IsVisible && button.IsEnabled);
+
+    private static void CheckSchoolFirstScreen(NpepConnectionControl view, ScrollViewer scroll, bool expectError = true)
+    {
+        Assert(scroll.VerticalOffset == 0, "school connection did not open at the top");
+        var viewport = (FrameworkElement)scroll.Template.FindName("PART_ScrollContentPresenter", scroll);
+        foreach (var id in new[] { "NpepStatusTitle", "NpepReceipt", "NpepError", "NpepNextAction" })
+        {
+            var element = (TextBlock)Find(view, id);
+            if (id == "NpepError" && !expectError)
+            {
+                Assert(!element.IsVisible, "the previous connection error remained visible");
+                continue;
+            }
+            var bounds = element.TransformToAncestor(viewport).TransformBounds(new Rect(element.RenderSize));
+            Assert(element.IsVisible && !string.IsNullOrWhiteSpace(element.Text) && bounds.Top >= -1 &&
+                bounds.Bottom <= viewport.ActualHeight + 1 && bounds.Left >= -1 && bounds.Right <= viewport.ActualWidth + 1,
+                id + " was not readable in the first viewport");
+        }
     }
 }

@@ -64,10 +64,11 @@ public sealed partial class NoiseScheduleHostTests
         public DateTimeOffset Base = new(2026, 10, 1, 19, 0, 0, TimeSpan.Zero);
         private readonly Guid _connection = Guid.NewGuid(), _bridge = Guid.NewGuid();
         private long _sequence;
-        public Fixture(ManualResetEventSlim? startGate = null)
+        public Fixture(ManualResetEventSlim? startGate = null, bool withManagement = false)
         {
             Noise = new(_ => { var c = new Capture { StartGate = startGate }; lock (Captures) Captures.Add(c); return c; },
-                () => { Enumerations++; return MicrophonePresent ? [new("synthetic", "Synthetic")] : []; }, Time);
+                () => { Enumerations++; return MicrophonePresent ? [new("synthetic", "Synthetic")] : []; }, Time,
+                management: withManagement ? new NoiseManagementStore(Path, Time) : null);
             Noise.Handle(Command("select", "synthetic"));
             Scheduler = NewScheduler(); Scheduler.Bind(Scope, true); Scheduler.Confirm(Policy());
         }
@@ -76,6 +77,16 @@ public sealed partial class NoiseScheduleHostTests
         public HostRequest Command(string action,string? mic=null)
         {
             var s=Noise.Snapshot(); return new(Protocol.Version,Guid.NewGuid(),"noise.command",Noise:new(action,s.InstanceId,s.Revision,mic));
+        }
+        public HostRequest Authorize(HostRequest request, string secret)
+        {
+            var state = Noise.Protection();
+            Assert.True(state.Protected);
+            var reply = Noise.ManagementHandle(new(Protocol.Version, Guid.NewGuid(), "noise.management.command",
+                NoiseManagement: new("authorize", secret, Purpose: Protocol.NoisePurpose(request), TargetRequestId: request.RequestId,
+                    InstanceId: state.InstanceId, SessionId: state.SessionId)));
+            Assert.Equal("Succeeded", reply.Outcome);
+            return request with { NoiseAuthorization = Assert.IsType<Guid>(reply.NoiseProtection?.Ticket) };
         }
         public JsonObject Policy(string source="Grade",int seconds=86400,bool confirmed=true) => new() {
             ["policy"]=new JsonObject { ["version"]=new string('a',64),["source"]=source,
@@ -260,6 +271,42 @@ public sealed partial class NoiseScheduleHostTests
         else Assert.Equal("Active", f.Noise.Snapshot().State);
         Assert.Equal(original, File.ReadAllBytes(path));
         Assert.Single(f.Captures);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_live_schedule_edit_requires_new_confirmation_only_when_the_window_moves(bool extend)
+    {
+        const string secret = "fixture-teacher-secret";
+        await using var f = new Fixture(withManagement: true);
+        Assert.Equal("Succeeded", f.Noise.ManagementHandle(new(Protocol.Version, Guid.NewGuid(), "noise.management.command",
+            NoiseManagement: new("configure", NewSecret: secret))).Outcome);
+        await f.Start();
+        var before = f.Noise.Snapshot();
+        var stop = f.Authorize(f.Command("stop"), secret);
+        var exit = f.Authorize(new(Protocol.Version, Guid.NewGuid(), "host.stop"), secret);
+        var policy = f.Policy();
+        policy["policy"]!["version"] = new string('b', 64);
+        if (extend) policy["policy"]!["rules"]![0]!["end"] = "21:00";
+        f.Scheduler.Confirm(policy);
+        f.Tick();
+        var current = f.Noise.Snapshot();
+        Assert.Equal(before.SessionId, current.SessionId);
+        Assert.Single(f.Captures);
+        if (extend)
+        {
+            Assert.True(current.Revision > before.Revision);
+            Assert.Equal("NoiseStateChanged", f.Noise.Handle(stop).ErrorCode);
+            Assert.Equal("MANAGEMENT_REQUIRED", f.Noise.ManagementHandle(exit with { Capability = "noise.management.prepare-exit" }).ErrorCode);
+            Assert.Equal("Active", f.Noise.Snapshot().State);
+            stop = f.Authorize(f.Command("stop"), secret);
+        }
+        else Assert.Equal(before.Revision, current.Revision);
+        Assert.Equal("Accepted", f.Noise.Handle(stop).Outcome);
+        await Until(() => f.Noise.Snapshot().State == "Stopped");
+        f.Tick();
+        Assert.Equal("WINDOW_SKIPPED", f.Scheduler.Observe().Text("reason"));
     }
 
     [Theory] [InlineData(false)] [InlineData(true)]

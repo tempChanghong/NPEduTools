@@ -21,6 +21,7 @@ public sealed class ManualStudyService : IAsyncDisposable
     private Guid? _session;
     private DateTimeOffset? _start,_end;
     private bool _hasEnd;
+    private NoiseService.ManualStudyPermission? _permission;
     private readonly Func<int> _lead;
     private int _displayLeadSeconds = 120;
     private int? _hide=600;
@@ -42,6 +43,17 @@ public sealed class ManualStudyService : IAsyncDisposable
         noise.Completed+=Completed;
         _loop=background?Task.Run(async()=>{try{while(!_stop.IsCancellationRequested){Tick();await Task.Delay(TimeSpan.FromMilliseconds(200),_time,_stop.Token);}}catch(OperationCanceledException)when(_stop.IsCancellationRequested){} }):Task.CompletedTask;
     }
+    private bool _updateReserved;
+    internal bool ReserveIdleForUpdate()
+    {
+        lock (_sync)
+        {
+            if (_updateReserved || _phase is not ("Idle" or "Ended" or "Cancelled")) return false;
+            _updateReserved = true;
+            return true;
+        }
+    }
+    internal void CancelUpdateReservation() { lock (_sync) _updateReserved = false; }
     public ManualStudyState Status() {lock(_sync)return new(_instance,_revision,_session,_phase,_reportError??_reason,_start,_end,_hasEnd,_hide,_displayLeadSeconds);}
     // Date-only homework selection follows Windows time, independently of the
     // ClassIsland clock. No manual lock may be taken from StudySettingsService.
@@ -75,7 +87,7 @@ public sealed class ManualStudyService : IAsyncDisposable
                 if(!NoiseContract.ValidDeviceId(c.DeviceId) || end<=start || end-start>TimeSpan.FromHours(3) ||
                     c.HideSeconds is <1 or >10800 || end.Offset!=TimeSpan.Zero)
                     return Reply(r,"Rejected","MANUAL_TIME_INVALID",timeError);
-                if(_phase is "Waiting" or "Preparing" or "Active" or "Starting" or "Stopping" || _noise.CaptureBusy || _blocked())
+                if(_updateReserved || _phase is "Waiting" or "Preparing" or "Active" or "Starting" or "Stopping" || _noise.CaptureBusy || _blocked())
                     return Reply(r,"Rejected","MANUAL_BUSY","当前设备忙碌或学校定时自习优先；没有创建手动会话。");
                 int lead;
                 try { lead = _lead(); }
@@ -83,6 +95,9 @@ public sealed class ManualStudyService : IAsyncDisposable
                     return Reply(r,"Rejected","MANUAL_PREFERENCES_UNAVAILABLE","手动自习展示设置无法读取；原文件保留，请在设置页重新确认。");
                 }
                 if (lead is < 0 or > 1800) return Reply(r,"Rejected","MANUAL_PREFERENCES_UNAVAILABLE","展示提前时间无效。");
+                if (_noise.AuthorizeManualStudyStart(r, out var permission) is { } error)
+                    return Reply(r,"Rejected",error,"当前课堂权限未允许本次手动自习。");
+                _permission = permission;
                 _displayLeadSeconds = Math.Min(lead, (int)Math.Ceiling(Math.Max(0, (start - now).TotalSeconds)));
                 _session=Guid.NewGuid();_start=start;_end=end;_hasEnd=c.EndUtc is not null;_hide=c.HideSeconds;_device=c.DeviceId;
                 _reason=_reportError=null;_report=null;_phase="Waiting";_revision++;
@@ -106,11 +121,15 @@ public sealed class ManualStudyService : IAsyncDisposable
             if(_phase is "Waiting" or "Preparing")
             {
                 if(_blocked()){_phase="Cancelled";_reason="ScheduledTakeover";_revision++;return;}
+                if (_noise.ManualStudyPermissionError(_permission) is { } denied)
+                {
+                    _phase = "Cancelled"; _reason = denied; _revision++; return;
+                }
                 if(now>=_end){_phase="Cancelled";_reason="MissedStart";_revision++;return;}
                 _phase=now>=_start!.Value.AddSeconds(-_displayLeadSeconds)?"Preparing":"Waiting";
                 if(now>=_start)
                 {
-                    var reply=_noise.StartManualStudy(_session!.Value,_device!,Math.Min(10800,(_end!.Value-now).TotalSeconds),_hasEnd);
+                    var reply=_noise.StartManualStudy(_session!.Value,_device!,Math.Min(10800,(_end!.Value-now).TotalSeconds),_hasEnd,_permission);
                     if(reply.Outcome!="Accepted"){_phase="Cancelled";_reason=reply.ErrorCode;_revision++;return;}
                     _start=now;_started=_time.GetTimestamp();_phase="Starting";_revision++;
                 }

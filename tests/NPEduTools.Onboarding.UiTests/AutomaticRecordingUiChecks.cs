@@ -42,7 +42,8 @@ internal static partial class Program
                     new(2026, 10, 7, 10, 0, 0, TimeSpan.FromHours(8)),
                     new(2026, 10, 7, 10, 40, 0, TimeSpan.FromHours(8)),
                     "隔离测试课程", Guid.NewGuid(), "Recorded", "已保存", OutputFile: "fixture.mp4");
-                var active = idle with { Enabled = true, Message = "正在自动录制：隔离测试课程", Recent = [record] };
+                var active = idle with { Enabled = true, Message = "正在自动录制：隔离测试课程", Recent = [record],
+                    Next = new("隔离下一节", record.End.ToUniversalTime(), record.End.ToUniversalTime().AddMinutes(40)), NextState = "Ready" };
                 Show(active);
                 Assert(Text("RealStatus").Contains(active.Message), "a previous operation error masks the fresh recording status");
                 Assert(Text("AutomaticFeedbackText").Contains(validation), "validation feedback vanished instead of remaining separate from live status");
@@ -75,6 +76,26 @@ internal static partial class Program
                 Assert(list.Items.Count == 1, "saved filter lost a recorded video");
                 recordFilter.SelectedIndex = 0;
                 Checks.Add("Actual record filters distinguish saved/attention states; unchanged polling keeps the history ItemsSource and reading position");
+                var failed = record with
+                {
+                    Key = "failed-fixture", SessionId = Guid.NewGuid(), Phase = "Failed", Subject = "隔离实验课",
+                    Reason = "保存过程被中断，保留已写入的片段。", OutputFile = @"C:\Isolated\incomplete.mp4",
+                    RecoveryDirectory = @"C:\Isolated\recordings\recovery"
+                };
+                var sections = (TabControl)owner.FindName("AutoSections");
+                sections.SelectedIndex = 4;
+                Show(active with { Recent = [record, failed] });
+                recordFilter.SelectedIndex = 1;
+                owner.UpdateLayout();
+                Assert(list.Items.Count == 1 && list.Items[0].ToString()!.Contains("保留片段") &&
+                    Descendants<Button>(list).Any(action => action.IsVisible && Equals(action.Content, "打开保留片段")) &&
+                    !Descendants<Button>(list).Any(action => action.IsVisible && Equals(action.Content, "打开视频")),
+                    "unsuccessful history row did not show a recovery location and the matching action");
+                recordFilter.SelectedIndex = 0;
+                Snapshot(owner, "teacher-recording-history.png");
+                sections.SelectedIndex = 0;
+                Show(active);
+                Checks.Add("Actual history shows a failed row's reason and recovery action separately from a saved video");
                 Show(idle);
                 File.WriteAllText(preferences.Replace(".startup.json", ".recording.json", StringComparison.Ordinal), "{");
                 Click(owner, "ToggleReal");
@@ -87,6 +108,7 @@ internal static partial class Program
 
                 Show(active with { Message = "课堂模式暂停自动录课", SuspendedByMode = true });
                 Assert(Button(owner, "ToggleReal").ToolTip.ToString()!.Contains("暂停仍然有效"), "mode suspension warning changed");
+                Assert(!Button(owner, "RealSkip").IsVisible, "a suspended recording schedule still offered skip");
                 Click(owner, "AutoRecordingSettings", true);
                 Assert(settingsOpened == 1, "settings action no longer uses the existing entry point");
                 Show(idle);

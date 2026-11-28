@@ -11,6 +11,7 @@ public partial class MainWindow
 {
     private double _densityPreference;
     private bool _densityReady;
+    private bool _resizeForDensity = true;
     private sealed record DensityChoice(double Value, string Name);
     private void InitializeDensity(bool persist)
     {
@@ -38,19 +39,32 @@ public partial class MainWindow
         double width = area.Width / dpi.DpiScaleX, height = area.Height / dpi.DpiScaleY;
         double scale = DesktopDensity.Resolve(_densityPreference, width, height);
         ((FrameworkElement)Content).LayoutTransform = new ScaleTransform(scale, scale);
-        MinWidth = Math.Min(840 * scale, width - 16); MinHeight = Math.Min(600 * scale, height - 16);
+        // Match the unscaled native caption hit area and keep its touch targets full size.
+        WorkspaceCaption.LayoutTransform = new ScaleTransform(1 / scale, 1 / scale);
+        double availableWidth = Math.Max(1, width - 16), availableHeight = Math.Max(1, height - 16);
+        MinWidth = Math.Min(840 * scale, availableWidth); MinHeight = Math.Min(600 * scale, availableHeight);
         if (WindowState == WindowState.Normal)
         {
-            Width = Math.Min(1040 * scale, width - 16); Height = Math.Min(760 * scale, height - 16);
+            Width = Math.Clamp(_resizeForDensity ? 1040 * scale : Width, MinWidth, availableWidth);
+            Height = Math.Clamp(_resizeForDensity ? 760 * scale : Height, MinHeight, availableHeight);
+            _resizeForDensity = false;
             DesktopWindowBounds.KeepVisible(this);
         }
         _quick?.SetDensity(_densityPreference);
     }
     private void DensityChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_densityReady || DensityChoiceBox.SelectedItem is not DensityChoice choice) return;
-        try { DesktopDensity.Save(_pipe, choice.Value); _densityPreference = choice.Value; ApplyDensity(); DensityMessage.Text = "已保存，主页与快捷侧栏即时生效；全屏自习展示保持原有布局。"; }
+        if (!_densityReady || DensityChoiceBox.SelectedItem is not DensityChoice choice || choice.Value == _densityPreference) return;
+        try { DesktopDensity.Save(_pipe, choice.Value); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        { DensityMessage.Text = "未能保存界面大小，当前配置保留。"; }
+        {
+            DensityChoiceBox.SelectedValue = _densityPreference;
+            DensityMessage.Text = "未能保存界面大小，当前配置保留。";
+            return;
+        }
+        _densityPreference = choice.Value;
+        _resizeForDensity = true;
+        ApplyDensity();
+        DensityMessage.Text = "已保存，主页与快捷侧栏已使用所选尺寸。";
     }
 }
