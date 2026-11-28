@@ -74,6 +74,8 @@ internal static partial class Program
                 Touch(end, second, UIElement.PreviewTouchDownEvent);
                 Assert(!(bool)typeof(StudySurface).GetField("_endHold", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(surface)!,
                     "second button borrowed the temporary-use hold as an end gesture");
+                Touch(end, second, UIElement.PreviewTouchUpEvent);
+                Assert(ReferenceEquals(first.Captured, hide), "second contact released the first button's capture");
                 clock.Ms += 100; surface.Apply(state, null);
                 PumpUntil(() => hides + ends > 0, "original temporary-use hold did not finish");
                 Assert(hides == 1 && ends == 0, "temporary use unexpectedly ended manual study");

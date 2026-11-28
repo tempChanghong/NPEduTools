@@ -118,7 +118,7 @@ public partial class MainWindow
                     _manualStudyWindow?.HideDisplay();
                 await PollStudyExitAsync(studyResponse.Study?.ProjectionPriority == true);
                 long manualAt=Stopwatch.GetTimestamp();
-                var manual=await calibrationRead.RequestAsync(new(1,Guid.NewGuid(),"manual.study.status"), ManagementRequestAsync);
+                var manual=await ReadDisplayAuxiliaryAsync(new(1,Guid.NewGuid(),"manual.study.status"), calibrationRead);
                 var manualAge=Stopwatch.GetElapsedTime(manualAt);
                 bool manualFresh = manual.Outcome == "Succeeded" && manualAge < TimeSpan.FromSeconds(3.5);
                 UpdateWorkspaceManual(manualFresh ? manual.ManualStudy : null);
@@ -128,7 +128,7 @@ public partial class MainWindow
                 else if(studyResponse.Study?.ProjectionPriority != true && !_exitBusy && _exitWarning is not {IsVisible:true} && !NotificationPresentationActive && !RuntimeOperationFile.PriorityRequested && NotificationDesktopAvailable() && manual.Outcome=="Succeeded")
                 {
                     using var manualProbe=RuntimeOperationFile.TryAcquire(false);if(manualProbe is null){_manualStudyWindow?.HideDisplay();continue;}
-                    long reportAt=Stopwatch.GetTimestamp();var report=await ManagementRequestAsync(new(1,Guid.NewGuid(),"manual.study.report.status"));
+                    long reportAt=Stopwatch.GetTimestamp();var report=await ReadDisplayAuxiliaryAsync(new(1,Guid.NewGuid(),"manual.study.report.status"));
                     // Exit verification, notices or another priority operation may
                     // have begun while the report request was pending.
                     if (_lifetime.IsCancellationRequested || SchoolStudyPresentationBlocked) { HideStudyPresentations(); continue; }
@@ -145,7 +145,7 @@ public partial class MainWindow
                     if (manualAge >= TimeSpan.FromSeconds(1.5))
                     {
                         manualAt = Stopwatch.GetTimestamp();
-                        manual = await calibrationRead.RequestAsync(new(1, Guid.NewGuid(), "manual.study.status"), ManagementRequestAsync);
+                        manual = await ReadDisplayAuxiliaryAsync(new(1, Guid.NewGuid(), "manual.study.status"), calibrationRead);
                         manualAge = Stopwatch.GetElapsedTime(manualAt);
                         ReconcileExistingManualDisplay(manual, manualAge, studyResponse.StudyPhotos);
                     }
@@ -260,11 +260,24 @@ public partial class MainWindow
         _studyReportWindow?.HideDisplay();
         _manualStudyWindow?.HideDisplay();
     }
+    private async Task<HostResponse> ReadDisplayAuxiliaryAsync(HostRequest request, NoiseCalibrationRead? calibrationRead = null)
+    {
+        try
+        {
+            return calibrationRead is null ? await ManagementRequestAsync(request) :
+                await calibrationRead.RequestAsync(request, ManagementRequestAsync);
+        }
+        catch (Exception e) when (IsManagementError(e) && !_lifetime.IsCancellationRequested)
+        {
+            // Reject only the auxiliary observation. A school display still requires fresh primary state.
+            return new(Protocol.Version, request.RequestId, "Rejected", "STUDY_AUXILIARY_UNAVAILABLE", "辅助状态待确认。");
+        }
+    }
     private async Task UpdateStudyReportAsync(bool blocked)
     {
         if (_reportUnsupportedAt is { } unsupported && Stopwatch.GetElapsedTime(unsupported).TotalSeconds < 60) return;
         long sent = Stopwatch.GetTimestamp();
-        var reply = await ManagementRequestAsync(new HostRequest(1, Guid.NewGuid(), "study.report.status"));
+        var reply = await ReadDisplayAuxiliaryAsync(new HostRequest(1, Guid.NewGuid(), "study.report.status"));
         if (reply.ErrorCode is "UnknownCapability" or "STUDY_REPORT_UNSUPPORTED") { _reportUnsupportedAt = Stopwatch.GetTimestamp(); _studyReportWindow?.HideDisplay(); return; }
         _reportUnsupportedAt = null;
         if (_lifetime.IsCancellationRequested || blocked || SchoolStudyPresentationBlocked ||

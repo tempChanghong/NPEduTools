@@ -319,48 +319,7 @@ public partial class StudySurface : UserControl
         try { await _hide(); }
         finally { _busy = false; if (!_paused) Render(); }
     }
-    public void BeginHold() => StartHold(false);
-
-    private void StartHold(bool ending)
-    {
-        if (_busy || ReaderOpen || !_timeline.Fresh || _timeline.State?.Phase != "Active" || _holdAt is not null) return;
-        _endHold = ending;
-        _holdAt = _time.GetTimestamp();
-        (ending ? EndText : HoldText).Text = "继续按住…";
-        var progress = ending ? EndHoldProgress : TemporaryHoldProgress;
-        progress.Width = 0;
-        progress.Visibility = Visibility.Visible;
-        _holdTimer.Start();
-    }
-    private void BeginEndHold()
-    {
-        // A second contact/key cannot repurpose the time already held on temporary use.
-        if (_end is null || !EndButton.IsEnabled) return;
-        StartHold(true);
-    }
-    private void EndMouseDown(object sender,MouseButtonEventArgs e){if(e.StylusDevice is not null)return;BeginEndHold();EndButton.CaptureMouse();e.Handled=true;}
-    private void EndMouseUp(object sender,MouseButtonEventArgs e){CancelHold();EndButton.ReleaseMouseCapture();e.Handled=true;}
-    private void EndTouchDown(object sender,TouchEventArgs e){BeginEndHold();EndButton.CaptureTouch(e.TouchDevice);e.Handled=true;}
-    private void EndTouchUp(object sender,TouchEventArgs e){CancelHold();EndButton.ReleaseTouchCapture(e.TouchDevice);e.Handled=true;}
-    private void EndKeyDown(object sender,KeyEventArgs e){if(e.Key is Key.Space or Key.Enter){if(!e.IsRepeat)BeginEndHold();e.Handled=true;}}
-    public void CancelHold()
-    {
-        if (_holdAt is null) return;
-        _endHold = false;
-        _holdAt = null;
-        _holdTimer.Stop();
-        HoldText.Text = "临时使用电脑";
-        EndText.Text = "结束手动自习";
-        TemporaryHoldProgress.Visibility = EndHoldProgress.Visibility = Visibility.Collapsed;
-    }
     public void ReturnError(string? message) { _returnError = message; if (!_paused) Render(); }
-    private void HoldMouseDown(object sender, MouseButtonEventArgs e) { if (e.StylusDevice is not null) return; BeginHold(); HoldButton.CaptureMouse(); e.Handled = true; }
-    private void HoldMouseUp(object sender, MouseButtonEventArgs e) { CancelHold(); HoldButton.ReleaseMouseCapture(); e.Handled = true; }
-    private void HoldTouchDown(object sender, TouchEventArgs e) { BeginHold(); HoldButton.CaptureTouch(e.TouchDevice); e.Handled = true; }
-    private void HoldTouchUp(object sender, TouchEventArgs e) { CancelHold(); HoldButton.ReleaseTouchCapture(e.TouchDevice); e.Handled = true; }
-    private void HoldLost(object sender, RoutedEventArgs e) => CancelHold();
-    private void HoldKeyDown(object sender, KeyEventArgs e) { if (e.Key is Key.Space or Key.Enter) { if (!e.IsRepeat) BeginHold(); e.Handled = true; } }
-    private void HoldKeyUp(object sender, KeyEventArgs e) { if (e.Key is Key.Space or Key.Enter) { CancelHold(); e.Handled = true; } }
     private async void ManageClicked(object sender, RoutedEventArgs e)
     { await HideAsync(); if (_paused) _manage(); }
 }

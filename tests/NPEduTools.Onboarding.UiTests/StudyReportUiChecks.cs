@@ -179,8 +179,9 @@ internal static partial class Program
                 Assert(!window.IsVisible && unavailable.Data is null, "unknown clock kept a report visible");
             }
             LoseClock(); clock.Ms = 50000; source = ended;
+            window.WindowState = WindowState.Minimized;
             var resumed = service.Snapshot(); window.Apply(resumed, TimeSpan.Zero);
-            Assert(window.IsVisible && resumed.InstanceId == report.InstanceId && resumed.RemainingSeconds == 255 &&
+            Assert(window.IsVisible && window.WindowState == WindowState.Maximized && resumed.InstanceId == report.InstanceId && resumed.RemainingSeconds == 255 &&
                 ((TextBlock)window.FindName("RawValues")).Text == "-35.0 / -18.0", "temporary clock loss erased the report or renewed its deadline");
             var close = ReportVisuals(window).OfType<Button>().Single(b => Equals(b.Content, "关闭报告"));
             close.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));

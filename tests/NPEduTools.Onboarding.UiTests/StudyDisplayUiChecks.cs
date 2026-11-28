@@ -26,6 +26,7 @@ internal static partial class Program
         RunSeatingImageFailureChecks();
         RunStudyIdleHideChecks();
         RunManualStudyOperationChecks();
+        RunStudyHoldIntentCheck();
         RunStudyTimingAndSidebarChecks();
         RunSeatingLifecycleChecks();
         RunStudyProgressChecks();
