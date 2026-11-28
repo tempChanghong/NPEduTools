@@ -50,8 +50,8 @@ jobs:
       CALLER_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
       CALLER_EVENT: ${{ github.event_name }}
       DESKTOP_OVERRIDE: ${{ inputs.desktop_sha }}
-      WEB_OVERRIDE: ${{ inputs.web_sha || (github.event_name == 'pull_request' && github.repository != 'tempChanghong/NPClassworks' && '091672bde11370e9bd67bda7e0507a3a3ad2370d') || '' }}
-      BACKEND_OVERRIDE: ${{ inputs.backend_sha || (github.event_name == 'pull_request' && github.repository != 'tempChanghong/NPClassworksKV' && '84d4bcbfef680c17d812fecfbc21430613b19133') || '' }}
+      WEB_OVERRIDE: ${{ inputs.web_sha || (github.event_name == 'pull_request' && github.repository != 'tempChanghong/NPClassworks' && '09f86e3ecd53a1451be2a37964e9ad751dccd4d8') || '' }}
+      BACKEND_OVERRIDE: ${{ inputs.backend_sha || (github.event_name == 'pull_request' && github.repository != 'tempChanghong/NPClassworksKV' && '60e4421160ad09f65aa6f12b40d5b18e2cafbe47') || '' }}
       E2E_WEB_PORT: '14180'
       E2E_API_PORT: '14181'
     steps:
@@ -61,7 +61,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: tempChanghong/NPEduTools
-          ref: ${{ github.repository == 'tempChanghong/NPEduTools' && (github.event.pull_request.head.sha || github.sha) || 'main' }}
+          ref: ${{ github.repository == 'tempChanghong/NPEduTools' && (github.event.pull_request.head.sha || github.sha) || inputs.desktop_sha || 'main' }}
           path: ci-driver
           persist-credentials: false
       - uses: actions/setup-node@v4
