@@ -1,0 +1,71 @@
+name: NPEduTools PR checks
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npedutools-pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  device-tests:
+    name: NPEduTools device tests
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Restore locked NPEP test dependencies
+        run: dotnet restore tests/NPEduTools.Npep.Tests --locked-mode
+      - name: Run NPEP device regressions
+        run: |
+          dotnet test tests/NPEduTools.Npep.Tests -c Release --no-restore --logger 'trx;LogFileName=npep-device.trx' --results-directory test-results
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/assert-test-results.ps1 -Path test-results/npep-device.trx
+
+  windows-build:
+    name: NPEduTools Windows app build
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Restore locked Windows app dependencies
+        run: dotnet restore src/NPEduTools.App --locked-mode
+      - name: Build the Windows app and dependencies
+        run: dotnet build src/NPEduTools.App -c Release --no-restore --nologo
+      - name: Verify App, Host and Guard binaries
+        run: |
+          $output = 'src/NPEduTools.App/bin/Release/net10.0-windows'
+          $binaries = [ordered]@{
+              'NPEduTools.App'  = 'NPEduTools.App'
+              'Host/NPEduTools.Host' = 'NPEduTools.Host'
+              'Guard/svchost' = 'svchost'
+          }
+          foreach ($binary in $binaries.GetEnumerator()) {
+              $runtime = Join-Path $output $binary.Key
+              $entry = Get-Item -LiteralPath "$runtime.exe" -ErrorAction Stop
+              $assembly = Get-Item -LiteralPath "$runtime.dll" -ErrorAction Stop
+              if ($entry.Length -le 0 -or [Reflection.AssemblyName]::GetAssemblyName($assembly.FullName).Name -cne $binary.Value) {
+                  throw "Invalid Windows build output: $runtime"
+              }
+              Write-Output "Verified Windows build output: $($binary.Key) (EXE and DLL)"
+          }
+
