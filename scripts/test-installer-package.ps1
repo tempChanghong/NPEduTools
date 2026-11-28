@@ -46,6 +46,9 @@ try {
         foreach ($file in @(($component[1] + '.exe'),'coreclr.dll','hostfxr.dll','hostpolicy.dll')) { Put ($component[0] + '/' + $file) 'NOT EXECUTABLE: installer test fixture' }
         Put ($component[0] + '/' + $component[1] + '.runtimeconfig.json') '{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.11"}]}}'
     }
+    foreach ($assembly in @('NPEduTools.Host.dll','NPEduTools.Integrations.Npep.dll')) {
+        Put "app/Host/$assembly" 'NOT EXECUTABLE: installer test fixture'
+    }
     Zip 'ClassIsland-plugin/NPEduTools.ClassIsland.Bridge.cipx' @{'manifest.yml'='fixture'}
     Zip 'ExamAware2-plugin/npedutools-examaware-bridge-0.0.0.ea2x' @{'package.json'='{"version":"0.0.0","examaware":{"apiVersion":2}}';'dist/main/index.cjs'='fixture';'dist/renderer/index.mjs'='fixture';'LICENSE'='fixture';'THIRD-PARTY-NOTICES.md'='fixture'}
     Zip 'NPEduTools-source.zip' @{'README.md'='Fixture only; not application source.'}
