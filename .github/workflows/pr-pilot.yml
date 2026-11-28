@@ -1,21 +1,21 @@
-name: NPEP N1 Windows checks
+name: PR checks (isolated pilot)
 
 on:
   pull_request:
-  push:
-    branches: [main, 'codex/**']
-  workflow_dispatch:
+    branches: ['ci/pr-pilot/base']
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
 
 concurrency:
-  group: npep-windows-${{ github.ref }}
+  group: pr-pilot-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+
 jobs:
-  device:
-    name: N1 device and Host regression
+  quick-check:
+    name: PR quick check
     runs-on: windows-2022
     timeout-minutes: 20
     defaults:
