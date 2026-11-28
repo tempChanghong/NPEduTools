@@ -1,3 +1,4 @@
+#error CI_TOOLS_EXPECTED_APP_COMPILE_FAILURE
 using System.Windows;
 using NPEduTools.Contracts;
 using NPEduTools.Core;
