@@ -3,7 +3,7 @@ name: NPEduTools PR checks
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -51,13 +51,14 @@ jobs:
         run: dotnet restore src/NPEduTools.App --locked-mode
       - name: Build the Windows app and dependencies
         run: dotnet build src/NPEduTools.App -c Release --no-restore --nologo
-      - name: Verify App, Host and Guard binaries
+      - name: Verify App, Host, Guard and Recorder binaries
         run: |
           $output = 'src/NPEduTools.App/bin/Release/net10.0-windows'
           $binaries = [ordered]@{
               'NPEduTools.App'  = 'NPEduTools.App'
               'Host/NPEduTools.Host' = 'NPEduTools.Host'
               'Guard/svchost' = 'svchost'
+              'Recorder/NPEduTools.Recorder' = 'NPEduTools.Recorder'
           }
           foreach ($binary in $binaries.GetEnumerator()) {
               $runtime = Join-Path $output $binary.Key
