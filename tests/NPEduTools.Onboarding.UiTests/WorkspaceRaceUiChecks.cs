@@ -206,7 +206,7 @@ internal static partial class Program
                 bool referenceClosed = false;
                 view.Closed += (_, _) => referenceClosed = true;
                 ((PasswordBox)view.FindName("ManagementSecret")).Password = secret;
-                WorkspaceCall(main, "ShowWorkspaceReference", view);
+                WorkspaceCall(main, "ShowWorkspaceReference", view, new SoundMeterDevice("synthetic-meter", "隔离测试仪表"));
                 PumpUntil(() => Button(view, "StartSample").IsEnabled, "reference fixture not connected");
                 Click(view, "StartSample"); PumpUntil(() => delayed.Task.IsCompleted && backend.Opens == 1, "start did not reach backend before receipt");
                 WorkspaceCall(main, "HomeNavClicked", main, new RoutedEventArgs());
@@ -327,14 +327,20 @@ internal static partial class Program
                 // Invoke without showing: exercise real IPC/UI state, never Load a
                 // device loop or start hardware. Await instead of crashing async void.
                 string method = kind == "Usb" ? "ExecuteAsync" : "ReadCoreAsync";
-                var task = (Task)view.GetType().GetMethod(method, WorkspaceFlags)!.Invoke(view, kind == "Usb" ? ["list"] : [true])!;
+                object[] arguments = kind switch
+                {
+                    "Usb" => ["list"],
+                    "Quick" => [true, CancellationToken.None],
+                    _ => [true],
+                };
+                var task = (Task)view.GetType().GetMethod(method, WorkspaceFlags)!.Invoke(view, arguments)!;
                 PumpUntil(() => task.IsCompleted, "protocol fixture timed out");
                 task.GetAwaiter().GetResult();
                 string message = ((TextBlock)view.FindName(kind == "Usb" ? "Message" : "OperationMessage")).Text;
                 Assert(message.Contains("后台") && (message.Contains("未确认") || message.Contains("不可用")), "protocol failure lacks usable retry feedback");
                 Assert((bool)view.GetType().GetField("_busy", WorkspaceFlags)!.GetValue(view)! == false, "protocol failure left calibration busy");
                 Volatile.Write(ref recovered, 1);
-                var retry = (Task)view.GetType().GetMethod(method, WorkspaceFlags)!.Invoke(view, kind == "Usb" ? ["list"] : [true])!;
+                var retry = (Task)view.GetType().GetMethod(method, WorkspaceFlags)!.Invoke(view, arguments)!;
                 PumpUntil(() => retry.IsCompleted, "recovered calibration retry timed out");
                 retry.GetAwaiter().GetResult();
                 Assert(kind == "Usb" ? ((TextBlock)view.FindName("Message")).Text.Contains("验证通过") :

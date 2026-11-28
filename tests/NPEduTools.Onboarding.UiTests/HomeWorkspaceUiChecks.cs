@@ -56,7 +56,8 @@ internal static partial class Program
                 Snapshot(main, "home-two-active-tasks.png");
                 foreach (var size in new[] { new Size(1280, 700), new Size(1024, 540), new Size(760, 520) })
                 {
-                    main.MinWidth = main.MinHeight = 0; main.Width = size.Width; main.Height = size.Height;
+                    main.MinWidth = main.MinHeight = 0;
+                    SizeFixtureWindow(main, size);
                     ((FrameworkElement)main.Content).LayoutTransform = new ScaleTransform(.8, .8);
                     Element<ScrollViewer>("HomePage").ScrollToTop(); main.UpdateLayout();
                     foreach (string name in new[] { "WorkspacePrimary", "RecordingHomeButton" })

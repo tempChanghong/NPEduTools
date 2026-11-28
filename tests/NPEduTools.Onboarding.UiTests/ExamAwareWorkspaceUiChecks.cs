@@ -200,8 +200,9 @@ internal static partial class Program
                 Click(main, "ExamAwareBack", true);
                 Assert(calibration.IsVisible && ReferenceEquals(calibration.Content, retained), "return opened a different calibration controller");
                 using var confirmationDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                var reference = new NoiseReferenceWindow(pipe);
-                typeof(MainWindow).GetMethod("ShowWorkspaceReference", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, [reference]);
+                var meter = new SoundMeterDevice("synthetic-meter", "隔离测试仪表");
+                var reference = new NoiseReferenceWindow(pipe, meter.Path);
+                typeof(MainWindow).GetMethod("ShowWorkspaceReference", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, [reference, meter]);
                 var referencePanel = calibration.Content;
                 var pendingSample = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 var pendingSampleField = typeof(NoiseReferenceWindow).GetField("_pendingUsbStart", BindingFlags.Instance | BindingFlags.NonPublic)!;

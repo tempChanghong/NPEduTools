@@ -1,18 +1,34 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using NPEduTools.App;
 
 internal static partial class Program
 {
+    private static void SizeFixtureWindow(Window window, Size size)
+    {
+        // Finish first-show density and work-area callbacks before requesting the test viewport.
+        window.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
+        window.Width = size.Width;
+        window.Height = size.Height;
+        var dpi = VisualTreeHelper.GetDpi(window);
+        // Hosted Windows may have a smaller desktop than the requested layout fixture.
+        Assert(SetWindowPos(new WindowInteropHelper(window).Handle, 0, 0, 0,
+            (int)Math.Round(size.Width * dpi.DpiScaleX), (int)Math.Round(size.Height * dpi.DpiScaleY), 0x0216),
+            "could not resize the native fixture without moving or activating it");
+        window.UpdateLayout();
+    }
+
     private static void CheckTeacherDpi(Window window, Size size)
     {
         window.UpdateLayout();
         var viewport = new Rect(0, 0, window.ActualWidth, window.ActualHeight);
         Assert(Math.Abs(viewport.Width - size.Width) <= 1 && Math.Abs(viewport.Height - size.Height) <= 1,
-            "native viewport did not take the requested logical size");
+            $"native viewport {viewport.Width:F1}×{viewport.Height:F1} did not take the requested {size.Width}×{size.Height} DIP");
         var visual = new DrawingVisual();
         using (var drawing = visual.RenderOpen())
             drawing.DrawRectangle(new VisualBrush(window) { Stretch = Stretch.Fill }, null, viewport);

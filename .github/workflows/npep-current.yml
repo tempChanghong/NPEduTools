@@ -50,7 +50,7 @@ jobs:
       CALLER_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
       CALLER_EVENT: ${{ github.event_name }}
       DESKTOP_OVERRIDE: ${{ inputs.desktop_sha }}
-      WEB_OVERRIDE: ${{ inputs.web_sha || (github.event_name == 'pull_request' && github.head_ref == 'integration/npep-main-20261129' && github.repository != 'tempChanghong/NPClassworks' && '135d32e107a0fe904652aa98bba7ebae4a0fab3a') || '' }}
+      WEB_OVERRIDE: ${{ inputs.web_sha || (github.event_name == 'pull_request' && github.head_ref == 'integration/npep-main-20261129' && github.repository != 'tempChanghong/NPClassworks' && 'e00e1008d83d30fddf47e7e1e94b5b2025982007') || '' }}
       BACKEND_OVERRIDE: ${{ inputs.backend_sha || (github.event_name == 'pull_request' && github.head_ref == 'integration/npep-main-20261129' && github.repository != 'tempChanghong/NPClassworksKV' && 'ed95f28003658c86bba6f5e0e90b510903c0894d') || '' }}
       E2E_WEB_PORT: '14180'
       E2E_API_PORT: '14181'

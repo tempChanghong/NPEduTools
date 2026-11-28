@@ -289,8 +289,7 @@ internal static partial class Program
     private static void CaptureRecordingPlanFirstScreen(MainWindow main, AutoRecordingWindow plan, int width, int height, string file)
     {
         var original = (main.Width, main.Height);
-        main.Width = width;
-        main.Height = height;
+        SizeFixtureWindow(main, new Size(width, height));
         var day = (ScrollViewer)plan.FindName("DayScroll");
         day.ScrollToTop();
         main.UpdateLayout();
@@ -303,7 +302,7 @@ internal static partial class Program
         foreach (string id in new[] { "MinimizeWindow", "MaximizeRestoreWindow", "CloseWindow" })
             Reachable(main, (FrameworkElement)Find(main, id));
         Assert(Math.Abs(main.ActualWidth - width) < 1 && Math.Abs(main.ActualHeight - height) < 1 && day.VerticalOffset == 0,
-            "the initial plan proof was not at the requested size and top of the page");
+            $"initial plan viewport was {main.ActualWidth:F1}×{main.ActualHeight:F1} DIP at scroll offset {day.VerticalOffset:F1}, expected {width}×{height} at the top");
         var viewport = FlowElements<ScrollContentPresenter>(day).First();
         Snapshot(main, file);
         for (int i = 0; i < 3; i++)

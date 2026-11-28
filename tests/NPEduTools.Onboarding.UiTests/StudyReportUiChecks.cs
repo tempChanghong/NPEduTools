@@ -163,7 +163,7 @@ internal static partial class Program
             data.Frames, data.DisciplineReminders, data.Raw, data.Estimated, null);
         var service = new NPEduTools.Host.StudyReportService(() => ("isolated-report", true, source), () => statistics, clock, false);
         var window = new StudyReportWindow { WindowState = WindowState.Normal, Width = 1280, Height = 720,
-            Left = 5000, Top = 5000, Topmost = false, ShowActivated = false };
+            Left = 5000, Top = 5000, Topmost = false };
         try
         {
             service.Snapshot();
@@ -178,8 +178,8 @@ internal static partial class Program
                 var unavailable = service.Snapshot(); window.Apply(unavailable, TimeSpan.Zero);
                 Assert(!window.IsVisible && unavailable.Data is null, "unknown clock kept a report visible");
             }
-            LoseClock(); clock.Ms = 50000; source = ended;
             window.WindowState = WindowState.Minimized;
+            LoseClock(); clock.Ms = 50000; source = ended;
             var resumed = service.Snapshot(); window.Apply(resumed, TimeSpan.Zero);
             Assert(window.IsVisible && window.WindowState == WindowState.Maximized && resumed.InstanceId == report.InstanceId && resumed.RemainingSeconds == 255 &&
                 ((TextBlock)window.FindName("RawValues")).Text == "-35.0 / -18.0", "temporary clock loss erased the report or renewed its deadline");

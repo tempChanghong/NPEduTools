@@ -87,7 +87,7 @@ internal static partial class Program
             Exercise(owner, _ =>
             {
                 surface.Apply(state, null);
-                void HoldEnd() => typeof(StudySurface).GetMethod("BeginEndHold", WorkspaceFlags)!.Invoke(surface, null);
+                void HoldEnd() => typeof(StudySurface).GetMethod("TryBeginHold", WorkspaceFlags)!.Invoke(surface, [true]);
                 HoldEnd(); clock.Ms += 2000; surface.Apply(state, null);
                 PumpUntil(() => ends == 1, "first held end did not start");
                 HoldEnd(); clock.Ms += 2000; surface.Apply(state, null);
@@ -115,13 +115,13 @@ internal static partial class Program
             Exercise(owner, _ =>
             {
                 surface.Apply(state, null);
-                var hold = typeof(StudySurface).GetMethod("BeginEndHold", WorkspaceFlags)!;
-                hold.Invoke(surface, null); clock.Ms += 1000;
+                var hold = typeof(StudySurface).GetMethod("TryBeginHold", WorkspaceFlags)!;
+                hold.Invoke(surface, [true]); clock.Ms += 1000;
                 state = state with { Version = new string('b', 64), Manual = state.Manual! with { SessionId = Guid.NewGuid(), Revision = 2 } };
                 surface.Apply(state, null); clock.Ms += 1000; surface.Apply(state, null);
                 var settle = Task.Delay(150); PumpUntil(() => settle.IsCompleted, "new session gesture observation stalled");
                 Assert(ends == 0, "an old finger hold ended the replacement session");
-                hold.Invoke(surface, null); clock.Ms += 2000; surface.Apply(state, null);
+                hold.Invoke(surface, [true]); clock.Ms += 2000; surface.Apply(state, null);
                 PumpUntil(() => ends == 1, "fresh explicit hold could not end the replacement session");
                 Checks.Add("Actual long-end gesture: session replacement cancels the old hold; a new explicit hold remains usable, no capture");
                 owner.Close();
