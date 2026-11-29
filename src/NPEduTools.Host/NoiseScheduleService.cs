@@ -69,14 +69,14 @@ public sealed partial class NoiseScheduleService : INpepNoiseSchedules, INpepStu
     private static bool StorageError(Exception e) => e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException;
     private double Elapsed => _time.GetElapsedTime(_origin).TotalMilliseconds;
     private static string MicrophoneKey(string? id) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(id ?? "")));
-    private void Save()
+    private void Save(Journal? candidate = null)
     {
         if (_storeError is not null) return; // Retain the original file for diagnosis; never silently reset it.
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             using (var file = new FileStream(_path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
-            { JsonSerializer.Serialize(file, _journal, Json); file.Flush(true); }
+            { JsonSerializer.Serialize(file, candidate ?? _journal, Json); file.Flush(true); }
             File.Move(_path + ".tmp", _path, true);
         }
         catch (Exception e) when (StorageError(e)) { _storeError = "SCHEDULE_STORE_UNAVAILABLE"; }
@@ -153,13 +153,14 @@ public sealed partial class NoiseScheduleService : INpepNoiseSchedules, INpepStu
             bool valid = permitted && _version == command["version"]!.GetValue<string>() && window is not null && reading.Fresh &&
                 ParseWindow(command["window"]!.AsObject()) == window;
             // Persist the consumption and removal together before any new capture.
+            List<NoiseWindowBlock> remaining = [.. _journal.Blocks];
             if (valid)
             {
                 if (currentWindowOnly)
                 {
                     // A policy edit may split one previously stopped interval into several windows.
                     // Restore only the current slice and preserve stops in later slices.
-                    var remaining = new List<NoiseWindowBlock>();
+                    remaining.Clear();
                     foreach (var block in _journal.Blocks)
                     {
                         if (block.Mode != _mode || !SchoolNoiseSchedule.Overlaps(block.Window, window!)) { remaining.Add(block); continue; }
@@ -167,14 +168,19 @@ public sealed partial class NoiseScheduleService : INpepNoiseSchedules, INpepStu
                         if (block.Window.End > window.End) remaining.Add(block with { Window = new(window.End, block.Window.End) });
                     }
                     if (remaining.Count > 128) valid = false; // Never discard an unrelated stop to fit the journal.
-                    else { _journal.Blocks.Clear(); _journal.Blocks.AddRange(remaining); }
                 }
-                else _journal.Blocks.RemoveAll(b => b.Mode == _mode && SchoolNoiseSchedule.Overlaps(b.Window, window!));
-                _tracker.ConfirmDate();
+                else remaining.RemoveAll(b => b.Mode == _mode && SchoolNoiseSchedule.Overlaps(b.Window, window!));
             }
-            var receipt = new CommandReceipt(id, valid && _storeError is null ? "ACCEPTED" : "REJECTED");
-            _journal.Commands.Add(receipt); Trim(); Save();
-            _receipt = JsonSerializer.SerializeToNode(_storeError is null ? receipt : receipt with { Outcome = "REJECTED" }, Json)!.AsObject();
+            var receipt = new CommandReceipt(id, valid ? "ACCEPTED" : "REJECTED");
+            var candidate = _journal with { Blocks = valid ? remaining : _journal.Blocks, Commands = [.. _journal.Commands.TakeLast(31), receipt] };
+            Save(candidate);
+            if (_storeError is null)
+            {
+                _journal = candidate;
+                if (valid) _tracker.ConfirmDate();
+            }
+            else receipt = receipt with { Outcome = "REJECTED" };
+            _receipt = JsonSerializer.SerializeToNode(receipt, Json)!.AsObject();
         }
     }
     public void Tick()

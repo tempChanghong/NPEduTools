@@ -92,6 +92,24 @@ public sealed partial class NoiseScheduleHostTests
         Assert.Equal(2, f.Captures.Count);
     }
     [Fact]
+    public async Task Failed_resume_journal_write_keeps_original_stop_and_rejects_the_same_command_again()
+    {
+        await using var f = new Fixture(); var config = StudyConfig(f); Select(f, config); await f.Start(); await StopStudy(f);
+        var command = StudyResume(f, config);
+        string journal = Path.Combine(f.Path, "noise-schedule-state.json");
+        string original = File.ReadAllText(journal);
+        Directory.CreateDirectory(journal + ".tmp");
+        f.Scheduler.ApplyStudyResume(config, command);
+        Assert.Equal("REJECTED", f.Scheduler.ObserveStudyResumeReceipt()!.Text("outcome"));
+        f.Scheduler.ApplyStudyResume(config, command);
+        Assert.Equal("REJECTED", f.Scheduler.ObserveStudyResumeReceipt()!.Text("outcome"));
+        Assert.Single(f.Captures);
+        Assert.Equal(original, File.ReadAllText(journal));
+        await f.Scheduler.DisposeAsync(); f.Scheduler = f.NewScheduler(); Select(f, config); f.Tick(); f.Tick();
+        Assert.Equal("WINDOW_SKIPPED", f.Scheduler.ObserveStudyExecution()!.Text("reason"));
+        Assert.Single(f.Captures);
+    }
+    [Fact]
     public async Task Study_resume_consumption_survives_restarts_and_never_clears_a_later_manual_stop()
     {
         await using var f = new Fixture(); var config = StudyConfig(f); Select(f, config); await f.Start(); await StopStudy(f);
