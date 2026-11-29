@@ -126,6 +126,41 @@ public sealed class SchoolActionPolicyDeliveryTests
     }
 
     [Fact]
+    public async Task A_different_school_verifier_cannot_replace_the_same_revision_on_the_same_binding()
+    {
+        await using var screen = new Screen();
+        var original = screen.Envelope(Policy(1, FirstId, "LEGACY"));
+        original["credentialReceiptSupported"] = true;
+        screen.School.ApplySchool(original);
+        Assert.Null(screen.Noise.VerifyCalibrationSecret("fixture-class-secret"));
+
+        var inconsistent = (JsonObject)original.DeepClone();
+        var salt = RandomNumberGenerator.GetBytes(16);
+        inconsistent["credential"]!["verifier"] = new JsonObject
+        {
+            ["iterations"] = 210000,
+            ["salt"] = Convert.ToBase64String(salt),
+            ["hash"] = Convert.ToBase64String(Rfc2898DeriveBytes.Pbkdf2("inconsistent-new-secret", salt, 210000, HashAlgorithmName.SHA256, 32))
+        };
+        screen.School.ApplySchool(inconsistent);
+        var receipt = Assert.IsType<JsonObject>(screen.School.ObserveSchool()["credentialReceipt"]);
+        Assert.Equal("POLICY_CHANGED", receipt["error"]?.GetValue<string>());
+        Assert.Equal(1L, receipt["appliedRevision"]!.GetValue<long>());
+        Assert.Null(screen.Noise.VerifyCalibrationSecret("fixture-class-secret"));
+        Assert.NotNull(screen.Noise.VerifyCalibrationSecret("inconsistent-new-secret"));
+
+        await screen.ReloadOffline();
+        Assert.Null(screen.Noise.VerifyCalibrationSecret("fixture-class-secret"));
+        screen.School.ApplySchool(original);
+        Assert.Null(screen.School.ObserveSchool()["credentialReceipt"]!["error"]);
+
+        inconsistent["credential"]!["revision"] = 2L;
+        screen.School.ApplySchool(inconsistent);
+        Assert.Null(screen.Noise.VerifyCalibrationSecret("inconsistent-new-secret"));
+        Assert.Equal(2L, screen.School.ObserveSchool()["credentialReceipt"]!["appliedRevision"]!.GetValue<long>());
+    }
+
+    [Fact]
     public void Legacy_uninstall_evidence_requires_the_single_candidate_frozen_by_setup()
     {
         if (!OperatingSystem.IsWindows()) return;

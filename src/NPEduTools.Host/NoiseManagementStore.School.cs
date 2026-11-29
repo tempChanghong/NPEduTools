@@ -52,7 +52,11 @@ public sealed partial class NoiseManagementStore
         var credential = new Credential(1, v["salt"]!.GetValue<string>(), v["hash"]!.GetValue<string>());
         if (v["iterations"]!.GetValue<int>() != Iterations || Convert.FromBase64String(credential.Salt).Length != 16 || Convert.FromBase64String(credential.Hash).Length != 32)
             return "INVALID_RESPONSE";
-        if (revision == _schoolRevision && credential == _credential && _error is null) return null;
+        if (revision == _schoolRevision)
+        {
+            if (credential != _credential) return "POLICY_CHANGED";
+            if (_error is null) return null;
+        }
         ClassroomPasswordEpoch++;
         _credential = credential; _schoolRevision = revision; _tickets.Clear(); _failures = 0; _lockedAt = null;
         return SaveSchool();
