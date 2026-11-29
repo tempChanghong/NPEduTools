@@ -26,11 +26,8 @@ public sealed partial class NpepDevice
         finally { _gate.Release(); }
     }
 
-    internal async Task<JsonObject> ControlAsync(string path, string response, JsonObject? body, string? definition, CancellationToken token)
-    {
-        await _gate.WaitAsync(token);
-        try { RequireNotificationConnection(); using var api = Api(); return await api.ControlAsync(path, response, DeviceBearer, body, definition, token); }
-        catch (NpepException error) { if (error.Status == 401) SuspendIfTerminal(error); throw; }
-        finally { _gate.Release(); }
-    }
+    internal Task<JsonObject> ControlAsync(JsonObject context, string path, string response, JsonObject? body, string? definition,
+        CancellationToken token) =>
+        WithBoundSchoolConnectionAsync(token, (api, bearer, _) => api.ControlAsync(path, response, bearer, body, definition, token),
+            studyContext: context);
 }

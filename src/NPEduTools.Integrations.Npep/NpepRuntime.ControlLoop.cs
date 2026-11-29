@@ -63,7 +63,7 @@ public sealed partial class NpepRuntime
         var body = NpepProtocol.Body(); body["context"] = context.Copy();
         body["policy"] = new JsonObject { ["consentId"] = policy.ConsentId.ToString("D"), ["policyRevision"] = policy.Revision,
             ["enabled"] = policy.Allowed, ["supported"] = true, ["pairedExamControl"] = true, ["remoteDailyControl"] = true };
-        await _device.ControlAsync("device/runtime-control-policy", "policyResponse", body, "policyRequest", token);
+        await _device.ControlAsync(context, "device/runtime-control-policy", "policyResponse", body, "policyRequest", token);
         async Task ReportStatus()
         {
             long sampledAt = Stopwatch.GetTimestamp();
@@ -71,10 +71,10 @@ public sealed partial class NpepRuntime
             status["consentId"] = policy.ConsentId.ToString("D"); status["policyRevision"] = policy.Revision;
             var report = NpepProtocol.Body(); report["context"] = context.Copy(); report["sequence"] = checked(++_controlSequence);
             report["sampleAgeMs"] = (int)Math.Min(60000, Stopwatch.GetElapsedTime(sampledAt).TotalMilliseconds); report["status"] = status;
-            await _device.ControlAsync("device/runtime-status", "statusResponse", report, "statusRequest", token);
+            await _device.ControlAsync(context, "device/runtime-status", "statusResponse", report, "statusRequest", token);
         }
         await ReportStatus();
-        var polled = await _device.ControlAsync("device/runtime-operations", "deviceOperations", null, null, token);
+        var polled = await _device.ControlAsync(context, "device/runtime-operations", "deviceOperations", null, null, token);
         var items = (JsonArray)polled["items"]!;
         foreach (var pair in _controlJournal!.Entries.ToArray())
         {
@@ -106,7 +106,7 @@ public sealed partial class NpepRuntime
                     var start = NpepProtocol.Body(); start["context"] = context.Copy();
                     foreach (var field in new[] { "consentId", "policyRevision", "expectedRuntimeRevision", "expectedModeRevision", "expectedConfigurationRevision" }) start[field] = op[field]!.DeepClone();
                     long sent = Stopwatch.GetTimestamp();
-                    var reply = await _device.ControlAsync($"device/runtime-operations/{id}/start", "startResponse", start, "startRequest", ct);
+                    var reply = await _device.ControlAsync(context, $"device/runtime-operations/{id}/start", "startResponse", start, "startRequest", ct);
                     var grant = (JsonObject)reply["grant"]!;
                     if (grant.Text("operationId") != id) throw new NpepException("INVALID_RESPONSE");
                     foreach (var field in new[] { "identity", "runId", "sessionId", "statusEpoch", "controlEpoch" })
@@ -134,7 +134,7 @@ public sealed partial class NpepRuntime
                 catch (Exception e) when (e is not OutOfMemoryException)
                 { /* The durable local kernel/outbox owns recovery; never call ExecuteAsync again. */ }
                 // A lost start response may already have committed a grant. Fetch it before classifying recovery.
-                polled = await _device.ControlAsync("device/runtime-operations", "deviceOperations", null, null, token);
+                polled = await _device.ControlAsync(context, "device/runtime-operations", "deviceOperations", null, null, token);
                 var remote = ((JsonArray)polled["items"]!).OfType<JsonObject>().SingleOrDefault(x => x.Text("operationId") == id);
                 if (remote?["grant"] is JsonObject g) { item["grant"] = g.Copy(); _controlJournal.Save(id, item); }
             }
@@ -165,7 +165,7 @@ public sealed partial class NpepRuntime
         if (item["ack"]?.GetValue<bool>() != true)
         {
             var body = NpepProtocol.Body(); body["context"] = context.Copy(); body["events"] = new JsonArray(evt.DeepClone());
-            var reply = await _device!.ControlAsync("device/runtime-operation-events", "eventsResponse", body, "eventsRequest", token);
+            var reply = await _device!.ControlAsync(context, "device/runtime-operation-events", "eventsResponse", body, "eventsRequest", token);
             var ack = ((JsonArray)reply["results"]!).OfType<JsonObject>().Single();
             if (ack.Text("eventId") != evt.Text("eventId") || ack.Text("status") == "REJECTED" || ack.Number("acceptedSequence") != evt.Number("sequence")) throw new NpepException("INVALID_RESPONSE");
             item["ack"] = true; _controlJournal!.Save(id, item);
@@ -180,7 +180,7 @@ public sealed partial class NpepRuntime
                 _controlJournal!.Save(id, item);
             }
             var body = ((JsonObject)item["resolution"]!).Copy(); body["requestId"] = NpepProtocol.Id(); body["context"] = context.Copy();
-            await _device!.ControlAsync($"device/runtime-operations/{id}/resolve", "operation", body, "resolveRequest", token);
+            await _device!.ControlAsync(context, $"device/runtime-operations/{id}/resolve", "operation", body, "resolveRequest", token);
             item["resolved"] = true; _controlJournal!.Save(id, item);
         }
     }
