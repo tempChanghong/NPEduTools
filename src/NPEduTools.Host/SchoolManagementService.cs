@@ -22,6 +22,7 @@ public sealed partial class SchoolManagementService : INpepSchoolManagement
     private Saved _saved=new(null,0,false,0,null,null,false);
     private string? _error;
     private string? _credentialError;
+    private long? _credentialReceiptTarget;
     private bool _savePending;
     private bool _extendedReceipt;
     private Guid? _microphoneChangeToken;
@@ -133,6 +134,7 @@ public sealed partial class SchoolManagementService : INpepSchoolManagement
         if (_saved.Scope == scope) { if (_savePending) { Save(); SetLocks(); } return; }
         _websitePolicyReceipt = null;
         _credentialError = null;
+        _credentialReceiptTarget = null;
         _extendedReceipt = false;
         _saved = new(scope, 0, scope is not null, 0, null, null, false);
         Save();
@@ -170,6 +172,15 @@ public sealed partial class SchoolManagementService : INpepSchoolManagement
                 // Credential and equipment acknowledgements are independent; a durable
                 // equipment write cannot erase a rejected credential update.
                 _error = null;
+                _credentialReceiptTarget = null;
+                if (policy["credentialReceiptSupported"] is JsonValue capability && capability.TryGetValue<bool>(out bool supported) &&
+                    supported && policy.ContainsKey("credential"))
+                {
+                    if (policy["credential"] is null) _credentialReceiptTarget = 0;
+                    else if (policy["credential"] is JsonObject credential && credential["revision"] is JsonValue version &&
+                        version.TryGetValue<long>(out long target) && target > 0 && target <= NpepProtocol.MaxInteger)
+                        _credentialReceiptTarget = target;
+                }
                 try { _credentialError = _noise.ApplySchoolManagement(_saved.Scope, policy["credential"], policy.ContainsKey("credential")); }
                 catch (Exception e) when (policy.ContainsKey("actionPolicy") &&
                     e is InvalidOperationException or FormatException or NullReferenceException or JsonException)
@@ -266,6 +277,16 @@ public sealed partial class SchoolManagementService : INpepSchoolManagement
                 ["cameras"]=JsonSerializer.SerializeToNode(camCatalog,Protocol.Json),
                 ["unlocked"]=false,["appliedRevision"]=_saved.Applied,["credentialRevision"]=_noise.SchoolCredentialRevision,
                 ["selectedMicrophoneId"]=noise.SelectedDeviceId,["selectedCameraId"]=cameras.CameraId,["error"]=_error??_credentialError??_noise.Protection().ErrorCode??inventoryError};
+            if (_credentialReceiptTarget is long credentialTarget)
+            {
+                long applied = _noise.SchoolCredentialRevision;
+                receipt["credentialReceipt"] = new JsonObject
+                {
+                    ["targetRevision"] = credentialTarget,
+                    ["appliedRevision"] = applied,
+                    ["error"] = _credentialError ?? (applied == credentialTarget ? null : "CLASSROOM_CREDENTIAL_NOT_APPLIED")
+                };
+            }
             if (_extendedReceipt)
             {
                 receipt["supportsLocalMicrophoneChange"] = true;

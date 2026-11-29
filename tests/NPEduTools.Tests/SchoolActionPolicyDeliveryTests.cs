@@ -98,6 +98,34 @@ public sealed class SchoolActionPolicyDeliveryTests
     }
 
     [Fact]
+    public async Task Credential_progress_reports_the_attempted_revision_and_only_when_KV_accepts_it()
+    {
+        await using var screen = new Screen();
+        var envelope = screen.Envelope(Policy(1, FirstId, "LEGACY"));
+        screen.School.ApplySchool(envelope);
+        Assert.False(screen.School.ObserveSchool().ContainsKey("credentialReceipt"));
+
+        envelope["credentialReceiptSupported"] = true;
+        screen.School.ApplySchool(envelope);
+        var applied = Assert.IsType<JsonObject>(screen.School.ObserveSchool()["credentialReceipt"]);
+        Assert.Equal(1L, applied["targetRevision"]!.GetValue<long>());
+        Assert.Equal(1L, applied["appliedRevision"]!.GetValue<long>());
+        Assert.Null(applied["error"]);
+
+        envelope["credential"]!["revision"] = 2L;
+        envelope["credential"]!["verifier"]!["hash"] = "bad-format";
+        screen.School.ApplySchool(envelope);
+        var failed = Assert.IsType<JsonObject>(screen.School.ObserveSchool()["credentialReceipt"]);
+        Assert.Equal(2L, failed["targetRevision"]!.GetValue<long>());
+        Assert.Equal(1L, failed["appliedRevision"]!.GetValue<long>());
+        Assert.Equal("INVALID_RESPONSE", failed["error"]!.GetValue<string>());
+        Assert.Equal(FirstId, screen.Receipt()["policyId"]!.GetValue<string>());
+
+        screen.School.BindSchool(null);
+        Assert.False(screen.School.ObserveSchool().ContainsKey("credentialReceipt"));
+    }
+
+    [Fact]
     public void Legacy_uninstall_evidence_requires_the_single_candidate_frozen_by_setup()
     {
         if (!OperatingSystem.IsWindows()) return;
