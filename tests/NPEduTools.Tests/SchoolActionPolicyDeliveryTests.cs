@@ -29,6 +29,7 @@ public sealed class SchoolActionPolicyDeliveryTests
         public string PolicyCache => Path.Combine(_installed ? ProtectedDirectory : _directory, "classroom-action-policy.json");
         public string ProtectedDirectory => Path.Combine(_directory, "machine");
         public string LegacyPolicyCache => Path.Combine(_directory, "classroom-action-policy.json");
+        public string PasswordMarker => Path.Combine(_directory, "noise-management.json.classroom-password-unavailable");
         public readonly JsonObject Identity = new()
         {
             ["serverInstanceId"] = Guid.NewGuid().ToString(), ["deploymentEpoch"] = Guid.NewGuid().ToString(),
@@ -158,6 +159,34 @@ public sealed class SchoolActionPolicyDeliveryTests
         screen.School.ApplySchool(inconsistent);
         Assert.Null(screen.Noise.VerifyCalibrationSecret("inconsistent-new-secret"));
         Assert.Equal(2L, screen.School.ObserveSchool()["credentialReceipt"]!["appliedRevision"]!.GetValue<long>());
+    }
+
+    [Fact]
+    public async Task A_locked_password_marker_is_reported_until_the_new_credential_can_be_used()
+    {
+        await using var screen = new Screen();
+        var published = screen.Envelope(Policy(1, FirstId, "LEGACY"));
+        published["credentialReceiptSupported"] = true;
+        screen.School.ApplySchool(published);
+        var withdrawal = (JsonObject)published.DeepClone();
+        withdrawal["credential"] = null;
+        screen.School.ApplySchool(withdrawal);
+
+        published["credential"]!["revision"] = 2L;
+        using (File.Open(screen.PasswordMarker, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            screen.School.ApplySchool(published);
+            var blocked = Assert.IsType<JsonObject>(screen.School.ObserveSchool()["credentialReceipt"]);
+            Assert.Equal(2L, blocked["targetRevision"]!.GetValue<long>());
+            Assert.Equal("MANAGEMENT_STORE_UNAVAILABLE", blocked["error"]?.GetValue<string>());
+            Assert.Equal("MANAGEMENT_NOT_CONFIGURED", screen.Noise.VerifyCalibrationSecret("fixture-class-secret"));
+        }
+
+        screen.School.ApplySchool(published);
+        var ready = Assert.IsType<JsonObject>(screen.School.ObserveSchool()["credentialReceipt"]);
+        Assert.Equal(2L, ready["appliedRevision"]!.GetValue<long>());
+        Assert.Null(ready["error"]);
+        Assert.Null(screen.Noise.VerifyCalibrationSecret("fixture-class-secret"));
     }
 
     [Fact]
