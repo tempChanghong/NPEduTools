@@ -27,13 +27,13 @@ public sealed partial class NoiseManagementStore
         }
     }
 
-    internal void SetClassroomPasswordReady(bool ready, bool withdrawn = false)
+    internal string? SetClassroomPasswordReady(bool ready, bool withdrawn = false)
     {
         bool shouldBlock = !ready;
         bool shouldWithdraw = shouldBlock && (withdrawn || _schoolPasswordWithdrawn);
         // No previous school password exists on a new binding; absence is already durable.
-        if (shouldBlock && _credential is null && !_classroomPasswordBlocked) return;
-        if (!_classroomMarkerPending && _classroomPasswordBlocked == shouldBlock && _schoolPasswordWithdrawn == shouldWithdraw) return;
+        if (shouldBlock && _credential is null && !_classroomPasswordBlocked) return null;
+        if (!_classroomMarkerPending && _classroomPasswordBlocked == shouldBlock && _schoolPasswordWithdrawn == shouldWithdraw) return null;
         if (!_classroomPasswordBlocked || shouldWithdraw && !_schoolPasswordWithdrawn)
         {
             ClassroomPasswordEpoch++;
@@ -61,10 +61,12 @@ public sealed partial class NoiseManagementStore
             _classroomPasswordBlocked = shouldBlock;
             _schoolPasswordWithdrawn = shouldWithdraw;
             _classroomMarkerPending = false;
+            return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             _classroomMarkerPending = true;
+            return "MANAGEMENT_STORE_UNAVAILABLE";
         }
     }
 }

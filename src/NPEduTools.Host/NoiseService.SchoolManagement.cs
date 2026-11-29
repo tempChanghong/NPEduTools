@@ -19,15 +19,15 @@ public sealed partial class NoiseService
             try
             {
                 if (credentialIncluded) error = management.ApplySchool(scope, credential?.AsObject());
-                return error;
             }
             finally
             {
                 // An authenticated response from this binding can explicitly lack a verifier
                 // or reject one before replacing the old cache. Offline silence never enters here.
                 if (error != "POLICY_CHANGED")
-                    management.SetClassroomPasswordReady(error is null, withdrawn: credentialIncluded && credential is null);
+                    error = management.SetClassroomPasswordReady(error is null, withdrawn: credentialIncluded && credential is null) ?? error;
             }
+            return error;
         }
     }
     internal long SchoolCredentialRevision {get{lock(_sync)return management?.SchoolRevision??0;}}

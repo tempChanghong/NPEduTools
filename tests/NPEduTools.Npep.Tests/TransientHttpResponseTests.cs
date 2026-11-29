@@ -43,6 +43,23 @@ public sealed class TransientHttpResponseTests
     }
 
     [Fact]
+    public async Task Management_retry_after_date_uses_the_servers_clock()
+    {
+        using var api = new NpepApi("https://isolated.invalid", new Handler(request =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent("") };
+            var serverTime = DateTimeOffset.UtcNow.AddHours(-2);
+            response.Headers.Date = serverTime;
+            response.Headers.RetryAfter = new RetryConditionHeaderValue(serverTime.AddSeconds(17));
+            return Task.FromResult(response);
+        }));
+        var error = await Assert.ThrowsAsync<NpepException>(() =>
+            api.SchoolManagementAsync("synthetic", "device/school-management", null, CancellationToken.None));
+        Assert.Equal(503, error.Status);
+        Assert.Equal(17, error.RetryAfterSeconds);
+    }
+
+    [Fact]
     public async Task ValidStructuredRejectionIsNotReplacedByGenericGatewayFailure()
     {
         using var api = new NpepApi("https://isolated.invalid", new Handler(request =>

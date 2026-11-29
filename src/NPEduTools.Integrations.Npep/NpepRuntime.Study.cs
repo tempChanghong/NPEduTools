@@ -8,7 +8,7 @@ public sealed partial class NpepRuntime
     private INpepStudySettings? _study;
     private long _studySequence, _studyExecutionSequence, _studyResumeSequence;
     private sealed record StudyRetry(string Context, long Started, TimeSpan Delay);
-    private StudyRetry? _studyReadRetry, _studyExchangeRetry, _studyResumeRetry;
+    private StudyRetry? _studyReadRetry, _studyReceiptRetry, _studyExecutionRetry, _studyResumeRetry;
     private void InitializeStudy(INpepStudySettings? study)
     {
         _study = study;
@@ -122,11 +122,10 @@ public sealed partial class NpepRuntime
         _studyReadRetry = null;
         if (!JsonNode.DeepEquals(context["identity"], configuration["identity"])) throw new NpepException("SESSION_SUPERSEDED");
         UpdateCurrentStudyCycle(connectionRevision, token, () => study.ApplyStudy(configuration));
-        if (StudyRetryPending(_studyExchangeRetry, contextKey)) return;
+        if (StudyRetryPending(_studyReceiptRetry, contextKey)) return;
         try
         {
             await ExchangeStudyExecutionAsync(study, context, contextKey, configuration, connectionRevision, token);
-            _studyExchangeRetry = null;
         }
         catch (Exception e) when (!token.IsCancellationRequested && TransientStudyExchangeFailure(e))
         {
@@ -135,7 +134,7 @@ public sealed partial class NpepRuntime
             // Recheck pause/binding/session changes before retaining the fresh policy.
             UpdateCurrentStudyCycle(connectionRevision, token);
             if (e is NpepException { RetryAfterSeconds: not null } or NpepException { Code: "RATE_LIMITED" })
-                _studyExchangeRetry = NewStudyRetry(contextKey, e);
+                _studyReceiptRetry = NewStudyRetry(contextKey, e);
         }
     }
 
@@ -172,19 +171,33 @@ public sealed partial class NpepRuntime
         var reply = await _device!.StudyAsync(context, body, token, RequireOriginalConnection);
         RequireOriginalConnection();
         if (!reply["confirmed"]!.GetValue<bool>() || reply.Text("version") != configuration.Text("version")) throw new NpepException("POLICY_CHANGED");
-        if (study.SupportsExecution && configuration["effective"]!.AsObject().Text("source") != "None")
+        _studyReceiptRetry = null;
+        // Execution and configuration receipts have distinct server quotas.
+        if (StudyRetryPending(_studyExecutionRetry, contextKey)) return;
+        if (!study.SupportsExecution || configuration["effective"]!.AsObject().Text("source") == "None") return;
+
+        var execution = study.ObserveStudyExecution();
+        if (execution is null) throw new NpepException("STUDY_NOT_APPLIED");
+        var sentAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        JsonObject grant;
+        try
         {
-            var execution = study.ObserveStudyExecution();
-            if (execution is null) throw new NpepException("STUDY_NOT_APPLIED");
-            var sentAt = System.Diagnostics.Stopwatch.GetTimestamp();
-            var grant = await _device.StudyExecutionAsync(context, new JsonObject { ["requestId"] = NpepProtocol.Id(), ["context"] = context.Copy(),
+            grant = await _device.StudyExecutionAsync(context, new JsonObject { ["requestId"] = NpepProtocol.Id(), ["context"] = context.Copy(),
                 ["sequence"] = ++_studyExecutionSequence, ["version"] = configuration["version"]!.DeepClone(), ["status"] = execution },
                 RequireOriginalConnection, token);
-            UpdateCurrentStudyCycle(connectionRevision, token,
-                () => study.ConfirmStudyExecution(configuration, grant, System.Diagnostics.Stopwatch.GetElapsedTime(sentAt)));
-            if (study.SupportsResume && !StudyRetryPending(_studyResumeRetry, contextKey))
-                await ExchangeStudyResumeAsync(study, context, contextKey, configuration, connectionRevision, token);
         }
+        catch (Exception e) when (!token.IsCancellationRequested && TransientStudyExchangeFailure(e))
+        {
+            RequireOriginalConnection();
+            if (e is NpepException { RetryAfterSeconds: not null } or NpepException { Code: "RATE_LIMITED" })
+                _studyExecutionRetry = NewStudyRetry(contextKey, e);
+            return;
+        }
+        UpdateCurrentStudyCycle(connectionRevision, token,
+            () => study.ConfirmStudyExecution(configuration, grant, System.Diagnostics.Stopwatch.GetElapsedTime(sentAt)));
+        _studyExecutionRetry = null;
+        if (study.SupportsResume && !StudyRetryPending(_studyResumeRetry, contextKey))
+            await ExchangeStudyResumeAsync(study, context, contextKey, configuration, connectionRevision, token);
     }
 
     private async Task ExchangeStudyResumeAsync(INpepStudySettings study, JsonObject context, string contextKey,
