@@ -67,8 +67,7 @@ public partial class MainWindow : Window
         {
             if (_exiting || !initializeServices) return;
             e.Cancel = true;
-            if (_quick is not null || _tray is not null) HideToEdge();
-            else HomeMessage.Text = "托盘和侧边入口不可用，已保留主窗口。若需结束后台，请使用「退出后台」。";
+            HideToEdge();
         };
         Closed += (_, _) => { _lifetime.Cancel(); CloseWorkspaceCalibration(); _noiseWindow?.Shutdown(); _studyMonitoringWindow?.Shutdown(); _scheduledNoiseWindow?.Shutdown(); _scheduledNoiseWindow = null; _studyWindow?.Shutdown();_manualStudyWindow?.Shutdown(); _studyWindow = null; _studyReportWindow?.Shutdown(); _studyReportWindow = null; _schoolNotification?.Shutdown(); _notificationPreview?.Shutdown(); _onboardingWindow?.Shutdown(); _quick?.Shutdown(); _tray?.Dispose(); _trayIcon?.Dispose(); _recordingWindow?.Shutdown(); _autoRecordingWindow?.Shutdown(); _examAwareWindow?.Shutdown(); _secRandomWindow?.Shutdown(); _recording?.Detach(); };
         _model.PropertyChanged += (_, _) =>
@@ -147,6 +146,9 @@ public partial class MainWindow : Window
         {
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("打开 NPEduTools", null, (_, _) => Dispatcher.Invoke(RestoreWindow));
+            _trayShowSidebar = new Forms.ToolStripMenuItem("显示桌面侧边栏") { Available = false };
+            _trayShowSidebar.Click += (_, _) => Dispatcher.Invoke(ShowSidebarFromTray);
+            menu.Items.Add(_trayShowSidebar);
             _trayPause = new Forms.ToolStripMenuItem("暂停触摸辅助") { Enabled = false };
             _trayPause.Click += (_, _) => Dispatcher.Invoke(() => TouchPauseClicked(this, new RoutedEventArgs()));
             menu.Items.Add(_trayPause);
@@ -202,18 +204,29 @@ public partial class MainWindow : Window
         UpdateSettingsNavigation();
     }
     private void RefreshToday() => TodayText.Text = DateTime.Now.ToString("M月d日 dddd", System.Globalization.CultureInfo.GetCultureInfo("zh-CN"));
-    private void OpenQuickClicked(object sender, RoutedEventArgs e) { Hide(); _quick?.OpenPanel(); }
+    private void OpenQuickClicked(object sender, RoutedEventArgs e)
+    {
+        if (_quick is not { } sidebar) return;
+        if (sidebar.ManuallyHidden && !SetSidebarHidden(false))
+        {
+            HomeMessage.Text = SidebarVisibilityHint.Text;
+            return;
+        }
+        if (!sidebar.CanShowEntry)
+        {
+            HomeMessage.Text = "侧边栏暂时避让，结束后会显示。";
+            return;
+        }
+        Hide();
+        sidebar.OpenPanel();
+    }
     private void MinimizeClicked(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
     private void MaximizeRestoreClicked(object sender, RoutedEventArgs e)
     {
         if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
         else SystemCommands.MaximizeWindow(this);
     }
-    private void CollapseToSideRailClicked(object sender, RoutedEventArgs e)
-    {
-        if (_quick is not null) HideToEdge();
-        else if (_tray is not null) Hide();
-    }
+    private void CollapseToSideRailClicked(object sender, RoutedEventArgs e) => HideToEdge();
     private void DockLeftClicked(object sender, RoutedEventArgs e) => _quick?.SetSide(true);
     private void DockRightClicked(object sender, RoutedEventArgs e) => _quick?.SetSide(false);
     private void SyncDockSide(bool leftSide)
@@ -224,13 +237,20 @@ public partial class MainWindow : Window
 
     private void HideToEdge()
     {
+        if (_quick?.CanShowEntry != true && !CanRestoreMainWindow)
+        {
+            HomeMessage.Text = "暂时没有可用的找回入口，已保留主窗口。";
+            return;
+        }
         Hide();
         _quick?.Collapse(false);
         _quick?.ShowEntry();
         if (!_entryHint && _tray is not null)
         {
             _entryHint = true;
-            _tray.ShowBalloonTip(3000, "NPEduTools 已收起", "点击屏幕侧边的快捷入口即可操作，后台继续运行。", Forms.ToolTipIcon.Info);
+            string tip = _quick?.CanShowEntry == true ? "点击屏边快捷入口即可操作，后台继续运行。" :
+                "从系统托盘可打开主窗，后台继续运行。";
+            _tray.ShowBalloonTip(3000, "NPEduTools 已收起", tip, Forms.ToolTipIcon.Info);
         }
     }
 

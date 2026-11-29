@@ -12,14 +12,15 @@ using NPEduTools.Contracts;
 
 internal static partial class Program
 {
-    private static void RunQuickLayoutSideChecks(nint slide, Func<int> slideNumber)
+    private static void RunQuickLayoutSideChecks(nint slide, Func<int> slideNumber, bool visibilityOnly = false)
     {
         const BindingFlags fields = BindingFlags.NonPublic | BindingFlags.Instance;
         const uint down = 0x10006, move = 0x20006, up = 0x40000;
         string pipe = "NPEduTools.Test.quick-layout-side." + Guid.NewGuid().ToString("N");
-        QuickAccessWindow MakeRail() => new(pipe, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { }, () => { });
+        string path = Path.Combine(_output, pipe + ".placement.json");
+        QuickAccessWindow MakeRail(bool canRecover = true) => new(pipe, () => { }, () => { }, () => { }, () => { }, _ => { },
+            () => { }, () => { }, canRestoreHiddenSidebar: canRecover, placementPath: path);
         var quick = MakeRail();
-        string path = (string)typeof(QuickAccessWindow).GetField("_settingsPath", fields)!.GetValue(quick)!;
         var area = System.Windows.Forms.Screen.FromHandle(slide);
         string display = area.DeviceName;
         const double initialHeight = .69;
@@ -38,6 +39,7 @@ internal static partial class Program
             hwnd = new WindowInteropHelper(quick).Handle;
             Assert(InitializeTouchInjection(1, 3), "native touch injection unavailable: " + Marshal.GetLastWin32Error());
             quick.UpdateLayout();
+            if (visibilityOnly) { CheckSidebarVisibility(); return; }
             Snapshot(quick, "00-compact-right.png");
             OpenFromSlide();
             Click(quick, "LayoutButton");
@@ -225,6 +227,127 @@ internal static partial class Program
             quick.Collapse();
             PumpUntil(() => QuickForeground() == slide, "closing the compact panel did not return to the original slide");
             Checks.Add("Full and compact rails mirror their handle. All six full-rail buttons fit 44 effective DIP targets; the bottom handle control folds in one tap.");
+
+            void CheckSidebarVisibility()
+            {
+                quick.SetDensity(.8);
+                Pause(190);
+                Tap(Button(quick, "EdgeHandle"));
+                PumpUntil(() => Control<FrameworkElement>("PanelSurface").IsVisible && HasForeground(quick),
+                    "native touch did not reopen the compact panel for the visibility check");
+                Snapshot(quick, "07-hide-action-wide.png");
+                CapHeight();
+                Assert(ReadQuickTestRect(hwnd, out var visibilityBounds), "the narrow sidebar has no native bounds");
+                Checks.Add($"Sidebar visibility at {VisualTreeHelper.GetDpi(quick).PixelsPerInchX} DPI, " +
+                    $"{visibilityBounds.Right - visibilityBounds.Left}×{visibilityBounds.Bottom - visibilityBounds.Top} px.");
+                var hide = Button(quick, "HideSidebarHeader");
+                var collapse = Button(quick, "CollapseButton");
+                var hideBounds = RelativeBounds(hide, quick);
+                Assert(hide.IsEnabled && hideBounds.Width >= 43.5 && hideBounds.Height >= 43.5 &&
+                    RelativeBounds(collapse, quick).Left >= hideBounds.Right, "hide action clashes with the collapse arrow or has a small target");
+                Snapshot(quick, "08-hide-action-short.png");
+                var visiblePlacement = ReadPlacement();
+                string visibilityBefore = File.ReadAllText(path);
+                var hideContact = Hold(hide);
+                try
+                {
+                    hideContact = ScreenCenter(collapse);
+                    SendTouch(move, hideContact);
+                    Pause(30);
+                    hideContact = ScreenCenter(hide);
+                    SendTouch(move, hideContact);
+                    Pause(30);
+                }
+                finally { SendTouch(up, hideContact); }
+                Pause(120);
+                Assert(quick.IsVisible && !quick.ManuallyHidden && File.ReadAllText(path) == visibilityBefore,
+                    "a finger leaving Hide then returning still hid the entry");
+
+                using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    Tap(hide);
+                    PumpUntil(() => Control<TextBlock>("HideSidebarHeaderError").IsVisible, "a failed visibility save gave no feedback");
+                    Assert(quick.IsVisible && !quick.ManuallyHidden && File.ReadAllText(path) == visibilityBefore,
+                        "a failed visibility save hid the recovery surface");
+                }
+                Tap(hide);
+                PumpUntil(() => !quick.IsVisible && quick.ManuallyHidden && QuickForeground() == slide,
+                    "the native hide action left the handle or did not restore PowerPoint focus");
+                Assert(ReadPlacement() == visiblePlacement && PostSlideKey(slide, 0x100, 0x27, 0x014D0001) &&
+                    PostSlideKey(slide, 0x101, 0x27, unchecked((nint)0xC14D0001)), "hiding changed placement or interrupted the slideshow");
+                PumpUntil(() => slideNumber() == 2 && QuickForeground() == slide,
+                    "the original slideshow could not advance while the desktop sidebar was hidden");
+
+                quick.SetAutoHidden(true);
+                quick.SetAutoHidden(false);
+                quick.ShowEntry();
+                quick.OpenPanel();
+                Assert(!quick.IsVisible && quick.ManuallyHidden, "the end of automatic avoidance reopened a manually hidden rail");
+                quick.Shutdown();
+                quick = MakeRail();
+                quick.ShowEntry();
+                Assert(!quick.IsVisible && quick.ManuallyHidden && ReadPlacement() == visiblePlacement,
+                    "a new rail failed to read the saved manual preference and unchanged placement");
+
+                // The Settings recovery route remains usable when no tray icon exists.
+                var main = new MainWindow(pipe, null, initializeServices: false);
+                try
+                {
+                    typeof(MainWindow).GetField("_quick", fields)!.SetValue(main, quick);
+                    void RefreshSettings() => typeof(MainWindow).GetMethod("RefreshSidebarVisibility", fields)!.Invoke(main, null);
+                    quick.EntryVisibilityChanged += RefreshSettings;
+                    RefreshSettings();
+                    main.Show();
+                    Click(main, "SettingsNav");
+                    Click(main, "GeneralSettingsTab");
+                    var reveal = Button(main, "SidebarVisibilityButton");
+                    main.UpdateLayout();
+                    reveal.BringIntoView();
+                    Pause(100);
+                    bool trayAbsent = typeof(MainWindow).GetField("_tray", fields)!.GetValue(main) is null;
+                    Assert(reveal.IsVisible && reveal.IsEnabled && Equals(reveal.Content, "显示侧边栏") && trayAbsent,
+                        $"the no-tray settings did not offer recovery (visible {reveal.IsVisible}, enabled {reveal.IsEnabled}, action {reveal.Content}, no tray {trayAbsent})");
+                    quick.SetAutoHidden(true);
+                    Click(main, "SidebarVisibilityButton");
+                    var visibilityHint = (TextBlock)main.FindName("SidebarVisibilityHint")!;
+                    Assert(!quick.ManuallyHidden && !quick.IsVisible && visibilityHint.Text.Contains("结束后会显示"),
+                        "restore during a presentation did not queue the entry or made it visible too early");
+                    Snapshot(main, "09-sidebar-settings-avoidance.png");
+                    quick.SetAutoHidden(false);
+                    Assert(quick.IsVisible && !Button(quick, "RailTools").IsVisible && ReadPlacement() == visiblePlacement,
+                        "ending avoidance did not restore the saved side, height and compact shape");
+                    Click(main, "SidebarVisibilityButton");
+                    Assert(!quick.IsVisible && quick.ManuallyHidden, "settings could not hide the sidebar again");
+
+                    typeof(MainWindow).GetMethod("InitializeTray", fields)!.Invoke(main, null);
+                    RefreshSettings();
+                    var trayAction = (System.Windows.Forms.ToolStripMenuItem?)typeof(MainWindow).GetField("_trayShowSidebar", fields)!.GetValue(main);
+                    Assert(trayAction is { Available: true }, "the notification-area menu did not expose a hidden entry");
+                    trayAction!.PerformClick();
+                    Assert(quick.IsVisible && !quick.ManuallyHidden && !trayAction.Available && ReadPlacement() == visiblePlacement,
+                        "the tray did not restore the entry at the saved placement");
+                    quick.OpenPanel();
+                    hwnd = new WindowInteropHelper(quick).Handle;
+                    Click(quick, "LayoutButton");
+                    var hideFromLayout = Button(quick, "HideSidebarLayout");
+                    quick.UpdateLayout();
+                    hideFromLayout.BringIntoView();
+                    Pause(160);
+                    Tap(hideFromLayout);
+                    PumpUntil(() => quick.ManuallyHidden && !quick.IsVisible, "the layout shortcut failed to hide the whole sidebar");
+                }
+                finally
+                {
+                    typeof(MainWindow).GetField("_quick", fields)!.SetValue(main, null);
+                    main.Close();
+                }
+                quick.Shutdown();
+                quick = MakeRail(canRecover: false);
+                quick.ShowEntry();
+                Assert(quick.IsVisible && !quick.ManuallyHidden && !Button(quick, "HideSidebarHeader").IsEnabled &&
+                    !quick.SetManuallyHidden(true), "a startup with no recovery route hid the last usable handle");
+                Checks.Add("Native touch slide-out cancelled hiding, a locked file preserved the entry, and a real PowerPoint show retained focus. Saved visibility survived reopening and auto-avoidance. Settings and the tray restored position and shape. Missing recovery kept the handle.");
+            }
 
             void CheckFullRail()
             {

@@ -78,7 +78,8 @@ internal static partial class Program
     }
 
     // Opt-in integration check. Only create and close our own unsaved presentation.
-    private static void RunQuickSlideShowChecks(bool drawReceipt = false, bool classroomTools = false, bool recordingControls = false, bool layoutSide = false)
+    private static void RunQuickSlideShowChecks(bool drawReceipt = false, bool classroomTools = false, bool recordingControls = false,
+        bool layoutSide = false, bool sidebarVisibility = false)
     {
         var existing = Process.GetProcessesByName("POWERPNT");
         bool startedOffice = existing.Length == 0;
@@ -136,9 +137,9 @@ internal static partial class Program
                 RunQuickRecordingControlChecks(slideHandle);
                 return;
             }
-            if (layoutSide)
+            if (layoutSide || sidebarVisibility)
             {
-                RunQuickLayoutSideChecks(slideHandle, () => (int)show.View.CurrentShowPosition);
+                RunQuickLayoutSideChecks(slideHandle, () => (int)show.View.CurrentShowPosition, visibilityOnly: sidebarVisibility);
                 return;
             }
 
