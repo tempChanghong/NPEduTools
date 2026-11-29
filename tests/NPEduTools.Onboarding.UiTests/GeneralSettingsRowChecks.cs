@@ -14,7 +14,8 @@ internal static partial class Program
     {
         string pipe = "NPEduTools.Test.settings-rows." + Guid.NewGuid().ToString("N");
         var main = PrivateWorkspace(pipe);
-        QuickAccessWindow Rail() => new(pipe, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { }, () => { });
+        QuickAccessWindow Rail() => new(pipe, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { }, () => { },
+            canRestoreHiddenSidebar: true);
         var rail = Rail();
         string placementPath = (string)typeof(QuickAccessWindow).GetField("_settingsPath", WorkspaceFlags)!.GetValue(rail)!;
         string densityPath = StartupPreferencesStore.PathFor(pipe) + ".density";
@@ -23,6 +24,7 @@ internal static partial class Program
             typeof(MainWindow).GetMethod("InitializeOnboarding", WorkspaceFlags)!.Invoke(main, null);
             typeof(MainWindow).GetField("_densityReady", WorkspaceFlags)!.SetValue(main, true);
             typeof(MainWindow).GetField("_quick", WorkspaceFlags)!.SetValue(main, rail);
+            typeof(MainWindow).GetMethod("RefreshSidebarVisibility", WorkspaceFlags)!.Invoke(main, null);
             Exercise(main, owner =>
             {
                 Click(owner, "SettingsNav");
@@ -34,12 +36,15 @@ internal static partial class Program
                 ((FrameworkElement)owner.Content).LayoutTransform = Transform.Identity;
                 owner.Width = 1040; owner.Height = 760; owner.UpdateLayout();
                 var wizard = Button(owner, "OpenOnboarding", true);
+                var visibility = Button(owner, "SidebarVisibilityButton");
+                Assert(visibility.IsEnabled, "the sidebar visibility control requires a recovery route");
                 var scroll = (ScrollViewer)owner.FindName("SettingsScroll");
                 void InspectLayout(bool stacked, string file)
                 {
                     owner.UpdateLayout(); scroll.ScrollToEnd(); owner.UpdateLayout();
                     var rows = Descendants<SettingsRow>(group).ToArray();
-                    Assert(rows.Length == 3 && rows.All(row => row.IsStacked == stacked), "settings rows did not adapt to the available width");
+                    Assert(rows.Length == 4 && rows.All(row => row.IsStacked == stacked),
+                        $"settings expected four {(stacked ? "stacked" : "side-by-side")} rows; found {rows.Length} with widths {string.Join(", ", rows.Select(row => $"{row.ActualWidth:F0} ({row.IsStacked})"))}");
                     foreach (var row in rows)
                     {
                         var description = (FrameworkElement)row.Header;
@@ -51,7 +56,7 @@ internal static partial class Program
                             "settings control overlaps its text or lost its alignment");
                         Assert(actionBox.Right <= row.ActualWidth && actionBox.Bottom <= row.ActualHeight, "settings control clipped");
                     }
-                    foreach (var control in new Control[] { density, left, right, wizard })
+                    foreach (var control in new Control[] { density, left, right, visibility, wizard })
                         Assert(control.ActualWidth >= 44 && control.ActualHeight >= 44, "settings hit target under 44 WPF units");
                     Snapshot(owner, file);
                 }
@@ -64,17 +69,17 @@ internal static partial class Program
                 InspectLayout(true, "general-settings-narrow.png");
                 Assert(density.IsKeyboardFocusWithin, "reflow took focus from the active selector");
                 owner.Height = 600; owner.UpdateLayout();
-                Reachable(owner, wizard); Reachable(owner, density);
+                Reachable(owner, wizard); Reachable(owner, visibility); Reachable(owner, density);
                 var comboPeer = new ComboBoxAutomationPeer(density);
                 Assert(comboPeer.GetName() == "界面大小", "density selector lost its accessible label");
                 var expand = (IExpandCollapseProvider)comboPeer.GetPattern(PatternInterface.ExpandCollapse)!;
                 expand.Expand(); owner.UpdateLayout();
                 Assert(density.Items.Count == 4 && ((Popup)density.Template.FindName("PART_Popup", density)).IsOpen, "density popup lost its choices");
                 expand.Collapse();
-                CheckSettingsHitTargets(owner, density, left, right, wizard);
+                CheckSettingsHitTargets(owner, density, left, right, visibility, wizard);
                 density.SelectedValue = .8d;
                 Assert(File.ReadAllText(densityPath) == "0.8" && ((TextBlock)owner.FindName("DensityMessage")).Text.Contains("已保存"), "density choice did not persist");
-                CheckSettingsHitTargets(owner, density, left, right, wizard);
+                CheckSettingsHitTargets(owner, density, left, right, visibility, wizard);
                 using (File.Open(densityPath, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
                     density.SelectedValue = .9d;
@@ -87,7 +92,9 @@ internal static partial class Program
                     { RoutedEvent = Keyboard.PreviewKeyDownEvent });
                 Assert(left.IsKeyboardFocused && left.IsChecked == true && right.IsChecked == false && rail.LeftSide, "left arrow did not select the left edge");
                 left.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
-                Assert(wizard.IsKeyboardFocused, "Tab did not leave the single-selection group for onboarding");
+                Assert(visibility.IsKeyboardFocused, "Tab did not leave the edge selector for sidebar visibility");
+                visibility.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+                Assert(wizard.IsKeyboardFocused, "Tab did not reach onboarding from sidebar visibility");
                 var reopenedRail = Rail();
                 try { Assert(reopenedRail.LeftSide, "new rail did not read the selected side"); }
                 finally { reopenedRail.Shutdown(); }
