@@ -661,7 +661,7 @@
                 <TextBlock Text="NPEduTools 启动" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12" />
                 <CheckBox x:Name="LoginStartupToggle" Style="{StaticResource Switch}" Content="登录 Windows 时启动 NPEduTools" Checked="LoginStartupChanged" Unchecked="LoginStartupChanged" AutomationProperties.AutomationId="LoginStartup" />
                 <TextBlock x:Name="LoginStartupMessage" Foreground="#7B8991" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8" AutomationProperties.AutomationId="LoginStartupMessage" />
-                <Button Content="Windows 启动应用 ↗" Style="{StaticResource Quiet}" HorizontalAlignment="Left" FontSize="12" MinHeight="36" Padding="0,6" Click="OpenWindowsStartupClicked" />
+                <Button x:Name="WindowsStartupLink" Content="Windows 启动应用 ↗" Style="{StaticResource Quiet}" HorizontalAlignment="Left" FontSize="12" MinHeight="36" Padding="0,6" Click="OpenWindowsStartupClicked" />
                 <Border Height="1" Background="#EEF2F3" Margin="0,12,0,16" />
                 <CheckBox x:Name="EdgeOnlyAtLogin" Style="{StaticResource Switch}" Content="自启动时仅显示贴边入口" Checked="StartupPreferenceChanged" Unchecked="StartupPreferenceChanged" AutomationProperties.AutomationId="EdgeOnlyAtLogin" />
                 <TextBlock Text="手动打开程序时，仍会显示主窗口。" Foreground="#7B8991" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,16" />
@@ -697,6 +697,18 @@
                                    Checked="DockRightClicked" AutomationProperties.AutomationId="DockRight" />
                     </UniformGrid>
                   </Border>
+                </local:SettingsRow>
+                <Border Height="1" Background="{DynamicResource SettingsLine}" />
+                <local:SettingsRow Style="{StaticResource SettingsRow}" Icon="M2,12 C4.6,7.6 8.1,5.5 12,5.5 C15.9,5.5 19.4,7.6 22,12 C19.4,16.4 15.9,18.5 12,18.5 C8.1,18.5 4.6,16.4 2,12 Z M3.5,3.5 L20.5,20.5">
+                  <local:SettingsRow.Header><StackPanel>
+                    <TextBlock Text="桌面侧边栏" Style="{StaticResource SettingsLabel}" />
+                    <TextBlock x:Name="SidebarVisibilityHint" Text="隐藏后可重新打开 NPEduTools，在这里恢复。"
+                               Style="{StaticResource SettingsHint}" AutomationProperties.LiveSetting="Polite"
+                               AutomationProperties.AutomationId="SidebarVisibilityHint" />
+                  </StackPanel></local:SettingsRow.Header>
+                  <Button x:Name="SidebarVisibilityButton" Style="{DynamicResource TeacherButton}" Content="隐藏侧边栏"
+                          MinWidth="112" MinHeight="44" IsEnabled="False" Click="SidebarVisibilityClicked"
+                          AutomationProperties.AutomationId="SidebarVisibilityButton" />
                 </local:SettingsRow>
               </StackPanel></Border>
               <TextBlock Text="更改即时生效，入口位置会在下次启动时保留。" Style="{StaticResource SettingsHint}" Margin="1,6,0,16" />

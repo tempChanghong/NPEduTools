@@ -17,13 +17,13 @@ public partial class QuickAccessWindow
 
     private void InitializeLayoutOptions()
     {
-        foreach (var button in new[] { LayoutLeft, LayoutRight })
+        foreach (var button in new[] { LayoutLeft, LayoutRight, HideSidebarHeader, HideSidebarLayout })
         {
             button.PreviewTouchDown += (_, e) =>
             {
                 e.Handled = true;
                 if (_layoutTouch is not null || _handleTouch is not null || _drawTouch is not null ||
-                    _pptTouch is not null || RecordingTouch is not null || !CanSelectLayoutSide(button)) return;
+                    _pptTouch is not null || RecordingTouch is not null || !CanInvokeLayoutControl(button)) return;
                 _layoutSideRevision++;
                 _pressedLayoutSide = button;
                 _layoutTouch = e.TouchDevice;
@@ -49,7 +49,9 @@ public partial class QuickAccessWindow
                 int revision = _layoutSideRevision;
                 Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
                 {
-                    if (revision == _layoutSideRevision && GetForegroundWindow() == _handle) SelectLayoutSide(button);
+                    if (revision != _layoutSideRevision || GetForegroundWindow() != _handle || !CanInvokeLayoutControl(button)) return;
+                    if (button == HideSidebarHeader || button == HideSidebarLayout) HideFromSidebar(button);
+                    else SelectLayoutSide(button);
                 });
             };
             button.LostTouchCapture += (_, e) =>
@@ -72,8 +74,23 @@ public partial class QuickAccessWindow
         if (finger is not null) button?.ReleaseTouchCapture(finger);
     }
 
-    private bool CanSelectLayoutSide(Button button) =>
-        _expanded && !_autoHidden && !_closing && LayoutOptions.IsVisible && button.IsVisible && button.IsEnabled;
+    private bool CanInvokeLayoutControl(Button button) =>
+        _expanded && CanShowEntry && button.IsVisible && button.IsEnabled &&
+        (button == HideSidebarHeader ? !IsLayoutOpen : IsLayoutOpen);
+
+    private void HideSidebarClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button button && CanInvokeLayoutControl(button)) HideFromSidebar(button);
+    }
+
+    private void HideFromSidebar(Button button)
+    {
+        if (SetManuallyHidden(true)) return;
+        var feedback = button == HideSidebarHeader ? HideSidebarHeaderError : HideSidebarLayoutError;
+        feedback.Text = "未能保存侧边栏显示设置，请重试。";
+        feedback.Visibility = Visibility.Visible;
+        Position();
+    }
 
     private void LayoutSideClicked(object sender, RoutedEventArgs e)
     {
@@ -82,7 +99,7 @@ public partial class QuickAccessWindow
 
     private void SelectLayoutSide(Button button)
     {
-        if (CanSelectLayoutSide(button)) SetSide(button == LayoutLeft);
+        if (CanInvokeLayoutControl(button)) SetSide(button == LayoutLeft);
     }
 
     private void LayoutClicked(object sender, RoutedEventArgs e)
@@ -93,6 +110,7 @@ public partial class QuickAccessWindow
         DismissRecordingConfirmation(refocus: false);
         ShortcutViewRevision++;
         LayoutSaveError.Visibility = Visibility.Collapsed;
+        HideSidebarLayoutError.Visibility = Visibility.Collapsed;
         LayoutLeft.Tag = LeftSide ? "active" : null;
         LayoutRight.Tag = LeftSide ? null : "active";
         AutomationProperties.SetItemStatus(LayoutLeft, LeftSide ? "当前侧" : "");

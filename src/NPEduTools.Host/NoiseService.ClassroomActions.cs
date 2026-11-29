@@ -9,11 +9,13 @@ public sealed partial class NoiseService
     private string? _manualStudyScopeVersion;
     private long _manualStudyPolicyEpoch;
     private Func<bool>? _registeredUsbPresent;
+    private bool _managedBackground, _managedBackgroundPolicyPending, _managedExitUsbReady;
     private sealed record UsbObservation(ClassroomActionPolicyState Policy, bool Present);
 
     internal void SetClassroomActionPolicy(string? version, string? stopMode, string? exitMode, Func<bool>? usbPresent,
         string? credentialScope = null, string? switchClassroomMode = null, string? startManualStudy = null,
-        string? manualStudyScopeVersion = null, string? startManualRecording = null)
+        string? manualStudyScopeVersion = null, string? startManualRecording = null,
+        bool managedBackground = false, bool managedBackgroundPolicyPending = false, bool managedExitUsbReady = false)
     {
         lock (_sync)
         {
@@ -25,6 +27,9 @@ public sealed partial class NoiseService
                 _manualStudyPolicyEpoch++;
             _manualStudyScopeVersion = manualStudyScopeVersion;
             _registeredUsbPresent = usbPresent;
+            _managedBackground = managedBackground;
+            _managedBackgroundPolicyPending = managedBackgroundPolicyPending;
+            _managedExitUsbReady = managedExitUsbReady;
             if (policy == _classroomPolicy && credentialScope == _classroomCredentialScope) return;
             _classroomPolicy = policy;
             _classroomCredentialScope = credentialScope;
@@ -39,7 +44,19 @@ public sealed partial class NoiseService
     {
         lock (_sync)
         {
-            var status = Protection();
+            var status = Protection() with
+            {
+                ManagedBackground = _managedBackground,
+                ManagedBackgroundPolicyPending = _managedBackground && (_managedBackgroundPolicyPending ||
+                    (_classroomPolicy?.ExitHost switch
+                    {
+                        "password" => !ClassroomPasswordReady,
+                        "usb" => !_managedExitUsbReady,
+                        "either" => !ClassroomPasswordReady && !_managedExitUsbReady,
+                        "both" => !ClassroomPasswordReady || !_managedExitUsbReady,
+                        _ => false
+                    }))
+            };
             return _classroomPolicy is null ? status : status with
                 { ClassroomPolicy = _classroomPolicy with {
                     SwitchClassroomMode = version >= 2 ? _classroomPolicy.SwitchClassroomMode : null,

@@ -5,7 +5,8 @@ using System.Text.Json;
 
 namespace NPEduTools.App;
 
-public sealed record StartupPreferences(int Version = 1, bool EdgeOnlyAtLogin = true, bool EnableTouchOnLaunch = false);
+public sealed record StartupPreferences(int Version = 1, bool EdgeOnlyAtLogin = true, bool EnableTouchOnLaunch = false,
+    bool PersonalLoginSuspended = false);
 
 public sealed class StartupPreferencesStore(string path)
 {

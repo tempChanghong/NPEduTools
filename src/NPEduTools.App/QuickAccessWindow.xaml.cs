@@ -38,8 +38,10 @@ public partial class QuickAccessWindow : Window
     private void ExamAwareClicked(object sender, RoutedEventArgs e) => _examAware?.Invoke();
     private const double RailWidth = 80, RailHeight = 390, CompactHeight = 94, PanelWidth = 470, PanelHeight = 620;
     private const double MinimumTouchTarget = 44, RailButtonSize = 52, MoveHintWidth = 202;
-    private sealed record Placement(bool LeftSide = false, double RelativeY = 0.78, string? Display = null, bool Compact = false);
+    private sealed record Placement(bool LeftSide = false, double RelativeY = 0.78, string? Display = null,
+        bool Compact = false, bool ManuallyHidden = false);
     private readonly string _settingsPath;
+    private readonly bool _canRestoreHiddenSidebar;
     private readonly Action _power, _pause, _startClassIsland, _settings;
     private readonly Action<ShortcutEntry> _openShortcut;
     private readonly Action _manageShortcuts, _repairShortcut;
@@ -66,11 +68,16 @@ public partial class QuickAccessWindow : Window
     private Action? _openRecording, _openRecordingPlan, _skipAutomaticToday;
 
     public QuickAccessWindow(string endpoint, Action power, Action pause, Action startClassIsland, Action settings,
-        Action<ShortcutEntry> openShortcut, Action manageShortcuts, Action repairShortcut)
+        Action<ShortcutEntry> openShortcut, Action manageShortcuts, Action repairShortcut, bool canRestoreHiddenSidebar = false)
+        : this(endpoint, power, pause, startClassIsland, settings, openShortcut, manageShortcuts, repairShortcut, canRestoreHiddenSidebar, null) { }
+
+    internal QuickAccessWindow(string endpoint, Action power, Action pause, Action startClassIsland, Action settings,
+        Action<ShortcutEntry> openShortcut, Action manageShortcuts, Action repairShortcut, bool canRestoreHiddenSidebar, string? placementPath)
     {
+        _canRestoreHiddenSidebar = canRestoreHiddenSidebar;
         _power = power; _pause = pause; _startClassIsland = startClassIsland; _settings = settings;
         _openShortcut = openShortcut; _manageShortcuts = manageShortcuts; _repairShortcut = repairShortcut;
-        _settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NPEduTools", "ui",
+        _settingsPath = placementPath ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NPEduTools", "ui",
             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(endpoint)))[..24] + ".json");
         try
         {
@@ -88,6 +95,9 @@ public partial class QuickAccessWindow : Window
         InitializePptStrip();
         InitializeRecordingControls();
         InitializeLayoutOptions();
+        HideSidebarHeader.IsEnabled = HideSidebarLayout.IsEnabled = CanHideManually;
+        const string hideHint = "没有可用的找回入口，已保留屏边快捷入口。";
+        if (!CanHideManually) HideSidebarHeader.ToolTip = HideSidebarLayout.ToolTip = hideHint;
         SelectShortcutPage(false); RefreshCompact();
         _foregroundChanged = (_, _, window, _, _, _, _) => RememberExternalForeground(window);
         _idleTimer.Tick += (_, _) => RefreshHandleOpacity();
@@ -219,7 +229,7 @@ public partial class QuickAccessWindow : Window
             {
                 content.LayoutTransform = new ScaleTransform(density, density);
                 double target = MinimumTouchTarget / density;
-                foreach (var button in new[] { LayoutButton, LayoutBack, LayoutLeft, LayoutRight, LayoutShape, LayoutMove,
+                foreach (var button in new[] { LayoutButton, LayoutBack, LayoutLeft, LayoutRight, LayoutShape, LayoutMove, HideSidebarHeader, HideSidebarLayout,
                     ToolsTab, ShortcutsTab, CollapseButton, PowerButton, PauseButton })
                 {
                     button.MinWidth = target;
@@ -283,7 +293,7 @@ public partial class QuickAccessWindow : Window
 
     public void OpenPanel()
     {
-        if (_closing || _autoHidden) return;
+        if (!CanShowEntry) return;
         if (_moveOrigin is not null) Collapse();
         DismissDrawReceipt();
         if (!_expanded)
@@ -294,6 +304,7 @@ public partial class QuickAccessWindow : Window
         bool animate = !_expanded && SystemParameters.ClientAreaAnimation;
         RefreshTaskOrder(); _expanded = true; RefreshCompact();
         PanelSurface.Visibility = Visibility.Visible;
+        HideSidebarHeaderError.Visibility = Visibility.Collapsed;
         RefreshRail();
         if (!IsVisible) Show();
         Position(); Activate();
@@ -459,7 +470,7 @@ public partial class QuickAccessWindow : Window
     private void HandleClicked(object sender, RoutedEventArgs e) => ToggleHandle();
     private void ToggleHandle()
     {
-        if (_autoHidden) return;
+        if (!CanShowEntry) return;
         if (_moveOrigin is not null || _expanded) Collapse();
         else OpenPanel();
     }
@@ -558,14 +569,40 @@ public partial class QuickAccessWindow : Window
         if (TaskStack.Children[0] != first) { TaskStack.Children.Remove(first); TaskStack.Children.Insert(0, first); }
         _taskOrderDirty = false;
     }
+    public bool CanHideManually => _canRestoreHiddenSidebar;
+    public bool ManuallyHidden => CanHideManually && _placement.ManuallyHidden;
+    public bool IsAutoHidden => _autoHidden;
+    public bool CanShowEntry => !_closing && !_autoHidden && !ManuallyHidden;
+    internal event Action? EntryVisibilityChanged;
+
+    public bool SetManuallyHidden(bool hidden)
+    {
+        if (_closing || hidden && !CanHideManually) return false;
+        if (hidden == _placement.ManuallyHidden) return true;
+        // Cancel a pending move so the visibility change cannot also commit its coordinates.
+        EndMove(save: false, restoreFocus: false);
+        var next = _placement with { ManuallyHidden = hidden };
+        if (!TrySavePlacement(next)) return false;
+        _placement = next;
+        UpdateEntryVisibility(restoreFocus: hidden);
+        return true;
+    }
+
     public void SetAutoHidden(bool hidden)
     {
         if (_closing || _autoHidden == hidden) return;
         _autoHidden = hidden;
-        if (hidden) { AbortHandleGesture(); Collapse(false); Hide(); }
-        else { HandleActivity(); ShowEntry(); }
+        UpdateEntryVisibility(restoreFocus: false);
     }
-    public void ShowEntry() { if (!_autoHidden && !_closing) { if (!IsVisible) Show(); Position(); } }
+
+    private void UpdateEntryVisibility(bool restoreFocus)
+    {
+        if (CanShowEntry) { HandleActivity(); ShowEntry(); }
+        else if (IsVisible) { Collapse(restoreFocus); Hide(); }
+        EntryVisibilityChanged?.Invoke();
+    }
+
+    public void ShowEntry() { if (CanShowEntry) { if (!IsVisible) Show(); Position(); } }
     public void SetRecordingActions(Action open, Action<string, RecorderControl, string> command, Action plan, Action skipToday)
     { _openRecording = open; _recordingAction = command; _openRecordingPlan = plan; _skipAutomaticToday = skipToday; }
     public void UpdateAutomaticRecording(AutomaticRecordingState state, bool stateAvailable)

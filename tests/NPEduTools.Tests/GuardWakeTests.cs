@@ -44,6 +44,29 @@ public sealed class GuardWakeTests : IDisposable
         _guard.Tick(10,true);Assert.Null(_files.Read<GuardRecoveryEvent>("recovery.json"));
     }
     [Fact]
+    public void Managed_login_wakes_once_unlocked_but_a_deliberate_exit_stays_down_across_a_guard_restart()
+    {
+        var host = new GuardProcess(20, 200);
+        Publish(Plan(new GuardWakeWindow(_clock.Utc.AddDays(-1), _clock.Utc.AddHours(-1))));
+        _files.Write("managed-background.json", new GuardManagedBackground(_registration.Generation, true));
+        _files.Write("expected-exit.json", new GuardExpectedExit(_registration.Generation, host, null));
+        var reopened = new GuardSupervisor(_files, _registration, _processes, _clock);
+        reopened.Tick(0, true);
+        reopened.Tick(15, true);
+        Assert.Empty(_processes.Starts);
+
+        _files.Stop(_registration.Generation, "WindowsSessionEnding");
+        _files.ResumeLogin(_registration.Generation);
+        var nextLogin = new GuardSupervisor(_files, _registration, _processes, _clock);
+        nextLogin.Tick(0, false);
+        nextLogin.Tick(5, false);
+        Assert.Empty(_processes.Starts);
+        nextLogin.Tick(6, true);
+        nextLogin.Tick(8, true);
+        Assert.True(Assert.Single(_processes.Starts));
+    }
+
+    [Fact]
     public void Empty_standby_survives_both_processes_exiting_and_does_not_restart_manual_capture()
     {
         Assert.True(_guard.Tick(0, true)); Assert.True(_guard.Tick(5000, true));

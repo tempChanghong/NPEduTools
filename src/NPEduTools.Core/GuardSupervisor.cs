@@ -35,18 +35,21 @@ public sealed class GuardSupervisor(GuardFiles files, GuardRegistration registra
         // A cache may outlive its publishing Host. It authorizes a launch only, never capture.
         if (plan?.Generation == registration.Generation && (plan.Host == _host || processes.Matches(plan.Host, false) || _host is null)) _plan = plan;
         var expected = files.Read<GuardExpectedExit>("expected-exit.json");
-        bool expectedHost = expected?.Generation == registration.Generation && expected.Host == _host;
+        bool expectedHost = expected?.Generation == registration.Generation && (_host is null || expected.Host == _host);
+        var residence = files.Read<GuardManagedBackground>("managed-background.json");
+        bool managed = !_suspended && residence is { Enabled: true } && residence.Generation == registration.Generation && !expectedHost;
         var utc = _time.GetUtcNow();
         bool skipWindow = expected?.Generation == registration.Generation && expected.SkipUntilUtc is { } until && utc < until;
         bool planned = !_suspended && !skipWindow && _plan?.Due(utc) is not null;
         // A previously expected Host exit must not reset the pending next-window wake on every tick.
-        if (!planned && (expectedHost || skipWindow || _plan is not null && _plan.Due(utc) is null)) _policy.Suspend();
+        if (!planned && !managed && (expectedHost || skipWindow || _plan is not null && _plan.Due(utc) is null)) _policy.Suspend();
         var current = files.Read<GuardRegistration>("registration.json");
         if (current?.Generation == registration.Generation && processes.Matches(current.App, true)) _app = current.App;
         bool appMissing = !processes.IsAlive(_app), hostMissing = _host is not null && !processes.IsAlive(_host);
         if(!appMissing && !hostMissing)_incident=null;
         string phase = _policy.Limited ? "RecoveryLimit" : _policy.Armed(seconds) ? "Armed" : planned ? "ScheduledWake" : "Watching";
-        if (_policy.MayRestart(appMissing || hostMissing || planned && _host is null, interactive, seconds, planned))
+        if (_policy.MayRestart(appMissing || hostMissing || (planned || managed) && _host is null,
+            interactive, seconds, planned || managed))
         {
             if (files.Stopped(registration.Generation)) return false;
             if (files.SessionEnding(registration.Generation)) return true;
@@ -69,6 +72,7 @@ public sealed class GuardSupervisor(GuardFiles files, GuardRegistration registra
         Save(phase, phase switch { "Armed" => "定时监测守护已就绪。", "Recovering" => "正在恢复异常退出的程序；采集仍需重新核验学校规则和时间。",
             "ScheduledWake" => "已到学校自习准备或监测时段；启动后仍须重新核验授权和学校时间。",
             "RecoveryLimit" => "连续恢复三次，暂停五分钟后继续核验；请维护人员检查故障。", "RecoveryFailed" => "独立启动失败，将按退避重试。",
+            _ when managed => "学校管理的后台正在守护，异常退出时按退避恢复。",
             _ => "守护待命；后台退出不结束守护，将在下一次学校自习准备前唤醒。" });
         return true;
     }

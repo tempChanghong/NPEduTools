@@ -23,21 +23,23 @@ public sealed class SchoolActionPolicyDeliveryTests
     {
         private readonly JsonObject _credential;
         private readonly string _directory = Path.Combine(Path.GetTempPath(), "classroom-actions-" + Guid.NewGuid().ToString("N"));
-        private readonly bool _installed;
+        private readonly bool _installed, _managedBackground;
         public NoiseService Noise { get; private set; }
         public SchoolManagementService School { get; private set; }
         public string PolicyCache => Path.Combine(_installed ? ProtectedDirectory : _directory, "classroom-action-policy.json");
         public string ProtectedDirectory => Path.Combine(_directory, "machine");
         public string LegacyPolicyCache => Path.Combine(_directory, "classroom-action-policy.json");
+        public string PasswordMarker => Path.Combine(_directory, "noise-management.json.classroom-password-unavailable");
         public readonly JsonObject Identity = new()
         {
             ["serverInstanceId"] = Guid.NewGuid().ToString(), ["deploymentEpoch"] = Guid.NewGuid().ToString(),
             ["deviceId"] = Guid.NewGuid().ToString(), ["bindingRevision"] = 1L, ["credentialGeneration"] = 1L
         };
 
-        public Screen(bool installed = false)
+        public Screen(bool installed = false, bool managedBackground = false)
         {
             _installed = installed;
+            _managedBackground = managedBackground;
             var salt = RandomNumberGenerator.GetBytes(16);
             _credential = new JsonObject { ["revision"] = 1L, ["verifier"] = new JsonObject { ["iterations"] = 210000,
                 ["salt"] = Convert.ToBase64String(salt), ["hash"] = Convert.ToBase64String(Rfc2898DeriveBytes.Pbkdf2(
@@ -53,7 +55,8 @@ public sealed class SchoolActionPolicyDeliveryTests
             var noise = new NoiseService(_ => throw new InvalidOperationException("No classroom hardware in fixture"), () => [],
                 directory: _directory, management: new NoiseManagementStore(_directory, null, machine, _installed, authorize));
             return (noise, new SchoolManagementService(noise, new StudyDeviceService(() => [], _directory), _directory,
-                null, machine, _installed, authorize, _installed ? (_, origin) => origin == "https://fixture.example" : null));
+                null, machine, _installed, authorize, _installed ? (_, origin) => origin == "https://fixture.example" : null,
+                managedStartupRegistered: _managedBackground ? () => true : null));
         }
 
         // Recreate services from disk before making any simulated network reads.
@@ -95,6 +98,156 @@ public sealed class SchoolActionPolicyDeliveryTests
             await Noise.DisposeAsync();
             if (Directory.Exists(_directory)) Directory.Delete(_directory, true);
         }
+    }
+
+    [Fact]
+    public async Task Managed_background_uses_original_cached_policy_and_never_offers_direct_exit()
+    {
+        await using var screen = new Screen(installed: true, managedBackground: true);
+        var scope = screen.Identity.ToJsonString();
+        var stop = new HostRequest(Protocol.Version, Guid.NewGuid(), "host.stop");
+        Assert.True(screen.Noise.ClassroomProtection().ManagedBackgroundPolicyPending);
+        Assert.Equal("CLASSROOM_ACTION_DENIED", screen.Noise.AuthorizeInterruption(stop)!.ErrorCode);
+
+        // Upgrading an existing binding with an explicit old ALLOW requires administrator review.
+        var legacyAllow = screen.Envelope(Policy(1, FirstId, "CLASS", Rule("ALLOW"), Rule("ALLOW")));
+        legacyAllow["supportsManagedBackgroundReceipt"] = true;
+        screen.School.ApplySchoolFrom(legacyAllow, "https://fixture.example");
+        Assert.True(screen.Receipt()["managedBackground"]!["policyPending"]!.GetValue<bool>());
+        Assert.Equal("allow", screen.Status()!.StopScheduled);
+        Assert.Equal("CLASSROOM_ACTION_DENIED", screen.Noise.AuthorizeInterruption(stop)!.ErrorCode);
+
+        var approved = screen.Envelope(Policy(2, SecondId, "CLASS", Rule("ALLOW"), Rule("VERIFY", "CLASS_PASSWORD")));
+        // A current host can read an older KV without sending fields its validator does not accept.
+        screen.School.ApplySchoolFrom(approved, "https://fixture.example");
+        Assert.Null(screen.Receipt()["managedBackground"]);
+        approved["supportsManagedBackgroundReceipt"] = true;
+        screen.School.ApplySchoolFrom(approved, "https://fixture.example");
+        Assert.Equal("REGISTERED", screen.Receipt()["managedBackground"]!["startup"]!.GetValue<string>());
+
+        await screen.ReloadOffline();
+        screen.School.ObserveActionBinding(null);
+        screen.School.BindSchool(null);
+        var state = screen.Noise.ClassroomProtection();
+        Assert.True(state.ManagedBackground);
+        Assert.False(state.ManagedBackgroundPolicyPending);
+        Assert.Equal("MANAGEMENT_REQUIRED", screen.Noise.AuthorizeInterruption(stop)!.ErrorCode);
+        HostResponse Authorize(string password) => screen.Noise.ManagementHandle(new(Protocol.Version, Guid.NewGuid(), "noise.management.command",
+            NoiseManagement: new("authorize", password, Purpose: "maintenance", TargetRequestId: stop.RequestId,
+                InstanceId: state.InstanceId, SessionId: state.SessionId, ClassroomPolicyVersion: state.ClassroomPolicy!.Version)));
+        Assert.Equal("Rejected", Authorize("fixture-wrong-secret").Outcome);
+        var granted = Authorize("fixture-class-secret");
+        Assert.Equal("Succeeded", granted.Outcome);
+        var ticket = Assert.IsType<Guid>(granted.NoiseProtection?.Ticket);
+        Assert.Null(screen.Noise.AuthorizeInterruption(stop with { NoiseAuthorization = ticket }));
+        screen.School.ConfirmSchoolBindingRevoked(scope);
+        Assert.False(screen.Noise.ClassroomProtection().ManagedBackground);
+        await screen.ReloadOffline();
+        Assert.False(screen.Noise.ClassroomProtection().ManagedBackground);
+        Assert.Null(screen.Noise.ClassroomProtection().ClassroomPolicy);
+    }
+
+    [Fact]
+    public async Task Verified_legacy_projection_uses_existing_class_password_without_creating_a_rule()
+    {
+        await using var screen = new Screen(managedBackground: true);
+        screen.School.ApplySchool(screen.Envelope(Policy(0, FirstId, "LEGACY")));
+        var status = screen.Noise.ClassroomProtection();
+        Assert.True(status.ManagedBackground);
+        Assert.False(status.ManagedBackgroundPolicyPending);
+        Assert.Equal("password", status.ClassroomPolicy!.ExitHost);
+        Assert.Equal("default", status.ClassroomPolicy.StopScheduled);
+    }
+
+    [Fact]
+    public async Task Credential_progress_reports_the_attempted_revision_and_only_when_KV_accepts_it()
+    {
+        await using var screen = new Screen();
+        var envelope = screen.Envelope(Policy(1, FirstId, "LEGACY"));
+        screen.School.ApplySchool(envelope);
+        Assert.False(screen.School.ObserveSchool().ContainsKey("credentialReceipt"));
+
+        envelope["credentialReceiptSupported"] = true;
+        screen.School.ApplySchool(envelope);
+        var applied = Assert.IsType<JsonObject>(screen.School.ObserveSchool()["credentialReceipt"]);
+        Assert.Equal(1L, applied["targetRevision"]!.GetValue<long>());
+        Assert.Equal(1L, applied["appliedRevision"]!.GetValue<long>());
+        Assert.Null(applied["error"]);
+
+        envelope["credential"]!["revision"] = 2L;
+        envelope["credential"]!["verifier"]!["hash"] = "bad-format";
+        screen.School.ApplySchool(envelope);
+        var failed = Assert.IsType<JsonObject>(screen.School.ObserveSchool()["credentialReceipt"]);
+        Assert.Equal(2L, failed["targetRevision"]!.GetValue<long>());
+        Assert.Equal(1L, failed["appliedRevision"]!.GetValue<long>());
+        Assert.Equal("INVALID_RESPONSE", failed["error"]!.GetValue<string>());
+        Assert.Equal(FirstId, screen.Receipt()["policyId"]!.GetValue<string>());
+
+        screen.School.BindSchool(null);
+        Assert.False(screen.School.ObserveSchool().ContainsKey("credentialReceipt"));
+    }
+
+    [Fact]
+    public async Task A_different_school_verifier_cannot_replace_the_same_revision_on_the_same_binding()
+    {
+        await using var screen = new Screen();
+        var original = screen.Envelope(Policy(1, FirstId, "LEGACY"));
+        original["credentialReceiptSupported"] = true;
+        screen.School.ApplySchool(original);
+        Assert.Null(screen.Noise.VerifyCalibrationSecret("fixture-class-secret"));
+
+        var inconsistent = (JsonObject)original.DeepClone();
+        var salt = RandomNumberGenerator.GetBytes(16);
+        inconsistent["credential"]!["verifier"] = new JsonObject
+        {
+            ["iterations"] = 210000,
+            ["salt"] = Convert.ToBase64String(salt),
+            ["hash"] = Convert.ToBase64String(Rfc2898DeriveBytes.Pbkdf2("inconsistent-new-secret", salt, 210000, HashAlgorithmName.SHA256, 32))
+        };
+        screen.School.ApplySchool(inconsistent);
+        var receipt = Assert.IsType<JsonObject>(screen.School.ObserveSchool()["credentialReceipt"]);
+        Assert.Equal("POLICY_CHANGED", receipt["error"]?.GetValue<string>());
+        Assert.Equal(1L, receipt["appliedRevision"]!.GetValue<long>());
+        Assert.Null(screen.Noise.VerifyCalibrationSecret("fixture-class-secret"));
+        Assert.NotNull(screen.Noise.VerifyCalibrationSecret("inconsistent-new-secret"));
+
+        await screen.ReloadOffline();
+        Assert.Null(screen.Noise.VerifyCalibrationSecret("fixture-class-secret"));
+        screen.School.ApplySchool(original);
+        Assert.Null(screen.School.ObserveSchool()["credentialReceipt"]!["error"]);
+
+        inconsistent["credential"]!["revision"] = 2L;
+        screen.School.ApplySchool(inconsistent);
+        Assert.Null(screen.Noise.VerifyCalibrationSecret("inconsistent-new-secret"));
+        Assert.Equal(2L, screen.School.ObserveSchool()["credentialReceipt"]!["appliedRevision"]!.GetValue<long>());
+    }
+
+    [Fact]
+    public async Task A_locked_password_marker_is_reported_until_the_new_credential_can_be_used()
+    {
+        await using var screen = new Screen();
+        var published = screen.Envelope(Policy(1, FirstId, "LEGACY"));
+        published["credentialReceiptSupported"] = true;
+        screen.School.ApplySchool(published);
+        var withdrawal = (JsonObject)published.DeepClone();
+        withdrawal["credential"] = null;
+        screen.School.ApplySchool(withdrawal);
+
+        published["credential"]!["revision"] = 2L;
+        using (File.Open(screen.PasswordMarker, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            screen.School.ApplySchool(published);
+            var blocked = Assert.IsType<JsonObject>(screen.School.ObserveSchool()["credentialReceipt"]);
+            Assert.Equal(2L, blocked["targetRevision"]!.GetValue<long>());
+            Assert.Equal("MANAGEMENT_STORE_UNAVAILABLE", blocked["error"]?.GetValue<string>());
+            Assert.Equal("MANAGEMENT_NOT_CONFIGURED", screen.Noise.VerifyCalibrationSecret("fixture-class-secret"));
+        }
+
+        screen.School.ApplySchool(published);
+        var ready = Assert.IsType<JsonObject>(screen.School.ObserveSchool()["credentialReceipt"]);
+        Assert.Equal(2L, ready["appliedRevision"]!.GetValue<long>());
+        Assert.Null(ready["error"]);
+        Assert.Null(screen.Noise.VerifyCalibrationSecret("fixture-class-secret"));
     }
 
     [Fact]

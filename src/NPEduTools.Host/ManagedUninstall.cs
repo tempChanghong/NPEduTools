@@ -61,6 +61,17 @@ public sealed class ManagedUninstall
         catch (Exception error) when (CheckFailure(error)) { return true; }
     }
 
+    internal bool HasManagedBackgroundBinding()
+    {
+        try
+        {
+            using var key = Open(false);
+            return key is not null && (Read<Binding>(key, PolicyAuthorityName) ?? ReadBinding(key)) is { Status: "MANAGED" } binding &&
+                (key.GetValue(PolicyAuthorityName) is null || !binding.Detached);
+        }
+        catch (Exception error) when (CheckFailure(error)) { return false; }
+    }
+
     internal bool AllowsPolicyScope(string scope, string? origin = null)
     {
         try

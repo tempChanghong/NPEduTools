@@ -17,13 +17,17 @@ public sealed partial class SchoolManagementService : INpepSchoolManagement
     private readonly ClassroomPolicyStore _classroomPolicy;
     private readonly Func<string, bool>? _canUseSchoolScope;
     private readonly Func<string, string, bool>? _canUseSchoolOrigin;
+    private readonly Func<bool>? _managedStartupRegistered;
+    internal bool ManagedBackground { get { lock (_sync) return _classroomPolicy.ManagedBackground; } }
+    public bool RequiresSchoolRelease => ManagedBackground;
     private bool _tracksRegistration;
     private string? _registeredScope;
     private Saved _saved=new(null,0,false,0,null,null,false);
     private string? _error;
     private string? _credentialError;
+    private long? _credentialReceiptTarget;
     private bool _savePending;
-    private bool _extendedReceipt;
+    private bool _extendedReceipt, _managedBackgroundReceipts;
     private Guid? _microphoneChangeToken;
     private sealed record Saved(string? Scope,long Revision,bool Locked,long Applied,string? Microphone,string? Camera,bool Unlocked,
         bool AllowLocalMicrophoneChange = false, string? LocalMicrophoneOverride = null);
@@ -32,14 +36,17 @@ public sealed partial class SchoolManagementService : INpepSchoolManagement
 
     internal SchoolManagementService(NoiseService noise,StudyDeviceService cameras,string directory, EdgeWebsitePolicy? edgeWebsitePolicy,
         string? protectedDirectory = null, bool requireVerifiedPolicy = false, Func<string, bool>? canUseSchoolScope = null,
-        Func<string, string, bool>? canUseSchoolOrigin = null)
+        Func<string, string, bool>? canUseSchoolOrigin = null, Func<bool>? managedStartupRegistered = null,
+        bool knownManagedBackground = false)
     {
         _edgeWebsitePolicy = edgeWebsitePolicy;
         _canUseSchoolScope = canUseSchoolScope;
         _canUseSchoolOrigin = canUseSchoolOrigin;
         string policyDirectory = protectedDirectory ?? directory;
         _noise=noise;_cameras=cameras;_path=Path.Combine(policyDirectory,"school-equipment.json");
-        _classroomPolicy = new ClassroomPolicyStore(policyDirectory, noise, requireVerifiedPolicy, canUseSchoolScope);
+        _managedStartupRegistered = managedStartupRegistered;
+        _classroomPolicy = new ClassroomPolicyStore(policyDirectory, noise, requireVerifiedPolicy, canUseSchoolScope,
+            enforceManagedBackground: managedStartupRegistered is not null, knownManagedBackground: knownManagedBackground);
         if (requireVerifiedPolicy) _saved = _saved with { Locked = true };
         try
         {
@@ -133,7 +140,8 @@ public sealed partial class SchoolManagementService : INpepSchoolManagement
         if (_saved.Scope == scope) { if (_savePending) { Save(); SetLocks(); } return; }
         _websitePolicyReceipt = null;
         _credentialError = null;
-        _extendedReceipt = false;
+        _credentialReceiptTarget = null;
+        _extendedReceipt = _managedBackgroundReceipts = false;
         _saved = new(scope, 0, scope is not null, 0, null, null, false);
         Save();
         SetLocks();
@@ -142,7 +150,11 @@ public sealed partial class SchoolManagementService : INpepSchoolManagement
     public void ConfirmSchoolBindingRevoked(string scope)
     {
         lock (_sync)
-            if (_canUseSchoolScope?.Invoke(scope) == true && _saved.Scope == scope) BindSchoolCore(null);
+        {
+            if (_canUseSchoolScope?.Invoke(scope) == false || _classroomPolicy.Scope != scope && _saved.Scope != scope) return;
+            _classroomPolicy.Release(scope);
+            BindSchoolCore(null);
+        }
     }
     public void ObserveActionBinding(string? scope)
     {
@@ -166,10 +178,20 @@ public sealed partial class SchoolManagementService : INpepSchoolManagement
                 if (_canUseSchoolScope is not null && !_canUseSchoolScope(_saved.Scope)) throw new NpepException("SESSION_SUPERSEDED");
                 if (_canUseSchoolOrigin?.Invoke(_saved.Scope, origin) == false) throw new NpepException("SESSION_SUPERSEDED");
                 if (_tracksRegistration && _saved.Scope != _registeredScope) throw new NpepException("SESSION_SUPERSEDED");
+                _managedBackgroundReceipts = policy["supportsManagedBackgroundReceipt"]?.GetValue<bool>() == true;
                 ReceiveWebsitePolicy(_saved.Scope, policy["websitePolicy"]);
                 // Credential and equipment acknowledgements are independent; a durable
                 // equipment write cannot erase a rejected credential update.
                 _error = null;
+                _credentialReceiptTarget = null;
+                if (policy["credentialReceiptSupported"] is JsonValue capability && capability.TryGetValue<bool>(out bool supported) &&
+                    supported && policy.ContainsKey("credential"))
+                {
+                    if (policy["credential"] is null) _credentialReceiptTarget = 0;
+                    else if (policy["credential"] is JsonObject credential && credential["revision"] is JsonValue version &&
+                        version.TryGetValue<long>(out long target) && target > 0 && target <= NpepProtocol.MaxInteger)
+                        _credentialReceiptTarget = target;
+                }
                 try { _credentialError = _noise.ApplySchoolManagement(_saved.Scope, policy["credential"], policy.ContainsKey("credential")); }
                 catch (Exception e) when (policy.ContainsKey("actionPolicy") &&
                     e is InvalidOperationException or FormatException or NullReferenceException or JsonException)
@@ -266,12 +288,32 @@ public sealed partial class SchoolManagementService : INpepSchoolManagement
                 ["cameras"]=JsonSerializer.SerializeToNode(camCatalog,Protocol.Json),
                 ["unlocked"]=false,["appliedRevision"]=_saved.Applied,["credentialRevision"]=_noise.SchoolCredentialRevision,
                 ["selectedMicrophoneId"]=noise.SelectedDeviceId,["selectedCameraId"]=cameras.CameraId,["error"]=_error??_credentialError??_noise.Protection().ErrorCode??inventoryError};
+            if (_credentialReceiptTarget is long credentialTarget)
+            {
+                long applied = _noise.SchoolCredentialRevision;
+                receipt["credentialReceipt"] = new JsonObject
+                {
+                    ["targetRevision"] = credentialTarget,
+                    ["appliedRevision"] = applied,
+                    ["error"] = _credentialError ?? (applied == credentialTarget ? null : "CLASSROOM_CREDENTIAL_NOT_APPLIED")
+                };
+            }
             if (_extendedReceipt)
             {
                 receipt["supportsLocalMicrophoneChange"] = true;
                 receipt["localMicrophoneOverride"] = _saved.LocalMicrophoneOverride == _saved.Microphone ? null : _saved.LocalMicrophoneOverride;
             }
-            if (_classroomPolicy.Observe() is { } actionReceipt) receipt["actionPolicyReceipt"] = actionReceipt;
+            if (_classroomPolicy.Observe() is { } actionReceipt)
+            {
+                var protection = _noise.ClassroomProtection();
+                if (_managedBackgroundReceipts && protection.ManagedBackground && protection.ClassroomPolicy is { } effective)
+                    actionReceipt["managedBackground"] = new JsonObject
+                    {
+                        ["startup"] = _managedStartupRegistered?.Invoke() == true ? "REGISTERED" : "UNAVAILABLE",
+                        ["exitMode"] = effective.ExitHost, ["policyPending"] = protection.ManagedBackgroundPolicyPending
+                    };
+                receipt["actionPolicyReceipt"] = actionReceipt;
+            }
             if (_websitePolicyReceipt is { } websiteReceipt)
             {
                 var data = (JsonObject)websiteReceipt.DeepClone();

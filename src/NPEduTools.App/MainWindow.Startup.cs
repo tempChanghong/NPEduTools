@@ -14,6 +14,9 @@ public partial class MainWindow
     private StartupPreferences _startupPreferences = new();
     private bool _updatingStartup, _startupPreferencesReadable = true, _startupTouchPending;
     private readonly Stopwatch _startupClock = Stopwatch.StartNew();
+    private (bool Managed, bool PolicyPending)? _managedStartup;
+    private DateTimeOffset _nextManagedStartupCheck;
+    private bool _personalStartupReconciled;
 
     private void InitializeStartupPreferences()
     {
@@ -30,8 +33,9 @@ public partial class MainWindow
         RefreshLoginStartup();
     }
 
-    public void Start(bool atLogin, bool guardRecovery = false, bool debugExternalHost = false)
+    public void Start(bool atLogin, bool guardRecovery = false, bool debugExternalHost = false, bool canRestoreWithLaunch = false)
     {
+        _canRestoreWithLaunch = canRestoreWithLaunch;
         if (guardRecovery) _startupTouchPending = false;
         if (!debugExternalHost)
         {
@@ -43,7 +47,7 @@ public partial class MainWindow
         // Initialize the edge and services without ever showing the main window on a quiet login.
         _quick = new QuickAccessWindow(_pipe, () => TouchPowerClicked(this, new RoutedEventArgs()),
             () => TouchPauseClicked(this, new RoutedEventArgs()), () => StartClicked(this, new RoutedEventArgs()), ShowSettings,
-            OpenShortcutFromRail, ShowShortcutManager, RepairShortcut);
+            OpenShortcutFromRail, ShowShortcutManager, RepairShortcut, CanRestoreMainWindow);
         _quick.SetShortcuts(_shortcuts);
         _quick.SetExamAwareAction(OpenExamAwareQuick);
         _quick.SetSecRandomAction(ShowSecRandom);
@@ -56,7 +60,9 @@ public partial class MainWindow
         _quick.UpdateAutomaticRecording(_recording.Automatic, _recording.AutomaticAvailable);
         RefreshRecording(_recording.State);
         RefreshShortcutControls();
-        _quick.Show();
+        _quick.EntryVisibilityChanged += RefreshSidebarVisibility;
+        _quick.ShowEntry();
+        RefreshSidebarVisibility();
         _quick.SideChanged += SyncDockSide;
         SyncDockSide(_quick.LeftSide);
         RefreshQuick();
@@ -74,9 +80,10 @@ public partial class MainWindow
     private void ShowStartupPreferences()
     {
         _updatingStartup = true;
-        EdgeOnlyAtLogin.IsChecked = _startupPreferences.EdgeOnlyAtLogin;
+        EdgeOnlyAtLogin.IsChecked = _managedStartup is { Managed: true } || _startupPreferences.EdgeOnlyAtLogin;
         AutoTouchAtLaunch.IsChecked = _startupPreferences.EnableTouchOnLaunch;
-        EdgeOnlyAtLogin.IsEnabled = AutoTouchAtLaunch.IsEnabled = _startupPreferencesReadable;
+        EdgeOnlyAtLogin.IsEnabled = _startupPreferencesReadable && _managedStartup is { Managed: false };
+        AutoTouchAtLaunch.IsEnabled = _startupPreferencesReadable;
         _updatingStartup = false;
     }
 
@@ -85,7 +92,7 @@ public partial class MainWindow
         if (_updatingStartup || _startupStore is null || !_startupPreferencesReadable) return;
         var next = _startupPreferences with
         {
-            EdgeOnlyAtLogin = EdgeOnlyAtLogin.IsChecked == true,
+            EdgeOnlyAtLogin = _managedStartup is { Managed: false } ? EdgeOnlyAtLogin.IsChecked == true : _startupPreferences.EdgeOnlyAtLogin,
             EnableTouchOnLaunch = AutoTouchAtLaunch.IsChecked == true
         };
         try
@@ -107,6 +114,21 @@ public partial class MainWindow
         _updatingStartup = true;
         try
         {
+            WindowsStartupLink.Visibility = _managedStartup is { Managed: false } ? Visibility.Visible : Visibility.Collapsed;
+            if (_managedStartup is not { Managed: false })
+            {
+                LoginStartupToggle.IsEnabled = false;
+                LoginStartupToggle.IsChecked = _managedStartup?.Managed;
+                LoginStartupToggle.ToolTip = "集控设备的登录启动由学校管理。";
+                LoginStartupMessage.Text = _managedStartup switch
+                {
+                    { PolicyPending: true } => "由学校管理 · 随教室账号登录启动。退出方式待学校确认。",
+                    { Managed: true } => "由学校管理 · 随教室账号登录启动。关闭窗口会收起，退出后台按学校策略办理。",
+                    _ => "正在核对后台的启动管理状态。"
+                };
+                return;
+            }
+            LoginStartupToggle.ToolTip = null;
             LoginStartupToggle.IsEnabled = CanRegisterLogin;
             if (!CanRegisterLogin)
             {
@@ -132,7 +154,7 @@ public partial class MainWindow
 
     private void LoginStartupChanged(object sender, RoutedEventArgs e)
     {
-        if (_updatingStartup || !CanRegisterLogin) return;
+        if (_updatingStartup || !CanRegisterLogin || _managedStartup is not { Managed: false }) return;
         string? failure = null;
         try
         {
@@ -143,6 +165,65 @@ public partial class MainWindow
         { failure = error is InvalidDataException or InvalidOperationException ? error.Message : "未能更新登录启动项，请检查当前用户权限。"; }
         RefreshLoginStartup();
         if (failure is not null) LoginStartupMessage.Text = failure;
+    }
+
+    private async Task RefreshManagedStartupAsync(CancellationToken token)
+    {
+        if (DateTimeOffset.UtcNow < _nextManagedStartupCheck) return;
+        _nextManagedStartupCheck = DateTimeOffset.UtcNow.AddSeconds(5);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(2));
+        try
+        {
+            var reply = await ClassroomActionAccess.ReadAsync(_pipe, deadline.Token);
+            if (token.IsCancellationRequested || reply is not { Outcome: "Succeeded", NoiseProtection: { } protection }) return;
+            var state = (protection.ManagedBackground, protection.ManagedBackgroundPolicyPending);
+            if (_managedStartup != state)
+            {
+                _managedStartup = state;
+                _personalStartupReconciled = false;
+                ShowStartupPreferences();
+                RefreshLoginStartup();
+            }
+            if (!_personalStartupReconciled && CanRegisterLogin && _startupPreferencesReadable)
+                _personalStartupReconciled = ReconcilePersonalLogin(state.ManagedBackground);
+        }
+        catch (Exception error) when (IsManagementError(error)) { }
+    }
+
+    // Avoid an extra elevation prompt from an older personal startup entry
+    // once the school's verified Task Scheduler entry owns the same logon.
+    private bool ReconcilePersonalLogin(bool managed)
+    {
+        try
+        {
+            if (managed && !new NPEduTools.Core.GuardTasks(AppContext.BaseDirectory, _pipe, _upstream).ManagedStartupRegistered())
+                return false;
+            using var key = Registry.CurrentUser.OpenSubKey(LoginStartup.RunKey, writable: true);
+            string state = key is null ? "Missing" : new LoginStartup(key, Environment.ProcessPath!).ReadState();
+            if (managed && state == "Registered")
+            {
+                SavePersonalLoginSuspended(true);
+                new LoginStartup(key!, Environment.ProcessPath!).SetEnabled(false);
+            }
+            else if (!managed && _startupPreferences.PersonalLoginSuspended && state != "Conflict")
+            {
+                using var write = Registry.CurrentUser.CreateSubKey(LoginStartup.RunKey, true);
+                new LoginStartup(write, Environment.ProcessPath!).SetEnabled(true);
+                SavePersonalLoginSuspended(false);
+                RefreshLoginStartup();
+            }
+            return !(!managed && state == "Conflict" && _startupPreferences.PersonalLoginSuspended);
+        }
+        catch (Exception error) when (IsStartupError(error)) { return false; }
+    }
+
+    private void SavePersonalLoginSuspended(bool suspended)
+    {
+        if (_startupPreferences.PersonalLoginSuspended == suspended) return;
+        var saved = _startupPreferences with { PersonalLoginSuspended = suspended };
+        _startupStore.Save(saved);
+        _startupPreferences = saved;
     }
 
     private void OpenWindowsStartupClicked(object sender, RoutedEventArgs e)

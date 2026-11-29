@@ -130,7 +130,10 @@ public sealed partial class NpepRuntime : IAsyncDisposable
                 _controlPolicy?.Rotate(); // Invalidate queued control intents before pause/resume/unpair work starts.
                 _planPolicy?.Rotate();
                 _continuingStudyResume = c.Action == "resume" && _state.State == "ACTIVE" && !_state.ReportingPaused;
-                if (!_continuingStudyResume) _study?.BindStudy(null);
+                // Managed unpair first reads the school's revocation evidence.
+                // A refused local request must leave the current study binding intact.
+                if (!_continuingStudyResume && (c.Action != "unpair" || _schoolManagement?.RequiresSchoolRelease != true))
+                    _study?.BindStudy(null);
                 _controlCancellation?.Cancel();
                 _network?.Cancel();
                 _notificationNetwork?.Cancel();
@@ -157,6 +160,16 @@ public sealed partial class NpepRuntime : IAsyncDisposable
             _blocked = false;
             _tlsRetryCommand = null; // An explicit user action supersedes the previous retry.
             await PerformCommandAsync(c, _lifetime.Token);
+        }
+        catch (NpepException e) when (c.Action == "unpair" && e.Code == "MANAGED_BINDING_RELEASE_REQUIRED")
+        {
+            // This refusal concerns a requested operation, not the health of
+            // the existing device link or the authority of its current policy.
+            lock (_sync) _state = _state with
+            {
+                Error = e.Code,
+                Message = "此设备仍由学校管理。请先由学校管理员撤销原大屏绑定，再联网解除本机绑定。"
+            };
         }
         catch (Exception e) when (Handled(e))
         {
@@ -251,9 +264,12 @@ public sealed partial class NpepRuntime : IAsyncDisposable
                 var leaving = _device!.View();
                 bool cancellingCandidate = leaving["pairingSource"]?.GetValue<string>() == "REPLACEMENT" &&
                     leaving.Text("state") is "CREATING" or "PENDING" or "APPROVED";
-                string outcome = await _device!.UnpairAsync(token);
+                string outcome = await _device!.UnpairAsync(token, _schoolManagement?.RequiresSchoolRelease == true);
                 if (outcome == "REVOKED" && leaving["registration"] is JsonObject revokedRegistration)
+                {
+                    _study?.BindStudy(null);
                     _schoolManagement?.ConfirmSchoolBindingRevoked(NpepDevice.RegistrationIdentity(revokedRegistration).ToJsonString());
+                }
                 _updates?.Unpair();
                 _schoolManagement?.BindSchool(null);
                 _verified = null; _verifiedOrigin = null; _catalogue = null;

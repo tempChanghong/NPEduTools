@@ -80,7 +80,8 @@ public partial class App : Application
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         _activationWait = ThreadPool.RegisterWaitForSingleObject(_activation, (_, _) =>
             Dispatcher.BeginInvoke(() => ((MainWindow)MainWindow).RestoreWindow()), null, Timeout.Infinite, false);
-        ((MainWindow)MainWindow).Start(options.AtLogin, options.GuardRecovery, options.DebugExternalHost);
+        ((MainWindow)MainWindow).Start(options.AtLogin, options.GuardRecovery, options.DebugExternalHost,
+            canRestoreWithLaunch: pipe == PipeEndpoint.DefaultName);
         _websitePolicy = new DesktopWebsitePolicy(pipe);
         _websitePolicy.Start();
     }

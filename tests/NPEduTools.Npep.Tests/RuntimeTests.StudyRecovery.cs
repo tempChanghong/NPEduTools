@@ -117,6 +117,59 @@ public sealed partial class RuntimeTests
         }
     }
 
+    [Theory]
+    [InlineData("receipt")]
+    [InlineData("execution")]
+    public async Task Study_rate_limit_does_not_block_other_current_exchanges(string limitedEndpoint)
+    {
+        using var directory = new TestDirectory();
+        var server = new FakeServer();
+        var study = new StudyFixture { ExecutionEnabled = true };
+        var clock = new ReceiptTime();
+        var reads = 0;
+        var receipts = new List<JsonObject>();
+        var executions = new List<JsonObject>();
+        async Task<HttpResponseMessage> Send(HttpRequestMessage request)
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/device/study-settings", StringComparison.Ordinal))
+            {
+                var configuration = StudyConfiguration(server);
+                configuration["version"] = new string((char)('a' + reads++), 64);
+                return await StudyReply(request, configuration);
+            }
+            bool isReceipt = path.EndsWith("/device/study-settings/receipt", StringComparison.Ordinal);
+            if (!isReceipt && !path.EndsWith("/device/study-settings/execution", StringComparison.Ordinal))
+                return await server.Send(request);
+            var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync())!.AsObject();
+            var received = isReceipt ? receipts : executions;
+            received.Add(body);
+            if (received.Count == 1 && limitedEndpoint == (isReceipt ? "receipt" : "execution"))
+                return await StudyReply(request, new(), "RATE_LIMITED", 429);
+            var data = new JsonObject { ["confirmed"] = true, ["version"] = (isReceipt ? body["status"]!["version"] : body["version"])!.DeepClone() };
+            if (!isReceipt) data["leaseSeconds"] = 86400;
+            return await StudyReply(request, data);
+        }
+
+        using (var paired = new NpepDevice(directory.Path, server.Api)) await server.ActivateAsync(paired);
+        await using var runtime = new NpepRuntime(() => new(directory.Path, origin => new(origin, new Handler(Send))),
+            "study-split-retry", Sample, receiptTime: clock);
+        await Until(() => runtime.Snapshot().Connection == "ONLINE");
+        await runtime.StudyCycleAsync(study, default);
+        clock.Advance(TimeSpan.FromSeconds(24));
+        await runtime.StudyCycleAsync(study, default);
+        bool limitedExecution = limitedEndpoint == "execution";
+        Assert.Equal(2, study.Applied);
+        Assert.Equal(limitedExecution ? 2 : 1, receipts.Count);
+        Assert.Equal(limitedExecution ? 1 : 0, executions.Count);
+        Assert.Equal(0, study.Granted);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await runtime.StudyCycleAsync(study, default);
+        Assert.Equal(new string('c', 64), receipts[^1]["status"]!["version"]!.GetValue<string>());
+        Assert.Equal(new string('c', 64), executions[^1]["version"]!.GetValue<string>());
+        Assert.Equal(1, study.Granted);
+    }
+
     private static JsonObject StudyConfiguration(FakeServer server)
     {
         var data = StudyProtocolTests.Configuration;

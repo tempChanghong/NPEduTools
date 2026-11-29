@@ -68,7 +68,8 @@ public sealed partial class NpepApi
     private static int? RetryAfterSeconds(HttpResponseMessage response, int? secondsFromBody = null)
     {
         var header = response.Headers.RetryAfter;
-        double? seconds = header?.Delta?.TotalSeconds ?? (header?.Date - DateTimeOffset.UtcNow)?.TotalSeconds;
+        double? seconds = header?.Delta?.TotalSeconds ??
+            (header?.Date - (response.Headers.Date ?? DateTimeOffset.UtcNow))?.TotalSeconds;
         return seconds is { } value ? Math.Max(secondsFromBody ?? 0, (int)Math.Clamp(Math.Ceiling(value), 1, 3600)) : secondsFromBody;
     }
 }
