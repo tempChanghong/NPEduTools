@@ -403,11 +403,33 @@ public sealed partial class NpepDevice : IDisposable
     internal static bool TerminalConnectionError(NpepException error) => error.Status is 401 or 403 or 426 ||
         error.Code is "AUTH_INVALID" or "CREDENTIAL_EXPIRED" or "INSTANCE_MISMATCH" or "BINDING_CHANGED" or "SESSION_SUPERSEDED" or "REVISION_CONFLICT" or "SEQUENCE_CONFLICT" or "STALE_SEQUENCE" or "INVALID_RESPONSE" or "REDIRECT_REJECTED" or "SEQUENCE_EXHAUSTED" or "SESSION_EPOCH_EXHAUSTED" ||
         error.Code == "DEVICE_SUSPENDED" && error.Status > 0;
-    public async Task<string> UnpairAsync(CancellationToken token = default)
+    public async Task<string> UnpairAsync(CancellationToken token = default, bool requireSchoolRelease = false)
     {
         await _gate.WaitAsync(token);
         try
         {
+            if (requireSchoolRelease && _saved?["registration"] is JsonObject original)
+            {
+                using var api = Api();
+                var body = NpepProtocol.Body();
+                body["expectedBindingRevision"] = original["bindingRevision"]!.DeepClone();
+                JsonObject reply;
+                try
+                {
+                    reply = await api.SendAsync("device/managed-background-release", "revokedDeviceResponse",
+                        body, "revokeDevice", DeviceBearer, token);
+                }
+                catch (NpepException error) when (error.Status is 401 or 404 or 409 or 426)
+                {
+                    throw new NpepException("MANAGED_BINDING_RELEASE_REQUIRED", error.Status);
+                }
+                if (reply.Text("deviceId") != original.Text("deviceId")) throw new NpepException("INVALID_RESPONSE");
+                var revoked = UninstallBindingView(Required());
+                revoked["state"] = "REVOKED";
+                BeforeUninstallBindingChange?.Invoke(revoked);
+                _vault.Clear(); _saved = null; _suspended = true; _session = null;
+                return "REVOKED";
+            }
             _suspended = true; _session = null;
             string outcome = "LOCAL_ONLY";
             if (_saved is not null)

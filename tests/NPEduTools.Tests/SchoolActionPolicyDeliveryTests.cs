@@ -23,7 +23,7 @@ public sealed class SchoolActionPolicyDeliveryTests
     {
         private readonly JsonObject _credential;
         private readonly string _directory = Path.Combine(Path.GetTempPath(), "classroom-actions-" + Guid.NewGuid().ToString("N"));
-        private readonly bool _installed;
+        private readonly bool _installed, _managedBackground;
         public NoiseService Noise { get; private set; }
         public SchoolManagementService School { get; private set; }
         public string PolicyCache => Path.Combine(_installed ? ProtectedDirectory : _directory, "classroom-action-policy.json");
@@ -35,9 +35,10 @@ public sealed class SchoolActionPolicyDeliveryTests
             ["deviceId"] = Guid.NewGuid().ToString(), ["bindingRevision"] = 1L, ["credentialGeneration"] = 1L
         };
 
-        public Screen(bool installed = false)
+        public Screen(bool installed = false, bool managedBackground = false)
         {
             _installed = installed;
+            _managedBackground = managedBackground;
             var salt = RandomNumberGenerator.GetBytes(16);
             _credential = new JsonObject { ["revision"] = 1L, ["verifier"] = new JsonObject { ["iterations"] = 210000,
                 ["salt"] = Convert.ToBase64String(salt), ["hash"] = Convert.ToBase64String(Rfc2898DeriveBytes.Pbkdf2(
@@ -53,7 +54,8 @@ public sealed class SchoolActionPolicyDeliveryTests
             var noise = new NoiseService(_ => throw new InvalidOperationException("No classroom hardware in fixture"), () => [],
                 directory: _directory, management: new NoiseManagementStore(_directory, null, machine, _installed, authorize));
             return (noise, new SchoolManagementService(noise, new StudyDeviceService(() => [], _directory), _directory,
-                null, machine, _installed, authorize, _installed ? (_, origin) => origin == "https://fixture.example" : null));
+                null, machine, _installed, authorize, _installed ? (_, origin) => origin == "https://fixture.example" : null,
+                managedStartupRegistered: _managedBackground ? () => true : null));
         }
 
         // Recreate services from disk before making any simulated network reads.
@@ -95,6 +97,65 @@ public sealed class SchoolActionPolicyDeliveryTests
             await Noise.DisposeAsync();
             if (Directory.Exists(_directory)) Directory.Delete(_directory, true);
         }
+    }
+
+    [Fact]
+    public async Task Managed_background_uses_original_cached_policy_and_never_offers_direct_exit()
+    {
+        await using var screen = new Screen(installed: true, managedBackground: true);
+        var scope = screen.Identity.ToJsonString();
+        var stop = new HostRequest(Protocol.Version, Guid.NewGuid(), "host.stop");
+        Assert.True(screen.Noise.ClassroomProtection().ManagedBackgroundPolicyPending);
+        Assert.Equal("CLASSROOM_ACTION_DENIED", screen.Noise.AuthorizeInterruption(stop)!.ErrorCode);
+
+        // Upgrading an existing binding with an explicit old ALLOW requires administrator review.
+        var legacyAllow = screen.Envelope(Policy(1, FirstId, "CLASS", Rule("ALLOW"), Rule("ALLOW")));
+        legacyAllow["supportsManagedBackgroundReceipt"] = true;
+        screen.School.ApplySchoolFrom(legacyAllow, "https://fixture.example");
+        Assert.True(screen.Receipt()["managedBackground"]!["policyPending"]!.GetValue<bool>());
+        Assert.Equal("allow", screen.Status()!.StopScheduled);
+        Assert.Equal("CLASSROOM_ACTION_DENIED", screen.Noise.AuthorizeInterruption(stop)!.ErrorCode);
+
+        var approved = screen.Envelope(Policy(2, SecondId, "CLASS", Rule("ALLOW"), Rule("VERIFY", "CLASS_PASSWORD")));
+        // A current host can read an older KV without sending fields its validator does not accept.
+        screen.School.ApplySchoolFrom(approved, "https://fixture.example");
+        Assert.Null(screen.Receipt()["managedBackground"]);
+        approved["supportsManagedBackgroundReceipt"] = true;
+        screen.School.ApplySchoolFrom(approved, "https://fixture.example");
+        Assert.Equal("REGISTERED", screen.Receipt()["managedBackground"]!["startup"]!.GetValue<string>());
+
+        await screen.ReloadOffline();
+        screen.School.ObserveActionBinding(null);
+        screen.School.BindSchool(null);
+        var state = screen.Noise.ClassroomProtection();
+        Assert.True(state.ManagedBackground);
+        Assert.False(state.ManagedBackgroundPolicyPending);
+        Assert.Equal("MANAGEMENT_REQUIRED", screen.Noise.AuthorizeInterruption(stop)!.ErrorCode);
+        HostResponse Authorize(string password) => screen.Noise.ManagementHandle(new(Protocol.Version, Guid.NewGuid(), "noise.management.command",
+            NoiseManagement: new("authorize", password, Purpose: "maintenance", TargetRequestId: stop.RequestId,
+                InstanceId: state.InstanceId, SessionId: state.SessionId, ClassroomPolicyVersion: state.ClassroomPolicy!.Version)));
+        Assert.Equal("Rejected", Authorize("fixture-wrong-secret").Outcome);
+        var granted = Authorize("fixture-class-secret");
+        Assert.Equal("Succeeded", granted.Outcome);
+        var ticket = Assert.IsType<Guid>(granted.NoiseProtection?.Ticket);
+        Assert.Null(screen.Noise.AuthorizeInterruption(stop with { NoiseAuthorization = ticket }));
+        screen.School.ConfirmSchoolBindingRevoked(scope);
+        Assert.False(screen.Noise.ClassroomProtection().ManagedBackground);
+        await screen.ReloadOffline();
+        Assert.False(screen.Noise.ClassroomProtection().ManagedBackground);
+        Assert.Null(screen.Noise.ClassroomProtection().ClassroomPolicy);
+    }
+
+    [Fact]
+    public async Task Verified_legacy_projection_uses_existing_class_password_without_creating_a_rule()
+    {
+        await using var screen = new Screen(managedBackground: true);
+        screen.School.ApplySchool(screen.Envelope(Policy(0, FirstId, "LEGACY")));
+        var status = screen.Noise.ClassroomProtection();
+        Assert.True(status.ManagedBackground);
+        Assert.False(status.ManagedBackgroundPolicyPending);
+        Assert.Equal("password", status.ClassroomPolicy!.ExitHost);
+        Assert.Equal("default", status.ClassroomPolicy.StopScheduled);
     }
 
     [Fact]

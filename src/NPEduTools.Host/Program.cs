@@ -194,9 +194,13 @@ var noiseTransport = new NoiseTransport(noise, Path.Combine(dataDirectory, "npep
 var edgeWebsitePolicy = OperatingSystem.IsWindows() ? new EdgeWebsitePolicy(dataDirectory, () =>
     OperatingSystem.IsWindows() ? new EdgeWebsitePolicyStore() : throw new PlatformNotSupportedException(),
     monitor.WebsitePhase) : null;
+bool ManagedStartupRegistered() => OperatingSystem.IsWindows() &&
+    new GuardTasks(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..")), pipeName,
+        options.GetValueOrDefault("--classisland-pipe")).ManagedStartupRegistered();
 var schoolManagement = new SchoolManagementService(noise, studyDevices, Path.Combine(dataDirectory, "npep"), edgeWebsitePolicy,
     managedUninstall?.PolicyDirectory, verifySchoolPolicy, canUseSchoolScope,
-    managedUninstall is null ? null : (scope, origin) => OperatingSystem.IsWindows() && managedUninstall.AllowsPolicyScope(scope, origin));
+    managedUninstall is null ? null : (scope, origin) => OperatingSystem.IsWindows() && managedUninstall.AllowsPolicyScope(scope, origin),
+    ManagedStartupRegistered, OperatingSystem.IsWindows() && managedUninstall?.HasManagedBackgroundBinding() == true);
 var studyClock = new StudyModeClock(() => classroom.Snapshot.Mode, schoolClock.Snapshot);
 Func<bool> studyPaused = () => classroom.Snapshot.Phase != "Idle" || runtimeGate.Switching || runtimeGate.ExamRequested;
 Func<bool> projecting = () => StudyProjection.Active(examAware.Snapshot());
@@ -246,13 +250,18 @@ await using var guard = new GuardHostSession(new GuardFiles(Path.Combine(dataDir
     if (!OperatingSystem.IsWindows()) return;
     var tasks = new GuardTasks(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..")), pipeName, options.GetValueOrDefault("--classisland-pipe"));
     if (!tasks.GuardRunning()) tasks.Run("Guard");
-});
+}, () => schoolManagement.ManagedBackground);
 bool PrepareGuardStop()
 {
     var current=noise.Snapshot();
-    return guard.ExpectedStop(current.State is "Starting" or "Active" or "Stopping" && noiseSchedules.ProtectionWindow(current.SessionId) is not null);
+    return guard.ExpectedStop(current.State is "Starting" or "Active" or "Stopping" && noiseSchedules.ProtectionWindow(current.SessionId) is not null,
+        holdManagedPreparationWindow: schoolManagement.ManagedBackground);
 }
-Console.CancelKeyPress += (_, e) => { e.Cancel = true; if (PrepareGuardStop()) shutdown.Cancel(); };
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    if (!schoolManagement.ManagedBackground && PrepareGuardStop()) shutdown.Cancel();
+};
 var remoteExamActions = new RemoteExamActions(launch, examAware, recording, classroom, new WindowsRemoteExamPlatform());
 var remoteExam = new RemoteExamExecutor(remoteExamStore, runtimeGate, remoteExamActions);
 string npepVersion = Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0] ?? "unknown";

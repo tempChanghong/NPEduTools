@@ -356,8 +356,11 @@ public partial class MainWindow : Window
                     LaunchResultText.Text = "暂时无法读取启动结果，连接恢复后继续查询。";
                 }
             }
-            if (IsVisible && SettingsPage.Visibility == Visibility.Visible && ConnectionsSettingsPanel.Visibility == Visibility.Visible)
-                await RefreshClassIslandBridgeAsync();
+            if (IsVisible && SettingsPage.Visibility == Visibility.Visible)
+            {
+                if (ConnectionsSettingsPanel.Visibility == Visibility.Visible) await RefreshClassIslandBridgeAsync();
+            }
+            await RefreshManagedStartupAsync(token);
             RefreshQuick();
             try { await Task.Delay(1000, token); }
             catch (OperationCanceledException) { break; }
@@ -553,7 +556,9 @@ public partial class MainWindow : Window
                 var exitMode = ClassroomActionAccess.Mode(protectionState, "maintenance");
                 if (ClassroomActionAccess.Blocked(protectionState, exitMode) is { } blocked)
                 {
-                    HomeMessage.Text = $"退出后台：{blocked}";
+                    HomeMessage.Text = protectionState.ManagedBackgroundPolicyPending
+                        ? "退出后台：学校策略或验证条件待确认，请联系学校管理员。"
+                        : $"退出后台：{blocked}";
                     RestoreWindow();
                     return;
                 }

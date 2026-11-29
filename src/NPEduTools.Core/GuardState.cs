@@ -13,6 +13,7 @@ public sealed record GuardProcess(int Id, long StartedUtcTicks)
 }
 public sealed record GuardRegistration(Guid Generation, GuardProcess App, string? Upstream, string? BundleDirectory = null);
 public sealed record GuardLease(Guid Generation, GuardProcess Host, long Sequence, bool Armed);
+public sealed record GuardManagedBackground(Guid Generation, bool Enabled);
 public sealed record GuardStatus(Guid Generation, string Phase, int Restarts, string Message, DateTimeOffset UpdatedAt, int GuardPid);
 
 // Local lifecycle records contain no commands, credentials, school identity or audio.
@@ -69,6 +70,10 @@ public sealed class GuardFiles(string directory)
         if (StopReason(generation) == "WindowsSessionEnding")
         { File.Delete(Path.Combine(directory, "stop.json")); SessionQuery(generation, false); }
         else if (!Stopped(generation)) SessionQuery(generation, false);
+        // Logout ends the authorized pause. A guardian restart in the same
+        // Windows session must leave the original expected-exit record alone.
+        if (!Stopped(generation) && Read<GuardExpectedExit>("expected-exit.json")?.Generation == generation)
+            File.Delete(Path.Combine(directory, "expected-exit.json"));
     }
     public bool SessionEnding(Guid generation) => Read<GuardSessionQuery>("session-query.json") is { Pending: true } query && query.Generation == generation;
     public void SessionQuery(Guid generation, bool pending) => Write("session-query.json", new GuardSessionQuery(generation, pending));

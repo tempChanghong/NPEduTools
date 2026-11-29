@@ -109,10 +109,15 @@ internal sealed record ClassroomPolicy(long Revision, string PolicyId, string So
 
 internal sealed class ClassroomPolicyStore
 {
-    private sealed record Saved(int SchemaVersion, string? Scope, JsonObject? Policy, bool Hold);
+    private sealed record Saved(int SchemaVersion, string? Scope, JsonObject? Policy, bool Hold, bool Released = false);
     private readonly string _path;
     private readonly NoiseService _noise;
     private readonly Func<string, bool>? _canUseSchoolScope;
+    private readonly bool _enforceManagedBackground;
+    private bool _managedBackground;
+
+    internal bool ManagedBackground => _managedBackground;
+    internal string? Scope => _scope;
     private readonly ClassroomUsbPresence _usb = new();
     private string? _scope;
     private ClassroomPolicy? _current;
@@ -121,10 +126,12 @@ internal sealed class ClassroomPolicyStore
     private string? _error;
 
     internal ClassroomPolicyStore(string directory, NoiseService noise, bool requireVerifiedPolicy = false,
-        Func<string, bool>? canUseSchoolScope = null)
+        Func<string, bool>? canUseSchoolScope = null, bool enforceManagedBackground = false, bool knownManagedBackground = false)
     {
         _noise = noise;
         _canUseSchoolScope = canUseSchoolScope;
+        _enforceManagedBackground = enforceManagedBackground;
+        _managedBackground = enforceManagedBackground && knownManagedBackground;
         _path = Path.Combine(directory, "classroom-action-policy.json");
         try
         {
@@ -132,16 +139,19 @@ internal sealed class ClassroomPolicyStore
             if (input.Length > 131072) throw new InvalidDataException();
             var state = JsonSerializer.Deserialize<Saved>(input);
             if (state is not { SchemaVersion: 1 } || state.Scope is { Length: > 4096 or 0 } ||
-                (state.Policy is null ? !state.Hold : state.Hold || state.Scope is null) ||
+                (state.Released
+                    ? !enforceManagedBackground || knownManagedBackground || state.Hold || state.Scope is not null || state.Policy is not null
+                    : state.Policy is null ? !state.Hold : state.Hold || state.Scope is null) ||
                 state.Scope is { } scope && _canUseSchoolScope?.Invoke(scope) == false)
                 throw new InvalidDataException();
             _scope = state.Scope;
+            _managedBackground |= _enforceManagedBackground && _scope is not null;
             _current = state.Policy is null ? null : ClassroomPolicy.Parse(state.Policy);
             _hold = state.Hold;
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
-            if (requireVerifiedPolicy)
+            if (requireVerifiedPolicy || _managedBackground)
             {
                 _error = "CLASSROOM_POLICY_AWAITING_VERIFICATION";
                 _hold = true;
@@ -157,10 +167,14 @@ internal sealed class ClassroomPolicyStore
 
     internal void Bind(string? scope)
     {
+        // A temporarily missing registration or an offline local detach cannot
+        // release the school's exit boundary. Only a confirmed revocation can.
+        if (scope is null && _managedBackground) return;
+        if (scope is not null && _enforceManagedBackground) _managedBackground = true;
         if (_scope == scope && !_dirty) return;
         if (_scope != scope)
         {
-            _hold |= _current is { Source: not "LEGACY" } || scope is not null && _canUseSchoolScope is not null;
+            _hold |= _current is { Source: not "LEGACY" } || scope is not null && (_canUseSchoolScope is not null || _managedBackground);
             _current = null;
             _awaitingSave = null;
             _scope = scope;
@@ -173,6 +187,28 @@ internal sealed class ClassroomPolicyStore
         {
             try { Write(new(1, scope, null, true)); _dirty = false; }
             catch (Exception e) when (StorageOrDataError(e)) { _error = "CLASSROOM_POLICY_STORE_UNAVAILABLE"; }
+        }
+    }
+
+    internal void Release(string scope)
+    {
+        if (_scope != scope && (_scope is not null || !_managedBackground)) return;
+        if (!_enforceManagedBackground) { Bind(null); return; }
+        try
+        {
+            // The installation's separate uninstall history can still require
+            // verification. Record the authorized release of this action policy.
+            Write(new(1, null, null, false, Released: true));
+            _managedBackground = _hold = _dirty = _advertised = false;
+            _scope = _error = null;
+            _current = _awaitingSave = null;
+            Install();
+        }
+        catch (Exception e) when (StorageOrDataError(e))
+        {
+            _hold = true;
+            _error = "CLASSROOM_POLICY_STORE_UNAVAILABLE";
+            Install();
         }
     }
 
@@ -242,16 +278,23 @@ internal sealed class ClassroomPolicyStore
         var manualKeys = ClassroomPolicy.UsesUsb(manualRule) ? policy!.Keys : Array.Empty<ClassroomUsbKey>();
         var manualScope = new { scope = _scope, rule = manualRule ?? "default", keys = manualKeys };
         string manualVersion = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(manualScope)));
-        if (!_hold && (policy is null || policy.Source == "LEGACY"))
+        bool legacy = policy is null || policy.Source == "LEGACY";
+        if (!_hold && legacy && !_managedBackground)
         {
             _noise.SetClassroomActionPolicy(null, null, null, null, manualStudyScopeVersion: manualVersion);
             return;
         }
-        var id = _hold ? "awaiting-policy" : policy!.PolicyId;
+        // Existing ALLOW rules remain visible in the administrator's policy editor
+        // for review. They cannot authorize a normal exit on the managed runtime.
+        bool exitReview = _managedBackground && (_hold || policy?.Exit == "allow");
+        string exit = exitReview || _hold ? "deny" :
+            _managedBackground && (legacy || policy!.Exit == "default") ? "password" : policy!.Exit;
+        var id = _hold ? "awaiting-policy" : policy?.PolicyId ?? "legacy";
         var token = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(_scope + "\n" + id)));
-        _noise.SetClassroomActionPolicy(token, _hold ? "deny" : policy!.Stop, _hold ? "deny" : policy!.Exit,
-            _hold ? null : () => _usb.HasRegisteredKey(policy!.Keys), _scope, _hold ? "deny" : policy!.SwitchMode,
-            manualRule, manualVersion, _hold ? "deny" : policy!.StartManualRecording);
+        _noise.SetClassroomActionPolicy(token, _hold ? "deny" : legacy ? "default" : policy!.Stop, exit,
+            _hold || policy is null ? null : () => _usb.HasRegisteredKey(policy.Keys),
+            _scope, _hold ? "deny" : policy?.SwitchMode, manualRule, manualVersion, _hold ? "deny" : policy?.StartManualRecording,
+            _managedBackground, exitReview, policy?.Keys.Count > 0);
     }
 
     private void Write(Saved next)

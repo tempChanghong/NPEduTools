@@ -9,6 +9,7 @@ public interface INpepSchoolManagement
     void ObserveActionBinding(string? scope) { }
     void ObserveWebsiteBinding(string? scope) { }
     void ConfirmSchoolBindingRevoked(string scope) { }
+    bool RequiresSchoolRelease => false;
     bool SupportsWebsitePolicyAutomation => false;
     bool SupportsWebsitePolicyTiming => false;
     void ApplySchool(JsonObject policy);

@@ -113,6 +113,34 @@ public sealed class GuardTasks(string bundle, string pipe, string? upstream)
         }
         finally { Release(folder); Release(service); }
     }
+    public bool ManagedStartupRegistered()
+    {
+        dynamic? service = null, folder = null, task = null;
+        try
+        {
+            service = Connect();
+            folder = service.GetFolder("\\");
+            task = Find(folder, Name("Login"));
+            if (task is null || !(bool)task.Enabled) return false;
+            string xml = task.Xml;
+            if (!OwnedDefinition(xml, "Login")) return false;
+            var triggers = XElement.Parse(xml).Element(Ns + "Triggers")?.Elements().ToArray();
+            return triggers is { Length: 1 } && triggers[0].Name == Ns + "LogonTrigger" &&
+                triggers[0].Element(Ns + "UserId")?.Value is { } triggerUser && SameLogonUser(triggerUser) &&
+                triggers[0].Element(Ns + "Enabled")?.Value is not "false";
+        }
+        catch (Exception e) when (StartupError(e) || e is System.Xml.XmlException or IdentityNotMappedException) { return false; }
+        finally { Release(task); Release(folder); Release(service); }
+    }
+
+    private bool SameLogonUser(string user)
+    {
+        // Task Scheduler may export the trigger as DOMAIN\user while the
+        // principal remains a SID. Compare Windows account identities.
+        return string.Equals(user, Sid, StringComparison.OrdinalIgnoreCase) ||
+            new NTAccount(user).Translate(typeof(SecurityIdentifier)).Value == Sid;
+    }
+
     public void Run(string role)
     {
         if (File.Exists(Path.Combine(Root, "guard-maintenance.json"))) throw new IOException("安装器正在维护此目录，暂不启动组件。");
