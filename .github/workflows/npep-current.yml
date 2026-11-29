@@ -50,8 +50,8 @@ jobs:
       CALLER_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
       CALLER_EVENT: ${{ github.event_name }}
       DESKTOP_OVERRIDE: ${{ inputs.desktop_sha }}
-      WEB_OVERRIDE: ${{ inputs.web_sha || (github.event_name == 'pull_request' && github.head_ref == 'integration/npep-main-20261129' && github.repository != 'tempChanghong/NPClassworks' && 'e00e1008d83d30fddf47e7e1e94b5b2025982007') || '' }}
-      BACKEND_OVERRIDE: ${{ inputs.backend_sha || (github.event_name == 'pull_request' && github.head_ref == 'integration/npep-main-20261129' && github.repository != 'tempChanghong/NPClassworksKV' && 'ed95f28003658c86bba6f5e0e90b510903c0894d') || '' }}
+      WEB_OVERRIDE: ${{ inputs.web_sha || (github.event_name == 'pull_request' && github.repository == 'tempChanghong/NPEduTools' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/merge-reviewed-20261129' && '7d4e59feb3037d945bc95546f4d54b8f2fe1dce7') || (github.event_name == 'pull_request' && github.head_ref == 'integration/npep-main-20261129' && github.repository != 'tempChanghong/NPClassworks' && 'e00e1008d83d30fddf47e7e1e94b5b2025982007') || '' }}
+      BACKEND_OVERRIDE: ${{ inputs.backend_sha || (github.event_name == 'pull_request' && github.repository == 'tempChanghong/NPEduTools' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'codex/merge-reviewed-20261129' && '04ad35853d14b84133c442fc1f6d4f7b1e88af14') || (github.event_name == 'pull_request' && github.head_ref == 'integration/npep-main-20261129' && github.repository != 'tempChanghong/NPClassworksKV' && 'ed95f28003658c86bba6f5e0e90b510903c0894d') || '' }}
       E2E_WEB_PORT: '14180'
       E2E_API_PORT: '14181'
     steps:
