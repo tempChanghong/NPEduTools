@@ -14,7 +14,11 @@ test('reusable workflow PR defaults never replace the caller while still pinning
       const expression=workflow.match(new RegExp(env+': \\$\\{\\{([^\\n]+)\\}\\}'))?.[1];
       assert.ok(expression,'Workflow override expression must exist');
       // This workflow uses only the boolean/string expression syntax shared by JS and Actions.
-      overrides[key]=Function('inputs','github',`return (${expression})`)({}, {event_name:'pull_request',repository:caller});
+      const evaluate=Function('inputs','github',`return (${expression})`);
+      const eventFor=repository=>({pull_request:{head:{repo:{full_name:repository}}}});
+      const pr={event_name:'pull_request',repository:caller,head_ref:'codex/merge-reviewed-20261129'};
+      overrides[key]=evaluate({}, {...pr,event:eventFor(caller)});
+      assert.equal(evaluate({}, {...pr,event:eventFor('fork/NPEduTools')}),'');
     }
     const result=resolveCurrentSources({callerRepository:caller,callerCommit:sha('a'),event:'pull_request',overrides},()=>sha('b'));
     const key=Object.keys(repositories).find(k=>repositories[k]===caller);
