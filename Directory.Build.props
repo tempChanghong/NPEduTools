@@ -5,13 +5,13 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <Version>1.1.10</Version>
-    <InformationalVersion Condition="'$(MSBuildProjectName)' == 'NPEduTools.App' Or '$(MSBuildProjectName)' == 'NPEduTools.Host'">v1.1.10 · EVA-02（二号机）</InformationalVersion>
+    <Version>1.1.15-a</Version>
+    <InformationalVersion Condition="'$(MSBuildProjectName)' == 'NPEduTools.App' Or '$(MSBuildProjectName)' == 'NPEduTools.Host'">v1.1.15a · EVA-02（二号机）</InformationalVersion>
     <NuGetLockFilePath Condition="'$(PackageLockDirectory)' != ''">$(PackageLockDirectory)/$(MSBuildProjectName).lock.json</NuGetLockFilePath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(NPEduToolsManagedVersion)' != '' And ('$(MSBuildProjectName)' == 'NPEduTools.App' Or '$(MSBuildProjectName)' == 'NPEduTools.Host')">
     <AssemblyVersion>$(NPEduToolsManagedVersion)</AssemblyVersion>
     <FileVersion>$(NPEduToolsManagedVersion)</FileVersion>
-    <InformationalVersion>v$(NPEduToolsManagedVersion)</InformationalVersion>
+    <InformationalVersion Condition="'$(MSBuildProjectName)' == 'NPEduTools.Host' Or '$(NPEduToolsManagedVersion)' != '1.1.15.1'">v$(NPEduToolsManagedVersion)</InformationalVersion>
   </PropertyGroup>
 </Project>
