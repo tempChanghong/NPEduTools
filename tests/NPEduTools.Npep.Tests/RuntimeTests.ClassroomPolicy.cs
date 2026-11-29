@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using NPEduTools.Integrations.Npep;
@@ -67,15 +68,15 @@ public sealed partial class RuntimeTests
         Assert.Null(Assert.Single(school.ObservedBindings));
         await Command(runtime, "inspect"); await Command(runtime, "pair", server); await Command(runtime, "poll"); await Command(runtime, "confirm", server);
         await Until(() => runtime.Snapshot().Connection == "ONLINE");
-        await Assert.ThrowsAsync<HttpRequestException>(() => runtime.SchoolManagementCycleAsync(CancellationToken.None));
-        await runtime.SchoolManagementCycleAsync(CancellationToken.None);
+        await Assert.ThrowsAsync<HttpRequestException>(() => runtime.SchoolManagementCycleAsync(school, CancellationToken.None));
+        await runtime.SchoolManagementCycleAsync(school, CancellationToken.None);
         Assert.Equal(2, receipts.Count);
         Assert.Equal(12, receipts[1]["actionPolicyReceipt"]!["revision"]!.GetValue<long>());
         Assert.True(JsonNode.DeepEquals(receipts[0]["actionPolicyReceipt"], receipts[1]["actionPolicyReceipt"]));
         Assert.NotEqual(receipts[0]["requestId"]!.GetValue<string>(), receipts[1]["requestId"]!.GetValue<string>());
         Assert.True(receipts[0]["sequence"]!.GetValue<long>() < receipts[1]["sequence"]!.GetValue<long>());
         wrongBinding = true;
-        var mismatch = await Assert.ThrowsAsync<NpepException>(() => runtime.SchoolManagementCycleAsync(CancellationToken.None));
+        var mismatch = await Assert.ThrowsAsync<NpepException>(() => runtime.SchoolManagementCycleAsync(school, CancellationToken.None));
         Assert.Equal("SESSION_SUPERSEDED", mismatch.Code);
         Assert.Equal(2, school.Applications); Assert.Equal(2, receipts.Count);
         Assert.True(JsonNode.DeepEquals(Identity(), JsonNode.Parse(school.ObservedBindings.Last()!)));
@@ -83,6 +84,62 @@ public sealed partial class RuntimeTests
         Assert.NotNull(school.ObservedBindings.Last());
         await Command(runtime, "unpair");
         Assert.Null(school.ObservedBindings.Last());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task School_management_obeys_the_limited_endpoint_without_replaying_an_old_receipt(bool limitReceipt)
+    {
+        using var dir = new TestDirectory();
+        var server = new FakeServer();
+        var school = new ClassroomPolicyObserver();
+        var clock = new ReceiptTime();
+        const int retryAfter = 17;
+        int reads = 0, writes = 0;
+        var sentRevisions = new List<long>();
+        async Task<HttpResponseMessage> Send(HttpRequestMessage request)
+        {
+            if (!request.RequestUri!.AbsolutePath.Contains("/device/school-management", StringComparison.Ordinal))
+                return await server.Send(request);
+            bool receipt = request.Method == HttpMethod.Post;
+            int count = receipt ? ++writes : ++reads;
+            if (receipt)
+            {
+                var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync())!;
+                sentRevisions.Add(body["actionPolicyReceipt"]!["revision"]!.GetValue<long>());
+            }
+            bool limited = receipt == limitReceipt && count == 1;
+            var data = receipt ? new JsonObject { ["confirmed"] = true } : new()
+            {
+                ["identity"] = NpepDevice.RegistrationIdentity(server.Registration()),
+                ["actionPolicy"] = new JsonObject { ["revision"] = (long)reads, ["policyId"] = new string('a', 64) }
+            };
+            var response = Fixtures.Reply(request, data, limited ? "RATE_LIMITED" : null, limited ? (int)HttpStatusCode.TooManyRequests : 200);
+            var envelope = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+            envelope["protocolVersion"] = "0.16";
+            response.Content = new StringContent(envelope.ToJsonString(), Encoding.UTF8, "application/json");
+            if (limited) response.Headers.RetryAfter = new(TimeSpan.FromSeconds(retryAfter));
+            return response;
+        }
+
+        using (var paired = new NpepDevice(dir.Path, server.Api)) await server.ActivateAsync(paired);
+        await using var runtime = new NpepRuntime(() => new(dir.Path, origin => new(origin, new Handler(Send))),
+            "school-management-retry", Sample, receiptTime: clock);
+        await Until(() => runtime.Snapshot().Connection == "ONLINE");
+        var error = await Assert.ThrowsAsync<NpepException>(() => runtime.SchoolManagementCycleAsync(school, default));
+        Assert.Equal("RATE_LIMITED", error.Code);
+
+        clock.Advance(TimeSpan.FromSeconds(retryAfter - 1));
+        await runtime.SchoolManagementCycleAsync(school, default);
+        Assert.Equal(limitReceipt ? 2 : 1, reads);
+        Assert.Equal(limitReceipt ? 1 : 0, writes);
+        Assert.Equal(retryAfter, error.RetryAfterSeconds);
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await runtime.SchoolManagementCycleAsync(school, default);
+        Assert.Equal(limitReceipt ? new long[] {1, 3} : new long[] {2}, sentRevisions);
+        Assert.Equal("ONLINE", runtime.Snapshot().Connection);
     }
 
     private sealed class ClassroomPolicyObserver : INpepSchoolManagement
