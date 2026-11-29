@@ -11,6 +11,56 @@ public sealed partial class RuntimeTests
     private static Task UntilControl(Func<bool> test) => Until(test, TimeSpan.FromSeconds(25));
 
     [Fact]
+    public async Task SlowControlPollLeavesHeartbeatAndPauseFreeAndDiscardsLateResponse()
+    {
+        using var dir = new TestDirectory();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var token = deadline.Token;
+        var server = new FakeServer();
+        var polling = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var device = new NpepDevice(dir.Path, origin => new NpepApi(origin, new Handler(async request =>
+        {
+            if (!request.RequestUri!.AbsolutePath.EndsWith("/device/runtime-operations", StringComparison.Ordinal))
+                return await server.Send(request);
+            polling.SetResult();
+            await release.Task.WaitAsync(token);
+            return new(HttpStatusCode.OK)
+            {
+                Content = new StringContent(new JsonObject
+                {
+                    ["protocolVersion"] = "0.4",
+                    ["requestId"] = request.Headers.GetValues("X-Request-Id").Single(),
+                    ["serverTime"] = NpepRuntimeProtocol.UtcNow(),
+                    ["data"] = new JsonObject { ["items"] = new JsonArray(), ["pollAfterSeconds"] = 10 }
+                }.ToJsonString())
+            };
+        })));
+        await server.ActivateAsync(device);
+        await device.OpenSessionAsync(token);
+        var context = await device.ControlContextAsync(Guid.NewGuid(), token);
+        var poll = device.ControlAsync(context, "device/runtime-operations", "deviceOperations", null, null, token);
+        try
+        {
+            await polling.Task.WaitAsync(token);
+            using var foreground = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            var receipt = await device.ReportAsync(NpepStatusReader.Map(null, "test"), 0, foreground.Token);
+            Assert.Equal(1, receipt.Number("acceptedSequence"));
+            await device.SetReportingPausedAsync(true, foreground.Token);
+            await device.SetReportingPausedAsync(false, foreground.Token);
+            release.SetResult();
+            var late = await Assert.ThrowsAsync<NpepException>(() => poll);
+            Assert.Equal("SESSION_SUPERSEDED", late.Code);
+        }
+        finally
+        {
+            release.TrySetResult();
+            try { await poll; }
+            catch (NpepException) { }
+        }
+    }
+
+    [Fact]
     public void N3SharedExamplesMatchDesktopValidator()
     {
         var cases = (JsonArray)JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "n3-examples.json")))!["cases"]!;
