@@ -30,8 +30,9 @@ public partial class MainWindow
         RefreshLoginStartup();
     }
 
-    public void Start(bool atLogin, bool guardRecovery = false, bool debugExternalHost = false)
+    public void Start(bool atLogin, bool guardRecovery = false, bool debugExternalHost = false, bool canRestoreWithLaunch = false)
     {
+        _canRestoreWithLaunch = canRestoreWithLaunch;
         if (guardRecovery) _startupTouchPending = false;
         if (!debugExternalHost)
         {
@@ -43,7 +44,7 @@ public partial class MainWindow
         // Initialize the edge and services without ever showing the main window on a quiet login.
         _quick = new QuickAccessWindow(_pipe, () => TouchPowerClicked(this, new RoutedEventArgs()),
             () => TouchPauseClicked(this, new RoutedEventArgs()), () => StartClicked(this, new RoutedEventArgs()), ShowSettings,
-            OpenShortcutFromRail, ShowShortcutManager, RepairShortcut);
+            OpenShortcutFromRail, ShowShortcutManager, RepairShortcut, CanRestoreMainWindow);
         _quick.SetShortcuts(_shortcuts);
         _quick.SetExamAwareAction(OpenExamAwareQuick);
         _quick.SetSecRandomAction(ShowSecRandom);
@@ -56,7 +57,9 @@ public partial class MainWindow
         _quick.UpdateAutomaticRecording(_recording.Automatic, _recording.AutomaticAvailable);
         RefreshRecording(_recording.State);
         RefreshShortcutControls();
-        _quick.Show();
+        _quick.EntryVisibilityChanged += RefreshSidebarVisibility;
+        _quick.ShowEntry();
+        RefreshSidebarVisibility();
         _quick.SideChanged += SyncDockSide;
         SyncDockSide(_quick.LeftSide);
         RefreshQuick();
