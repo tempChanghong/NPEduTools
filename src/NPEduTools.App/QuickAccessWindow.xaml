@@ -134,7 +134,10 @@
       <Setter Property="Margin" Value="0,3,0,0" />
     </Style>
   </Window.Resources>
-  <Grid Margin="6">
+  <Grid ClipToBounds="True">
+   <Grid x:Name="SidebarFrame" HorizontalAlignment="Left" VerticalAlignment="Top">
+    <Grid.RenderTransform><TranslateTransform x:Name="SidebarOffset" /></Grid.RenderTransform>
+    <Grid x:Name="SidebarContent" Margin="6">
     <Grid.ColumnDefinitions><ColumnDefinition x:Name="LeftColumn" Width="0" /><ColumnDefinition x:Name="RightColumn" Width="68" /></Grid.ColumnDefinitions>
     <Border x:Name="Rail" Grid.Column="1" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1" CornerRadius="14" Padding="6,8" VerticalAlignment="Bottom">
       <StackPanel>
@@ -490,5 +493,7 @@
                 HorizontalAlignment="Stretch" Visibility="Collapsed" Click="DrawNextClicked" AutomationProperties.AutomationId="QuickDrawNext" />
       </StackPanel>
     </Border>
+    </Grid>
+   </Grid>
   </Grid>
 </Window>

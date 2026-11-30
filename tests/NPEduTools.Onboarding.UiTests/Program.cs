@@ -20,6 +20,7 @@ internal static partial class Program
     private static int Main(string[] args)
     {
         if (args is ["--quick-touch-injector"]) return RunTouchInjector();
+        if (args is ["--quick-powerpoint-probe-worker", var receipt]) return RunQuickPowerPointProbe(receipt);
         if (args is ["--quick-direct-handle-focus-fixture"]) return RunQuickDirectHandleFocusFixture();
         if (args is [var photoOutput, "--live-school-study-photo", var photoFixture])
         {
@@ -30,7 +31,7 @@ internal static partial class Program
         }
         bool aboutVersionOnly = args.Length == 2 && args[1] == "--about-version";
         bool quickBoundariesOnly = args.Length == 2 && args[1] is "--quick-boundaries" or "--quick-direct-handle" or
-            "--quick-powerpoint-native-touch" or "--quick-slideshow" or "--secrandom-sidebar-receipt" or "--quick-classroom-tools" or
+            "--quick-powerpoint-native-touch" or "--quick-powerpoint-touch-assist" or "--quick-slideshow" or "--secrandom-sidebar-receipt" or "--quick-classroom-tools" or
             "--quick-recording-controls" or "--quick-recording-state" or "--quick-layout-side" or "--quick-sidebar-visibility";
         bool quickWorkspaceOnly = args.Length == 2 && args[1] is "--quick-workspace" or "--quick-motion";
         bool homeWorkspaceOnly = args.Length == 2 && args[1] == "--home-workspace";
@@ -100,7 +101,7 @@ internal static partial class Program
                 else RunQuickSlideShowChecks(drawReceipt: args[1] == "--secrandom-sidebar-receipt",
                     classroomTools: args[1] == "--quick-classroom-tools", recordingControls: args[1] == "--quick-recording-controls",
                     layoutSide: args[1] == "--quick-layout-side", sidebarVisibility: args[1] == "--quick-sidebar-visibility",
-                    nativeTouch: args[1] == "--quick-powerpoint-native-touch");
+                    nativeTouch: args[1] == "--quick-powerpoint-native-touch", touchAssist: args[1] == "--quick-powerpoint-touch-assist");
                 WriteResult("PASSED", null); return 0;
             }
             if (quickWorkspaceOnly)

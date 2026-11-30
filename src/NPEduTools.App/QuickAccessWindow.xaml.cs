@@ -222,6 +222,7 @@ public partial class QuickAccessWindow : Window
         return dpi > 0 ? dpi / 96.0 : 1;
     }
     private double _densityPreference;
+    private System.Drawing.Rectangle _desktopSurface;
     public void SetDensity(double preference) { _densityPreference = preference; Position(); }
     private double AnchorHeight => _placement.Compact ? CompactHeight : RailHeight;
     private double Density(Forms.Screen screen, double dpi) =>
@@ -239,7 +240,7 @@ public partial class QuickAccessWindow : Window
             // WPF handles WM_DPICHANGED; its DpiChanged event reapplies bounds on the new monitor.
             var screen = Screen; var area = screen.WorkingArea; double dpi = Scale();
             double density = Density(screen, dpi);
-            var content = (Grid)Content;
+            var content = SidebarContent;
             if (content.LayoutTransform is not ScaleTransform transform || transform.ScaleX != density)
             {
                 content.LayoutTransform = new ScaleTransform(density, density);
@@ -279,7 +280,15 @@ public partial class QuickAccessWindow : Window
             int height = Math.Min((int)Math.Round(Math.Max(anchorHeight, _expanded ? PanelHeight * scale : 0)), area.Height);
             double anchor = area.Top + Math.Max(0, area.Height - anchorHeight) * _placement.RelativeY;
             int y = (int)Math.Clamp(anchor + anchorHeight - height, area.Top, area.Bottom - height);
-            int x = _placement.LeftSide ? area.Left : area.Right - width;
+            // WISP projects queued touch packets through the HWND's current position.
+            // Move the visible frame inside a stationary transparent window instead.
+            int surfaceWidth = Math.Min(railPixels + 2 * gutterPixels + (int)Math.Round((PanelWidth - RailWidth) * scale), area.Width);
+            var surface = new System.Drawing.Rectangle(_placement.LeftSide ? area.Left : area.Right - surfaceWidth,
+                area.Top, surfaceWidth, area.Height);
+            SidebarFrame.Width = width / dpi;
+            SidebarFrame.Height = height / dpi;
+            SidebarOffset.X = _placement.LeftSide ? 0 : (surfaceWidth - width) / dpi;
+            SidebarOffset.Y = (y - area.Top) / dpi;
             content.Margin = new Thickness(gutterPixels / scale, 6, gutterPixels / scale, 6);
             var rail = new GridLength(railPixels / scale);
             var panel = new GridLength(Math.Max(0, width - railPixels - 2 * gutterPixels) / scale);
@@ -300,7 +309,8 @@ public partial class QuickAccessWindow : Window
             int style = GetWindowLong(_handle, extendedStyle);
             int desiredStyle = _expanded ? style & ~noActivate : style | noActivate;
             if (style != desiredStyle) SetWindowLong(_handle, extendedStyle, desiredStyle);
-            SetWindowPos(_handle, new nint(-1), x, y, width, height, 0x10); // SWP_NOACTIVATE
+            if (_desktopSurface != surface && SetWindowPos(_handle, new nint(-1), surface.X, surface.Y, surface.Width, surface.Height, 0x10)) // SWP_NOACTIVATE
+                _desktopSurface = surface;
             CollapseButton.Content = _placement.LeftSide ? "‹" : "›";
         }
         finally { _positioning = false; }

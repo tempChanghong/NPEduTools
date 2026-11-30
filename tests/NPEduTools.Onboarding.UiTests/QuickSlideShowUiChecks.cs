@@ -98,7 +98,7 @@ internal static partial class Program
 
     // Opt-in integration check. Only create and close our own unsaved presentation.
     private static void RunQuickSlideShowChecks(bool drawReceipt = false, bool classroomTools = false, bool recordingControls = false,
-        bool layoutSide = false, bool sidebarVisibility = false, bool nativeTouch = false)
+        bool layoutSide = false, bool sidebarVisibility = false, bool nativeTouch = false, bool touchAssist = false)
     {
         var existing = Process.GetProcessesByName("POWERPNT");
         bool startedOffice = existing.Length == 0;
@@ -117,10 +117,13 @@ internal static partial class Program
         {
             Assert((int)office.Presentations.Count == 0 && (int)office.SlideShowWindows.Count == 0, "PowerPoint already owns an open presentation");
             deck = office.Presentations.Add(0); // Create the fixture without a separate editor window.
-            for (int number = 1; number <= 2; number++)
+            int slideCount = touchAssist ? 4 : 2;
+            for (int number = 1; number <= slideCount; number++)
             {
                 dynamic slide = deck.Slides.Add(number, 12); // ppLayoutBlank
                 slide.Shapes.AddTextbox(1, 55, 70, 550, 70).TextFrame.TextRange.Text = $"课堂演示 · 第 {number} 页";
+                // The first page isolates the assist's supplement. The second also permits PowerPoint's own click.
+                if (touchAssist) slide.SlideShowTransition.AdvanceOnClick = number == 1 ? 0 : -1;
             }
             deck.SlideShowSettings.ShowType = 1; // ppShowTypeSpeaker
             show = deck.SlideShowSettings.Run();
@@ -140,6 +143,14 @@ internal static partial class Program
             bool activated = ActivateSlide(slideHandle);
             Checks.Add($"PowerPoint initial activation={activated}, show={slideHandle:X}, foreground={QuickForeground():X}");
             PumpUntil(() => QuickForeground() == slideHandle, "PowerPoint show did not become foreground");
+
+            if (touchAssist)
+            {
+                show.View.PointerType = 1;
+                StartTouchInjector();
+                VerifyRailAndPowerPointTouchAssist(slideHandle, (uint)process.Id, () => (int)show.View.CurrentShowPosition);
+                return;
+            }
 
             if (drawReceipt)
             {

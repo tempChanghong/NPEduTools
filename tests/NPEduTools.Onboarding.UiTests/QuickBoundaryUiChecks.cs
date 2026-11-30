@@ -161,6 +161,7 @@ internal static partial class Program
             });
             Case("Failed direct-drag save restores both location and preference", () =>
             {
+                quick.UpdateLayout();
                 var top = HandleTop();
                 string before = File.ReadAllText(preference);
                 using var lockPreference = File.Open(preference, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -169,8 +170,11 @@ internal static partial class Program
                 MoveTo(end, UIElement.PreviewTouchMoveEvent); quick.UpdateLayout();
                 Assert((HandleTop() - top).Length > 20, "the handle never moved before the forced write failure");
                 MoveTo(end, UIElement.PreviewTouchUpEvent); Settle();
-                Assert((HandleTop() - top).Length <= 2 && File.ReadAllText(preference) == before &&
-                    !panel.IsVisible && !edge.TouchesCaptured.Any(), "failed save changed position, toggled the panel or retained capture");
+                quick.UpdateLayout();
+                var restored = HandleTop();
+                Assert((restored - top).Length <= 2, $"failed save restored to {restored} instead of {top}");
+                Assert(File.ReadAllText(preference) == before, "failed save changed the existing preferences");
+                Assert(!panel.IsVisible && !edge.TouchesCaptured.Any(), "failed save toggled the panel or retained capture");
                 Assert(hint.IsVisible && ((TextBlock)quick.FindName("MoveHintTitle")).Text == "位置未保存" &&
                     ((TextBlock)quick.FindName("MoveHintDetail")).Text == "已回到原位，请重试。",
                     "failed placement did not explain that the position was restored");

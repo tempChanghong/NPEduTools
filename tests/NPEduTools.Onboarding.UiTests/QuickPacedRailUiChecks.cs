@@ -9,19 +9,20 @@ using NPEduTools.App;
 
 internal static partial class Program
 {
-    private static void VerifyPacedNativeRail(nint slide, Action turnPageAfterSave, Action turnPageAfterRollback)
+    private static void VerifyPacedNativeRail(nint slide, Action turnPageAfterSave, Action turnPageAfterRollback,
+        Action? power = null, Action<QuickAccessWindow>? onOpen = null, Action? afterFirstClose = null)
     {
         string pipe = "NPEduTools.Test.paced-rail." + Guid.NewGuid().ToString("N");
         string placement = Path.Combine(_output, pipe + ".json");
         string screen = System.Windows.Forms.Screen.FromHandle(slide).DeviceName;
-        var quick = new QuickAccessWindow(pipe, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { }, () => { },
+        QuickAccessWindow CreateRail() => new(pipe, power ?? (() => { }), () => { }, () => { }, () => { }, _ => { }, () => { }, () => { },
             canRestoreHiddenSidebar: true, placementPath: placement);
+        var quick = CreateRail();
         try
         {
             quick.Shutdown();
             File.WriteAllText(placement, JsonSerializer.Serialize(new { LeftSide = true, RelativeY = .55, Display = screen, Compact = true }));
-            quick = new QuickAccessWindow(pipe, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { }, () => { },
-                canRestoreHiddenSidebar: true, placementPath: placement);
+            quick = CreateRail();
             quick.SetDensity(.9);
             quick.ShowEntry();
             quick.UpdateLayout();
@@ -32,6 +33,14 @@ internal static partial class Program
             var dpi = VisualTreeHelper.GetDpi(quick);
             Assert(dpi.PixelsPerInchX == 144 && dpi.PixelsPerInchY == 144, "native rail acceptance requires actual 150% scaling");
             Assert(QuickForeground() == slide, "the collapsed handle took focus from the slide show");
+            Assert(GetWindowRect(hwnd, out var captureBounds), "could not read the native rail bounds");
+            var transparentPoint = new CursorPoint { X = ScreenCenter(edge).X, Y = captureBounds.Top + 10 };
+            void CheckCaptureSurface()
+            {
+                Assert(GetWindowRect(hwnd, out var current) && current.Equals(captureBounds), "the rail moved or resized the capture window");
+                Assert(GetAncestor(WindowFromPoint(transparentPoint), 2) == slide, "transparent rail space blocked the slideshow");
+            }
+            CheckCaptureSurface();
             TraceRailTouch(quick, edge, hwnd);
             Point Top() => edge.PointToScreen(new Point());
             CursorPoint Target()
@@ -41,17 +50,19 @@ internal static partial class Program
                 return point;
             }
 
-            var samples = new List<(double Touch, double Rail, bool Captured, bool Expanded)>();
+            var samples = new List<(double Touch, double Rail, bool Captured, bool Expanded, bool Stable)>();
             edge.AddHandler(UIElement.PreviewTouchMoveEvent, new EventHandler<TouchEventArgs>((_, args) =>
             {
                 double y = quick.PointToScreen(args.GetTouchPoint(quick).Position).Y;
-                samples.Add((y, Top().Y, ReferenceEquals(args.TouchDevice.Captured, edge), panel.IsVisible));
+                bool stable = GetWindowRect(hwnd, out var current) && current.Equals(captureBounds);
+                samples.Add((y, Top().Y, ReferenceEquals(args.TouchDevice.Captured, edge), panel.IsVisible, stable));
             }), true);
             void CheckStroke(Point original, CursorPoint start, int travel)
             {
                 var moved = samples.Where(s => Math.Abs(s.Touch - start.Y) >= 24).ToArray();
-                Assert(moved.Length >= 3 && moved.All(s => s.Captured && !s.Expanded && Math.Abs(s.Rail - original.Y - (s.Touch - start.Y)) <= 2),
+                Assert(moved.Length >= 3 && moved.All(s => s.Captured && !s.Expanded && s.Stable && Math.Abs(s.Rail - original.Y - (s.Touch - start.Y)) <= 2),
                     "native touch did not keep capture and follow the original screen-pixel delta");
+                CheckCaptureSurface();
                 Checks.Add($"At 144 DPI, {moved.Length} paced native move samples matched handle Y within 2 px (signed travel {travel} px).");
             }
 
@@ -81,15 +92,18 @@ internal static partial class Program
             }
             finally { CompositionTarget.Rendering -= RecordFrame; }
             Assert((Top() - anchor).Length <= 2, "opening moved the handle");
+            CheckCaptureSurface();
             bool motion = SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
             Assert(motion ? firstOpacity is >= .5 and < .7 && frames.Any(o => o > firstOpacity + .01 && o < .995) : firstOpacity == 1,
                 "native touch opening did not honor the motion setting");
             Checks.Add($"Real PowerPoint touch opening, 144 DPI: first={firstOpacity:F2}, frames={string.Join(", ", frames.Select(o => o.ToString("F2")))}, foreground={QuickForeground():X}.");
             Snapshot(quick, "native-touch-panel-open.png");
+            onOpen?.Invoke(quick);
 
             SendPacedTouchStroke(Target(), 0, 4);
             PumpUntil(() => !panel.IsVisible && QuickForeground() == slide, "native touch close did not restore the original slide show");
             Assert(panel.Opacity == 1 && (Top() - anchor).Length <= 2, "native close left an animation or moved the anchor");
+            afterFirstClose?.Invoke();
 
             SendPacedTouchStroke(Target(), 0, 4);
             WaitForOpen("could not reopen before expanded native drag");

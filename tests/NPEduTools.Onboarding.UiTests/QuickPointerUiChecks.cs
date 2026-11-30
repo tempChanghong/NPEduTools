@@ -113,11 +113,12 @@ internal static partial class Program
                 quick.SetDensity(density); quick.SetCompact(true); EnterQuickMove(quick);
                 var screen = System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(quick).Handle);
                 var area = screen.WorkingArea; var start = quick.PointToScreen(QuickHandleCenter(quick));
+                var frame = (FrameworkElement)quick.FindName("SidebarFrame");
                 void Invoke(string name, params object[] args) => typeof(QuickAccessWindow).GetMethod(name, flags)!.Invoke(quick, args);
-                Invoke("BeginHandlePress", start); Invoke("TrackHandlePress", new Point(start.X, area.Bottom - (start.Y - quick.PointToScreen(new Point(0, 0)).Y) - 10));
+                Invoke("BeginHandlePress", start); Invoke("TrackHandlePress", new Point(start.X, area.Bottom - (start.Y - frame.PointToScreen(new Point()).Y) - 10));
                 // Move far past the lower edge to exercise clamping consistently across DPI/density.
                 Invoke("TrackHandlePress", new Point(start.X, area.Bottom + 100)); quick.UpdateLayout();
-                Assert(Math.Abs(quick.PointToScreen(new Point(0, quick.ActualHeight)).Y - area.Bottom) <= 2, "density-scaled drag did not reach work-area bottom");
+                Assert(Math.Abs(frame.PointToScreen(new Point(0, frame.ActualHeight)).Y - area.Bottom) <= 2, "density-scaled drag did not reach work-area bottom");
                 Invoke("CancelHandlePress");
             }
             Checks.Add("Actual HWND mouse and simulated WPF touch: release capture before expansion, own one finger, ignore concurrent mouse input, cancel outside/late up, and clamp explicit movement at each density");

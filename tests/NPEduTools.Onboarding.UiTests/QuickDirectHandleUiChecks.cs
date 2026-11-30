@@ -189,8 +189,8 @@ internal static partial class Program
             {
                 const uint down = 0x10006, move = 0x20006, up = 0x40000;
                 var point = ScreenCenter(edge);
-                Assert(WindowFromPoint(point) == rail && QuickForeground() == expectedForeground,
-                    "the owned rail is covered or the foreground changed before the gesture");
+                PumpUntil(() => WindowFromPoint(point) == rail && QuickForeground() == expectedForeground,
+                    "the owned rail or expected foreground did not settle before the gesture");
                 Assert(GetCursorPos(out var cursor), "could not read the cursor position");
                 var fixture = touch ? new FixtureTouch(901, quick, quick.PointFromScreen(new Point(point.X, point.Y))) : null;
                 void DispatchTouch(uint state, CursorPoint at)
