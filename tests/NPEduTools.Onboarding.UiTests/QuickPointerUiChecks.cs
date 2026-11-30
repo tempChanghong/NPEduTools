@@ -76,14 +76,14 @@ internal static partial class Program
             quick.Collapse(false); quick.UpdateLayout();
             var center = QuickHandleCenter(quick);
             first.MoveTo(center); TouchEvent(first, UIElement.PreviewTouchDownEvent);
-            first.MoveTo(center + new Vector(0, 14)); TouchEvent(first, UIElement.PreviewTouchMoveEvent); TouchEvent(first, UIElement.PreviewTouchUpEvent);
+            first.MoveTo(center + new Vector(0, 6)); TouchEvent(first, UIElement.PreviewTouchMoveEvent); TouchEvent(first, UIElement.PreviewTouchUpEvent);
             PumpUntil(() => panel.IsVisible, "routed touch jitter did not click");
             quick.Collapse(false); quick.UpdateLayout();
             center = QuickHandleCenter(quick);
             first.MoveTo(center); TouchEvent(first, UIElement.PreviewTouchDownEvent);
-            first.MoveTo(edge.TranslatePoint(new Point(edge.ActualWidth / 2, edge.ActualHeight + 2), quick));
+            first.MoveTo(center + new Vector(quick.LeftSide ? 60 : -60, -17));
             TouchEvent(first, UIElement.PreviewTouchMoveEvent); TouchEvent(first, UIElement.PreviewTouchUpEvent);
-            Assert(panel.Visibility == Visibility.Collapsed && !edge.TouchesCaptured.Any(), "routed touch drag clicks or retains capture");
+            Assert(panel.Visibility == Visibility.Collapsed && !edge.TouchesCaptured.Any(), "routed horizontal cancellation opens the panel or retains capture");
             first.MoveTo(center); TouchEvent(first, UIElement.PreviewTouchDownEvent); edge.ReleaseTouchCapture(first); TouchEvent(first, UIElement.PreviewTouchUpEvent);
             Assert(panel.Visibility == Visibility.Collapsed && !edge.TouchesCaptured.Any(), "lost touch capture still clicks");
             quick.OpenPanel(); quick.UpdateLayout();

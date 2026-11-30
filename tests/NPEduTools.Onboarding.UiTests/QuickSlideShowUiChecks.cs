@@ -28,7 +28,26 @@ internal static partial class Program
         public nuint Extra;
     }
     [StructLayout(LayoutKind.Sequential)]
-    private struct NativeInput { public uint Type; public MouseInput Mouse; }
+    private struct KeyboardInput
+    {
+        public ushort VirtualKey, ScanCode;
+        public uint Flags, Time;
+        public nuint Extra;
+    }
+    [StructLayout(LayoutKind.Explicit)]
+    private struct NativeInputData
+    {
+        [FieldOffset(0)] public MouseInput Mouse;
+        [FieldOffset(0)] public KeyboardInput Keyboard;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeInput
+    {
+        public uint Type;
+        public NativeInputData Data;
+        public MouseInput Mouse { set => Data.Mouse = value; }
+        public KeyboardInput Keyboard { set => Data.Keyboard = value; }
+    }
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out CursorPoint point);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(CursorPoint point);
@@ -79,7 +98,7 @@ internal static partial class Program
 
     // Opt-in integration check. Only create and close our own unsaved presentation.
     private static void RunQuickSlideShowChecks(bool drawReceipt = false, bool classroomTools = false, bool recordingControls = false,
-        bool layoutSide = false, bool sidebarVisibility = false)
+        bool layoutSide = false, bool sidebarVisibility = false, bool nativeTouch = false)
     {
         var existing = Process.GetProcessesByName("POWERPNT");
         bool startedOffice = existing.Length == 0;
@@ -140,6 +159,30 @@ internal static partial class Program
             if (layoutSide || sidebarVisibility)
             {
                 RunQuickLayoutSideChecks(slideHandle, () => (int)show.View.CurrentShowPosition, visibilityOnly: sidebarVisibility);
+                return;
+            }
+            if (nativeTouch)
+            {
+                show.View.GotoSlide(2);
+                StartTouchInjector();
+                void VerifyPageTurn(int from, int to, string gesture)
+                {
+                    Assert((int)show.View.CurrentShowPosition == from, "the gesture changed the original slide");
+                    GetWindowThreadProcessId(slideHandle, out uint slideOwner);
+                    Assert(slideOwner == process.Id && QuickForeground() == slideHandle,
+                        "the owned slideshow did not have real foreground before the page-turn key");
+                    const uint keyboardInput = 1, extendedKey = 0x0001, keyUp = 0x0002;
+                    ushort arrow = to < from ? (ushort)0x25 : (ushort)0x27;
+                    Assert(SendInput(2,
+                        [new() { Type = keyboardInput, Keyboard = new() { VirtualKey = arrow, Flags = extendedKey } },
+                         new() { Type = keyboardInput, Keyboard = new() { VirtualKey = arrow, Flags = extendedKey | keyUp } }],
+                        Marshal.SizeOf<NativeInput>()) == 2, "Windows could not send the arrow key to the foreground slideshow");
+                    PumpUntil(() => (int)show.View.CurrentShowPosition == to && QuickForeground() == slideHandle,
+                        "the original real slideshow did not respond to the page-turn key");
+                    Checks.Add($"Real PowerPoint turned from {from} to {to} with foreground SendInput after {gesture}, without another activation.");
+                }
+                VerifyPacedNativeRail(slideHandle,
+                    () => VerifyPageTurn(2, 1, "the saved drag"), () => VerifyPageTurn(1, 2, "the rolled-back drag"));
                 return;
             }
 
@@ -252,6 +295,7 @@ internal static partial class Program
         }
         finally
         {
+            StopTouchInjector();
             quick?.Shutdown();
             if (deck is not null) deck.Saved = -1;
             if (show is not null) { show.View.Exit(); Marshal.FinalReleaseComObject(show); }
