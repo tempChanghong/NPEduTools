@@ -303,8 +303,13 @@ bool DesktopRunning()
     if (!Mutex.TryOpenExisting($@"Local\{pipeName}.App", out var app)) return false;
     app.Dispose(); return true;
 }
+bool LocalUpdateBusy() => recording.State is not { Active: false, Phase: "Idle" or "Saved" } ||
+    noise.CaptureBusy || manualStudy.Status().State is not ("Idle" or "Ended" or "Cancelled") ||
+    studySettings.Snapshot().Phase is not ("Outside" or "Disabled") ||
+    studyClock.Mode == "Exam" || classroom.Snapshot.Phase != "Idle" || runtimeGate.Switching || runtimeGate.ExamRequested;
 var updates = pipeName == PipeEndpoint.DefaultName && !options.ContainsKey("--data-dir")
-    ? new SchoolUpdateMaintenance(UpdateDeferral, ReserveUpdateAsync, DesktopRunning, () => guard.ExpectedStop(false), guard.CancelExpectedStop, shutdown.Cancel)
+    ? new SchoolUpdateMaintenance(UpdateDeferral, ReserveUpdateAsync, DesktopRunning, () => guard.ExpectedStop(false),
+        guard.CancelExpectedStop, shutdown.Cancel, LocalUpdateBusy)
     : null;
 await using var npep = new NpepRuntime(Path.Combine(dataDirectory, "npep"), npepVersion,
     () => new(Protocol.Version, Guid.Empty, "Succeeded", null, "已有本地缓存", SchoolClock: schoolClock.PeekSnapshot(),

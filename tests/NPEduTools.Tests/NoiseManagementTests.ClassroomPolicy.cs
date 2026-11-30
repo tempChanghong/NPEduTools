@@ -13,6 +13,26 @@ public sealed partial class NoiseManagementTests
     private const string SchoolScope = "synthetic-original-school-and-binding";
     private const string SchoolSecret = "fixture-classroom-credential";
 
+    [Fact]
+    public async Task LocalUpgradeUsesTheSameExitGrantAndRechecksItAtCommit()
+    {
+        await using var f = new Fixture(false);
+        ApplyCredential(f);
+        var shutdown = new HostRequest(1, Guid.NewGuid(), "host.stop");
+        f.Noise.SetClassroomActionPolicy(ClassroomVersion, "deny", "password", null, managedBackground: true);
+        Assert.False(f.Noise.AuthorizeLocalUpgrade(shutdown, false));
+        var proof = PolicyGrant(f, shutdown, SchoolSecret).NoiseProtection?.Ticket;
+        Assert.NotNull(proof);
+        var authorized = shutdown with { NoiseAuthorization = proof };
+        Assert.True(f.Noise.AuthorizeLocalUpgrade(authorized, false));
+        Assert.False(f.Noise.AuthorizeLocalUpgrade(authorized with { RequestId = Guid.NewGuid() }, true));
+        Assert.True(f.Noise.AuthorizeLocalUpgrade(authorized, true));
+        Assert.False(f.Noise.AuthorizeLocalUpgrade(authorized, true));
+        f.Noise.SetClassroomActionPolicy(SecondVersion, "deny", "deny", null, managedBackground: true);
+        Assert.False(f.Noise.AuthorizeLocalUpgrade(shutdown, false));
+        Assert.Null(Protocol.Validate(authorized with { Capability = "software.update.local-handoff" }));
+    }
+
     private static JsonObject CredentialRow(long version)
     {
         var salt = RandomNumberGenerator.GetBytes(16);

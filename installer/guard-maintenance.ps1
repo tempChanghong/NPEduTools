@@ -1,8 +1,9 @@
 # Windows PowerShell 5.1; invoked only by the installer, never by the client UI.
 param(
-    [ValidateSet('ValidateInstallRoot','SecureSchoolPolicyState','Prepare','Restore','Complete')][string]$Action,
+    [ValidateSet('ValidateInstallRoot','SecureSchoolPolicyState','Prepare','PrepareLocalUpgrade','Restore','Complete','RestartLocalUpgrade')][string]$Action,
     [string]$InstallRoot,
-    [string]$TransactionDirectory
+    [string]$TransactionDirectory,
+    [int]$InstallerProcessId
 )
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSEdition -eq 'Desktop') {
@@ -343,9 +344,219 @@ function GuardFileFingerprint([string]$Path) {
     if (-not [IO.File]::Exists($Path)) { return $null }
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
 }
+function LocalUpgradePaths([string]$Root) {
+    $maintenance=Join-Path $Root 'maintenance'
+    return @{
+        Request=(Join-Path $maintenance 'local-upgrade-request.txt')
+        Ready=(Join-Path $maintenance 'local-upgrade-ready.txt')
+        Commit=(Join-Path $maintenance 'local-upgrade-commit.txt')
+        Lock=(Join-Path $maintenance 'local-upgrade.lock')
+    }
+}
+function ReadLocalUpgradeSignal([string]$Path) {
+    if (-not [IO.File]::Exists($Path)) { return }
+    $item=Get-Item -LiteralPath $Path
+    AssertProtectedInstallerItem $item $true
+    # The desktop may replace READY with a commit-time rejection while Setup reads it.
+    $stream=[IO.File]::Open($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,
+        ([IO.FileShare]::Read -bor [IO.FileShare]::Delete))
+    $reader=[IO.StreamReader]::new($stream,[Text.Encoding]::ASCII)
+    try {
+        if ($stream.Length -gt 128) { throw 'Local upgrade signal exceeds its expected size.' }
+        while (-not $reader.EndOfStream) { $reader.ReadLine() }
+    } finally { $reader.Dispose() }
+}
+function WriteLocalUpgradeSignal([string]$Path,[string[]]$Lines,[bool]$Replace) {
+    $temporary=$Path+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
+    try {
+        $stream=[IO.File]::Open($temporary,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try {
+            $bytes=[Text.Encoding]::ASCII.GetBytes(($Lines -join "`n")+"`n")
+            $stream.Write($bytes,0,$bytes.Length);$stream.Flush($true)
+        } finally { $stream.Dispose() }
+        $file=[IO.FileInfo]::new($temporary)
+        $acl=$file.GetAccessControl()
+        $acl.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+        $file.SetAccessControl($acl)
+        AssertProtectedInstallerItem $file $true
+        if ($Replace -and [IO.File]::Exists($Path)) {
+            AssertProtectedInstallerItem (Get-Item -LiteralPath $Path) $true
+            [IO.File]::Replace($temporary,$Path,[System.Management.Automation.Language.NullString]::Value)
+        } else { [IO.File]::Move($temporary,$Path) }
+    } finally { if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) } }
+}
+function LockLocalUpgrade([string]$Path) {
+    if (-not [IO.File]::Exists($Path)) {
+        try { WriteLocalUpgradeSignal $Path @('NPEduTools local upgrade') $false }
+        catch [IO.IOException] { if (-not [IO.File]::Exists($Path)) { throw } }
+    }
+    AssertProtectedInstallerItem (Get-Item -LiteralPath $Path) $true
+    try { return [IO.File]::Open($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None) }
+    catch [IO.IOException] { throw 'LOCAL_UPGRADE_BUSY: Another installer is using this installation.' }
+}
+function RemoveLocalUpgradeSignals($Paths,[string]$Nonce) {
+    try {
+        foreach ($file in @($Paths.Commit,$Paths.Ready)) {
+            $signal=@(ReadLocalUpgradeSignal $file)
+            if ($signal.Count -gt 0 -and $signal[0] -ceq $Nonce) { [IO.File]::Delete($file) }
+        }
+    } finally {
+        $signal=@(ReadLocalUpgradeSignal $Paths.Request)
+        if ($signal.Count -gt 0 -and $signal[0] -ceq $Nonce) { [IO.File]::Delete($Paths.Request) }
+    }
+}
+function LocalUpgradePublisherExists([int]$ProcessId,[datetime]$Written) {
+    $publisher=Get-CimInstance Win32_Process -Filter ('ProcessId='+$ProcessId)
+    return $null -ne $publisher -and ($null -eq $publisher.CreationDate -or
+        $publisher.CreationDate.ToUniversalTime() -le $Written)
+}
+function ClearAbandonedLocalUpgrade([string]$Root,$Paths) {
+    if (-not [IO.File]::Exists($Paths.Request)) { return }
+    $request=@(ReadLocalUpgradeSignal $Paths.Request)
+    $publisherId=0
+    if ($request.Count -ne 2 -or $request[0] -cnotmatch '^[0-9a-f]{32}$' -or $request[0] -ceq ('0'*32) -or
+        $request[1] -notmatch '^[0-9]+$' -or -not [int]::TryParse($request[1],[ref]$publisherId) -or $publisherId -le 0) {
+        throw 'LOCAL_UPGRADE_UNAVAILABLE: Cannot verify the previous local upgrade request.'
+    }
+    $written=[IO.File]::GetLastWriteTimeUtc($Paths.Request)
+    if (LocalUpgradePublisherExists $publisherId $written) {
+        throw 'LOCAL_UPGRADE_BUSY: The previous local installer is still running.'
+    }
+    if ([IO.File]::Exists((Join-Path $Root 'app\guard-maintenance.json'))) {
+        throw 'LOCAL_UPGRADE_UNAVAILABLE: Restore the originating guardian journal before trying again.'
+    }
+    RemoveLocalUpgradeSignals $Paths $request[0]
+}
+function OwnedLocalUpgradeRuntime([string]$Root) {
+    $app=Join-Path $Root 'app\NPEduTools.App.exe'
+    $hostExe=Join-Path $Root 'app\Host\NPEduTools.Host.exe'
+    return @(Get-CimInstance Win32_Process -Filter "Name='NPEduTools.App.exe' OR Name='NPEduTools.Host.exe'" |
+        Where-Object { $_.ExecutablePath -ieq $app -or $_.ExecutablePath -ieq $hostExe })
+}
+function LocalUpgradeOwnerSid($Process) {
+    $owner=Invoke-CimMethod -InputObject $Process -MethodName GetOwnerSid
+    if ($owner.ReturnValue -ne 0 -or [string]$owner.Sid -notmatch '^S-1-[0-9-]+$') { throw 'Cannot verify the classroom session owner.' }
+    return [string]$owner.Sid
+}
+function ReadLocalUpgradeDecision([string]$Path,[string]$Nonce) {
+    $ready=@(ReadLocalUpgradeSignal $Path)
+    if ($ready.Count -eq 0 -or $ready[0] -cne $Nonce) { return $null }
+    if ($ready.Count -ne 2) { throw 'The local upgrade reply is incomplete.' }
+    switch -CaseSensitive ($ready[1]) {
+        'READY' { return 'READY' }
+        'BUSY' { throw 'LOCAL_UPGRADE_BUSY: NPEduTools is busy or has unsaved work.' }
+        'POLICY' { throw 'LOCAL_UPGRADE_POLICY: School policy or the original exit verification did not authorize local shutdown.' }
+        'UNAVAILABLE' { throw 'LOCAL_UPGRADE_UNAVAILABLE: The handoff was not completed. No files were replaced.' }
+        default { throw 'The local upgrade reply has an unknown status.' }
+    }
+}
+function PrepareLocalUpgrade([string]$Root,[string]$JournalPath,$Folder,$Setup) {
+    $paths=LocalUpgradePaths $Root
+    AssertProtectedInstallerItem (Get-Item -LiteralPath (Split-Path $paths.Request)) $true
+    $lock=LockLocalUpgrade $paths.Lock
+    try {
+        ClearAbandonedLocalUpgrade $Root $paths
+        InvokeLocalUpgradeHandoff $Root $JournalPath $Folder $Setup $paths
+    } finally { $lock.Dispose() }
+}
+function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$Setup,$Paths) {
+    if ($Setup.HasExited) { throw 'The owning setup exited before maintenance began.' }
+    $runtime=@(OwnedLocalUpgradeRuntime $Root)
+    if ($runtime.Count -eq 0) { PrepareGuardMaintenance $Root $JournalPath $Folder; return }
+    $app=@($runtime | Where-Object Name -eq 'NPEduTools.App.exe')
+    $service=@($runtime | Where-Object Name -eq 'NPEduTools.Host.exe')
+    if ($app.Count -ne 1 -or $service.Count -ne 1) { throw 'Cannot verify the running desktop and Host pair. Exit NPEduTools normally before retrying.' }
+    $session=$Setup.SessionId
+    if ($session -le 0 -or $app[0].SessionId -ne $session -or $service[0].SessionId -ne $session) {
+        throw 'NPEduTools runs in a different Windows session.'
+    }
+    $sid=LocalUpgradeOwnerSid $app[0]
+    if ((LocalUpgradeOwnerSid $service[0]) -cne $sid) { throw 'The desktop and Host run under different Windows accounts.' }
+    $appTask=@(GuardPlans (CurrentGuardTasks $Folder) $Root |
+        Where-Object { $_.Role -eq 'App' -and $_.Endpoint -ceq 'default' -and $_.Sid -ceq $sid })
+    if ($appTask.Count -ne 1) { throw 'Cannot verify the original application task. Exit NPEduTools normally before retrying.' }
+    $nonce=[guid]::NewGuid().ToString('N')
+    WriteLocalUpgradeSignal $Paths.Request @($nonce,[string]$Setup.Id) $false
+    try {
+        $deadline=[Diagnostics.Stopwatch]::StartNew()
+        while ((ReadLocalUpgradeDecision $Paths.Ready $nonce) -ne 'READY') {
+            if ($Setup.HasExited -or $deadline.Elapsed.TotalSeconds -ge 90) {
+                throw 'Timed out waiting for the classroom desktop to reserve the local upgrade.'
+            }
+            Start-Sleep -Milliseconds 150
+        }
+        if ($Setup.HasExited) { throw 'The owning setup exited before guardian maintenance.' }
+        PrepareGuardMaintenance $Root $JournalPath $Folder
+        $current=@(OwnedLocalUpgradeRuntime $Root)
+        foreach ($original in $runtime) {
+            if (-not @($current | Where-Object { $_.ProcessId -eq $original.ProcessId -and $_.CreationDate -eq $original.CreationDate }).Count) {
+                throw 'The original desktop or Host changed during the upgrade handoff.'
+            }
+        }
+        if ($current.Count -ne $runtime.Count -or $Setup.HasExited -or $deadline.Elapsed.TotalSeconds -ge 110 -or
+            (ReadLocalUpgradeDecision $Paths.Ready $nonce) -ne 'READY') { throw 'The local upgrade handoff expired.' }
+        WriteGuardJson (Join-Path (Split-Path $JournalPath) 'local-upgrade-restart.json') @{
+            Sid=$sid;Session=$session;AppTask=$appTask[0];Nonce=$nonce
+        }
+        WriteLocalUpgradeSignal $Paths.Commit @($nonce) $true
+        $exitDeadline=[Diagnostics.Stopwatch]::StartNew()
+        do {
+            $null=ReadLocalUpgradeDecision $Paths.Ready $nonce
+            if (@(OwnedLocalUpgradeRuntime $Root).Count -eq 0) { break }
+            if ($Setup.HasExited -or $exitDeadline.Elapsed.TotalSeconds -ge 12) {
+                throw 'Timed out waiting for the desktop and Host to exit. No process was forced to close.'
+            }
+            Start-Sleep -Milliseconds 150
+        } while ($true)
+    } finally {
+        RemoveLocalUpgradeSignals $Paths $nonce
+    }
+}
+function RestartLocalUpgrade([string]$Root,$Journal,[string]$Directory,$Folder) {
+    $path=Join-Path $Directory 'local-upgrade-restart.json'
+    $restart=ReadGuardJson $path
+    if ($null -eq $restart) { return }
+    $paths=LocalUpgradePaths $Root
+    if ($Journal.Phase -notin @('Completed','Restored') -or [IO.File]::Exists($Journal.Marker) -or [IO.File]::Exists($paths.Request)) {
+        throw 'Installation or restoration did not complete. The application was not started.'
+    }
+    $task=GuardTaskInfo $restart.AppTask.Name $restart.AppTask.Xml $Root
+    if ($task.Role -ne 'App' -or $task.Endpoint -cne 'default' -or $task.Sid -cne $restart.Sid -or [int]$restart.Session -le 0) {
+        throw 'Cannot verify the original Windows session and task definition.'
+    }
+    $runtime=@(OwnedLocalUpgradeRuntime $Root)
+    foreach ($process in $runtime) {
+        if ($process.SessionId -ne $restart.Session -or (LocalUpgradeOwnerSid $process) -cne $task.Sid) {
+            throw 'This installation is already active in another Windows session.'
+        }
+    }
+    if ($runtime.Name -notcontains 'NPEduTools.App.exe') {
+        AssertProtectedInstallerItem (Get-Item -LiteralPath (Join-Path $Root 'app\NPEduTools.App.exe')) $true
+        $existing=@(CurrentGuardTasks $Folder | Where-Object Name -eq $task.Name)
+        if ($existing.Count -gt 0) {
+            $null=GuardTaskInfo $existing[0].Name $existing[0].Xml $Root
+            if ($existing[0].Xml -cne $task.Xml) { throw 'The original application task changed; its definition was left in place.' }
+        } else {
+            $null=$Folder.RegisterTask($task.Name,$task.Xml,2,$task.Sid,$null,3,$null)
+        }
+        # TASK_RUN_USE_SESSION_ID | TASK_RUN_USER_SID. Preserve the original interactive token.
+        $null=$Folder.GetTask($task.Name).RunEx($null,12,[int]$restart.Session,$task.Sid)
+    }
+    # RunEx may report success for a disabled or queued task. Confirm both exact
+    # executable paths and the original user/session before reporting success.
+    $deadline=[Diagnostics.Stopwatch]::StartNew()
+    do {
+        $runtime=@(OwnedLocalUpgradeRuntime $Root | Where-Object SessionId -eq $restart.Session)
+        if ($runtime.Name -contains 'NPEduTools.App.exe' -and $runtime.Name -contains 'NPEduTools.Host.exe' -and
+            @($runtime | Where-Object { (LocalUpgradeOwnerSid $_) -cne $task.Sid }).Count -eq 0) { break }
+        if ($deadline.Elapsed.TotalSeconds -ge 15) { throw 'Cannot confirm both installed processes in the original Windows session.' }
+        Start-Sleep -Milliseconds 250
+    } while ($true)
+    [IO.File]::Delete($path)
+}
 function WriteGuardResult([string]$Directory,[string]$Operation,[string]$Message) {
     # Keep Prepare's failure even if the installer's later Restore succeeds.
-    if ($Operation -in @('Prepare','Restore','Complete')) {
+    if ($Operation -in @('Prepare','PrepareLocalUpgrade','Restore','Complete','RestartLocalUpgrade')) {
         [IO.File]::WriteAllText((Join-Path $Directory ($Operation+'-result.txt')),$Message,[Text.Encoding]::UTF8)
     }
     [IO.File]::WriteAllText((Join-Path $Directory 'result.txt'),$Message,[Text.Encoding]::UTF8)
@@ -372,10 +583,14 @@ try {
         [IO.Directory]::SetAccessControl($directory,$acl)
     } finally { $identity.Dispose() }
     $journalPath=Join-Path $directory 'journal.json'
-    if ($Action -eq 'Prepare') {
+    if ($Action -in @('Prepare','PrepareLocalUpgrade')) {
         if ([IO.File]::Exists($journalPath)) { throw 'Maintenance transaction already exists.' }
         $service=New-Object -ComObject Schedule.Service;$service.Connect();$folder=$service.GetFolder('\')
-        PrepareGuardMaintenance $root $journalPath $folder
+        if ($Action -eq 'PrepareLocalUpgrade') {
+            $setup=[Diagnostics.Process]::GetProcessById($InstallerProcessId)
+            try { PrepareLocalUpgrade $root $journalPath $folder $setup }
+            finally { $setup.Dispose() }
+        } else { PrepareGuardMaintenance $root $journalPath $folder }
     } else {
         $journal=ReadGuardJson $journalPath
         if ($null -eq $journal -or $journal.Root -ine $root -or $journal.Marker -ine (Join-Path $root 'app\guard-maintenance.json')) { throw 'Maintenance transaction mismatch.' }
@@ -387,6 +602,11 @@ try {
                 $service=New-Object -ComObject Schedule.Service;$service.Connect();$folder=$service.GetFolder('\')
             }
             RestoreGuardMaintenance $journal $folder $journalPath
+        } elseif ($Action -eq 'RestartLocalUpgrade') {
+            if ([IO.File]::Exists((Join-Path $directory 'local-upgrade-restart.json'))) {
+                $service=New-Object -ComObject Schedule.Service;$service.Connect();$folder=$service.GetFolder('\')
+                RestartLocalUpgrade $root $journal $directory $folder
+            }
         } else {
             if ($journal.Phase -ne 'Completed' -or [IO.File]::Exists($journal.Marker)) { CheckGuardMarker $journal }
             $journal.Phase='Completed';WriteGuardJson $journalPath $journal
@@ -396,7 +616,7 @@ try {
     WriteGuardResult $directory $Action 'OK'
     exit 0
 } catch {
-    if ($Action -in @('Prepare','Restore','Complete') -and $TransactionDirectory -and [IO.Directory]::Exists($TransactionDirectory)) {
+    if ($Action -in @('Prepare','PrepareLocalUpgrade','Restore','Complete','RestartLocalUpgrade') -and $TransactionDirectory -and [IO.Directory]::Exists($TransactionDirectory)) {
         WriteGuardResult $TransactionDirectory $Action $_.Exception.Message
     }
     Write-Error $_ -ErrorAction Continue

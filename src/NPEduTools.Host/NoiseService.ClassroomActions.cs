@@ -109,6 +109,19 @@ public sealed partial class NoiseService
 
     private bool UsbConfirmed(UsbObservation? usb) => usb is { Present: true } && ReferenceEquals(usb.Policy, _classroomPolicy);
 
+    internal bool AuthorizeLocalUpgrade(HostRequest request, bool consume)
+    {
+        var usb = ReadActionUsb(request);
+        lock (_sync)
+        {
+            if (ScheduledLive || _managedBackground && (_managedBackgroundPolicyPending || _classroomPolicy is null))
+                return false;
+            var rule = ClassroomRule("maintenance");
+            return rule is null or "default" ? !_managedBackground && request.NoiseAuthorization is null
+                : CheckClassroomTicket(request, "maintenance", rule, usb, consume) is null;
+        }
+    }
+
     private HostResponse IssueClassroomTicket(HostRequest request, NoiseManagementCommand c, string rule, UsbObservation? usb)
     {
         if (rule == "deny") return ManagementReply(request, "CLASSROOM_ACTION_DENIED");

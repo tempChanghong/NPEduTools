@@ -188,6 +188,8 @@ public static class Protocol
         if (request.UninstallInput is not null) return "InvalidManagedUninstallInput";
         if (request.Capability is "software.update.status" or "software.update.status.recovery" or "software.update.status.details" or "software.update.desktop-ready")
             return Validate(request with { Capability = "host.ping" });
+        if (request.Capability == "software.update.local-handoff")
+            return Validate(request with { Capability = "host.stop" });
         if (NoiseCalibrationStatusContract.BaseCapability(request.Capability) is { } calibrationBase)
             return Validate(request with { Capability = calibrationBase });
         if (request.Version != Version) return "ProtocolVersionMismatch";

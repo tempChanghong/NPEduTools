@@ -163,8 +163,114 @@ throw 'Expected checkpoint was not reached.'
         Check ('private helper exits abruptly before journal write '+$WriteNumber) ($child.ExitCode -eq 91 -and [IO.File]::Exists($reached))
     } finally { $child.Dispose() }
 }
+function CheckLocalUpgradeHandoff {
+    # Simulate the authenticated desktop and its application task. Keep the
+    # production journal, nonce checks and guard Prepare/Restore implementations.
+    function AssertProtectedInstallerItem($Item,[bool]$MayWriteChildren) {
+        if (-not $Item.FullName.StartsWith($scratch+'\',[StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Private local upgrade fixture path expected.'
+        }
+    }
+    function OwnedLocalUpgradeRuntime([string]$Root) {
+        if ($Root -ne $script:active.Root) { throw 'Private local runtime scope mismatch.' }
+        return $script:upgradeRuntime
+    }
+    function LocalUpgradePublisherExists([int]$ProcessId,[datetime]$Written) {
+        return $ProcessId -eq $setup.Id
+    }
+    function WriteLocalUpgradeSignal([string]$Path,[string[]]$Lines,[bool]$Replace) {
+        if ([IO.File]::Exists($Path) -and -not $Replace) { throw 'Local upgrade signal already exists.' }
+        [IO.File]::WriteAllLines($Path,$Lines)
+        if ($Path -eq $signals.Request) {
+            Check 'local request is published while guard tasks are intact' ($f.Folder.Rows.Count -eq 4 -and
+                -not [IO.File]::Exists((Join-Path $f.Data 'stop.json')) -and $Lines[1] -eq [string]$setup.Id)
+            [IO.File]::WriteAllLines($signals.Ready,[string[]]@($Lines[0],$decision))
+        }
+        if ($Path -eq $signals.Commit) {
+            Check 'local commit waits for guarded prepare and binds the original nonce' ($f.Folder.Rows.Count -eq 0 -and
+                [IO.File]::Exists((Join-Path $f.Data 'stop.json')) -and (ReadLocalUpgradeSignal $signals.Request)[0] -ceq $Lines[0])
+            $script:upgradeRuntime=@()
+        }
+    }
+    $setup=[pscustomobject]@{Id=$PID;SessionId=7;HasExited=$false}
+    foreach ($decision in @('BUSY','POLICY','READY')) {
+        $f=Fixture ('local-upgrade-'+$decision) -Default
+        $signals=LocalUpgradePaths $f.Root
+        [IO.Directory]::CreateDirectory((Split-Path $signals.Request)) | Out-Null
+        $script:upgradeRuntime=@(
+            [pscustomobject]@{Name='NPEduTools.App.exe';SessionId=$setup.SessionId;ProcessId=761;CreationDate=1},
+            [pscustomobject]@{Name='NPEduTools.Host.exe';SessionId=$setup.SessionId;ProcessId=762;CreationDate=2}
+        )
+        if ($decision -ne 'READY') {
+            Throws ('local handoff stops before maintenance on '+$decision) {
+                PrepareLocalUpgrade $f.Root $f.Journal $f.Folder $setup
+            } ('LOCAL_UPGRADE_'+$decision)
+            Check ('local handoff preserves all runtime and guard tasks on '+$decision) ($f.Folder.Rows.Count -eq 4 -and
+                $script:upgradeRuntime.Count -eq 2 -and -not [IO.File]::Exists($f.Journal))
+        } else {
+            PrepareLocalUpgrade $f.Root $f.Journal $f.Folder $setup
+            $journal=ReadGuardJson $f.Journal
+            Throws 'local restart cannot run during an unfinished maintenance journal' {
+                RestartLocalUpgrade $f.Root $journal $f.Transaction $f.Folder
+            } 'did not complete'
+            $previousRuns=$script:runs
+            try { RestoreGuardMaintenance $journal $f.Folder $f.Journal }
+            finally { $script:runs=$previousRuns }
+            $f.Folder | Add-Member -Force ScriptMethod GetTask {
+                param($name)
+                if (-not $this.Rows.ContainsKey($name)) { throw 'Test task missing.' }
+                $task=[pscustomobject]@{Name=$name;Folder=$this}
+                $task | Add-Member ScriptMethod RunEx {
+                    param($arguments,$flags,$session,$sid)
+                    $this.Folder.Launched+= [pscustomobject]@{Name=$this.Name;Flags=$flags;Session=$session;Sid=$sid}
+                    $script:upgradeRuntime=@(
+                        [pscustomobject]@{Name='NPEduTools.App.exe';SessionId=$session;ProcessId=763;CreationDate=3},
+                        [pscustomobject]@{Name='NPEduTools.Host.exe';SessionId=$session;ProcessId=764;CreationDate=4}
+                    )
+                }
+                return $task
+            }
+            RestartLocalUpgrade $f.Root (ReadGuardJson $f.Journal) $f.Transaction $f.Folder
+            $restart=$f.Folder.Launched[-1]
+            Check 'restored local upgrade starts the original interactive session once' ($restart.Name.EndsWith('.App') -and
+                $restart.Flags -eq 12 -and $restart.Session -eq $setup.SessionId -and $restart.Sid -eq $sid -and
+                -not [IO.File]::Exists((Join-Path $f.Transaction 'local-upgrade-restart.json')))
+        }
+        Check ('local handoff withdraws owned signals on '+$decision) (-not [IO.File]::Exists($signals.Request) -and
+            -not [IO.File]::Exists($signals.Ready) -and -not [IO.File]::Exists($signals.Commit))
+    }
+
+    $f=Fixture 'local-upgrade-interruption' -Default
+    $signals=LocalUpgradePaths $f.Root
+    [IO.Directory]::CreateDirectory((Split-Path $signals.Request)) | Out-Null
+    $nonce=[guid]::NewGuid().ToString('N')
+    $foreignNonce=[guid]::NewGuid().ToString('N')
+    $lock=LockLocalUpgrade $signals.Lock
+    try {
+        Throws 'local handoff has one exclusive writer' {
+            $secondLock=LockLocalUpgrade $signals.Lock
+            $secondLock.Dispose()
+        } 'LOCAL_UPGRADE_BUSY'
+        [IO.File]::WriteAllLines($signals.Request,[string[]]@($nonce,[string]$setup.Id))
+        [IO.File]::WriteAllLines($signals.Ready,[string[]]@($foreignNonce,'READY'))
+        [IO.File]::WriteAllLines($signals.Commit,[string[]]@($nonce))
+        Throws 'local handoff preserves an active publisher' { ClearAbandonedLocalUpgrade $f.Root $signals } 'LOCAL_UPGRADE_BUSY'
+        Check 'active and nonmatching signals remain unchanged' ((ReadLocalUpgradeSignal $signals.Request)[0] -ceq $nonce -and
+            (ReadLocalUpgradeSignal $signals.Ready)[0] -ceq $foreignNonce -and [IO.File]::Exists($signals.Commit))
+        [IO.File]::WriteAllLines($signals.Request,[string[]]@($nonce,[string]($setup.Id+1)))
+        $guardMarker=Join-Path $f.Root 'app\guard-maintenance.json'
+        [IO.File]::WriteAllText($guardMarker,'{}')
+        Throws 'an abandoned publisher still defers to the original guardian journal' { ClearAbandonedLocalUpgrade $f.Root $signals } 'originating guardian journal'
+        Check 'stale cleanup leaves outstanding maintenance intact' ([IO.File]::Exists($guardMarker) -and [IO.File]::Exists($signals.Request))
+        [IO.File]::Delete($guardMarker)
+        ClearAbandonedLocalUpgrade $f.Root $signals
+        Check 'stale uncommitted handoff clears only its own nonce' (-not [IO.File]::Exists($signals.Request) -and
+            -not [IO.File]::Exists($signals.Commit) -and (ReadLocalUpgradeSignal $signals.Ready)[0] -ceq $foreignNonce)
+    } finally { $lock.Dispose() }
+}
 try {
     Check 'default instance uses current account LocalAppData KnownFolder' ($null -ne $defaultData)
+    CheckLocalUpgradeHandoff
     WriteGuardResult $scratch 'Prepare' 'Synthetic prepare failure'
     WriteGuardResult $scratch 'Restore' 'OK'
     Check 'successful rollback preserves the original Prepare diagnostic' ([IO.File]::ReadAllText((Join-Path $scratch 'Prepare-result.txt')) -ceq 'Synthetic prepare failure')

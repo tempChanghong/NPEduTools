@@ -85,6 +85,18 @@ public sealed partial class PipeServer(string pipeName, ILessonStatusReader read
                         }
                     }
                 }
+                else if (request.Capability == LocalUpgradeRequest.Capability)
+                {
+                    string bundle = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
+                    var pending = LocalUpgradeRequest.Read(bundle);
+                    bool accepted = pending?.Id == request.RequestId && updates is not null && noise is not null && stop is not null &&
+                        IsClientExecutable(pipe, Path.Combine(bundle, "NPEduTools.App.exe")) &&
+                        await updates.HandoffLocalAsync(pending.IsCurrent, pending.IsCommitted, pending.PublishState,
+                            consume => noise.AuthorizeLocalUpgrade(request with { Capability = "host.stop" }, consume), token);
+                    response = accepted
+                        ? new(1, request.RequestId, "Succeeded", null, "CLOSE")
+                        : new(1, request.RequestId, "Rejected", "LOCAL_UPGRADE_NOT_READY", "本机升级停机尚未确认。");
+                }
                 else if (request.Capability is "software.update.status" or "software.update.status.recovery" or "software.update.status.details" or "software.update.consent" or "software.update.desktop-ready")
                 {
                     if (npep?.UpdateStatus() is not { } status || updates is null)
@@ -309,7 +321,8 @@ public sealed partial class PipeServer(string pipeName, ILessonStatusReader read
                 }, Protocol.Json));
                 using var writeDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                 writeDeadline.CancelAfter(TimeSpan.FromSeconds(2));
-                if (error is null && request.Capability == "host.stop" && stop is not null && response.Outcome == "Succeeded")
+                if (error is null && request.Capability is ("host.stop" or LocalUpgradeRequest.Capability) &&
+                    stop is not null && response.Outcome == "Succeeded")
                 {
                     try { await Protocol.WriteAsync(pipe, response, writeDeadline.Token); }
                     finally

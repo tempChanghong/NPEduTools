@@ -1,24 +1,37 @@
 using System.Windows;
 using NPEduTools.Contracts;
+using NPEduTools.Core;
 
 namespace NPEduTools.App;
 
 public partial class MainWindow
 {
-    private bool DesktopIdleForMaintenance() =>
-        !_exiting && !_exitBusy && !_adminBusy && !_actionInProgress && !_touchBusy && IsEnabled &&
-        !IsVisible && (!_configurationLoaded || ExecutablePathBox.Text == (_savedPath ?? "")) &&
+    private bool MaintenanceDesktopAvailable() =>
+        !_exiting && !_adminBusy && !_actionInProgress && !_touchBusy && IsEnabled &&
+        (!_configurationLoaded || ExecutablePathBox.Text == (_savedPath ?? "")) &&
         !Application.Current.Windows.Cast<Window>().Any(w => w != this && w != _quick && w.IsVisible) &&
         !(_quick?.IsKeyboardFocusWithin ?? false);
+
+    private bool DesktopIdleForMaintenance() => !IsVisible && !_exitBusy && MaintenanceDesktopAvailable();
 
     private async Task WatchSchoolMaintenanceAsync()
     {
         var token = _lifetime.Token;
+        Guid localAttempt = Guid.Empty;
         while (!token.IsCancellationRequested)
         {
             try
             {
                 await Task.Delay(3000, token);
+                if (_pipe == PipeEndpoint.DefaultName && LocalUpgradeRequest.Read(AppContext.BaseDirectory) is { } pending)
+                {
+                    if (pending.Id != localAttempt)
+                    {
+                        localAttempt = pending.Id;
+                        await RespondToLocalUpgradeAsync(pending, token);
+                    }
+                    continue;
+                }
                 if (!DesktopIdleForMaintenance()) continue;
                 using var poll = CancellationTokenSource.CreateLinkedTokenSource(token);
                 poll.CancelAfter(TimeSpan.FromSeconds(2));
@@ -52,6 +65,60 @@ public partial class MainWindow
                 }
             }
             catch (Exception e) when (IsManagementError(e) || e is System.ComponentModel.Win32Exception or ArgumentException or InvalidOperationException) { }
+        }
+    }
+
+    private async Task RespondToLocalUpgradeAsync(LocalUpgradeRequest pending, CancellationToken token)
+    {
+        if (_exitBusy || !MaintenanceDesktopAvailable() || _recording.State.Active)
+        { pending.PublishState("BUSY"); return; }
+
+        _exitBusy = true;
+        try
+        {
+            using var statusDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            statusDeadline.CancelAfter(TimeSpan.FromSeconds(5));
+            var status = await HostClient.RequestAsync(_pipe, new HostRequest(1, Guid.NewGuid(), ClassroomActionAccess.StatusCapability),
+                statusDeadline.Token, StartupElevation.VerifyMaintenanceHost);
+            if (status is not { Outcome: "Succeeded", NoiseProtection: { } access })
+            { pending.PublishState("UNAVAILABLE"); return; }
+            var mode = ClassroomActionAccess.Mode(access, "maintenance");
+            if (access.Protected) { pending.PublishState("BUSY"); return; }
+            if (access.ManagedBackgroundPolicyPending || access.ManagedBackground && mode == "default" ||
+                ClassroomActionAccess.Blocked(access, mode) is not null)
+            { pending.PublishState("POLICY"); return; }
+
+            var stopRequest = new HostRequest(1, pending.Id, "host.stop", TimeoutMs: 15000);
+            var authorized = mode == "default" ? stopRequest : await NoiseManagementDialog.AuthorizeAsync(this, _pipe, stopRequest,
+                expectedAccess: access, reportBlocked: message => HomeMessage.Text = message, stillCurrent: pending.IsCurrent,
+                forLocalUpgrade: true);
+            if (authorized is null) { pending.PublishState("POLICY"); return; }
+            if (!pending.IsCurrent()) return;
+            if (!MaintenanceDesktopAvailable() || _recording.State.Active) { pending.PublishState("BUSY"); return; }
+            token.ThrowIfCancellationRequested();
+            IsEnabled = false;
+            if (_quick is not null) _quick.IsEnabled = false;
+            // The Host also closes its watch subscription during an accepted stop.
+            // That cancellation must not discard the separate handoff reply.
+            using var handoffDeadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var reply = await HostClient.RequestAsync(_pipe, authorized with { Capability = LocalUpgradeRequest.Capability },
+                handoffDeadline.Token, StartupElevation.VerifyMaintenanceHost);
+            if (reply is { Outcome: "Succeeded", Message: "CLOSE" })
+            {
+                _exiting = true;
+                Close();
+            }
+        }
+        catch (Exception e) when (IsManagementError(e) || e is System.ComponentModel.Win32Exception or ArgumentException or InvalidOperationException)
+        { pending.PublishState("UNAVAILABLE"); }
+        finally
+        {
+            if (!_exiting)
+            {
+                IsEnabled = true;
+                if (_quick is not null) _quick.IsEnabled = true;
+                _exitBusy = false;
+            }
         }
     }
 }

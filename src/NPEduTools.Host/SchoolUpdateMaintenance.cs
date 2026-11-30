@@ -1,10 +1,12 @@
 using NPEduTools.Contracts;
 using NPEduTools.Integrations.Npep;
+using System.Diagnostics;
 
 namespace NPEduTools.Host;
 
 public sealed class SchoolUpdateMaintenance(Func<string?> check, Func<CancellationToken, Task<IDisposable?>> reserve,
-    Func<bool> desktopRunning, Func<bool> expectedStop, Action cancelExpectedStop, Action stop) : ISchoolUpdateHost
+    Func<bool> desktopRunning, Func<bool> expectedStop, Action cancelExpectedStop, Action stop,
+    Func<bool>? localBusy = null) : ISchoolUpdateHost
 {
     internal sealed class Reservation(Action release) : IDisposable
     {
@@ -45,6 +47,53 @@ public sealed class SchoolUpdateMaintenance(Func<string?> check, Func<Cancellati
     public ManagedUpdateReceipt? Result(Guid planId) => SchoolUpdateWorker.ReadResult(planId);
     public Task<IPreparedSchoolUpdate> PrepareAsync(ManagedUpdatePlan plan, CancellationToken token) =>
         SchoolUpdateWorker.PrepareAsync(plan, RunningVersion, token);
+
+    internal async Task<bool> HandoffLocalAsync(Func<bool> current, Func<bool> commit, Func<string, bool> publish,
+        Func<bool, bool> authorize, CancellationToken token)
+    {
+        string? failure = localBusy is null ? "UNAVAILABLE" : null;
+        IDisposable? hold = null;
+        bool committed = false;
+        try
+        {
+            if (failure is not null || !current()) return false;
+            if (localBusy!()) { failure = "BUSY"; return false; }
+            using (var reserveDeadline = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                reserveDeadline.CancelAfter(TimeSpan.FromSeconds(5));
+                try { hold = await reserve(reserveDeadline.Token); }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                { failure = "BUSY"; return false; }
+            }
+            if (hold is null || localBusy()) { failure = "BUSY"; return false; }
+            if (!current()) return false;
+            if (!authorize(false)) { failure = "POLICY"; return false; }
+            if (!publish("READY")) return false;
+            var elapsed = Stopwatch.StartNew();
+            while (current() && elapsed.Elapsed < TimeSpan.FromSeconds(75))
+            {
+                if (commit())
+                {
+                    if (localBusy()) { failure = "BUSY"; return false; }
+                    if (!authorize(true)) { failure = "POLICY"; return false; }
+                    committed = current();
+                    return committed;
+                }
+                await Task.Delay(250, token);
+            }
+            failure = "UNAVAILABLE";
+            return false;
+        }
+        finally
+        {
+            // Once acknowledged, keep the runtime reservation until this Host exits.
+            if (!committed)
+            {
+                hold?.Dispose();
+                if (failure is not null && current()) publish(failure);
+            }
+        }
+    }
     public async Task<bool> HandoffAsync(IPreparedSchoolUpdate worker, Func<Task<bool>> authorize, CancellationToken token)
     {
         var prompt = new DesktopCheck();
