@@ -9,7 +9,6 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using NPEduTools.Contracts;
 using Forms = System.Windows.Forms;
@@ -105,6 +104,7 @@ public partial class QuickAccessWindow : Window
         EdgeHandle.MouseEnter += (_, _) => HandleActivity();
         EdgeHandle.MouseLeave += (_, _) => HandleActivity();
         EdgeHandle.GotKeyboardFocus += (_, _) => HandleActivity();
+        SystemParameters.StaticPropertyChanged += SidebarMotionPreferenceChanged;
         ShortcutItems.SizeChanged += (_, _) => RefreshShortcutColumns();
         SourceInitialized += (_, _) =>
         {
@@ -129,6 +129,7 @@ public partial class QuickAccessWindow : Window
         {
             _closing = true;
             _idleTimer.Stop();
+            SystemParameters.StaticPropertyChanged -= SidebarMotionPreferenceChanged;
             if (_foregroundHook != 0) UnhookWinEvent(_foregroundHook);
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplayChanged;
         };
@@ -300,15 +301,14 @@ public partial class QuickAccessWindow : Window
         {
             RememberExternalForeground(GetForegroundWindow());
             _previous = _lastExternalForeground;
+            BeginPanelEntrance();
         }
-        bool animate = !_expanded && SystemParameters.ClientAreaAnimation;
         RefreshTaskOrder(); _expanded = true; RefreshCompact();
         PanelSurface.Visibility = Visibility.Visible;
         HideSidebarHeaderError.Visibility = Visibility.Collapsed;
         RefreshRail();
         if (!IsVisible) Show();
         Position(); Activate();
-        if (animate) PanelSurface.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)) { FillBehavior = FillBehavior.Stop });
     }
 
     public void Collapse(bool restoreFocus = true)
@@ -324,8 +324,8 @@ public partial class QuickAccessWindow : Window
         if (wasExpanded) ShortcutViewRevision++;
         _expanded = false; RefreshCompact(); RefreshTaskOrder(); RefreshRecordingControlSlot(); RefreshStudyNextSlot();
         CloseLayoutOptions();
-        PanelSurface.BeginAnimation(OpacityProperty, null);
         PanelSurface.Visibility = Visibility.Collapsed;
+        ResetPanelEntrance();
         RefreshRail();
         Position();
         if (restoreFocus && wasExpanded && GetForegroundWindow() == _handle && _previous != 0 && IsWindow(_previous)) SetForegroundWindow(_previous);
@@ -528,11 +528,11 @@ public partial class QuickAccessWindow : Window
         RefreshHandleLabel();
         RefreshHandleOpacity();
     }
-    private void HandleActivity() { _handleActivity = Stopwatch.GetTimestamp(); Rail.Opacity = 1; }
+    private void HandleActivity() { _handleActivity = Stopwatch.GetTimestamp(); SetRailDimmed(false); }
     private void RefreshHandleOpacity()
     {
-        Rail.Opacity = _placement.Compact && !_expanded && !_autoHidden && _moveOrigin is null && _handlePressStart is null &&
-            !EdgeHandle.IsMouseOver && !EdgeHandle.IsKeyboardFocusWithin && Stopwatch.GetElapsedTime(_handleActivity).TotalSeconds >= 3 ? .6 : 1;
+        SetRailDimmed(_placement.Compact && !_expanded && !_autoHidden && _moveOrigin is null && _handlePressStart is null &&
+            !EdgeHandle.IsMouseOver && !EdgeHandle.IsKeyboardFocusWithin && Stopwatch.GetElapsedTime(_handleActivity).TotalSeconds >= 3);
     }
     private void RefreshShortcutColumns()
     {

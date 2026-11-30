@@ -28,7 +28,7 @@ internal static partial class Program
         }
         bool aboutVersionOnly = args.Length == 2 && args[1] == "--about-version";
         bool quickBoundariesOnly = args.Length == 2 && args[1] is "--quick-boundaries" or "--quick-slideshow" or "--secrandom-sidebar-receipt" or "--quick-classroom-tools" or "--quick-recording-controls" or "--quick-recording-state" or "--quick-layout-side" or "--quick-sidebar-visibility";
-        bool quickWorkspaceOnly = args.Length == 2 && args[1] == "--quick-workspace";
+        bool quickWorkspaceOnly = args.Length == 2 && args[1] is "--quick-workspace" or "--quick-motion";
         bool homeWorkspaceOnly = args.Length == 2 && args[1] == "--home-workspace";
         bool connectionWorkspaceOnly = args.Length == 2 && args[1] == "--connection-workspace";
         bool recordingWorkspaceOnly = args.Length == 2 && args[1] == "--recording-workspace";
@@ -97,7 +97,12 @@ internal static partial class Program
                     layoutSide: args[1] == "--quick-layout-side", sidebarVisibility: args[1] == "--quick-sidebar-visibility");
                 WriteResult("PASSED", null); return 0;
             }
-            if (quickWorkspaceOnly) { RunQuickWorkspaceChecks(); WriteResult("PASSED", null); return 0; }
+            if (quickWorkspaceOnly)
+            {
+                if (args[1] == "--quick-motion") RunQuickMotionChecks();
+                else RunQuickWorkspaceChecks();
+                WriteResult("PASSED", null); return 0;
+            }
             if (connectionWorkspaceOnly) { RunConnectionWorkspaceChecks(); WriteResult("PASSED", null); return 0; }
             if (homeWorkspaceOnly) { RunHomeWorkspaceChecks(); WriteResult("PASSED", null); return 0; }
             if (recordingWorkspaceOnly) { RunRecordingWorkspaceChecks(); WriteResult("PASSED", null); return 0; }
