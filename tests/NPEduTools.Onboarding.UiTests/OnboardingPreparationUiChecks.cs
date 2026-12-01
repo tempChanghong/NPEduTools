@@ -1,6 +1,7 @@
 using System.IO;
 using System.IO.Pipes;
 using System.Reflection;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -24,6 +25,11 @@ internal static partial class Program
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Application.Current.Dispatcher));
         try
         {
+            if (Environment.GetEnvironmentVariable("NPEEDUTOOLS_ONBOARDING_RECORDING_UNC") is { Length: > 0 } recordingShare)
+            {
+                RunOnboardingRecordingStorageCheck(recordingShare);
+                return;
+            }
             RunOnboardingSecRandomChecks();
             RunOnboardingTaskFlowChecks();
             var failures = new List<Exception>();
@@ -35,6 +41,70 @@ internal static partial class Program
             RunPreparationNavigationCheck("noise", false); RunPreparationNavigationCheck("noise", true); RunPreparationNavigationCheck("classroom", false);
         }
         finally { SynchronizationContext.SetSynchronizationContext(previous); }
+    }
+
+    private static void RunOnboardingRecordingStorageCheck(string share)
+    {
+        string root = Path.GetFullPath(share);
+        Assert(root.StartsWith(@"\\localhost\", StringComparison.OrdinalIgnoreCase) &&
+            root.Split('\\', StringSplitOptions.RemoveEmptyEntries).Length >= 3 && Directory.Exists(root),
+            "Supply an existing isolated subdirectory on a real localhost SMB share.");
+        string pipe = "NPEduTools.Test.onboarding-recording-unc." + Guid.NewGuid().ToString("N");
+        string preferences = StartupPreferencesStore.PathFor(pipe).Replace(".startup.json", ".recording.json", StringComparison.Ordinal);
+        string fixture = Path.Combine(root, pipe);
+        string blocked = Path.Combine(fixture, "blocked-by-file.txt");
+        string writable = Path.Combine(fixture, "recordings");
+        var recorder = typeof(RecordingWindow).Assembly.GetType("NPEduTools.App.RecordingClient")!;
+        var probe = (Task<RecordingEnvironment>)recorder.GetMethod("ProbeAsync")!.Invoke(null, null)!;
+        PumpUntil(() => probe.IsCompleted, "real recorder device probe did not finish", timeoutSeconds: 15);
+        var environment = probe.GetAwaiter().GetResult();
+        Assert(environment.Ready && environment.Displays.Length > 0, environment.Error ?? "No display available to the recorder probe");
+        var options = new RecordingOptions(environment.Displays[0].Id, blocked, SystemAudio: false, Microphone: false);
+        Directory.CreateDirectory(Path.GetDirectoryName(preferences)!);
+        var saves = new List<OnboardingState>();
+        var window = PreparationWindow(pipe, new(Features: OnboardingFeatures.Recording, Step: "recording"), saves.Add);
+        window.Width = 840; window.Height = 600;
+        try
+        {
+            Directory.CreateDirectory(fixture);
+            File.WriteAllText(blocked, "keep this original fixture file");
+            File.WriteAllText(preferences, JsonSerializer.Serialize(new { Version = 1, Options = options }));
+            Exercise(window, owner =>
+            {
+                try
+                {
+                    var status = (TextBlock)owner.FindName("RecordingText");
+                    Click(owner, "NextButton");
+                    PumpUntil(() => Button(owner, "NextButton").IsEnabled, "blocked UNC probe did not return", timeoutSeconds: 20);
+                    Snapshot(owner, "onboarding-recording-unc-blocked.png");
+                    Assert(status.Text.StartsWith("尚未准备好：", StringComparison.Ordinal) && saves.Count == 0 &&
+                        File.ReadAllText(blocked) == "keep this original fixture file", "blocked UNC advanced the wizard or changed the existing file");
+                    Checks.Add("real WPF recording preparation rejects a UNC file as a directory and keeps the user on this step");
+
+                    File.WriteAllText(preferences, JsonSerializer.Serialize(new { Version = 1, Options = options with { OutputDirectory = writable } }));
+                    Click(owner, "OobeCheckRecording", automation: true);
+                    PumpUntil(() => Button(owner, "CheckRecordingButton").IsEnabled, "writable UNC probe did not return", timeoutSeconds: 20);
+                    Snapshot(owner, "onboarding-recording-unc-writable.png");
+                    Assert(status.Text.StartsWith("检查通过：", StringComparison.Ordinal) && status.Text.Contains(writable, StringComparison.Ordinal) &&
+                        Directory.Exists(writable) && !Directory.EnumerateFileSystemEntries(writable).Any(),
+                        "writable UNC did not pass validation or the probe file leaked: " + status.Text);
+                    Click(owner, "NextButton");
+                    PumpUntil(() => Button(owner, "NextButton").IsEnabled, "writable UNC wizard advance did not return", timeoutSeconds: 20);
+                    Assert(saves.Count == 1 && saves[0].Step == "review" && saves[0].Reviewed!.Contains("recording") &&
+                        !Directory.EnumerateFileSystemEntries(writable).Any(), "writable UNC did not allow a clean wizard advance");
+                    Checks.Add("real WPF recording preparation on a writable UNC validates the saved settings and advances without recording or leaving files");
+                }
+                finally { window.Shutdown(); }
+            });
+        }
+        finally
+        {
+            window.Shutdown();
+            File.Delete(preferences);
+            if (File.Exists(blocked)) File.Delete(blocked);
+            if (Directory.Exists(writable)) Directory.Delete(writable);
+            if (Directory.Exists(fixture)) Directory.Delete(fixture);
+        }
     }
 
     private static void RunClockNavigationCheck(int stage, bool lostReply)

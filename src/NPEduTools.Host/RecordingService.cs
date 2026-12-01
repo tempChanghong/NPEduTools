@@ -286,11 +286,7 @@ public sealed class RecordingService : IAsyncDisposable
         if (!environment.Ready || !environment.Displays.Any(d => d.Id == options.Display)) throw new InvalidOperationException(environment.Error ?? "录制屏幕已断开。");
         if (options.Microphone && !environment.Microphones.Any(d => options.MicrophoneId == "default" || d.Id == options.MicrophoneId) ||
             options.SystemAudio && !environment.Speakers.Any(d => options.SpeakerId == "default" || d.Id == options.SpeakerId)) throw new InvalidOperationException("所选音源不可用，请重新配置录制设置。");
-        Directory.CreateDirectory(options.OutputDirectory);
-        string test = Path.Combine(options.OutputDirectory, ".npedutools-write-test-" + Guid.NewGuid().ToString("N"));
-        using (var file = new FileStream(test, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.DeleteOnClose)) { file.WriteByte(0); file.Flush(true); }
-        if (new DriveInfo(Path.GetPathRoot(Path.GetFullPath(options.OutputDirectory))!).AvailableFreeSpace < 512L * 1024 * 1024)
-            throw new IOException("保存位置可用空间不足 512 MB。");
+        RecordingStorage.CheckWritableDirectory(options.OutputDirectory);
     }
     private async Task StartAsync(RecordingOptions options, RecorderControl control, Action? confirmStart = null)
     {
