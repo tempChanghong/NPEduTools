@@ -29,6 +29,14 @@ internal static partial class Program
             try { RunSchoolStudyPhotoAcceptance(photoFixture).GetAwaiter().GetResult(); WriteResult("PASSED", null); return 0; }
             catch (Exception error) { WriteResult("FAILED", error.ToString()); return 1; }
         }
+        if (args is [var startupOutput, "--managed-login-startup"])
+        {
+            _output = Path.GetFullPath(startupOutput);
+            Directory.CreateDirectory(_output);
+            LoadUiResources();
+            try { RunManagedLoginTaskChecks(); WriteResult("PASSED", null); return 0; }
+            catch (Exception error) { WriteResult("FAILED", error.ToString()); return 1; }
+        }
         bool aboutVersionOnly = args.Length == 2 && args[1] == "--about-version";
         bool quickBoundariesOnly = args.Length == 2 && args[1] is "--quick-boundaries" or "--quick-direct-handle" or
             "--quick-powerpoint-native-touch" or "--quick-powerpoint-touch-assist" or "--quick-slideshow" or "--secrandom-sidebar-receipt" or "--quick-classroom-tools" or
@@ -75,15 +83,7 @@ internal static partial class Program
         bool shortcutsOnly = args.Length == 2 && args[1] is "--shortcut-recovery" or "--quick-shortcuts";
         if (args.Length != 1 && !schoolStudySeating && !aboutVersionOnly && !quickBoundariesOnly && !quickWorkspaceOnly && !connectionWorkspaceOnly && !homeWorkspaceOnly && !recordingWorkspaceOnly && !workspaceRacesOnly && !workspaceOnly && !manualStudyOnly && !readingLayoutOnly && !inputsOnly && !studyReportOnly && !studyExitOnly && !meterOnly && !calibrationOnly && !examOnly && !connectionOnly && !noiseOnly && !recordingOnly && !manualOnly && !secRandomOnly && !examAwareOnly && !classroomOnly && !scheduledDisplayOnly && !studyDisplayOnly && !studyReliabilityOnly && !studyDevicesOnly && !studyMemoryOnly && !studySoakOnly && !preparationOnly && !touchOnly && !adminOnly && !launchConfigOnly && !launchOnly && !planSaveOnly && !automaticRecoveryOnly && !inboxOnly && !shortcutsOnly) throw new ArgumentException("Usage: UiTests <output-directory> [--about-version|--quick-boundaries|--quick-direct-handle|--quick-slideshow|--quick-sidebar-visibility|--quick-workspace|--connection-workspace|--home-workspace|--recording-workspace|--study-workspace|--sound-meter-beta|--noise-calibration|--remote-exam|--school-connection|--noise-status|--automatic-recording|--manual-recording|--secrandom-status|--examaware-status|--classroom-status|--scheduled-display|--study-display|--homework-reading-layout|--study-reliability|--study-devices|--study-display-memory|--study-display-soak|--study-display-soak-probe|--onboarding-preparation|--touch-status|--admin-status|--launch-configuration|--classisland-launch|--recording-plan-save|--automatic-recovery|--notification-inbox|--notification-workspace|--shortcut-recovery]");
         _output = Path.GetFullPath(args[0]); Directory.CreateDirectory(_output);
-        var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        // Load only the real styling, never App.OnStartup or any production Host/endpoint.
-        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
-        var resources = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "AppResources.xaml")).Root!
-            .Element(presentation + "Application.Resources")!.Element(presentation + "ResourceDictionary")!;
-        resources.SetAttributeValue(XNamespace.Xmlns + "x", "http://schemas.microsoft.com/winfx/2006/xaml");
-        foreach (var source in resources.Descendants().Attributes("Source"))
-            source.Value = "/NPEduTools.App;component/" + source.Value;
-        application.Resources = (ResourceDictionary)System.Windows.Markup.XamlReader.Parse(resources.ToString());
+        var application = LoadUiResources();
         string pipe = "NPEduTools.Test.legal-ui." + Guid.NewGuid().ToString("N");
         string path = AgreementAcceptanceStore.PathFor(pipe);
         try
@@ -331,6 +331,20 @@ internal static partial class Program
         catch (Exception error) { WriteResult("FAILED", error.ToString()); return 1; }
         finally { if (File.Exists(path)) File.Delete(path); application.Shutdown(); }
     }
+    private static Application LoadUiResources()
+    {
+        var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        // Load the product styling without invoking App.OnStartup or a real Host.
+        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        var resources = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "AppResources.xaml")).Root!
+            .Element(presentation + "Application.Resources")!.Element(presentation + "ResourceDictionary")!;
+        resources.SetAttributeValue(XNamespace.Xmlns + "x", "http://schemas.microsoft.com/winfx/2006/xaml");
+        foreach (var source in resources.Descendants().Attributes("Source"))
+            source.Value = "/NPEduTools.App;component/" + source.Value;
+        application.Resources = (ResourceDictionary)System.Windows.Markup.XamlReader.Parse(resources.ToString());
+        return application;
+    }
+
     private static void Exercise(Window window, Action<Window> test)
     {
         Exception? failure = null;

@@ -9,6 +9,10 @@ using NPEduTools.Contracts;
 
 namespace NPEduTools.Core;
 
+public enum LoginTaskRegistration { Unavailable, Missing, Conflicting, Disabled, Registered }
+
+public sealed record LoginTaskStatus(LoginTaskRegistration Registration, bool Maintenance, DateTime? LastRun = null, int? LastResult = null);
+
 /// <summary>The scheduler, rather than the monitored process, owns each launch.
 /// Task names and ownership metadata remain explicitly NPEduTools maintenance records.</summary>
 [SupportedOSPlatform("windows")]
@@ -114,23 +118,49 @@ public sealed class GuardTasks(string bundle, string pipe, string? upstream)
         finally { Release(folder); Release(service); }
     }
     public bool ManagedStartupRegistered()
+        => ReadLoginTask(includeRunHistory: false).Registration == LoginTaskRegistration.Registered;
+
+    public LoginTaskStatus ReadLoginTask() => ReadLoginTask(includeRunHistory: true);
+
+    private LoginTaskStatus ReadLoginTask(bool includeRunHistory)
     {
         dynamic? service = null, folder = null, task = null;
+        bool maintenance = false;
         try
         {
+            if (includeRunHistory)
+            {
+                var files = GuardFiles.ForPipe(pipe);
+                maintenance = File.Exists(Path.Combine(Root, "guard-maintenance.json")) ||
+                    files.Read<GuardRegistration>("registration.json") is { } registration &&
+                    string.Equals(registration.BundleDirectory, Root, StringComparison.OrdinalIgnoreCase) &&
+                    files.StopReason(registration.Generation) == "Maintenance";
+            }
             service = Connect();
             folder = service.GetFolder("\\");
             task = Find(folder, Name("Login"));
-            if (task is null || !(bool)task.Enabled) return false;
+            if (task is null) return new(LoginTaskRegistration.Missing, maintenance);
             string xml = task.Xml;
-            if (!OwnedDefinition(xml, "Login")) return false;
-            var triggers = XElement.Parse(xml).Element(Ns + "Triggers")?.Elements().ToArray();
-            return triggers is { Length: 1 } && triggers[0].Name == Ns + "LogonTrigger" &&
-                triggers[0].Element(Ns + "UserId")?.Value is { } triggerUser && SameLogonUser(triggerUser) &&
-                triggers[0].Element(Ns + "Enabled")?.Value is not "false";
+            var registrationState = CheckLoginDefinition(xml, (bool)task.Enabled);
+            if (!includeRunHistory || registrationState is LoginTaskRegistration.Conflicting)
+                return new(registrationState, maintenance);
+            try { return new(registrationState, maintenance, (DateTime)task.LastRunTime, (int)task.LastTaskResult); }
+            catch (Exception e) when (StartupError(e)) { return new(registrationState, maintenance); }
         }
-        catch (Exception e) when (StartupError(e) || e is System.Xml.XmlException or IdentityNotMappedException) { return false; }
+        catch (Exception e) when (StartupError(e) || e is System.Xml.XmlException or IdentityNotMappedException)
+        { return new(LoginTaskRegistration.Unavailable, maintenance); }
         finally { Release(task); Release(folder); Release(service); }
+    }
+
+    internal LoginTaskRegistration CheckLoginDefinition(string xml, bool enabled)
+    {
+        if (!OwnedDefinition(xml, "Login")) return LoginTaskRegistration.Conflicting;
+        var triggers = XElement.Parse(xml).Element(Ns + "Triggers")?.Elements().ToArray();
+        if (triggers is not { Length: 1 } || triggers[0].Name != Ns + "LogonTrigger" ||
+            triggers[0].Element(Ns + "UserId")?.Value is not { } triggerUser || !SameLogonUser(triggerUser))
+            return LoginTaskRegistration.Conflicting;
+        return enabled && triggers[0].Element(Ns + "Enabled")?.Value is not ("false" or "0")
+            ? LoginTaskRegistration.Registered : LoginTaskRegistration.Disabled;
     }
 
     private bool SameLogonUser(string user)
