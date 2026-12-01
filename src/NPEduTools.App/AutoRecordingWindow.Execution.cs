@@ -9,6 +9,8 @@ namespace NPEduTools.App;
 public partial class AutoRecordingWindow
 {
     private bool _automaticChanging;
+    private string? _displayedSkipTarget;
+    private bool _displayedUpcoming;
     private RecordingExecution[] _recordRows = [];
     private int _recordFilter;
     private sealed record ExecutionRow(string Title, string Reason, string? Video, string? Recovery)
@@ -74,39 +76,48 @@ public partial class AutoRecordingWindow
         ToggleReal.Content = state.Enabled ? "关闭自动录课" : "开启自动录课";
         ToggleReal.SetResourceReference(StyleProperty, state.Enabled ? "TeacherButton" : "TeacherPrimary");
         ToggleReal.ToolTip = state.SuspendedByMode ? "课堂模式暂停仍然有效；开启总开关不会解除暂停。" : "使用已保存的录制设置，按计划和学校时间执行。";
-        RefreshAutomaticControls();
         bool skippedToday = state.SkipDate is not null && state.SkipDate == _today;
         RealSkipDay.Content = skippedToday ? "恢复今日自动录制" : "今天不再录制";
         RealSkipDay.ToolTip = skippedToday ? "恢复今天余下的自动录课安排。" : "今天不再自动录制，并结束正在进行的自动录课。";
         if (!_recordRows.SequenceEqual(state.Recent)) { _recordRows = state.Recent; RefreshRecordRows(); }
         bool confirmed = _realRecording.AutomaticAvailable;
+        var next = confirmed ? HomeRecordingPresentation.ConfirmedNext(state) : null;
+        _displayedUpcoming = next is not null;
+        _displayedSkipTarget = RecordingContract.IsUpcomingTarget(next?.SkipTarget) ? next!.SkipTarget : null;
         NextPlanOverview.Text = confirmed && !state.Enabled ? "保存安排后可手动开启自动录课" :
-            (confirmed && HomeRecordingPresentation.ConfirmedNext(state) is not null ? "下一节  " : "") + HomeRecordingPresentation.Next(state, confirmed);
+            (_displayedUpcoming ? "下一节  " : "") + HomeRecordingPresentation.Next(state, confirmed);
+        if (_displayedUpcoming && _displayedSkipTarget is null)
+            NextPlanOverview.Text += " · 旧服务不支持定点跳过";
+        RefreshAutomaticControls();
     }
     private void RefreshAutomaticControls()
     {
         bool available = !_automaticChanging && _realRecording.StateAvailable && _realRecording.AutomaticAvailable;
         ToggleReal.IsEnabled = RealSkipDay.IsEnabled = available;
-        bool canSkip = _realRecording.AutomaticAvailable && HomeRecordingPresentation.ConfirmedNext(_realRecording.Automatic) is not null;
-        RealSkip.Visibility = canSkip ? Visibility.Visible : Visibility.Collapsed;
-        RealSkip.IsEnabled = available && canSkip;
+        RealSkip.Visibility = _realRecording.AutomaticAvailable && _displayedUpcoming ? Visibility.Visible : Visibility.Collapsed;
+        RealSkip.IsEnabled = available && _displayedSkipTarget is not null;
     }
     private static string PhaseLabel(string phase) => phase switch
     {
         "Starting" => "准备录制", "Recording" => "录制中", "Paused" => "已暂停", "Finalizing" => "正在保存",
         "Recorded" => "已保存", "Skipped" => "已跳过", "Missed" => "已错过", "Conflict" => "计划冲突", "Interrupted" => "中断待检查", _ => "未完成"
     };
-    private void SetAutomaticFeedback(string? message, bool pending = false)
+    private void SetAutomaticFeedback(string? message, bool pending = false, bool succeeded = false)
     {
-        AutomaticFeedbackText.Text = message is null ? "" : (pending ? "本次操作：" : "上次操作提示：") + message;
-        AutomaticFeedbackText.SetResourceReference(TextBlock.ForegroundProperty, pending ? "TeacherMutedBrush" : "TeacherErrorBrush");
+        AutomaticFeedbackText.Text = message is null ? "" : (pending || succeeded ? "本次操作：" : "上次操作提示：") + message;
+        AutomaticFeedbackText.SetResourceReference(TextBlock.ForegroundProperty, succeeded ? "TeacherSuccessBrush" :
+            pending ? "TeacherMutedBrush" : "TeacherErrorBrush");
         AutomaticFeedbackText.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
     }
-    private async Task AutomaticActionAsync(string action, RecordingOptions? options = null)
+    private async Task AutomaticActionAsync(string action, RecordingOptions? options = null, string? expectedOccurrence = null)
     {
         if (_automaticChanging || !_realRecording.StateAvailable || !_realRecording.AutomaticAvailable) return;
         _automaticChanging = true; SetAutomaticFeedback("正在等待后台确认…", pending: true); RefreshAutomaticControls();
-        try { await _realRecording.SetAutomaticAsync(action, options); SetAutomaticFeedback(null); }
+        try
+        {
+            await _realRecording.SetAutomaticAsync(action, options, expectedOccurrence);
+            SetAutomaticFeedback(action == RecordingContract.SkipPlannedUpcoming ? "已跳过" : null, succeeded: true);
+        }
         catch (Exception error) when (error is not OutOfMemoryException) { SetAutomaticFeedback(error.Message); }
         finally { _automaticChanging = false; RefreshAutomaticControls(); }
     }
@@ -123,7 +134,8 @@ public partial class AutoRecordingWindow
     }
     private async void RealSkipClicked(object sender, RoutedEventArgs e)
     {
-        if (RealSkip.IsEnabled) await AutomaticActionAsync("skip-upcoming");
+        if (RealSkip.IsEnabled && _displayedSkipTarget is { } target)
+            await AutomaticActionAsync(RecordingContract.SkipPlannedUpcoming, expectedOccurrence: target);
     }
     private async void RealSkipDayClicked(object sender, RoutedEventArgs e) => await AutomaticActionAsync(_realRecording.Automatic.SkipDate is not null && _realRecording.Automatic.SkipDate == _today ? "resume-day" : "skip-day");
 }

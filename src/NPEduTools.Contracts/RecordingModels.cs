@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace NPEduTools.Contracts;
 
@@ -15,10 +16,14 @@ public sealed record RecorderControl(string Owner, Guid SessionId, string Occurr
     public bool Matches(RecorderControl? other) => other is not null && Owner == other.Owner && SessionId == other.SessionId && OccurrenceId == other.OccurrenceId;
 }
 public sealed record RecorderCommand(string Action, RecordingOptions? Options = null, RecorderControl? Control = null, Guid? ClientId = null);
-public sealed record AutomaticRecordingCommand(string Action, Guid ClientId, RecordingOptions? Options = null);
+public sealed record AutomaticRecordingCommand(string Action, Guid ClientId, RecordingOptions? Options = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExpectedOccurrence = null);
+public sealed record RecordingSkipReceipt(string Occurrence, Guid ProfileId);
 public sealed record RecordingExecution(string Key, Guid ProfileId, DateOnly Date, bool Fixed, DateTimeOffset Start,
-    DateTimeOffset End, string Subject, Guid SessionId, string Phase, string Reason, string? OutputFile = null, string? RecoveryDirectory = null);
-public sealed record UpcomingRecording(string Subject, DateTimeOffset Start, DateTimeOffset End, string ClockSource = "ClassIsland");
+    DateTimeOffset End, string Subject, Guid SessionId, string Phase, string Reason, string? OutputFile = null, string? RecoveryDirectory = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecordingSkipReceipt? SkipReceipt = null);
+public sealed record UpcomingRecording(string Subject, DateTimeOffset Start, DateTimeOffset End, string ClockSource = "ClassIsland",
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SkipTarget = null);
 public sealed record AutomaticRecordingState(bool Enabled, Guid ClientId, string Message, DateOnly? SkipDate,
     RecordingExecution[] Recent, string? Error = null, bool SuspendedByMode = false, UpcomingRecording? Next = null, string NextState = "Unknown");
 public sealed record RecordingState(string Phase, string Message, double Seconds = 0, long Frames = 0,
@@ -31,7 +36,9 @@ public sealed record RecordingState(string Phase, string Message, double Seconds
 
 public static class RecordingContract
 {
+    public const string SkipPlannedUpcoming = "skip-planned-upcoming";
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    public static bool IsUpcomingTarget(string? target) => target is { Length: 64 } && target.All(char.IsAsciiHexDigit);
     public static void ValidateState(RecordingState state)
     {
         // This is transport validation, not a recording-duration policy. Keep

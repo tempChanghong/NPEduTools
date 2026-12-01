@@ -31,7 +31,8 @@ internal static partial class Program
         Guid bridge = Guid.NewGuid(), connection = Guid.NewGuid(), profile = Guid.NewGuid(), firstSubject = Guid.NewGuid(), secondSubject = Guid.NewGuid();
         var date = new DateOnly(2026, 10, 13);
         var start = new DateTimeOffset(date.ToDateTime(new TimeOnly(7, 59)), TimeSpan.Zero);
-        var upcoming = new UpcomingRecording("语文", start.AddMinutes(1), start.AddMinutes(46));
+        var upcoming = new UpcomingRecording("语文", start.AddMinutes(1), start.AddMinutes(46), SkipTarget: new string('A', 64));
+        var revisedUpcoming = new UpcomingRecording("阅读", start.AddMinutes(56), start.AddMinutes(101), SkipTarget: new string('B', 64));
         var elapsed = Stopwatch.StartNew();
         int sequence = 0, probes = 0;
         bool offline = false;
@@ -55,6 +56,8 @@ internal static partial class Program
                     if (offline) continue;
                     SchoolClockFrame? frame = null;
                     DayForecast? forecast = null;
+                    string outcome = "Succeeded", reply = "隔离回执";
+                    string? errorCode = null;
                     if (request.Capability is "classisland.school-clock" or "classisland.day-plan")
                     {
                         var now = start.Add(elapsed.Elapsed);
@@ -83,11 +86,25 @@ internal static partial class Program
                     else if (request.Automatic is { } autoCommand && autoCommand.Action is not "lease")
                     {
                         automatic = automatic with { Enabled = autoCommand.Action == "enable" || automatic.Enabled && autoCommand.Action != "disable", ClientId = autoCommand.ClientId };
-                        if (autoCommand.Action == "enable") automatic = automatic with { Message = "自动录课已开启", NextState = "Ready", Next = upcoming };
-                        if (autoCommand.Action == "skip-upcoming") automatic = automatic with { Message = "隔离后台已跳过下一节", NextState = "None", Next = null };
+                        if (autoCommand.Action == "enable") automatic = automatic with
+                            { Message = "自动录课已开启", NextState = "Ready", Next = upcoming with { SkipTarget = null } };
+                        if (autoCommand.Action == RecordingContract.SkipPlannedUpcoming)
+                        {
+                            if (autoCommand.ExpectedOccurrence == upcoming.SkipTarget)
+                            {
+                                automatic = automatic with { Next = revisedUpcoming };
+                                outcome = "Rejected"; errorCode = "RECORDING_UPCOMING_CHANGED"; reply = "课表已变，本次未跳过。请核对更新后的课次。";
+                            }
+                            else
+                            {
+                                Assert(autoCommand.ExpectedOccurrence == revisedUpcoming.SkipTarget, "skip did not retain the displayed occurrence");
+                                automatic = automatic with { Message = "隔离后台已跳过指定课次", NextState = "None", Next = null };
+                                reply = "已跳过";
+                            }
+                        }
                     }
-                    await Protocol.WriteAsync(channel, new HostResponse(Protocol.Version, request.RequestId, "Succeeded", null,
-                        "隔离回执", Recording: state, Automatic: automatic, SchoolClock: frame, Forecast: forecast), stop.Token);
+                    await Protocol.WriteAsync(channel, new HostResponse(Protocol.Version, request.RequestId, outcome, errorCode,
+                        reply, Recording: state, Automatic: automatic, SchoolClock: frame, Forecast: forecast), stop.Token);
                 }
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
@@ -209,15 +226,31 @@ internal static partial class Program
                 Checks.Add("Ready-to-use recording controls stay in the footer after scrolling at 760x520 and 80-percent content density, with 44-DIP hit targets");
                 Click(main, "RecordingPlanTab");
                 Click(plan, "ToggleReal");
+                PumpUntil(() => automatic.Enabled && Button(plan, "RealSkip").IsVisible && !Button(plan, "RealSkip").IsEnabled &&
+                    ((TextBlock)plan.FindName("NextPlanOverview")).Text.Contains("旧服务不支持定点跳过"),
+                    "an old Host still exposed an actionable or unexplained skip");
+                Assert(!requests.Any(r => r.Automatic?.Action is "skip-next" or "skip-upcoming" or RecordingContract.SkipPlannedUpcoming),
+                    "an older Host received a fallback mutation");
+                automatic = automatic with { Next = upcoming };
                 PumpUntil(() => automatic.Enabled && Button(plan, "RealSkip").IsVisible && Button(plan, "RealSkip").IsEnabled,
                     "confirmed upcoming course did not reveal skip action");
                 var wide = WideFixtureViewport();
                 CaptureRecordingPlanFirstScreen(main, plan, (int)wide.Width, (int)wide.Height, $"automatic-upcoming-{wide.Width}-{wide.Height}.png");
                 CaptureRecordingPlanFirstScreen(main, plan, 840, 600, "automatic-upcoming-840-600.png");
                 Click(plan, "RealSkip");
-                PumpUntil(() => requests.Any(r => r.Automatic?.Action == "skip-upcoming"), "skip-next action used the old stop-current command");
+                PumpUntil(() => requests.Any(r => r.Automatic?.Action == RecordingContract.SkipPlannedUpcoming &&
+                    r.Automatic.ExpectedOccurrence == upcoming.SkipTarget), "skip action did not send the displayed occurrence");
+                PumpUntil(() => Button(plan, "RealSkip").IsEnabled &&
+                    ((TextBlock)plan.FindName("NextPlanOverview")).Text.Contains("阅读") &&
+                    ((TextBlock)plan.FindName("AutomaticFeedbackText")).Text.Contains("课表已变"), "changed schedule did not show the replacement and rejection");
+                Assert(requests.Count(r => r.Automatic?.Action == RecordingContract.SkipPlannedUpcoming) == 1,
+                    "a stale rejection implicitly skipped the replacement occurrence");
+                Click(plan, "RealSkip");
                 Assert(state.Active && !requests.Any(r => r.Recording?.Action == "stop"), "skip upcoming ended active recording");
-                PumpUntil(() => Button(plan, "ToggleReal").IsEnabled && !Button(plan, "RealSkip").IsVisible, "skip receipt did not retire stale action");
+                PumpUntil(() => Button(plan, "ToggleReal").IsEnabled && !Button(plan, "RealSkip").IsVisible &&
+                    ((TextBlock)plan.FindName("AutomaticFeedbackText")).Text.Contains("已跳过"), "skip receipt did not retire stale action");
+                Assert(requests.Count(r => r.Automatic?.ExpectedOccurrence == revisedUpcoming.SkipTarget) == 1,
+                    "the second click did not send exactly one request for the replacement occurrence");
                 Click(plan, "ToggleReal");
                 PumpUntil(() => !automatic.Enabled && Equals(Button(plan, "ToggleReal").Content, "开启自动录课"), "disable did not settle before day edit");
                 CheckRecordingDayOverride(main, plan, grid, plansPath);

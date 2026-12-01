@@ -76,15 +76,33 @@ public sealed class RecordingService : IAsyncDisposable
     {
         if (!_enabled) return (null, "Disabled");
         if (suspended) return (null, "Suspended");
-        if (Volatile.Read(ref _runtimeReserved) != 0 || _runtimeGate.ExamRequested) return (null, "Pending");
+        if (Stopwatch.GetTimestamp() >= _appLease || Volatile.Read(ref _runtimeReserved) != 0 || _runtimeGate.ExamRequested)
+            return (null, "Pending");
         var clock = _clock.Read(Elapsed);
         if (!clock.CanStart || clock.Now is not { } now) return (null, "ClockPending");
         if (_ledger.Document.SkipDate == DateOnly.FromDateTime(now.Date)) return (null, "SkippedToday");
         var snapshot = _upcoming;
         if (snapshot.Plan is not { } next) return (null, snapshot.State);
-        if (next.Start <= now || _ledger.Contains(snapshot.Profile, next, snapshot.Plans)) return (null, "Pending");
-        return (new(next.Lesson.Subject, next.Start, next.End), "Ready");
+        if (next.Start <= now.AddMilliseconds(clock.AgeMs) || _ledger.Contains(snapshot.Profile, next, snapshot.Plans)) return (null, "Pending");
+        return (new(next.Lesson.Subject, next.Start, next.End, SkipTarget: UpcomingTarget(next, snapshot.Profile)), "Ready");
     }
+    private static string UpcomingTarget(PlannedRecording plan, Guid profile) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Profile = profile, Date = DateOnly.FromDateTime(plan.Lesson.Start.Date), plan.Key,
+            plan.Lesson.Number, plan.Lesson.SubjectId, plan.Lesson.Subject,
+            LessonStart = plan.Lesson.Start, LessonEnd = plan.Lesson.End, plan.Start, plan.End
+        })));
+
+    private PlannedRecording? SetUpcoming(PlannedRecording[] plans, DaySchedule? source, DateTimeOffset effectiveNow)
+    {
+        var profile = source?.ProfileId ?? Guid.Empty;
+        var next = plans.FirstOrDefault(p => CanRecordPlan(p, source) && p.Start > effectiveNow && !_ledger.Contains(profile, p, plans));
+        _upcoming = new(next, profile, next is null ? "None" : "Ready") { Plans = plans };
+        return next;
+    }
+    private static bool CanRecordPlan(PlannedRecording plan, DaySchedule? source) =>
+        plan.Selected && !plan.Conflict && (plan.Fixed || source is { Enabled: true, ClockVerified: true });
     private RecordingPlanBook ReadBook()
     {
         if (!File.Exists(_bookPath)) throw new InvalidDataException("请先在计划页保存录课规则。");
@@ -177,21 +195,14 @@ public sealed class RecordingService : IAsyncDisposable
                         _ledger.SkipDate(command.Action == "skip-day" ? DateOnly.FromDateTime(now.Date) : null);
                         if (command.Action == "skip-day") await StopAutomaticAsync("今天不再录制");
                         break;
-                    case "skip-upcoming":
                     case "skip-next":
-                        if (command.Action == "skip-next" && State is { Active: true, Control.Owner: "Automatic" }) await StopAutomaticAsync("用户结束本节");
-                        else
-                        {
-                            var clock = _clock.Read(Elapsed);
-                            if (!clock.CanStart || clock.Now is not { } current) throw new InvalidOperationException("等待学校时间。");
-                            var day = DateOnly.FromDateTime(current.Date); var source = _clock.Schedule;
-                            var candidates = CalendarRecordingPlanner.Build(ReadBook(), day, source?.Date == day ? source : null);
-                            var effectiveNow = current.AddMilliseconds(clock.AgeMs);
-                            var next = candidates.FirstOrDefault(p => p.Selected && !p.Conflict && p.End > effectiveNow &&
-                                p.Lesson.End > effectiveNow && !_ledger.Contains(source?.ProfileId ?? Guid.Empty, p, candidates));
-                            if (next is not null) _ledger.Add(source?.ProfileId ?? Guid.Empty, day, next, "Skipped", "用户跳过本日下一项任务", candidates);
-                        }
+                        if (State is not { Active: true, Control.Owner: "Automatic" }) return UnboundSkip(request);
+                        await StopAutomaticAsync("用户结束本节");
                         break;
+                    case "skip-upcoming":
+                        return UnboundSkip(request);
+                    case RecordingContract.SkipPlannedUpcoming:
+                        return SkipPlannedUpcoming(request, command.ExpectedOccurrence);
                 }
             }
             return Reply(request);
@@ -203,6 +214,54 @@ public sealed class RecordingService : IAsyncDisposable
         finally { _gate.Release(); }
     }
     private HostResponse Reply(HostRequest request) => new(Protocol.Version, request.RequestId, "Succeeded", null, "录制状态", Recording: State, Automatic: Automatic);
+    private HostResponse UnboundSkip(HostRequest request) => new(Protocol.Version, request.RequestId, "Rejected", "RECORDING_UPCOMING_TARGET_REQUIRED",
+        "请更新界面，重新核对要跳过的课次。", Recording: State, Automatic: Automatic);
+
+    private HostResponse SkipPlannedUpcoming(HostRequest request, string? target)
+    {
+        HostResponse Refuse(string code = "RECORDING_UPCOMING_CHANGED",
+            string message = "课表已变，本次未跳过。请核对更新后的课次。") =>
+            new(Protocol.Version, request.RequestId, "Rejected", code, message, Recording: State, Automatic: Automatic);
+
+        if (!RecordingContract.IsUpcomingTarget(target) || !_enabled || Stopwatch.GetTimestamp() >= _appLease || _modePaused() || _remoteExamPaused() ||
+            _runtimeGate.ExamRequested || Volatile.Read(ref _runtimeReserved) != 0)
+            return Refuse();
+
+        var frame = _snapshot();
+        var elapsed = Elapsed;
+        _clock.Accept(frame, elapsed, 0);
+        var clock = _clock.Read(elapsed);
+        if (!clock.CanStart || clock.Now is not { } now)
+            return Refuse("RECORDING_UPCOMING_CLOCK_UNAVAILABLE", "学校时间尚未确认，本次未跳过。");
+        var date = DateOnly.FromDateTime(now.Date);
+        if (_ledger.Document.SkipDate == date) return Refuse();
+        var source = _clock.Schedule is { } schedule && schedule.Date == date ? schedule : null;
+        var plans = CalendarRecordingPlanner.Build(ReadBook(), date, source);
+        // The plan read can take time. A task that has already reached its recording window
+        // must not turn a delayed "skip upcoming" into a command against a current task.
+        clock = _clock.Read(Elapsed);
+        if (!clock.CanStart || Stopwatch.GetTimestamp() >= _appLease) return Refuse();
+        var effectiveNow = now.AddMilliseconds(clock.AgeMs);
+        var next = SetUpcoming(plans, source, effectiveNow);
+        var profile = source?.ProfileId ?? Guid.Empty;
+        if (_ledger.Document.Entries.Any(e => e.Date == date &&
+            e.SkipReceipt is { } receipt && receipt.ProfileId == profile && receipt.Occurrence == target))
+            return Reply(request) with { Message = "已跳过" };
+        if (next is null || UpcomingTarget(next, profile) != target)
+        {
+            var expected = plans.FirstOrDefault(p => CanRecordPlan(p, source) && p.Start <= effectiveNow && UpcomingTarget(p, profile) == target);
+            if (expected is not null)
+            {
+                bool started = State is { Active: true, Control.Owner: "Automatic" } && _activePlan?.Key == expected.Key &&
+                    (expected.Fixed || _activeProfile == profile);
+                return Refuse("RECORDING_UPCOMING_STARTED", started ? "已开录，不可跳过。" : "已到录制时段，不可跳过。");
+            }
+            return Refuse();
+        }
+        _ledger.Add(profile, date, next, "Skipped", "用户跳过已核对的下一项录制", plans, skippedOccurrence: target);
+        SetUpcoming(plans, source, effectiveNow);
+        return Reply(request) with { Message = "已跳过" };
+    }
     private sealed class ManualRecordingDenied(string code) : InvalidOperationException(code switch
     {
         "CLASSROOM_ACTION_DENIED" => "学校策略禁止本班发起手动录课。",
@@ -387,8 +446,7 @@ public sealed class RecordingService : IAsyncDisposable
             { _ledger.Update(entry.SessionId, "Failed", error.Message, State); _activePlan = null; }
             break;
         }
-        var next = plans.FirstOrDefault(p => p.Selected && !p.Conflict && p.Start > now && !_ledger.Contains(source?.ProfileId ?? Guid.Empty, p, plans));
-        _upcoming = new(next, source?.ProfileId ?? Guid.Empty, next is null ? "None" : "Ready") { Plans = plans };
+        var next = SetUpcoming(plans, source, now.Value.AddMilliseconds(_clock.Read(Elapsed).AgeMs));
         _message = State is { Active: true, Control.Owner: "Automatic" } ? AutomaticRecordingMessage(State) :
             next is null ? "自动录制已启用，本日暂无待开始任务" : $"下次自动录制：{next.Lesson.Subject} · 学校时间 {next.Start:HH:mm:ss}，可跳过下一项";
     }
