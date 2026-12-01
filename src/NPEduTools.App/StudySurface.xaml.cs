@@ -140,11 +140,12 @@ public partial class StudySurface : UserControl
         bool capturing = fresh && state.Phase == "Active" && state.Execution is { Owner: "Schedule" or "Manual", State: "Active", SignalFresh: true } execution &&
             _noise is { State: "Active" } noise && (execution.Owner=="Schedule" || manual) && execution.SessionId == noise.SessionId &&
             (noise.Quality == "DigitalSilence" || noise.Quality is "Good" or "Clipping" && noise.CurrentDbfs is { } level && double.IsFinite(level));
-        NoiseStatus.Text = !fresh ? "监测状态待确认" : capturing ? "正在监测" : state.Execution?.Owner == "Manual" ? "当前为手动监测" :
+        NoiseStatus.Text = !fresh ? "监测状态待确认" : state.Execution?.Owner == "Manual" ? (capturing ? "正在监测" : "当前为手动监测") :
+            StudySchedulePresentation.JournalProblem(state) ?? (capturing ? "正在监测" :
             state.Settings?.Noise.Enabled == false ? "噪音监测未启用" :
             state.Execution?.Reason == "MICROPHONE_NOT_CONFIGURED" ? "尚未选择麦克风" :
             state.Execution?.Reason == "MICROPHONE_DISCONNECTED" ? "麦克风已断开 · 等待重连" :
-            state.CaptureState switch { "STARTING" or "WAITING_FRESH_SIGNAL" or "ACTIVE" => "正在等待采样", "STOPPING" => "正在停止监测", "STOPPED" => "监测已停止", "FAULTED" => "监测暂不可用", _ => "尚未开始采集" };
+            state.CaptureState switch { "STARTING" or "WAITING_FRESH_SIGNAL" or "ACTIVE" => "正在等待采样", "STOPPING" => "正在停止监测", "STOPPED" => "监测已停止", "FAULTED" => "监测暂不可用", _ => "尚未开始采集" });
         NoiseStatus.Foreground = capturing ? Collecting : Muted;
         bool estimated = state.Settings?.Noise.Estimated is not null;
         var calibrationLabel = NoiseCalibrationPresentation.Describe(_calibration, _noise, fresh);

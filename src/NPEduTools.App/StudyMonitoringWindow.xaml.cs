@@ -253,17 +253,20 @@ public partial class StudyMonitoringWindow : Window
         StudyNextBanner.Visibility = clockConfirmed ? Visibility.Visible : Visibility.Collapsed;
         StudyNextBanner.SetResourceReference(Border.BackgroundProperty, _nextFirst ? "TeacherSurfaceBrush" : "TeacherPageBrush");
         StudyNext.FontWeight = _nextFirst ? FontWeights.SemiBold : FontWeights.Normal;
-        StudyCapture.Text = state?.Execution?.Reason == "MICROPHONE_DISCONNECTED" ? "麦克风已断开 · 等待原设备重连" :
+        string? journalProblem = StudySchedulePresentation.JournalProblem(state);
+        StudyCapture.Text = state?.Execution is { Owner: "Manual" } ? "当前为手动采样" :
+            journalProblem ?? (state?.Execution?.Reason == "MICROPHONE_DISCONNECTED" ? "麦克风已断开 · 等待原设备重连" :
             clockConfirmed && state is { Phase: "Active", Execution: { Owner: "Schedule", State: "Active", SignalFresh: true } } ? "正在采集 · 已收到新鲜采样" :
             clockConfirmed && state is { Display.Selected: true, Window: { } window,
                 Execution: { Owner: "None", Reason: "WINDOW_SKIPPED", State: not ("Active" or "Starting" or "Stopping") } stopped } && MatchesWindow(state, window, stopped) ? "本场监测已停止" :
-            state?.Execution is { Owner: "Manual" } ? "当前为手动采样" : clockConfirmed && state?.Execution is { State: "Starting" } ? "启动中 · 等待有效采样" :
-            "采集状态待确认";
+            clockConfirmed && state?.Execution is { State: "Starting" } ? "启动中 · 等待有效采样" :
+            "采集状态待确认");
         StudyPresentation.Text = state?.ProjectionPriority == true ? "考试放映优先 · 自习展示暂缓" : clockConfirmed && state?.Display is { Selected: true, HiddenRemainingSeconds: > 0 } d ? d.IdleReady == false ?
             "已收起 · 输入状态待确认" :
             $"已收起 · 再闲置约 {Math.Ceiling(d.HiddenRemainingSeconds / 60)} 分钟返回" :
             clockConfirmed && state?.Display is { Available: true } ? "满足展示条件 · 可见性待回执确认" : "等待有效安排与时间";
-        StudyCapture.ToolTip = state?.Execution is { Owner: "Manual" } ? "学校定时自习没有接管该手动会话。" : "只有当前执行状态与新鲜采样均确认，才显示正在采集。";
+        StudyCapture.ToolTip = state?.Execution is { Owner: "Manual" } ? "学校定时自习没有接管该手动会话。" :
+            journalProblem ?? "只有当前执行状态与新鲜采样均确认，才显示正在采集。";
         StudyPresentation.ToolTip = "临时收起后连续无操作十分钟返回，操作会重新计时；后台采集和照片策略继续。满足展示条件不等于窗口已经可见。";
     }
     internal void RenderCalibration(NoiseCalibrationStatus? status, NoiseState? noise)

@@ -266,7 +266,7 @@ public sealed partial class NoiseScheduleHostTests
         var policy = f.Policy();
         if (changed) policy["policy"]!["rules"]![0]!["end"] = "21:00";
         f.Scheduler.Confirm(policy); f.Tick();
-        Assert.Equal(changed ? "SCHEDULE_STORE_UNAVAILABLE" : "WINDOW_ACTIVE", f.Scheduler.Observe()["reason"]!.GetValue<string>());
+        Assert.Equal(changed ? "SCHEDULE_STORE_RETRY_PENDING" : "WINDOW_ACTIVE", f.Scheduler.Observe()["reason"]!.GetValue<string>());
         if (changed) await Until(() => f.Noise.Snapshot().State == "Stopped");
         else Assert.Equal("Active", f.Noise.Snapshot().State);
         Assert.Equal(original, File.ReadAllBytes(path));
@@ -421,7 +421,7 @@ public sealed partial class NoiseScheduleHostTests
         await using var f=new Fixture();await f.Scheduler.DisposeAsync();
         var file=System.IO.Path.Combine(f.Path,"noise-schedule-state.json");await File.WriteAllTextAsync(file,"{bad-json");
         f.Scheduler=f.NewScheduler();f.Scheduler.Bind(f.Scope,true);f.Scheduler.Confirm(f.Policy());f.Tick();f.Tick();f.Tick();
-        Assert.Empty(f.Captures);Assert.Equal("SCHEDULE_STORE_UNAVAILABLE",f.Scheduler.Observe()["reason"]!.GetValue<string>());
+        Assert.Empty(f.Captures);Assert.Equal("SCHEDULE_STORE_DAMAGED",f.Scheduler.Observe()["reason"]!.GetValue<string>());
         Assert.Equal("{bad-json",await File.ReadAllTextAsync(file));
     }
     [Fact]
