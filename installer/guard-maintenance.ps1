@@ -1,6 +1,6 @@
 # Windows PowerShell 5.1; invoked only by the installer, never by the client UI.
 param(
-    [ValidateSet('ValidateInstallRoot','SecureSchoolPolicyState','Prepare','PrepareLocalUpgrade','Restore','Complete','RestartLocalUpgrade')][string]$Action,
+    [ValidateSet('ValidateInstallRoot','SecureSchoolPolicyState','Prepare','PrepareLocalUpgrade','Restore','Complete','CompleteInstall','RestartLocalUpgrade')][string]$Action,
     [string]$InstallRoot,
     [string]$TransactionDirectory,
     [int]$InstallerProcessId
@@ -217,15 +217,7 @@ function CheckGuardMarker($Journal) {
     $marker=ReadGuardJson $Journal.Marker
     if ($null -eq $marker -or $marker.Id -ne $Journal.Id) { throw 'Installation maintenance ownership changed; manual recovery required.' }
 }
-function RestoreGuardMaintenance($Journal,$Folder,[string]$JournalPath) {
-    if (-not $JournalPath) { throw 'Missing rollback journal path.' }
-    if ($Journal.Phase -eq 'Restored') {
-        # Completion can survive a crash before marker deletion. Finalize only
-        # this transaction's marker, without registering or launching tasks again.
-        if ([IO.File]::Exists($Journal.Marker)) { CheckGuardMarker $Journal;[IO.File]::Delete($Journal.Marker) }
-        return
-    }
-    CheckGuardMarker $Journal
+function CheckGuardJournalOwnership($Journal) {
     foreach($task in $Journal.Tasks) {
         $expected=GuardTaskInfo $task.Name $task.Xml $Journal.Root
         foreach($field in @('Sid','Key','Role','Endpoint','Upstream')) {
@@ -236,6 +228,17 @@ function RestoreGuardMaintenance($Journal,$Folder,[string]$JournalPath) {
         $member=@($Journal.Tasks | Where-Object Key -eq $instance.Key)
         if ($member.Count -eq 0 -or $instance.Data -ine (GuardData $member[0].Sid $member[0].Endpoint)) { throw 'Guardian journal data directory mismatch.' }
     }
+}
+function RestoreGuardMaintenance($Journal,$Folder,[string]$JournalPath) {
+    if (-not $JournalPath) { throw 'Missing rollback journal path.' }
+    if ($Journal.Phase -eq 'Restored') {
+        # Completion can survive a crash before marker deletion. Finalize only
+        # this transaction's marker, without registering or launching tasks again.
+        if ([IO.File]::Exists($Journal.Marker)) { CheckGuardMarker $Journal;[IO.File]::Delete($Journal.Marker) }
+        return
+    }
+    CheckGuardMarker $Journal
+    CheckGuardJournalOwnership $Journal
     # Do not run the old guardian against an incomplete upgrade or a newer client generation.
     foreach($file in $Journal.Files) {
         if ((GuardFileFingerprint $file.Path) -cne $file.Hash) { throw 'Application files changed; automatic rollback cannot restart this bundle.' }
@@ -277,6 +280,56 @@ function RestoreGuardMaintenance($Journal,$Folder,[string]$JournalPath) {
     $Journal.Phase='Restored'
     try { WriteGuardJson $JournalPath $Journal }
     catch { $Journal.Phase=$previousPhase;throw }
+    [IO.File]::Delete($Journal.Marker)
+}
+function CompleteInstalledGuard($Journal,$Folder,[string]$JournalPath) {
+    if ($Journal.Phase -eq 'Installed') {
+        if ([IO.File]::Exists($Journal.Marker)) { CheckGuardMarker $Journal;[IO.File]::Delete($Journal.Marker) }
+        return
+    }
+    if ($Journal.Phase -ne 'Prepared') { throw 'Installation maintenance is not ready for handoff.' }
+    CheckGuardMarker $Journal
+    CheckGuardJournalOwnership $Journal
+    if (@($Journal.Tasks).Count -gt 0) {
+        foreach($file in @('app\NPEduTools.App.exe','app\Host\NPEduTools.Host.exe','app\Guard\svchost.exe')) {
+            if (-not [IO.File]::Exists((Join-Path $Journal.Root $file))) { throw 'The installed guardian bundle is incomplete.' }
+        }
+        $current=@(CurrentGuardTasks $Folder)
+        $missing=@()
+        foreach($task in $Journal.Tasks) {
+            $found=@($current | Where-Object Name -eq $task.Name)
+            if ($found.Count -eq 0) { $missing+=$task }
+            elseif ($found.Count -ne 1 -or $found[0].Xml -cne $task.Xml) {
+                throw 'Task changed while in maintenance; the current definition was left in place.'
+            }
+        }
+        $ownedStops=@()
+        foreach($instance in $Journal.Instances) {
+            $registration=ReadGuardJson (Join-Path $instance.Data 'registration.json')
+            if (($null -eq $instance.Generation -and $null -ne $registration) -or
+                ($null -ne $instance.Generation -and ($null -eq $registration -or $registration.Generation -ne $instance.Generation -or
+                    $registration.BundleDirectory -ine (Join-Path $Journal.Root 'app')))) {
+                throw 'Guardian generation changed; automatic handoff refused.'
+            }
+            $path=Join-Path $instance.Data 'stop.json'
+            if ((GuardFileSnapshot $path) -ceq $instance.PreviousStop) { continue }
+            $stop=ReadGuardJson $path
+            if (-not $instance.Written -or $null -eq $stop -or $stop.InstallerTransaction -ne $Journal.Id -or
+                $stop.Generation -ne $instance.Generation -or $stop.Reason -ne 'Maintenance') {
+                throw 'Guardian maintenance stop changed; automatic handoff refused.'
+            }
+            $ownedStops+=$instance
+        }
+        # Create only missing definitions. Keep the marker until every task and
+        # original stop is restored; neither a trigger nor a retry starts App/Host here.
+        foreach($task in $missing) { $null=$Folder.RegisterTask($task.Name,$task.Xml,2,$task.Sid,$null,3,$null) }
+        foreach($instance in $ownedStops) {
+            RestoreGuardFile (Join-Path $instance.Data 'stop.json') $instance.PreviousStop
+        }
+    }
+    $Journal.Phase='Installed'
+    try { WriteGuardJson $JournalPath $Journal }
+    catch { $Journal.Phase='Prepared';throw }
     [IO.File]::Delete($Journal.Marker)
 }
 function PrepareGuardMaintenance([string]$Root,[string]$JournalPath,$Folder) {
@@ -556,7 +609,7 @@ function RestartLocalUpgrade([string]$Root,$Journal,[string]$Directory,$Folder) 
 }
 function WriteGuardResult([string]$Directory,[string]$Operation,[string]$Message) {
     # Keep Prepare's failure even if the installer's later Restore succeeds.
-    if ($Operation -in @('Prepare','PrepareLocalUpgrade','Restore','Complete','RestartLocalUpgrade')) {
+    if ($Operation -in @('Prepare','PrepareLocalUpgrade','Restore','Complete','CompleteInstall','RestartLocalUpgrade')) {
         [IO.File]::WriteAllText((Join-Path $Directory ($Operation+'-result.txt')),$Message,[Text.Encoding]::UTF8)
     }
     [IO.File]::WriteAllText((Join-Path $Directory 'result.txt'),$Message,[Text.Encoding]::UTF8)
@@ -602,6 +655,12 @@ try {
                 $service=New-Object -ComObject Schedule.Service;$service.Connect();$folder=$service.GetFolder('\')
             }
             RestoreGuardMaintenance $journal $folder $journalPath
+        } elseif ($Action -eq 'CompleteInstall') {
+            $folder=$null
+            if ($journal.Phase -eq 'Prepared' -and @($journal.Tasks).Count -gt 0) {
+                $service=New-Object -ComObject Schedule.Service;$service.Connect();$folder=$service.GetFolder('\')
+            }
+            CompleteInstalledGuard $journal $folder $journalPath
         } elseif ($Action -eq 'RestartLocalUpgrade') {
             if ([IO.File]::Exists((Join-Path $directory 'local-upgrade-restart.json'))) {
                 $service=New-Object -ComObject Schedule.Service;$service.Connect();$folder=$service.GetFolder('\')
@@ -616,7 +675,7 @@ try {
     WriteGuardResult $directory $Action 'OK'
     exit 0
 } catch {
-    if ($Action -in @('Prepare','PrepareLocalUpgrade','Restore','Complete','RestartLocalUpgrade') -and $TransactionDirectory -and [IO.Directory]::Exists($TransactionDirectory)) {
+    if ($Action -in @('Prepare','PrepareLocalUpgrade','Restore','Complete','CompleteInstall','RestartLocalUpgrade') -and $TransactionDirectory -and [IO.Directory]::Exists($TransactionDirectory)) {
         WriteGuardResult $TransactionDirectory $Action $_.Exception.Message
     }
     Write-Error $_ -ErrorAction Continue

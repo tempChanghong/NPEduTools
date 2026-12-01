@@ -113,6 +113,7 @@ const
 var
   MaintenanceScript, MaintenanceDirectory, MaintenanceFailure: String;
   MaintenanceActive, MaintenanceCompleted, ManagedUninstallFresh, ManagedUninstallLegacyUpgrade: Boolean;
+  InstallHandoffStarted: Boolean;
   LocalUpgradeRequested, LocalUpgradeRestartAttempted, LocalUpgradeRestartUnconfirmed: Boolean;
 
 function GetCurrentProcessId: Cardinal;
@@ -317,11 +318,18 @@ begin
   end;
 end;
 
-procedure CompleteGuardian;
+procedure CompleteGuardian(RestoreLoginTasks: Boolean);
+var Action, FailureText: String;
 begin
   if MaintenanceActive then begin
-    if not MaintenanceCommand('Complete') then
-      RaiseException('安装文件已处理，但守护维护状态未能解除。' + #13#10 + MaintenanceFailure + #13#10 +
+    Action := 'Complete';
+    FailureText := '安装文件已处理，但守护维护状态未能解除。';
+    if RestoreLoginTasks then begin
+      Action := 'CompleteInstall';
+      FailureText := '安装文件已更新，但登录启动登记尚未恢复。守护仍处于维护状态。';
+    end;
+    if not MaintenanceCommand(Action) then
+      RaiseException(FailureText + #13#10 + MaintenanceFailure + #13#10 +
         '请核查记录：' + MaintenanceDirectory);
     MaintenanceCompleted := True;
   end;
@@ -470,7 +478,8 @@ begin
     InitializeManagedUninstallBinding;
     DeliverSchoolAccess;
 #endif
-    CompleteGuardian;
+    InstallHandoffStarted := not LocalUpgradeRequested;
+    CompleteGuardian(InstallHandoffStarted);
   end;
   if (CurStep = ssDone) and LocalUpgradeRequested and MaintenanceCompleted and not LocalUpgradeRestartAttempted then begin
     LocalUpgradeRestartAttempted := True;
@@ -491,7 +500,7 @@ end;
 
 procedure DeinitializeSetup;
 begin
-  RestoreGuardian;
+  if not InstallHandoffStarted then RestoreGuardian;
 end;
 
 function StartupProblem: String;
@@ -551,7 +560,7 @@ begin
     if Problem <> '' then RaiseException(Problem);
   end;
   if CurUninstallStep = usPostUninstall then begin
-    CompleteGuardian;
+    CompleteGuardian(False);
 #ifndef InstallerTestId
     { The old school latch must stay until the authorized uninstall actually completes. }
     DeleteFile(ExpandConstant('{app}\school-policy-state\classroom-action-policy.json'));

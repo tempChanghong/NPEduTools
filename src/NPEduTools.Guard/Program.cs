@@ -49,6 +49,8 @@ internal static class Program
             catch (Exception e) when (GuardTasks.StartupError(e)) { Environment.ExitCode = 2; }
             return;
         }
+        // Triggers may run as the installer restores their task definitions.
+        if (File.Exists(Path.Combine(root, "guard-maintenance.json"))) return;
         if (args.Length == 3 && args[2] == "--at-login")
         {
             files.ResumeLogin(registration.Generation);

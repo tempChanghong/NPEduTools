@@ -44,10 +44,16 @@ function Fixture([string]$Name,[switch]$Default) {
     $pipe=if ($Default) { 'default' } else { 'NPEduTools.Test.Maintenance.'+[guid]::NewGuid().ToString('N') };$key=(GuardHash ($sid+'|'+$pipe)).Substring(0,24)
     $registration=@{Generation=[guid]::NewGuid().ToString();App=@{Id=$PID;StartedUtcTicks=1};Upstream=$null;BundleDirectory=(Join-Path $root 'app')}
     WriteGuardJson (Join-Path $data 'registration.json') $registration
-    $folder=[pscustomobject]@{Rows=@{};Deleted=@();Registered=@();Launched=@();FailDelete=$null;FailRun=$false}
+    $folder=[pscustomobject]@{Rows=@{};Deleted=@();Registered=@();Launched=@();FailDelete=$null;FailRun=$false;FailRegisterAfter=-1}
     $folder | Add-Member ScriptMethod GetTasks { param($flags) return @($this.Rows.Values) }
     $folder | Add-Member ScriptMethod DeleteTask { param($name,$flags) if ($this.FailDelete -eq $name) { $this.FailDelete=$null;throw 'Synthetic deletion failure' };$this.Rows.Remove($name);$this.Deleted+=$name }
-    $folder | Add-Member ScriptMethod RegisterTask { param($name,$xml,$flags,$user,$password,$logon,$sddl) $this.Rows[$name]=[pscustomobject]@{Name=$name;Xml=$xml};$this.Registered+=$name;return $this.Rows[$name] }
+    $folder | Add-Member ScriptMethod RegisterTask {
+        param($name,$xml,$flags,$user,$password,$logon,$sddl)
+        if ($this.Registered.Count -eq $this.FailRegisterAfter) { throw 'Synthetic registration failure' }
+        $this.Rows[$name]=[pscustomobject]@{Name=$name;Xml=$xml}
+        $this.Registered+=$name
+        return $this.Rows[$name]
+    }
     $folder | Add-Member ScriptMethod GetTask { param($name) $task=[pscustomobject]@{Name=$name;Folder=$this};$task | Add-Member ScriptMethod Run {param($value) if($this.Folder.FailRun){$this.Folder.FailRun=$false;throw 'Synthetic guardian restart failure'};$script:runs++;$this.Folder.Launched+=$this.Name };return $task }
     foreach($role in @('Guard','Login','App','Host')) {
         $name='NPEduTools.Guard.'+$key+'.'+$role
@@ -271,6 +277,54 @@ function CheckLocalUpgradeHandoff {
 try {
     Check 'default instance uses current account LocalAppData KnownFolder' ($null -ne $defaultData)
     CheckLocalUpgradeHandoff
+
+    $f=Fixture 'standalone-install-complete'
+    $original=@($f.Folder.Rows.Values)
+    PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
+    [IO.File]::WriteAllText((Join-Path $f.Root 'app\NPEduTools.App.exe'),'NEW VERSION fixture')
+    $journal=ReadGuardJson $f.Journal
+    CompleteInstalledGuard $journal $f.Folder $f.Journal
+    $mismatched=@($original | Where-Object { $f.Folder.Rows[$_.Name].Xml -cne $_.Xml })
+    Check 'standalone completion restores the exact owned task definitions without starting a process' ($f.Folder.Rows.Count -eq 4 -and $mismatched.Count -eq 0 -and $f.Folder.Launched.Count -eq 0)
+    Check 'standalone completion removes only its stop and marker after committing the installed checkpoint' ((ReadGuardJson $f.Journal).Phase -eq 'Installed' -and -not [IO.File]::Exists($journal.Marker) -and -not [IO.File]::Exists((Join-Path $f.Data 'stop.json')))
+    CompleteInstalledGuard (ReadGuardJson $f.Journal) $null $f.Journal
+    Check 'already installed checkout does not require Task Scheduler or reinstall tasks' ($f.Folder.Registered.Count -eq 4)
+
+    $f=Fixture 'standalone-explicit-maintenance'
+    $stopPath=Join-Path $f.Data 'stop.json'
+    WriteGuardJson $stopPath @{Generation=$f.Generation;Reason='Maintenance'}
+    $stop=GuardFileSnapshot $stopPath
+    PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
+    CompleteInstalledGuard (ReadGuardJson $f.Journal) $f.Folder $f.Journal
+    Check 'a pre-existing explicit maintenance stop is restored byte for byte' ((GuardFileSnapshot $stopPath) -ceq $stop -and $f.Folder.Launched.Count -eq 0)
+
+    $f=Fixture 'standalone-registration-interrupted'
+    PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
+    $journal=ReadGuardJson $f.Journal
+    $f.Folder.FailRegisterAfter=1
+    Throws 'failure after registering the first task is reported' {
+        CompleteInstalledGuard $journal $f.Folder $f.Journal
+    } 'Synthetic registration failure'
+    Check 'partially restored tasks remain fenced by the original maintenance marker and stop' ([IO.File]::Exists($journal.Marker) -and (ReadGuardJson $f.Journal).Phase -eq 'Prepared' -and (ReadGuardJson (Join-Path $f.Data 'stop.json')).InstallerTransaction -eq $journal.Id -and $f.Folder.Registered.Count -eq 1 -and $f.Folder.Launched.Count -eq 0)
+    $f.Folder.FailRegisterAfter=-1
+    CompleteInstalledGuard (ReadGuardJson $f.Journal) $f.Folder $f.Journal
+    Check 'retry registers only the remaining original tasks and clears the owned marker' ($f.Folder.Registered.Count -eq 4 -and -not [IO.File]::Exists($journal.Marker))
+
+    $f=Fixture 'standalone-stop-changed'
+    PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
+    $journal=ReadGuardJson $f.Journal
+    $stopPath=Join-Path $f.Data 'stop.json'
+    WriteGuardJson $stopPath @{Generation=$f.Generation;Reason='Maintenance';InstallerTransaction='another-transaction'}
+    Throws 'standalone completion cannot clear a newer maintenance stop' {
+        CompleteInstalledGuard $journal $f.Folder $f.Journal
+    } 'maintenance stop changed'
+    Check 'foreign stop and marker survive a rejected handoff' ([IO.File]::Exists($journal.Marker) -and $f.Folder.Rows.Count -eq 0 -and (ReadGuardJson $stopPath).InstallerTransaction -eq 'another-transaction')
+
+    $f=Fixture 'standalone-first-install'
+    $f.Running=$false;$f.Folder.Rows.Clear()
+    PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
+    CompleteInstalledGuard (ReadGuardJson $f.Journal) $null $f.Journal
+    Check 'a first install with no task history never tries to create a login task' ($f.Folder.Rows.Count -eq 0 -and (ReadGuardJson $f.Journal).Phase -eq 'Installed')
     WriteGuardResult $scratch 'Prepare' 'Synthetic prepare failure'
     WriteGuardResult $scratch 'Restore' 'OK'
     Check 'successful rollback preserves the original Prepare diagnostic' ([IO.File]::ReadAllText((Join-Path $scratch 'Prepare-result.txt')) -ceq 'Synthetic prepare failure')
