@@ -29,12 +29,17 @@ internal static partial class Program
             try { RunSchoolStudyPhotoAcceptance(photoFixture).GetAwaiter().GetResult(); WriteResult("PASSED", null); return 0; }
             catch (Exception error) { WriteResult("FAILED", error.ToString()); return 1; }
         }
-        if (args is [var startupOutput, "--managed-login-startup"])
+        if (args is [var focusedOutput, "--managed-login-startup" or "--study-photo-storage-status"])
         {
-            _output = Path.GetFullPath(startupOutput);
+            _output = Path.GetFullPath(focusedOutput);
             Directory.CreateDirectory(_output);
             LoadUiResources();
-            try { RunManagedLoginTaskChecks(); WriteResult("PASSED", null); return 0; }
+            try
+            {
+                if (args[1] == "--managed-login-startup") RunManagedLoginTaskChecks();
+                else RunStudyPhotoStorageStatusChecks();
+                WriteResult("PASSED", null); return 0;
+            }
             catch (Exception error) { WriteResult("FAILED", error.ToString()); return 1; }
         }
         bool aboutVersionOnly = args.Length == 2 && args[1] == "--about-version";

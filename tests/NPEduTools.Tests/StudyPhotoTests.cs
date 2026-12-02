@@ -49,6 +49,7 @@ public sealed partial class StudyPhotoTests
         journal.Save(packet); journal.Remove(Guid.Parse(packet.Metadata["eventId"]!.GetValue<string>())); journal.Remove(Guid.Parse(packet.Metadata["eventId"]!.GetValue<string>()));
         for(int i=0;i<256;i++) journal.Save(Packet());
         Assert.Throws<IOException>(()=>journal.Save(Packet())); Assert.Equal(256,journal.Pending);
+        Assert.False(journal.Claim(Utc, 30)); Assert.Equal("PHOTO_QUEUE_FULL", journal.Error);
     }
     [Fact]
     public void Corrupt_cooldown_and_queue_fail_closed_without_overwriting_evidence()
@@ -95,9 +96,15 @@ public sealed partial class StudyPhotoTests
         var state=new StudyHostState(new string('a',64),"APPLIED","NOT_INTEGRATED","ACTIVE","Active","WINDOW_ACTIVE",true,Utc.AddHours(8),window,null,settings,
             new("Schedule","Active",session,"WINDOW_ACTIVE",true,"2026-10-11T20:00:00.000",new("2026-10-11T19:00:00.000","2026-10-11T21:30:00.000"),true),
             new(Guid.NewGuid(),true,false,180));
-        var image=new TaskCompletionSource<StudyCameraFrame>(TaskCreationOptions.RunContinuationsAsynchronously); int shots=0;
-        var journal=new StudyPhotoJournal(System.IO.Path.Combine(folder.Path,"photos"),FakeProtection,clock);
-        await using var service=new StudyPhotoService(()=>("scope",true,state),noise,devices,(_,_)=>{shots++;return image.Task;},journal,clock,false);
+        var image = new TaskCompletionSource<StudyCameraFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int shots = 0; bool failCapture = false;
+        string photosPath = System.IO.Path.Combine(folder.Path, "photos");
+        var journal = new StudyPhotoJournal(photosPath, FakeProtection, clock);
+        await using var service = new StudyPhotoService(() => ("scope", true, state), noise, devices, (_, _) =>
+        {
+            shots++;
+            return failCapture ? Task.FromException<StudyCameraFrame>(new IOException("Synthetic capture failed")) : image.Task;
+        }, journal, clock, false);
         service.BindPhotos("scope");
         JsonObject Lease() => new() { ["leaseId"]=Guid.NewGuid().ToString(),["version"]=state.Version,["sessionId"]=session.ToString(),
             ["leaseSeconds"]=60,["createdAt"]=Utc.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),["expiresAt"]=Utc.AddSeconds(60).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
@@ -133,5 +140,51 @@ public sealed partial class StudyPhotoTests
         await service.FlushAsync(CancellationToken.None);
         packet=service.PendingPhoto()!;
         Assert.Equal("EstimatedDbA",packet.Metadata["unit"]!.GetValue<string>());Assert.Null(packet.Metadata["level"]);Assert.Null(packet.Metadata["calibrationId"]);
+
+        if (!OperatingSystem.IsWindows()) return;
+        string damaged = System.IO.Path.Combine(photosPath, Guid.NewGuid().ToString("N") + ".photo");
+        File.WriteAllText(damaged, "unreadable original bytes"); File.SetCreationTimeUtc(damaged, Utc.UtcDateTime);
+        Assert.Equal(packet.Metadata.ToJsonString(), service.PendingPhoto()!.Metadata.ToJsonString());
+        Assert.Equal("PHOTO_QUEUE_REVIEW", service.Snapshot().Reason);
+        Assert.Equal("Ready", service.Snapshot().State);
+        clock.Ms += 30000;
+        capture.Emit(-20);
+        service.ConfirmPhotoLease(Lease(), TimeSpan.Zero);
+        var next = new HostRequest(1, Guid.NewGuid(), "study.photos.exit-intent");
+        int before = shots;
+        using (File.Open(System.IO.Path.Combine(photosPath, "cooldown.json"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Equal("Suppressed", service.ExitIntent(next).Outcome);
+            Assert.Equal("PHOTO_JOURNAL_UNAVAILABLE", service.Snapshot().Reason);
+            Assert.Equal(before, shots);
+        }
+        Assert.Equal("Succeeded", service.ExitIntent(next).Outcome);
+        await service.FlushAsync(CancellationToken.None);
+        Assert.Equal(before + 1, shots);
+        Assert.Equal("Succeeded", service.ExitIntent(next).Outcome);
+        Assert.Equal(before + 1, shots);
+        Assert.Equal("unreadable original bytes", File.ReadAllText(damaged));
+
+        clock.Ms += 30000;
+        capture.Emit(-20);
+        service.ConfirmPhotoLease(Lease(), TimeSpan.Zero);
+        failCapture = true;
+        var failed = new HostRequest(1, Guid.NewGuid(), "study.photos.exit-intent");
+        Assert.Equal("Succeeded", service.ExitIntent(failed).Outcome);
+        await service.FlushAsync(CancellationToken.None);
+        Assert.Equal(before + 2, shots);
+        clock.Ms += 30000;
+        capture.Emit(-20);
+        service.ConfirmPhotoLease(Lease(), TimeSpan.Zero);
+        Assert.Equal("Suppressed", service.ExitIntent(failed).Outcome);
+        await service.FlushAsync(CancellationToken.None);
+        Assert.Equal(before + 2, shots);
+        service.BindPhotos("changed-scope");
+        Assert.Equal("Suppressed", service.ExitIntent(next).Outcome);
+        Assert.Null(service.Snapshot().LastCapturedAt);
+        Assert.Null(service.PendingPhoto());
+        Assert.Equal(0, service.Snapshot().Pending);
+        Assert.Equal("PHOTO_QUEUE_REVIEW", service.Snapshot().Reason);
+        Assert.Equal("unreadable original bytes", File.ReadAllText(damaged));
     }
 }
