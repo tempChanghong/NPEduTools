@@ -153,17 +153,33 @@ public sealed partial class RecordingHandoffLifecycleTests
 
     [Theory]
     [InlineData("skip-upcoming")] [InlineData("skip-next")]
-    public async Task SkipNextIgnoresACourseWhoseFormalWindowAlreadyEnded(string action)
+    [InlineData(RecordingContract.SkipPlannedUpcoming)]
+    public async Task TargetedSkipIgnoresAnEndedCourseAndRejectsUnboundFallbacks(string action)
     {
         await using var f = await Fixture.Open();
         var start = Now.AddMinutes(-30);
         var source = new DaySchedule(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "课间", Date, "fixture", Now,
             true, true, "隔离时钟", [new(1, Guid.NewGuid(), "已下课", start, Now, true),
                 new(2, Guid.NewGuid(), "下一节", Now.AddMinutes(5), Now.AddMinutes(50), true)]);
-        new RecordingPlanBookStore(f.BookPath).Save(RecordingPlanBook.Create());
+        var book = RecordingPlanBook.Create();
+        new RecordingPlanBookStore(f.BookPath).Save(book);
         f.Fresh(Now, source);
+        f.Enable();
+        Guid client = Guid.NewGuid();
+        f.Set("_client", client);
+        var plans = CalendarRecordingPlanner.Build(book, Date, source);
+        typeof(RecordingService).GetMethod("SetUpcoming", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(f.Service, [plans, source, Now.AddSeconds(1)]);
+        var next = f.Service.Automatic.Next;
+        Assert.Equal("下一节", next?.Subject);
         var response = await f.Service.HandleAsync(new(Protocol.Version, Guid.NewGuid(), "recording.automatic",
-            Automatic: new(action, Guid.NewGuid())));
+            Automatic: new(action, client, ExpectedOccurrence: action == RecordingContract.SkipPlannedUpcoming ? next!.SkipTarget : null)));
+        if (action != RecordingContract.SkipPlannedUpcoming)
+        {
+            Assert.Equal("RECORDING_UPCOMING_TARGET_REQUIRED", response.ErrorCode);
+            Assert.Empty(f.Ledger.Document.Entries);
+            return;
+        }
         Assert.Equal("Succeeded", response.Outcome);
         Assert.Equal("下一节", Assert.Single(f.Ledger.Document.Entries).Subject);
     }

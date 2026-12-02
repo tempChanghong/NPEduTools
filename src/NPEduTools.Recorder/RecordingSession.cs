@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using NPEduTools.Contracts;
+using NPEduTools.Core;
 
 namespace NPEduTools.Recorder;
 
@@ -81,7 +82,8 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
         _options = options;
         (_width, _height) = RecordingContract.OutputSize(_display.Width, _display.Height, options.MaximumHeight);
         Directory.CreateDirectory(options.OutputDirectory);
-        if (MediaTools.FreeSpace(options.OutputDirectory) < 512L * 1024 * 1024) throw new IOException("可用空间不足 512 MB，请选择其他保存位置。");
+        if (MediaTools.FreeSpace(options.OutputDirectory, queryNetwork: true) < RecordingStorage.MinimumAvailableBytes)
+            throw new IOException("可用空间不足 512 MB，请选择其他保存位置。");
         string name = sessionControl?.Invoke() is { Owner: "Automatic" } automatic ? "自动微课-" + automatic.SessionId.ToString("N") :
             "微课-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8];
         _output = Path.Combine(Path.GetFullPath(options.OutputDirectory), name + ".mp4");

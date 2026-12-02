@@ -20,6 +20,16 @@ public sealed class StudySchedulePresentationTests
         Assert.Contains("Windows", StudySchedulePresentation.Next(State with { Mode = "Exam", ClockSource = "Windows" }));
     }
 
+    [Theory]
+    [InlineData("SCHEDULE_STORE_RETRY_PENDING", "将重新核对本场")]
+    [InlineData("SCHEDULE_STORE_DAMAGED", "定时采集已暂停")]
+    [InlineData("SCHEDULE_STORE_UNAVAILABLE", "请联系维护人员")]
+    public void Capture_journal_feedback_distinguishes_temporary_recovery_from_a_safety_hold(string reason, string expected)
+    {
+        Assert.Contains(expected, StudySchedulePresentation.JournalProblem(State with { Reason = reason }));
+        Assert.Null(StudySchedulePresentation.JournalProblem(State));
+    }
+
     [Fact]
     public void Unknown_stale_disabled_and_empty_mode_do_not_reuse_a_window()
     {

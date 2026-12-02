@@ -43,6 +43,26 @@
     <ScrollViewer x:Name="RecordingBodyScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
      HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
       <StackPanel Margin="4,0,4,12">
+        <Border x:Name="PreferenceWarning" Style="{DynamicResource SettingsGroupSurface}" Padding="12,8"
+         Margin="0,0,0,10" Visibility="Collapsed">
+          <StackPanel>
+            <TextBlock x:Name="PreferenceWarningText" Foreground="{DynamicResource TeacherErrorBrush}" FontSize="14"
+             TextWrapping="Wrap" AutomationProperties.AutomationId="RecordingPreferencesWarning" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock x:Name="PreferenceConfirmationText" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap"
+             Text="原文件将原样备份。恢复默认后请核对并保存录制设置。此操作不会开启自动录课。"
+             Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+            <WrapPanel Margin="0,4,0,0">
+              <Button x:Name="ReloadPreferences" Content="重新读取" Style="{DynamicResource TeacherQuiet}" MinHeight="44"
+               Margin="0,0,8,0" Click="ReloadPreferencesClicked" AutomationProperties.AutomationId="RecordingPreferencesReload" />
+              <Button x:Name="BeginPreferenceRecovery" Content="备份并恢复默认" Style="{DynamicResource TeacherButton}" MinHeight="44"
+               Click="BeginPreferenceRecoveryClicked" AutomationProperties.AutomationId="RecordingPreferencesRecover" Visibility="Collapsed" />
+              <Button x:Name="CancelPreferenceRecovery" Content="取消" Style="{DynamicResource TeacherQuiet}" MinHeight="44"
+               Margin="0,0,8,0" Click="CancelPreferenceRecoveryClicked" AutomationProperties.AutomationId="RecordingPreferencesCancel" Visibility="Collapsed" />
+              <Button x:Name="ConfirmPreferenceRecovery" Content="确认备份并恢复" Style="{DynamicResource TeacherButton}" MinHeight="44"
+               Click="ConfirmPreferenceRecoveryClicked" AutomationProperties.AutomationId="RecordingPreferencesConfirm" Visibility="Collapsed" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
         <StackPanel x:Name="IdleRecordingSummary">
           <Border Style="{DynamicResource SettingsGroupSurface}">
             <local:SettingsRow Style="{DynamicResource SettingsRow}" Icon="M4,4 H20 V16 H4 Z M12,16 V21 M7,21 H17">

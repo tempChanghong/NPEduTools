@@ -8,7 +8,11 @@ using NPEduTools.Contracts;
 
 namespace NPEduTools.Integrations.Npep;
 
-internal sealed record NpepNotificationSnapshot(DateTimeOffset ServerTime, int PollAfterSeconds, IReadOnlyList<NpepNotice> Items);
+internal sealed record NpepNotificationSnapshot(DateTimeOffset ServerTime, int PollAfterSeconds, IReadOnlyList<NpepNotice> Items)
+{
+    // The sampled time orders snapshots independently of variations in download duration.
+    internal DateTimeOffset SnapshotTime { get; init; } = ServerTime;
+}
 
 public sealed partial class NpepDevice
 {
@@ -136,7 +140,7 @@ public sealed partial class NpepDevice
                 if (items.Count > 500) throw new NpepException("SNAPSHOT_LIMIT_EXCEEDED");
             }
             cursor = reply["nextCursor"]?.GetValue<string>();
-            if (cursor is null) return new(serverTime + Stopwatch.GetElapsedTime(clockAt), Math.Max(10, poll), items);
+            if (cursor is null) return new(serverTime + Stopwatch.GetElapsedTime(clockAt), Math.Max(10, poll), items) { SnapshotTime = serverTime };
             if (cursor.Length is 0 or > 200 || !cursors.Add(cursor)) throw new NpepException("INVALID_RESPONSE");
         }
         throw new NpepException("SNAPSHOT_LIMIT_EXCEEDED");

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using NAudio.CoreAudioApi;
 using NPEduTools.Contracts;
+using NPEduTools.Core;
 using Forms = System.Windows.Forms;
 
 namespace NPEduTools.Recorder;
@@ -81,9 +82,10 @@ internal static class MediaTools
             !double.IsFinite(duration) || duration <= 0) throw new InvalidDataException("成片检查未通过，原始片段已保留。");
         return duration;
     }
-    public static long FreeSpace(string directory)
+    public static long FreeSpace(string directory, bool queryNetwork = false)
     {
-        try { return new DriveInfo(Path.GetPathRoot(directory)!).AvailableFreeSpace; }
+        // During capture, do not add a remote volume request to the per-second health check.
+        try { return RecordingStorage.ReadAvailableBytes(directory, queryNetwork) ?? long.MaxValue; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { return long.MaxValue; }
     }
 }

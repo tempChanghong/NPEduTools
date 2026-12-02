@@ -1,6 +1,7 @@
 using System.IO;
 using System.IO.Pipes;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using NPEduTools.App;
@@ -26,6 +27,9 @@ internal static partial class Program
         using var server = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         string file = Path.Combine(_output, "synthetic-existing-pairing-" + Guid.NewGuid().ToString("N") + ".json");
+        string planFile = Path.GetTempFileName();
+        byte[] planBytes = ExamPlanBytes("隔离恢复方案");
+        File.WriteAllBytes(planFile, planBytes);
         const string sentinel = "synthetic existing file; never real credentials";
         var window = new ExamAwareWindow(pipe);
         Task? command = null;
@@ -47,7 +51,7 @@ internal static partial class Program
                     Assert(Button(owner, "PresentPlanButton").IsEnabled, "isolated ready plan did not render");
                     var read = Read();
                     if (operation == "plan")
-                        command = RunExamAware(window, "examaware.plan", new("prepare", Convert.ToBase64String("{}"u8.ToArray())));
+                        command = SelectExamPlanForTest(window, planFile);
                     else if (operation == "export")
                         command = (Task)typeof(ExamAwareWindow).GetMethod("ExportPairingAsync", flags)!.Invoke(window, [file])!;
                     PumpUntil(() => read.IsCompleted, "examination request did not arrive");
@@ -73,7 +77,8 @@ internal static partial class Program
                         Assert(!command.IsFaulted, "invalid receipt escaped the operation: " + command.Exception?.GetBaseException().Message);
                         command.GetAwaiter().GetResult();
                         Assert(!(bool)typeof(ExamAwareWindow).GetField("_busy", flags)!.GetValue(window)!, "invalid receipt retained the busy gate");
-                        Assert(Text("Message").Contains(operation == "export" ? "未能导出" : "未收到"), "invalid receipt retained the waiting message");
+                        Assert(operation == "plan" ? Text("PlanOperationText").Contains("待核对") : Text("Message").Contains("未能导出"),
+                            "invalid receipt retained the waiting message");
                     }
                     var idle = System.Windows.Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle).Task;
                     PumpUntil(() => idle.IsCompleted, "examination state rendering did not settle");
@@ -92,8 +97,14 @@ internal static partial class Program
                     PumpUntil(() => recovery.IsCompleted, "examination polling did not recover");
                     var fresh = recovery.GetAwaiter().GetResult();
                     Assert(fresh.Capability == "examaware.status", "recovery replayed a command or export");
+                    var prepared = ReadyExamAware("隔离恢复方案");
+                    if (operation == "plan") prepared = prepared with
+                    {
+                        PlanOperation = new(request.RequestId, "Prepared", "隔离方案已校验"),
+                        PreparedPlan = prepared.PreparedPlan! with { Sha256 = Convert.ToHexStringLower(SHA256.HashData(planBytes)) }
+                    };
                     var restored = Protocol.WriteAsync(server, new HostResponse(Protocol.Version, fresh.RequestId,
-                        "Succeeded", null, "隔离恢复", ExamAware: ReadyExamAware("隔离恢复方案")), timeout.Token);
+                        "Succeeded", null, "隔离恢复", ExamAware: prepared), timeout.Token);
                     PumpUntil(() => restored.IsCompleted && Text("Connection") == "隔离桥接已连接", "fresh examination state did not render");
                     restored.GetAwaiter().GetResult();
                     Assert(Button(owner, "PresentPlanButton").IsEnabled && Button(owner, "QuitButton").IsEnabled &&
@@ -111,6 +122,7 @@ internal static partial class Program
             window.Shutdown();
             if (command?.IsFaulted == true) _ = command.Exception;
             if (File.Exists(file)) File.Delete(file);
+            File.Delete(planFile);
         }
     }
 }

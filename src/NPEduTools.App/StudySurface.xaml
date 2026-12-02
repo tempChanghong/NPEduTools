@@ -163,6 +163,9 @@
      <Rectangle x:Name="TemporaryHoldProgress" Canvas.Left="54" Canvas.Bottom="40" Height="4" RadiusX="2" RadiusY="2"
       Fill="#94C2A3" Visibility="Collapsed" IsHitTestVisible="False"/>
     <TextBlock x:Name="SeatingStatus" Canvas.Left="665" Canvas.Top="991" Width="255" FontSize="17" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+    <TextBlock x:Name="PhotoStorageStatus" Canvas.Left="655" Canvas.Top="956" Width="321" FontSize="17"
+     TextAlignment="Right" Foreground="#E7C289" Visibility="Collapsed" AutomationProperties.AutomationId="StudyPhotoStorageStatus"
+     AutomationProperties.LiveSetting="Polite"/>
     <Border x:Name="CameraIndicator" Canvas.Left="944" Canvas.Top="994" Width="32" Height="25" BorderBrush="#64717D" BorderThickness="2" CornerRadius="4" ToolTip="摄像头状态待确认">
      <Ellipse Width="11" Height="11" Stroke="#64717D" StrokeThickness="2"/>
     </Border>

@@ -243,7 +243,7 @@ internal sealed class RecordingClient : IAsyncDisposable
         }
         return null;
     }
-    public async Task SetAutomaticAsync(string action, RecordingOptions? options = null)
+    public async Task SetAutomaticAsync(string action, RecordingOptions? options = null, string? expectedOccurrence = null)
     {
         if (_closing) return;
         await _commands.WaitAsync(_lifetime.Token);
@@ -251,7 +251,9 @@ internal sealed class RecordingClient : IAsyncDisposable
         {
             if (_closing) return;
             _generation++; _sending = true;
-            var response = await RequestAsync("recording.automatic", automatic: new(action, _client, options));
+            var response = await RequestAsync("recording.automatic", automatic: new(action, _client, options, expectedOccurrence));
+            if (action == RecordingContract.SkipPlannedUpcoming && response.ErrorCode == "InvalidAutomaticCommand")
+                throw new InvalidOperationException("旧服务不支持定点跳过，本次未跳过。");
             if (response.Automatic is null)
                 throw new InvalidDataException("后台未返回自动录课状态；" + response.Message);
             Apply(response);

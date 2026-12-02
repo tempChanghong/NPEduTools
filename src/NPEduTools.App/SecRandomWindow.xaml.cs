@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -17,6 +16,7 @@ public partial class SecRandomWindow : Window
     private SecRandomOperation? _lastDrawOperation;
     private SecRandomOperation? _pendingReconciliation;
     private Guid? _openRequest, _floatRequest;
+    private Guid? _drawFromPreviousPath;
     private Action? _returnToWorkspace;
     private long _generation;
     private bool _loaded, _busy, _closing, _configurationPresented, _floatToggledByUser, _applyingFloatLayout;
@@ -55,7 +55,11 @@ public partial class SecRandomWindow : Window
     {
         if (_closing) return;
         _generation++;
-        if (visible && !_busy) Render(null);
+        if (visible && !_busy)
+        {
+            _state = null;
+            RefreshView();
+        }
     }
 
     private void BackClicked(object sender, RoutedEventArgs e) => _returnToWorkspace?.Invoke();
@@ -92,11 +96,31 @@ public partial class SecRandomWindow : Window
     }
     private void Render(SecRandomState? state)
     {
+        if (state is { Error: null } && _lastKnownState?.ExecutablePath is { Length: > 0 } previousPath &&
+            !string.Equals(previousPath, state.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+        {
+            // A successful path save may still return the previous terminal operation slot.
+            if (state.Operation is { Action: "quick-draw" } previous && IsFinalDraw(previous))
+                _drawFromPreviousPath = previous.RequestId;
+            _lastDrawOperation = _verifiedDraw = null;
+            _verifiedDrawIsManualAbsence = false;
+        }
+        // The exact receipt is authoritative over later polls of an older operation slot.
+        if (state is { Error: null, Operation: { Action: "quick-draw" } slot } && _verifiedDraw is { } verified && slot.RequestId == verified.RequestId)
+        {
+            if (!_verifiedDrawIsManualAbsence) state = state with { Operation = verified };
+            else if (_drawIntent is null)
+            {
+                // A manually reconciled absence has no Host receipt. A later matching one may still arrive.
+                if (IsFinalDraw(slot)) CompleteDraw(slot);
+                else _drawIntent = new(slot.RequestId, FromSidebar: false, NeedsVerification: true, Observed: slot);
+            }
+        }
         _state = state;
         // A read-only check may temporarily take the snapshot's operation slot.
         if (state?.Operation is { State: "Unknown" } pending) _pendingReconciliation = pending;
         else if (state is not null && state.Operation is not { Action: "check", State: "Running" }) _pendingReconciliation = null;
-        if (state?.Operation is { Action: "quick-draw" } draw) _lastDrawOperation = draw;
+        ObserveDrawStatus(state?.Error is null ? state?.Operation : null);
 
         if (state is not null && !_configurationPresented)
         {
@@ -107,11 +131,38 @@ public partial class SecRandomWindow : Window
         if (state is not null) _lastKnownState = state;
         if (!_loaded && state is not null) { Executable.Text = state.ExecutablePath ?? ""; _loaded = true; }
 
+        RefreshView();
+    }
+
+    private void ObserveDrawStatus(SecRandomOperation? operation)
+    {
+        if (_drawIntent is { FromSidebar: false } intent)
+        {
+            if (operation is { Action: "quick-draw" } draw && draw.RequestId == intent.RequestId)
+            {
+                if (IsFinalDraw(draw)) CompleteDraw(draw);
+                else _drawIntent = intent with { Observed = draw, ReceiptAbsent = false,
+                    NeedsVerification = intent.NeedsVerification || draw.State != "Running" };
+            }
+            else _drawIntent = intent with { NeedsVerification = true };
+        }
+        else if (_drawIntent is null && operation is { Action: "quick-draw" } draw)
+        {
+            if (draw.State == "Unknown") _drawIntent = new(draw.RequestId, FromSidebar: false, NeedsVerification: true, Observed: draw);
+            else if (IsFinalDraw(draw) && draw.RequestId != _drawFromPreviousPath) _lastDrawOperation = draw;
+        }
+    }
+
+    private void RefreshView()
+    {
+        var state = _state;
         var display = state ?? _lastKnownState;
         var savedPath = display?.ExecutablePath;
         bool hasPath = !string.IsNullOrWhiteSpace(savedPath);
-        bool sidebarPending = _sidebarPendingDraw is not null;
-        bool running = state?.Operation?.State == "Running", uncertain = sidebarPending || _pendingReconciliation is not null;
+        var intent = _drawIntent;
+        bool verifying = intent is { NeedsVerification: true };
+        bool running = state?.Operation?.State == "Running" || intent is { NeedsVerification: false };
+        bool uncertain = verifying || _pendingReconciliation is not null;
         bool ready = state is { Error: null, Connection: "Ready" };
 
         if (state is null) SetBadge("后台连接未确认，等待重新连接", "TeacherWarningBrush");
@@ -150,7 +201,7 @@ public partial class SecRandomWindow : Window
         bool available = !_busy && !running && !uncertain && state is { ExecutablePath: not null, Error: null };
         OpenButton.IsEnabled = ShowFloatButton.IsEnabled = available;
         HideFloatButton.IsEnabled = DrawButton.IsEnabled = available && ready;
-        CheckButton.IsEnabled = !_busy && !running && !sidebarPending && state is { ExecutablePath: not null, Error: null };
+        CheckButton.IsEnabled = !_busy && !running && intent is not { FromSidebar: true } && state is { ExecutablePath: not null, Error: null };
 
         bool editorOpen = ProgramConfiguration.IsExpanded && !uncertain;
         bool checkIsPrimary = CheckButton.IsEnabled && !uncertain && !editorOpen && !ready;
@@ -164,27 +215,30 @@ public partial class SecRandomWindow : Window
         OpenButton.Style = (Style)FindResource(openIsPrimary ? "TeacherPrimary" : "TeacherQuiet");
         OpenButton.Visibility = uncertain ? Visibility.Collapsed : Visibility.Visible;
 
-        CheckSidebarDrawButton.Visibility = sidebarPending ? Visibility.Visible : Visibility.Collapsed;
+        CheckSidebarDrawButton.Visibility = verifying ? Visibility.Visible : Visibility.Collapsed;
         CheckSidebarDrawButton.IsEnabled = !_busy;
-        bool canConfirmSidebar = _sidebarObservedDraw?.State == "Unknown" || _sidebarReceiptAbsent;
-        AcknowledgeButton.Visibility = (sidebarPending ? canConfirmSidebar : uncertain) ? Visibility.Visible : Visibility.Collapsed;
-        AcknowledgeButton.IsEnabled = !_busy && (sidebarPending
-            ? _sidebarReceiptAbsent || _sidebarObservedDraw?.State == "Unknown" && state is { Error: null } && !running
+        bool canConfirmDraw = intent?.Observed?.State == "Unknown" || intent is { ReceiptAbsent: true };
+        AcknowledgeButton.Visibility = (intent is not null ? canConfirmDraw : uncertain) ? Visibility.Visible : Visibility.Collapsed;
+        AcknowledgeButton.IsEnabled = !_busy && (intent is not null
+            ? intent.ReceiptAbsent || intent.Observed?.State == "Unknown" && state is { Error: null } && !running
             : state is { Error: null, Operation.State: "Unknown" });
 
-        var operation = _pendingReconciliation ?? _sidebarVerifiedDraw ?? _lastDrawOperation;
+        var lastDraw = _verifiedDraw ?? _lastDrawOperation;
+        var operation = _pendingReconciliation ?? lastDraw
+            ?? (state?.Operation is { Action: "quick-draw", State: "Running" } untrackedDraw ? untrackedDraw : null);
         if (state?.Operation is { } latest)
         {
             if (latest.RequestId == _openRequest) ConfigurationMessage.Text = latest.Message;
             if (latest.RequestId == _floatRequest) FloatMessage.Text = latest.Message;
         }
-        DrawCard.Visibility = hasPath || operation is not null || sidebarPending ? Visibility.Visible : Visibility.Collapsed;
+        DrawCard.Visibility = hasPath || operation is not null || intent is not null ? Visibility.Visible : Visibility.Collapsed;
         FloatSection.Visibility = hasPath && !uncertain ? Visibility.Visible : Visibility.Collapsed;
 
-        OperationText.Text = sidebarPending
-            ? "结果待核实\n" + (_sidebarObservedDraw?.State == "Running" ? "原请求仍在执行，请稍后重新核对。" :
-                _sidebarReceiptAbsent ? "后台当前没有原回执。请先在 SecRandom 核对抽取历史，再确认解除。" :
-                "请核对原闪抽回执，或在 SecRandom 查看抽取历史。")
+        OperationText.Text = verifying
+            ? "本次闪抽待核实\n" + (intent!.Observed?.State == "Running" ? "原请求仍在执行，请稍后重新核对。" :
+                intent.ReceiptAbsent ? "后台当前没有原回执。请先在 SecRandom 核对抽取历史，再确认解除。" :
+                state is null ? "后台恢复后可确认，也可到 SecRandom 核对抽取历史。" : "请核对原回执，或到 SecRandom 查看抽取历史。")
+            : intent is not null ? "正在等待本次闪抽结果…"
             : _pendingReconciliation is { } unresolved
             ? "结果待核实\n" + (unresolved.Action == "quick-draw"
                 ? "到 SecRandom 核对窗口和抽取历史。系统不会自动重抽。" : unresolved.Message) +
@@ -196,10 +250,13 @@ public partial class SecRandomWindow : Window
                 (op.ErrorCode is null ? "" : $"（{op.ErrorCode}）")
             : state is null ? "当前执行结果未知，请等待连接恢复。" : "尚未执行操作。";
         OperationText.SetResourceReference(TextBlock.ForegroundProperty, uncertain ? "TeacherWarningBrush" : "TeacherMutedBrush");
-        WinnerText.Text = !sidebarPending && operation?.Winner is { } winner
-            ? (state is null && _sidebarVerifiedDraw is null ? "上次回执：" : "") + $"{winner.Name} · {winner.Id}" : "";
+        bool previousWinner = intent is not null || state is null;
+        var displayedDraw = intent is null ? operation : intent.FromSidebar ? null : lastDraw;
+        WinnerText.Text = displayedDraw?.Winner is { } winner
+            ? (previousWinner ? "上次回执：" : "") + $"{winner.Name} · {winner.Id}" : "";
+        WinnerText.FontSize = intent is not null ? 13 : 24;
 
-        bool quietIdle = !uncertain && operation is null && state is not null && string.IsNullOrWhiteSpace(Message.Text);
+        bool quietIdle = !uncertain && intent is null && operation is null && state is not null && string.IsNullOrWhiteSpace(Message.Text);
         ResultHeading.Visibility = quietIdle || operation?.Winner is not null || uncertain ? Visibility.Collapsed : Visibility.Visible;
         DrawResult.BorderThickness = quietIdle ? new Thickness(0) : new Thickness(1);
         DrawResult.Padding = quietIdle ? new Thickness(0, 2, 0, 2) : new Thickness(12, 8, 12, 8);
@@ -227,9 +284,9 @@ public partial class SecRandomWindow : Window
                 try
                 {
                     var response = await RequestAsync("secrandom.status");
-                    if (generation == _generation && CanPoll()) Render(response.SecRandom);
+                    if (generation == _generation && CanPoll()) Render(response.Outcome == "Succeeded" ? response.SecRandom : null);
                 }
-                catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or TimeoutException or JsonException)
+                catch (Exception e) when (IsConnectionError(e))
                 { if (generation == _generation && CanPoll()) Render(null); }
             }
             try { await Task.Delay(800, _lifetime.Token); } catch (OperationCanceledException) { break; }
@@ -239,7 +296,7 @@ public partial class SecRandomWindow : Window
         WorkspacePanel.DialogOwner(this).WindowState != WindowState.Minimized;
     private async Task RunAsync(string? action = null, bool save = false, Guid? acknowledge = null)
     {
-        if (_closing || _busy || _state is null) return;
+        if (_closing || _busy || _state is null || action == "quick-draw" && !DrawButton.IsEnabled) return;
         string? submittedPath = save ? Executable.Text.Trim() : null;
         var feedback = action switch {
             "show-float" or "hide-float" => FloatMessage,
@@ -249,13 +306,19 @@ public partial class SecRandomWindow : Window
         if (feedback == FloatMessage) _floatRequest = null;
         if (feedback == ConfigurationMessage) _openRequest = null;
         if (action == "check") feedback.Text = "";
-        if (action == "quick-draw") _sidebarVerifiedDraw = null;
+        Guid? drawRequestId = null;
+        if (action == "quick-draw")
+        {
+            drawRequestId = Guid.NewGuid();
+            _drawIntent = new(drawRequestId.Value, FromSidebar: false);
+            feedback.Text = "";
+        }
         _generation++;
-        _busy = true; Render(_state);
+        _busy = true; RefreshView();
         try
         {
             var response = await RequestAsync(save ? "secrandom.config.set" : "secrandom.command", submittedPath,
-                save ? null : new(action!, acknowledge));
+                save ? null : new(action!, acknowledge), requestId: drawRequestId);
             if (response.Outcome is "Accepted" or "Succeeded")
             {
                 if (action == "open") _openRequest = response.RequestId;
@@ -263,25 +326,37 @@ public partial class SecRandomWindow : Window
             }
             if (save && response.Outcome == "Succeeded" && response.SecRandom?.ExecutablePath is not null && submittedPath == Executable.Text.Trim())
                 ProgramConfiguration.IsExpanded = false;
-            feedback.Text = (action is "check" or "quick-draw") && response.Outcome == "Accepted" ? "" : response.Message;
+            if (drawRequestId is { } drawId)
+            {
+                if (response.Outcome == "Rejected" && MatchingDraw(response, drawId) is null)
+                {
+                    _drawIntent = null;
+                    feedback.Text = response.Message;
+                    SidebarDrawVerified?.Invoke(new(SidebarDrawState.Failed, response.Message, drawId));
+                }
+                else if (response.Outcome is not ("Accepted" or "Succeeded"))
+                    _drawIntent = _drawIntent! with { NeedsVerification = true };
+            }
+            else feedback.Text = action == "check" && response.Outcome == "Accepted" ? "" : response.Message;
+            // For acknowledgements, the correlated response confirms the original ID in the command.
+            if (action == "acknowledge" && acknowledge is { } id && _drawIntent?.RequestId == id && response.Outcome == "Succeeded")
+                MarkDrawReconciled(id);
             Render(response.SecRandom);
-            if (action == "acknowledge" && acknowledge is { } id && id == _sidebarPendingDraw && response.Outcome == "Succeeded")
-                MarkSidebarDrawReconciled(id);
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or TimeoutException or JsonException)
+        catch (Exception e) when (IsConnectionError(e))
         {
-            feedback.Text = action is "show-float" or "hide-float" ? "未收到回执，请核对 SecRandom 浮窗。" :
+            feedback.Text = drawRequestId is not null ? "" : action is "show-float" or "hide-float" ? "未收到回执，请核对 SecRandom 浮窗。" :
                 save || action is "check" or "open" ? "未收到回执，请等后台恢复后核对当前状态。" :
                 "未收到后台回执。请刷新执行记录并核实 SecRandom；不要立即重复抽取。";
             Render(null);
         }
-        finally { _busy = false; Render(_state); }
+        finally { _busy = false; RefreshView(); }
     }
     private void ConfigureClicked(object sender, RoutedEventArgs e)
     {
         ProgramConfiguration.IsExpanded = !ProgramConfiguration.IsExpanded;
         _configurationPresented = true;
-        Render(_state);
+        RefreshView();
         if (ProgramConfiguration.IsExpanded) { Executable.BringIntoView(); Executable.Focus(); }
     }
 
@@ -323,19 +398,18 @@ public partial class SecRandomWindow : Window
     private async void AcknowledgeClicked(object sender, RoutedEventArgs e)
     {
         if (!AcknowledgeButton.IsEnabled) return;
-        var sidebarId = _sidebarPendingDraw;
-        var id = sidebarId ?? _state?.Operation?.RequestId;
+        var drawId = _drawIntent?.RequestId;
+        var id = drawId ?? _state?.Operation?.RequestId;
         if (id is null || MessageBox.Show(WorkspacePanel.DialogOwner(this),
             "请先在 SecRandom 核实窗口和抽取历史，确认上次请求是否完成。\n解除后可以发起新的操作，但不会重新执行旧请求。确认已经核实？",
             "核实操作结果", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK ||
             !AcknowledgeButton.IsEnabled) return;
-        if (sidebarId is not null && _sidebarPendingDraw == sidebarId)
+        if (drawId is { } original && _drawIntent is { } intent && intent.RequestId == original)
         {
-            if (_sidebarReceiptAbsent) await VerifySidebarDrawAsync(confirmMissing: true);
-            else if (_sidebarObservedDraw is { State: "Unknown" } observed && observed.RequestId == id)
-                await RunAsync("acknowledge", acknowledge: id);
+            if (intent.ReceiptAbsent) await VerifySidebarDrawAsync(confirmMissing: true);
+            else if (intent.Observed is { State: "Unknown" }) await RunAsync("acknowledge", acknowledge: original);
         }
-        else if (sidebarId is null && _sidebarPendingDraw is null && _state?.Operation is { State: "Unknown" } op && op.RequestId == id)
+        else if (drawId is null && _drawIntent is null && _state?.Operation is { State: "Unknown" } op && op.RequestId == id)
             await RunAsync("acknowledge", acknowledge: id);
     }
 }

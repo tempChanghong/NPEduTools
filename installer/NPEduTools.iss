@@ -35,7 +35,7 @@ AppPublisherURL=https://github.com/tempChanghong/NPEduTools
 AppSupportURL=https://github.com/tempChanghong/NPEduTools/issues
 AppUpdatesURL=https://github.com/tempChanghong/NPEduTools/releases
 VersionInfoVersion={#InstallerVersion}
-VersionInfoDescription=NPEduTools 安装程序
+VersionInfoDescription=NPEduTools Setup - Local Upgrade 1
 #ifdef InstallerTestId
 DefaultDirName={localappdata}\NPEduTools-InstallerTest-{#InstallerTestId}
 DefaultGroupName=NPEduTools-InstallerTest-{#InstallerTestId}
@@ -62,7 +62,7 @@ OutputDir={#OutputRoot}
 OutputBaseFilename=NPEduTools-{#ReleaseVersion}-win-x64-setup
 CloseApplications=no
 RestartApplications=no
-; Busy collection/recording is never terminated; only owned guardian maintenance is automated.
+; Keep Restart Manager disabled. Native maintenance coordinates only owned, idle instances.
 
 [Languages]
 Name: "chinesesimplified"; MessagesFile: "Languages\ChineseSimplified.isl"
@@ -95,6 +95,7 @@ Root: HKCU; Subkey: "Software\NPEduTools\InstallerTest\{#InstallerTestId}"; Valu
 Root: HKLM; Subkey: "Software\NPEduTools\Installer"; ValueType: string; ValueName: "InstallerVersion"; ValueData: "{#InstallerVersion}"; Flags: uninsdeletevalue uninsdeletekeyifempty
 Root: HKLM; Subkey: "Software\NPEduTools\Installer"; ValueType: dword; ValueName: "SchoolAccessProvisioningVersion"; ValueData: "1"; Flags: uninsdeletevalue
 Root: HKLM; Subkey: "Software\NPEduTools\Installer"; ValueType: dword; ValueName: "ManagedUninstallProtocol"; ValueData: "1"; Flags: uninsdeletevalue
+Root: HKLM; Subkey: "Software\NPEduTools\Installer"; ValueType: dword; ValueName: "LocalUpgradeProtocol"; ValueData: "1"; Flags: uninsdeletevalue
 Root: HKLM; Subkey: "Software\NPEduTools\Installer"; ValueType: string; ValueName: "ManagedUninstallRoot"; ValueData: "{app}"; Flags: uninsdeletevalue
 #endif
 
@@ -106,13 +107,19 @@ const
 #else
   VersionRoot = HKEY_LOCAL_MACHINE;
   VersionKey = 'Software\NPEduTools\Installer';
+  InstalledProductKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B76C0D58-1319-4D53-AC50-D607C7B578A8}_is1';
 #endif
 
 var
   MaintenanceScript, MaintenanceDirectory, MaintenanceFailure: String;
   MaintenanceActive, MaintenanceCompleted, ManagedUninstallFresh, ManagedUninstallLegacyUpgrade: Boolean;
+  InstallHandoffStarted: Boolean;
+  LocalUpgradeRequested, LocalUpgradeRestartAttempted, LocalUpgradeRestartUnconfirmed: Boolean;
 
-function InstallationProblem(AllowGuardian: Boolean): String;
+function GetCurrentProcessId: Cardinal;
+  external 'GetCurrentProcessId@kernel32.dll stdcall';
+
+function InstallationProblem(AllowGuardian, AllowLocalRuntime: Boolean): String;
 var
   Service, Processes, Process: Variant;
   Query, Name, Path, InstallPrefix: String;
@@ -135,6 +142,11 @@ begin
       Name := Process.Name;
       Name := Lowercase(Name);
       if (Pos('npedutools.', Name) = 1) and (Copy(Name, Length(Name) - 3, 4) = '.exe') then begin
+        if AllowLocalRuntime and not VarIsNull(Process.ExecutablePath) then begin
+          Path := Lowercase(Process.ExecutablePath);
+          if (Path = InstallPrefix + 'app\npedutools.app.exe') or
+             (Path = InstallPrefix + 'app\host\npedutools.host.exe') then Continue;
+        end;
         Result := 'NPEduTools 组件仍在运行：' + Name + #13#10 +
           '请先停止并保存录课／监测，在托盘选择“停止后台并退出”，然后重试。仅关闭主窗口不会退出后台。';
         Exit;
@@ -208,14 +220,17 @@ function MaintenanceCommand(Action: String): Boolean;
 var Code, Index, Size: Integer;
     Launched: Boolean;
     Details: TArrayOfString;
-    DetailPath, Reason: String;
+    DetailPath, Reason, Arguments: String;
 begin
   MaintenanceFailure := '';
   Code := -1;
-  Launched := Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + MaintenanceScript +
+    Arguments := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + MaintenanceScript +
     '" -Action ' + Action + ' -InstallRoot "' + ExpandConstant('{app}') +
-    '" -TransactionDirectory "' + MaintenanceDirectory + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    '" -TransactionDirectory "' + MaintenanceDirectory + '"';
+    if Action = 'PrepareLocalUpgrade' then
+      Arguments := Arguments + ' -InstallerProcessId ' + IntToStr(GetCurrentProcessId);
+    Launched := Exec(ExpandConstant('{sysnative}\WindowsPowerShell\v1.0\powershell.exe'),
+      Arguments, '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := Launched and (Code = 0);
   if not Result then begin
     if Launched then
@@ -239,7 +254,8 @@ begin
   end;
 end;
 
-function PrepareGuardian: String;
+function PrepareGuardian(UseLocalUpgrade: Boolean): String;
+var Action: String;
 begin
   Result := '';
   if MaintenanceActive then begin
@@ -248,14 +264,23 @@ begin
   if FileExists(MaintenanceDirectory + '\journal.json') then begin
     Result := '安装维护记录已存在，本次不接管该记录：' + MaintenanceDirectory; Exit;
   end;
-  if not MaintenanceCommand('Prepare') then begin
+  if UseLocalUpgrade then Action := 'PrepareLocalUpgrade' else Action := 'Prepare';
+  if not MaintenanceCommand(Action) then begin
     MaintenanceActive := FileExists(MaintenanceDirectory + '\journal.json');
-    Result := '无法自动完成本安装的守护维护，本次不继续。' + #13#10 + MaintenanceFailure + #13#10 +
+    if Pos('LOCAL_UPGRADE_BUSY:', MaintenanceFailure) > 0 then
+      Result := 'NPEduTools 正在使用或有未保存内容，请处理后重新更新。'
+    else if Pos('LOCAL_UPGRADE_POLICY:', MaintenanceFailure) > 0 then
+      Result := '学校策略或现场验证未允许停止 NPEduTools，本次未更新。'
+    else if Pos('LOCAL_UPGRADE_UNAVAILABLE:', MaintenanceFailure) > 0 then
+      Result := '无法完成与 NPEduTools 的更新交接，本次未更新。'
+    else
+      Result := '无法自动完成本安装的守护维护，本次不继续。';
+    Result := Result + #13#10 + MaintenanceFailure + #13#10 +
       '诊断及恢复记录：' + MaintenanceDirectory;
     Exit;
   end;
   MaintenanceActive := True;
-  Result := InstallationProblem(False);
+  Result := InstallationProblem(False, False);
   if Result = '' then Result := GuardianRegistrationProblem;
 end;
 
@@ -282,17 +307,29 @@ end;
 
 procedure RestoreGuardian;
 begin
-  if MaintenanceActive and (not MaintenanceCompleted) then
+  if MaintenanceActive and (not MaintenanceCompleted) then begin
     if not MaintenanceCommand('Restore') then
       SuppressibleMsgBox('守护未能自动恢复。' + #13#10 + MaintenanceFailure + #13#10 +
-        '请保留记录并按 GUARD-MAINTENANCE.md 处理：' + MaintenanceDirectory, mbError, MB_OK, IDOK);
+        '请保留记录并按 GUARD-MAINTENANCE.md 处理：' + MaintenanceDirectory, mbError, MB_OK, IDOK)
+    else if LocalUpgradeRequested and not LocalUpgradeRestartAttempted then begin
+      LocalUpgradeRestartAttempted := True;
+      if not MaintenanceCommand('RestartLocalUpgrade') then Log('Original application restart not confirmed: ' + MaintenanceFailure);
+    end;
+  end;
 end;
 
-procedure CompleteGuardian;
+procedure CompleteGuardian(RestoreLoginTasks: Boolean);
+var Action, FailureText: String;
 begin
   if MaintenanceActive then begin
-    if not MaintenanceCommand('Complete') then
-      RaiseException('安装文件已处理，但守护维护状态未能解除。' + #13#10 + MaintenanceFailure + #13#10 +
+    Action := 'Complete';
+    FailureText := '安装文件已处理，但守护维护状态未能解除。';
+    if RestoreLoginTasks then begin
+      Action := 'CompleteInstall';
+      FailureText := '安装文件已更新，但登录启动登记尚未恢复。守护仍处于维护状态。';
+    end;
+    if not MaintenanceCommand(Action) then
+      RaiseException(FailureText + #13#10 + MaintenanceFailure + #13#10 +
         '请核查记录：' + MaintenanceDirectory);
     MaintenanceCompleted := True;
   end;
@@ -305,6 +342,20 @@ begin
   if not MaintenanceCommand('ValidateInstallRoot') then
     Result := '安装目录或其程序文件无法确认为管理员专用。本次不会继续。请使用 Program Files 或另一个受管理员保护的本地目录。';
 end;
+
+function LocalUpgradeSupported: Boolean;
+var Protocol: Cardinal;
+    Location, AppPath, Publisher, Destination: String;
+begin
+  Destination := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
+  Result := (ExpandConstant('{param:NPLOCALUPGRADE|0}') = '1') and
+    RegQueryDWordValue(VersionRoot, VersionKey, 'LocalUpgradeProtocol', Protocol) and (Protocol = 1) and
+    RegQueryStringValue(VersionRoot, InstalledProductKey, 'Publisher', Publisher) and (Publisher = 'Novark Power') and
+    RegQueryStringValue(VersionRoot, InstalledProductKey, 'InstallLocation', Location) and
+    RegQueryStringValue(VersionRoot, InstalledProductKey, 'Inno Setup: App Path', AppPath) and
+    (CompareText(RemoveBackslashUnlessRoot(Location), Destination) = 0) and
+    (CompareText(RemoveBackslashUnlessRoot(AppPath), Destination) = 0);
+end;
 #endif
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -315,7 +366,10 @@ var
   LegacyPending: Cardinal;
 #endif
 begin
-  Result := InstallationProblem(True);
+#ifndef InstallerTestId
+  LocalUpgradeRequested := LocalUpgradeSupported;
+#endif
+  Result := InstallationProblem(True, LocalUpgradeRequested);
   if Result <> '' then Exit;
   ManagedUninstallFresh := not RegValueExists(VersionRoot, VersionKey, 'InstallerVersion') and
     not FileExists(ExpandConstant('{app}\app\Host\NPEduTools.Host.exe'));
@@ -344,7 +398,7 @@ begin
   Result := ProtectedInstallProblem;
   if Result <> '' then Exit;
 #endif
-  Result := PrepareGuardian;
+  Result := PrepareGuardian(LocalUpgradeRequested);
 #ifndef InstallerTestId
   if (Result = '') and ManagedUninstallLegacyUpgrade then
     if not RegWriteDWordValue(VersionRoot, VersionKey, 'ManagedUninstallLegacyUpgradePending', 1) then
@@ -420,17 +474,33 @@ begin
     if not MaintenanceCommand('SecureSchoolPolicyState') then
       RaiseException('安装后的程序目录未能通过保护检查，未启动任何已安装组件。');
 #endif
-    CompleteGuardian;
 #ifndef InstallerTestId
     InitializeManagedUninstallBinding;
     DeliverSchoolAccess;
 #endif
+    InstallHandoffStarted := not LocalUpgradeRequested;
+    CompleteGuardian(InstallHandoffStarted);
   end;
+  if (CurStep = ssDone) and LocalUpgradeRequested and MaintenanceCompleted and not LocalUpgradeRestartAttempted then begin
+    LocalUpgradeRestartAttempted := True;
+    LocalUpgradeRestartUnconfirmed := not MaintenanceCommand('RestartLocalUpgrade');
+    if LocalUpgradeRestartUnconfirmed then begin
+      Log('Installed, but original application restart was not confirmed: ' + MaintenanceFailure);
+      SuppressibleMsgBox('软件文件已更新，但未能确认原会话的 NPEduTools 已重新启动。' + #13#10 +
+        '请在教室账户中打开 NPEduTools。' + #13#10 + MaintenanceFailure, mbError, MB_OK, IDOK);
+    end;
+  end;
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  Result := 0;
+  if LocalUpgradeRestartUnconfirmed then Result := 201;
 end;
 
 procedure DeinitializeSetup;
 begin
-  RestoreGuardian;
+  if not InstallHandoffStarted then RestoreGuardian;
 end;
 
 function StartupProblem: String;
@@ -465,7 +535,7 @@ end;
 function InitializeUninstall: Boolean;
 var Problem: String;
 begin
-  Problem := InstallationProblem(True);
+  Problem := InstallationProblem(True, False);
   if (Problem = '') and (not MaintenanceHelperReady(True)) then Problem := '守护维护助手缺失或被修改，本次不卸载，请使用新版完整安装包修复。';
 #ifndef InstallerTestId
   if Problem = '' then Problem := ProtectedInstallProblem;
@@ -480,17 +550,17 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var Problem: String;
 begin
   if CurUninstallStep = usUninstall then begin
-    Problem := InstallationProblem(True);
+    Problem := InstallationProblem(True, False);
     if Problem = '' then Problem := StartupProblem;
 #ifndef InstallerTestId
     if Problem = '' then Problem := ProtectedInstallProblem;
     if Problem = '' then Problem := ManagedUninstallProblem('consume');
 #endif
-    if Problem = '' then Problem := PrepareGuardian;
+    if Problem = '' then Problem := PrepareGuardian(False);
     if Problem <> '' then RaiseException(Problem);
   end;
   if CurUninstallStep = usPostUninstall then begin
-    CompleteGuardian;
+    CompleteGuardian(False);
 #ifndef InstallerTestId
     { The old school latch must stay until the authorized uninstall actually completes. }
     DeleteFile(ExpandConstant('{app}\school-policy-state\classroom-action-policy.json'));

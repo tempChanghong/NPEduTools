@@ -23,7 +23,7 @@ public sealed partial class NoiseScheduleService
                 if (current is not null) suppress = utc + (current.End - observed);
             }
             bool paused = _exam();
-            if (_eligible && _scope is not null && _storeError is null && reading.CanStart &&
+            if (_eligible && _scope is not null && StoreError is null && reading.CanStart &&
                 LeaseRemaining(Elapsed) > 0 && reading.Now is { Year: >= 2000 and <= 9998 } schoolNow &&
                 (_studySelected ? _studySettings is not null : _policy.Source is not ("None" or "Disabled")))
             {

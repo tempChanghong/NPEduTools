@@ -30,7 +30,7 @@ internal sealed class NoiseManagementDialog : Window
     private bool _completed,_reading,_submitting;
     public StudyExitState? FailedExit {get;private set;}
     public Guid? Ticket { get; private set; }
-    internal NoiseManagementDialog(Window owner, string pipe, NoiseProtectionState state, HostRequest? target,StudyExitState? exit=null,Func<Task<StudyExitState?>>? exitRead=null, RecordingSources? recordingSources = null)
+    internal NoiseManagementDialog(Window owner, string pipe, NoiseProtectionState state, HostRequest? target,StudyExitState? exit=null,Func<Task<StudyExitState?>>? exitRead=null, RecordingSources? recordingSources = null, bool forLocalUpgrade = false)
     {
         Owner = PrepareOwner(owner); _pipe = pipe; _state = state; _target = target;
         _exit=exit;_exitRead=exitRead;
@@ -38,6 +38,7 @@ internal sealed class NoiseManagementDialog : Window
         Title = target?.Capability switch
         {
             null => "本机管理口令",
+            "host.stop" when forLocalUpgrade => "更新 NPEduTools · 管理验证",
             "host.stop" => "退出后台 · 管理验证",
             "manual.study.command" => target.ManualStudy?.StartUtc is null ? "开始手动自习 · 管理验证" : "预约手动自习 · 管理验证",
             "recording.command" => "开始手动录课 · 管理验证",
@@ -48,7 +49,7 @@ internal sealed class NoiseManagementDialog : Window
         Width = 460; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
         bool hiddenExitOwner = target?.Capability == "host.stop" && (!Owner.IsVisible || Owner.WindowState == WindowState.Minimized);
         WindowStartupLocation = hiddenExitOwner ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner;
-        Topmost = hiddenExitOwner || Owner.Topmost;
+        Topmost = forLocalUpgrade || hiddenExitOwner || Owner.Topmost;
         ShowInTaskbar = false;
         Background = System.Windows.Media.Brushes.White; FontFamily = new("Microsoft YaHei UI"); FontSize = 14;
         string secretName = state.ManagementSource == "School" ? "学校管理口令" : "本机管理口令";
@@ -58,6 +59,9 @@ internal sealed class NoiseManagementDialog : Window
         bool fitContent = reservationStart.HasValue || recordingSources is not null;
         var body = new StackPanel { Margin = fitContent ? new(26, 18, 26, 16) : new(26) };
         body.Children.Add(new TextBlock { Text = Title, FontSize = 21, FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,14) });
+        if (forLocalUpgrade)
+            body.Children.Add(new TextBlock { Text = "NPDownloader 正在更新。验证后，NPEduTools 会暂时关闭。",
+                TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 12) });
         if (recordingSources is not null)
             body.Children.Add(new TextBlock { Text = recordingSources.Summary, TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 12) });
         _message.Text = target is null
@@ -199,7 +203,8 @@ internal sealed class NoiseManagementDialog : Window
         }
         finally { owner.Closed -= OwnerClosed; }
     }
-    internal static async Task<HostRequest?> AuthorizeAsync(Window owner, string pipe, HostRequest target,StudyExitState? exit=null,Func<Task<StudyExitState?>>? exitRead=null,Action<StudyExitState>? failed=null, Guid? expectedSession = null, NoiseProtectionState? expectedAccess = null, Action<string>? reportBlocked = null, Func<bool>? stillCurrent = null, RecordingSources? recordingSources = null)
+    internal static async Task<HostRequest?> AuthorizeAsync(Window owner, string pipe, HostRequest target,StudyExitState? exit=null,Func<Task<StudyExitState?>>? exitRead=null,Action<StudyExitState>? failed=null, Guid? expectedSession = null, NoiseProtectionState? expectedAccess = null, Action<string>? reportBlocked = null, Func<bool>? stillCurrent = null, RecordingSources? recordingSources = null,
+        bool forLocalUpgrade = false)
     {
         var purpose = Protocol.NoisePurpose(target);
         bool manualStart = purpose is "start-manual-study" or "start-manual-recording";
@@ -245,8 +250,16 @@ internal sealed class NoiseManagementDialog : Window
             reportBlocked?.Invoke(grant.Outcome == "Succeeded" ? "本次授权结果与原请求不符，请重新核对。" : grant.Message);
             return null;
         }
-        var dialog = new NoiseManagementDialog(owner, pipe, state, target,exit,exitRead, recordingSources);
-        bool succeeded=dialog.ShowDialog()==true;
+        var dialog = new NoiseManagementDialog(owner, pipe, state, target, exit, exitRead, recordingSources, forLocalUpgrade);
+        var timer = forLocalUpgrade ? new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) } : null;
+        if (timer is not null)
+        {
+            timer.Tick += (_, _) => { if (stillCurrent?.Invoke() == false) dialog.Close(); };
+            timer.Start();
+        }
+        bool succeeded;
+        try { succeeded = dialog.ShowDialog() == true; }
+        finally { timer?.Stop(); }
         if(dialog.FailedExit is {} denied)failed?.Invoke(denied);
         return succeeded && dialog.Ticket is { } ticket ? target with { NoiseAuthorization = ticket } : null;
     }

@@ -4,6 +4,17 @@ namespace NPEduTools.App;
 
 internal static class StudySchedulePresentation
 {
+    public static string? JournalProblem(StudyHostState? state) =>
+        JournalProblem(state?.Execution?.Reason) ?? JournalProblem(state?.Reason);
+
+    private static string? JournalProblem(string? reason) => reason switch
+    {
+        "SCHEDULE_STORE_RETRY_PENDING" => "自习日志暂时无法写入 · 将重新核对本场",
+        "SCHEDULE_STORE_DAMAGED" => "自习日志损坏 · 定时采集已暂停",
+        "SCHEDULE_STORE_UNAVAILABLE" => "自习日志不可用 · 请联系维护人员",
+        _ => null
+    };
+
     public static string Next(StudyHostState? state)
     {
         const string title = "下一次定时自习：";

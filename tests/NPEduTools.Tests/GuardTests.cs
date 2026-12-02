@@ -145,6 +145,17 @@ public sealed class GuardTests : IDisposable
         Assert.True(_files.Stopped(_registration.Generation));
     }
     [Fact]
+    public void Login_keeps_the_recoverable_stop_if_it_cannot_write_the_new_session_state()
+    {
+        _files.Stop(_registration.Generation, "GuardStorageUnavailable");
+        Directory.CreateDirectory(Path.Combine(_directory, "session-query.json"));
+
+        var error = Record.Exception(() => _files.ResumeLogin(_registration.Generation));
+
+        Assert.True(error is IOException or UnauthorizedAccessException);
+        Assert.Equal("GuardStorageUnavailable", _files.StopReason(_registration.Generation));
+    }
+    [Fact]
     public void App_session_query_pauses_launch_and_cancel_keeps_guard_available()
     {
         Lease(true); _supervisor.Tick(0, true);

@@ -15,6 +15,7 @@ public sealed class StudyPhotoService : INpepStudyPhotos, IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _loop;
     private string? _scope, _error, _lastCaptured, _lastStored;
+    private long _bindingRevision;
     private JsonObject? _lease;
     private long _leaseAt;
     private double _leaseSeconds;
@@ -52,6 +53,8 @@ public sealed class StudyPhotoService : INpepStudyPhotos, IAsyncDisposable
         {
             if (_scope == scope) return;
             _shotStop?.Cancel(); _scope = scope; _lease = null; _serverStart = null;
+            _bindingRevision++;
+            _exitOutcomes.Clear(); _lastCaptured = null; _lastStored = null; _error = null;
             // Shutdown keeps the encrypted queue. Explicit revocation clears it via PhotoFailed.
         }
     }
@@ -110,7 +113,10 @@ public sealed class StudyPhotoService : INpepStudyPhotos, IAsyncDisposable
     {
         lock (_sync)
         {
-            if(ExitOutcome(request.RequestId).State is "Capturing" or "Captured" or "Stored")
+            var previous = ExitOutcome(request.RequestId);
+            if (previous.State is "Failed")
+                return new(1, request.RequestId, "Suppressed", previous.Reason, "本次拍照未完成；不会重复拍摄。", StudyPhotos: Snapshot());
+            if(previous.State is "Capturing" or "Captured" or "Stored")
                 return new(1,request.RequestId,"Succeeded",null,"本次退出意图已处理，未重复拍照。",StudyPhotos:Snapshot());
             var c = Read();
             bool accepted = c is not null && Granted(c) && c.State.Settings!.Photos.CaptureOnExit && Start(c, "ExitAttempt", request.RequestId);
@@ -121,15 +127,16 @@ public sealed class StudyPhotoService : INpepStudyPhotos, IAsyncDisposable
     }
     public HostResponse RecoveryIntent(Guid eventId)
     {
-        lock(_sync){if(ExitOutcome(eventId).State is "Capturing" or "Captured" or "Stored")return new(1,eventId,"Suppressed",null,"已处理本次恢复拍照。");
+        lock(_sync){if(ExitOutcome(eventId).State is "Capturing" or "Captured" or "Stored" or "Failed")return new(1,eventId,"Suppressed",null,"已处理本次恢复拍照。");
             var c=Read();bool accepted=c is not null && c.State.Manual is null && Granted(c) && c.State.Settings!.Photos.CaptureOnExit && Start(c,"ProcessRecovery",eventId);
             if(!accepted)ExitResult(eventId,"Suppressed");return new(1,eventId,accepted?"Succeeded":"Suppressed",null,"恢复拍照以实际结果为准。");}
     }
     private bool Start(Context c, string reason, Guid eventId)
     {
-        if (!_shot.IsCompleted || _journal.Error is not null || !_journal.Claim(ServerNow, c.State.Settings!.Photos.CooldownSeconds)) return false;
+        if (!_shot.IsCompleted || !_journal.Claim(ServerNow, c.State.Settings!.Photos.CooldownSeconds, eventId)) return false;
         _shotStop?.Dispose(); _shotStop = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
         var token = _shotStop.Token; _shotKey = c.Key; var lease = _lease!.Copy();
+        long binding = _bindingRevision;
         if(reason!="Noise")ExitResult(eventId,"Capturing");
         var anchor = ServerNow; var started = _time.GetTimestamp(); var remaining = Remaining;
         _shot = Task.Run(async () => {
@@ -139,6 +146,7 @@ public sealed class StudyPhotoService : INpepStudyPhotos, IAsyncDisposable
                 var frame = await _capture(c.Camera, deadline.Token).WaitAsync(deadline.Token);
                 lock (_sync)
                 {
+                    if (binding != _bindingRevision) return;
                     var current = Read();
                     var elapsed = _time.GetElapsedTime(started);
                     if (token.IsCancellationRequested || current?.Key != c.Key || !Granted(current) || elapsed.TotalSeconds >= remaining) {if(reason!="Noise")ExitResult(eventId,"Failed","PHOTO_CAPTURE_INTERRUPTED");return;}
@@ -158,7 +166,14 @@ public sealed class StudyPhotoService : INpepStudyPhotos, IAsyncDisposable
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException or TimeoutException or NpepException or System.ComponentModel.Win32Exception)
-            { lock (_sync) {_error = e is OperationCanceledException ? "PHOTO_CAPTURE_INTERRUPTED" : "PHOTO_CAPTURE_FAILED";if(reason!="Noise")ExitResult(eventId,"Failed",_error);} }
+            {
+                lock (_sync)
+                {
+                    if (binding != _bindingRevision) return;
+                    _error = e is OperationCanceledException ? "PHOTO_CAPTURE_INTERRUPTED" : "PHOTO_CAPTURE_FAILED";
+                    if (reason != "Noise") ExitResult(eventId, "Failed", _error);
+                }
+            }
         }); return true;
     }
     public async Task FlushAsync(CancellationToken token) { Task pending; lock (_sync) pending = _shot; await pending.WaitAsync(TimeSpan.FromSeconds(5), token); }
@@ -185,7 +200,7 @@ public sealed class StudyPhotoService : INpepStudyPhotos, IAsyncDisposable
             {
                 _lease = null; _shotStop?.Cancel();
                 foreach(var pendingId in _exitOutcomes.Where(p=>p.Value.State is "Captured" or "Capturing").Select(p=>p.Key).ToArray())ExitResult(pendingId,"Failed",code);
-                try { _journal.Clear(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _error = "PHOTO_QUEUE_UNAVAILABLE"; }
+                try { _journal.Clear(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* Journal keeps the deletion pending. */ }
             }
             if (eventId is { } id && code is ("PHOTO_TIME_INVALID" or "PHOTO_DELETED" or "PHOTO_CONTENT_MISMATCH" or "PHOTO_OUTSIDE_WINDOW" or "PHOTO_THRESHOLD_CHANGED" or "PHOTO_SESSION_CHANGED" or "PHOTO_LEASE_INVALID" or "PHOTO_EXPIRED" or "PHOTO_THRESHOLD_NOT_REACHED" or "PHOTO_EXIT_DISABLED" or "PHOTO_COOLDOWN" or "INVALID_PHOTO" or "INVALID_REQUEST"))
             {
@@ -195,8 +210,16 @@ public sealed class StudyPhotoService : INpepStudyPhotos, IAsyncDisposable
     }
     public StudyPhotoState Snapshot()
     {
-        lock (_sync) { var c = Read(); return new(!_shot.IsCompleted ? "Capturing" : _error is not null || _journal.Error is not null ? "Faulted"
-            : c is null ? "NotRequired" : Granted(c) ? "Ready" : "WaitingPermission", _journal.Error ?? _error, _journal.Pending, _lastCaptured, _lastStored); }
+        lock (_sync)
+        {
+            var context = Read();
+            var counts = _journal.QueueCounts();
+            string? error = _journal.Error ?? _error;
+            string state = !_shot.IsCompleted ? "Capturing" : error is not null ? "Faulted" :
+                context is null ? "NotRequired" : Granted(context) ? "Ready" : "WaitingPermission";
+            return new(state, error ?? (counts.Review > 0 ? "PHOTO_QUEUE_REVIEW" : null), counts.Uploads,
+                _lastCaptured, _lastStored);
+        }
     }
     public async ValueTask DisposeAsync()
     {

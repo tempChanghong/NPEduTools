@@ -54,9 +54,9 @@ internal static partial class Program
         try
         {
             PumpUntil(() => (bool)type.GetProperty("StateAvailable")!.GetValue(client)!, "initial lease fixture did not connect");
-            first = (Task)type.GetMethod("SetAutomaticAsync")!.Invoke(client, ["skip-day", null])!;
+            first = ((RecordingClient)client).SetAutomaticAsync("skip-day");
             PumpUntil(() => mutations.Count == 1, "first mutation did not arrive");
-            queued = (Task)type.GetMethod("SetAutomaticAsync")!.Invoke(client, ["disable", null])!;
+            queued = ((RecordingClient)client).SetAutomaticAsync("disable");
             PumpUntil(() => Volatile.Read(ref leases) >= 2, "pending mutation blocked lease renewal", 8);
             Assert(!first.IsCompleted && !queued.IsCompleted && mutations.Count == 1,
                 "queued mutation was sent before the first completed, or pending work stopped lease renewal");

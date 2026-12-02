@@ -18,7 +18,7 @@ public sealed partial class StudyPhotoTests
         var packet = journal.Next("scope", "camera", "mic", Utc);
         if (packet is not null) journal.Remove(Guid.Parse(packet.Metadata["eventId"]!.GetValue<string>()));
         var again = journal.Next("scope", "camera", "mic", Utc);
-        Assert.True(packet is null && again is null && journal.Error == "PHOTO_QUEUE_UNAVAILABLE",
+        Assert.True(packet is null && again is null && journal.QueueCounts() == (0, 1),
             $"first={packet is not null}, after acceptance={again is not null}, physical record remains={File.Exists(renamed)}");
         Assert.Equal(original, File.ReadAllBytes(renamed));
     }
@@ -57,8 +57,10 @@ public sealed partial class StudyPhotoTests
             noise, cameras, (_, _) => throw new InvalidOperationException("Camera must not open"), journal, background: false);
         photos.BindPhotos("scope");
         Assert.Null(Record.Exception(() => Assert.Null(photos.PendingPhoto())));
-        Assert.Equal("Faulted", photos.Snapshot().State);
-        Assert.Equal("PHOTO_QUEUE_UNAVAILABLE", photos.Snapshot().Reason);
+        Assert.Equal("NotRequired", photos.Snapshot().State);
+        Assert.Equal("PHOTO_QUEUE_REVIEW", photos.Snapshot().Reason);
+        Assert.Equal(0, photos.Snapshot().Pending);
+        Assert.Equal((0, 1), journal.QueueCounts());
         Assert.Equal("Idle", noise.Snapshot().State); Assert.Equal(original, File.ReadAllBytes(file));
     }
 
@@ -87,7 +89,7 @@ public sealed partial class StudyPhotoTests
         {
             StudyPhotoPacket? pending = null;
             var error = Record.Exception(() => pending = journal.Next("scope", "camera", "mic", Utc));
-            Assert.True(error is null && pending is null && journal.Error == "PHOTO_QUEUE_UNAVAILABLE" && File.Exists(file),
+            Assert.True(error is null && pending is null && journal.QueueCounts() == (0, 1) && File.Exists(file),
                 $"{field} missing={missing}: exception={error?.GetType().Name ?? "none"}, queueError={journal.Error ?? "none"}, originalExists={File.Exists(file)}");
             Assert.Equal(1, journal.Pending); Assert.Equal(original, File.ReadAllBytes(file));
         }

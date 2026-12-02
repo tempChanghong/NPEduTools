@@ -18,6 +18,12 @@
       },
       "npedutools.contracts": {
         "type": "Project"
+      },
+      "npedutools.core": {
+        "type": "Project",
+        "dependencies": {
+          "NPEduTools.Contracts": "[1.1.10, )"
+        }
       }
     }
   }

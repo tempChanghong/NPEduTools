@@ -134,17 +134,31 @@
       <Setter Property="Margin" Value="0,3,0,0" />
     </Style>
   </Window.Resources>
-  <Grid Margin="6">
+  <Grid ClipToBounds="True">
+   <Grid x:Name="SidebarFrame" HorizontalAlignment="Left" VerticalAlignment="Top">
+    <Grid.RenderTransform><TranslateTransform x:Name="SidebarOffset" /></Grid.RenderTransform>
+    <Grid x:Name="SidebarContent" Margin="6">
     <Grid.ColumnDefinitions><ColumnDefinition x:Name="LeftColumn" Width="0" /><ColumnDefinition x:Name="RightColumn" Width="68" /></Grid.ColumnDefinitions>
     <Border x:Name="Rail" Grid.Column="1" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1" CornerRadius="14" Padding="6,8" VerticalAlignment="Bottom">
       <StackPanel>
-        <Button x:Name="EdgeHandle" Style="{StaticResource RailButton}" Background="{DynamicResource TeacherPageBrush}" Click="HandleClicked" ToolTip="展开快捷面板" AutomationProperties.AutomationId="EdgeHandle" AutomationProperties.Name="展开快捷面板">
+        <Button x:Name="EdgeHandle" Style="{StaticResource RailButton}" Background="{DynamicResource TeacherPageBrush}"
+                Cursor="SizeNS" Click="HandleClicked" ToolTip="轻点展开快捷面板 · 上下拖动调整位置"
+                AutomationProperties.AutomationId="EdgeHandle" AutomationProperties.Name="展开快捷面板">
           <Grid Width="50" Height="50">
-            <TextBlock x:Name="HandleDirection" Text="‹" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TeacherAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0,0,0" IsHitTestVisible="False" />
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-              <Image Source="{StaticResource BrandLogoSmall}" Width="24" Height="24" />
-              <TextBlock x:Name="RailModeText" Text="未知" FontSize="11" Foreground="{DynamicResource TeacherMutedBrush}" HorizontalAlignment="Center" Margin="0,1,0,0" AutomationProperties.AutomationId="RailClassroomMode" />
-            </StackPanel>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="14" /><RowDefinition Height="*" /><RowDefinition Height="14" />
+            </Grid.RowDefinitions>
+            <Path Width="12" Height="6" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
+                  Fill="{DynamicResource TeacherMutedBrush}"
+                  Data="M0,0 h2 v2 h-2 Z M5,0 h2 v2 h-2 Z M10,0 h2 v2 h-2 Z M0,4 h2 v2 h-2 Z M5,4 h2 v2 h-2 Z M10,4 h2 v2 h-2 Z" />
+            <Image Grid.Row="1" Source="{StaticResource BrandLogoSmall}" Width="18" Height="18"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+            <TextBlock x:Name="HandleDirection" Grid.Row="1" Text="‹" FontSize="20" FontWeight="Bold"
+                       Foreground="{DynamicResource TeacherAccentBrush}" HorizontalAlignment="Left" VerticalAlignment="Center"
+                       Margin="5,0,0,0" IsHitTestVisible="False" />
+            <TextBlock x:Name="RailModeText" Grid.Row="2" Text="未知" MaxWidth="46" FontSize="11" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TeacherTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" IsHitTestVisible="False" AutomationProperties.AutomationId="RailClassroomMode" />
           </Grid>
         </Button>
         <Button x:Name="RailTools" Style="{StaticResource RailButton}" Click="RailToolsClicked" ToolTip="课堂工具" AutomationProperties.AutomationId="RailTools" AutomationProperties.Name="打开课堂工具">
@@ -212,8 +226,9 @@
                     Padding="0" Style="{DynamicResource TeacherQuiet}" Click="CollapseClicked" ToolTip="收起快捷面板，保留屏边入口"
                     AutomationProperties.AutomationId="CollapseQuick" AutomationProperties.Name="收起快捷面板" />
           </Grid>
-          <TextBlock x:Name="HideSidebarHeaderError" Visibility="Collapsed" Margin="0,4,0,0" TextWrapping="Wrap"
-                     Foreground="{DynamicResource TeacherErrorBrush}" AutomationProperties.LiveSetting="Polite" />
+          <TextBlock x:Name="SidebarHeaderError" Visibility="Collapsed" Margin="0,4,0,0" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TeacherErrorBrush}" AutomationProperties.LiveSetting="Polite"
+                     AutomationProperties.AutomationId="QuickSidebarHeaderError" />
         </StackPanel>
         <Border Grid.Row="1" Background="{DynamicResource TeacherPageBrush}" CornerRadius="8" Padding="3" Margin="0,0,0,8"><Grid><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
           <Button x:Name="ToolsTab" Style="{DynamicResource TeacherTab}" Content="课堂工具" Padding="8" Click="ToolsTabClicked" AutomationProperties.AutomationId="QuickToolsTab" Margin="0,0,3,0" />
@@ -428,6 +443,9 @@
                   <Button x:Name="LayoutShape" Style="{DynamicResource TeacherButton}" Content="缩成把手"
                           MinHeight="55" Padding="12,8" Margin="0,0,0,10" HorizontalAlignment="Stretch"
                           Click="LayoutShapeClicked" AutomationProperties.AutomationId="QuickLayoutShape" />
+                  <TextBlock x:Name="LayoutShapeError" Visibility="Collapsed"
+                             Margin="0,0,0,8" TextWrapping="Wrap" Foreground="{DynamicResource TeacherErrorBrush}"
+                             AutomationProperties.AutomationId="QuickLayoutShapeError" AutomationProperties.LiveSetting="Polite" />
                   <Button x:Name="LayoutMove" Style="{DynamicResource TeacherButton}" Content="拖动微调"
                           MinHeight="55" Padding="12,8" HorizontalAlignment="Stretch"
                           Click="LayoutMoveClicked" AutomationProperties.AutomationId="QuickLayoutMove" />
@@ -454,8 +472,10 @@
     </Border>
     <Border x:Name="MoveHint" Grid.Column="0" Visibility="Collapsed" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1" CornerRadius="10" Padding="10,8" Margin="0,0,8,0" MaxHeight="82" VerticalAlignment="Bottom" IsHitTestVisible="False">
       <StackPanel VerticalAlignment="Center">
-        <TextBlock Text="拖动把手，抬手保存" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
-        <TextBlock Text="轻点把手或 Esc 取消" FontSize="11" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
+        <TextBlock x:Name="MoveHintTitle" Text="上下拖动 · 松手保存" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TeacherTextBrush}"
+                   TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+        <TextBlock x:Name="MoveHintDetail" Text="Esc 取消" FontSize="11" Foreground="{DynamicResource TeacherMutedBrush}"
+                   TextWrapping="Wrap" Margin="0,3,0,0" />
       </StackPanel>
     </Border>
     <Border x:Name="DrawReceiptCard" Grid.Column="0" Visibility="Collapsed" MaxWidth="255"
@@ -477,5 +497,7 @@
                 HorizontalAlignment="Stretch" Visibility="Collapsed" Click="DrawNextClicked" AutomationProperties.AutomationId="QuickDrawNext" />
       </StackPanel>
     </Border>
+    </Grid>
+   </Grid>
   </Grid>
 </Window>

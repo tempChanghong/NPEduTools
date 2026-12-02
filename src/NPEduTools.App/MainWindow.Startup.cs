@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Windows;
 using Microsoft.Win32;
 using NPEduTools.Contracts;
+using NPEduTools.Core;
 
 namespace NPEduTools.App;
 
@@ -15,6 +16,9 @@ public partial class MainWindow
     private bool _updatingStartup, _startupPreferencesReadable = true, _startupTouchPending;
     private readonly Stopwatch _startupClock = Stopwatch.StartNew();
     private (bool Managed, bool PolicyPending)? _managedStartup;
+    private bool? _managedStartupReachable;
+    private LoginTaskStatus? _managedLoginTask;
+    private Task<LoginTaskStatus>? _loginTaskQuery;
     private DateTimeOffset _nextManagedStartupCheck;
     private bool _personalStartupReconciled;
 
@@ -114,16 +118,28 @@ public partial class MainWindow
         _updatingStartup = true;
         try
         {
-            WindowsStartupLink.Visibility = _managedStartup is { Managed: false } ? Visibility.Visible : Visibility.Collapsed;
+            RefreshManagedLoginTaskDetails();
+            LoginStartupToggle.Visibility = _managedStartup is { Managed: true } ? Visibility.Collapsed : Visibility.Visible;
+            WindowsStartupLink.Visibility = _managedStartupReachable == true && _managedStartup is { Managed: false }
+                ? Visibility.Visible : Visibility.Collapsed;
+            if (_managedStartupReachable != true)
+            {
+                LoginStartupToggle.IsEnabled = false;
+                LoginStartupToggle.IsChecked = null;
+                LoginStartupToggle.ToolTip = null;
+                LoginStartupMessage.Text = _managedStartupReachable is null ? "正在核对后台的启动管理状态。"
+                    : "后台暂未连接，当前学校要求待核对。";
+                return;
+            }
             if (_managedStartup is not { Managed: false })
             {
                 LoginStartupToggle.IsEnabled = false;
-                LoginStartupToggle.IsChecked = _managedStartup?.Managed;
+                LoginStartupToggle.IsChecked = _managedLoginTask?.Registration == LoginTaskRegistration.Registered ? true : null;
                 LoginStartupToggle.ToolTip = "集控设备的登录启动由学校管理。";
                 LoginStartupMessage.Text = _managedStartup switch
                 {
-                    { PolicyPending: true } => "由学校管理 · 随教室账号登录启动。退出方式待学校确认。",
-                    { Managed: true } => "由学校管理 · 随教室账号登录启动。关闭窗口会收起，退出后台按学校策略办理。",
+                    { PolicyPending: true } => "学校要求 · 随教室账号登录启动。退出方式待确认。",
+                    { Managed: true } => "学校要求 · 随教室账号登录启动。退出后台按学校策略办理。",
                     _ => "正在核对后台的启动管理状态。"
                 };
                 return;
@@ -154,7 +170,7 @@ public partial class MainWindow
 
     private void LoginStartupChanged(object sender, RoutedEventArgs e)
     {
-        if (_updatingStartup || !CanRegisterLogin || _managedStartup is not { Managed: false }) return;
+        if (_updatingStartup || !CanRegisterLogin || _managedStartupReachable != true || _managedStartup is not { Managed: false }) return;
         string? failure = null;
         try
         {
@@ -176,19 +192,86 @@ public partial class MainWindow
         try
         {
             var reply = await ClassroomActionAccess.ReadAsync(_pipe, deadline.Token);
-            if (token.IsCancellationRequested || reply is not { Outcome: "Succeeded", NoiseProtection: { } protection }) return;
+            if (token.IsCancellationRequested) return;
+            if (reply is not { Outcome: "Succeeded", NoiseProtection: { } protection })
+            {
+                MarkManagedStartupUnavailable();
+                return;
+            }
             var state = (protection.ManagedBackground, protection.ManagedBackgroundPolicyPending);
+            bool changed = _managedStartupReachable != true || _managedStartup != state;
+            _managedStartupReachable = true;
             if (_managedStartup != state)
             {
                 _managedStartup = state;
+                _managedLoginTask = null;
                 _personalStartupReconciled = false;
                 ShowStartupPreferences();
-                RefreshLoginStartup();
             }
+            if (changed) RefreshLoginStartup();
+            if (state.ManagedBackground && IsVisible && SettingsPage.IsVisible && GeneralSettingsPanel.IsVisible)
+                await RefreshManagedLoginTaskAsync(token);
             if (!_personalStartupReconciled && CanRegisterLogin && _startupPreferencesReadable)
                 _personalStartupReconciled = ReconcilePersonalLogin(state.ManagedBackground);
         }
-        catch (Exception error) when (IsManagementError(error)) { }
+        catch (Exception error) when (IsManagementError(error))
+        {
+            if (!token.IsCancellationRequested) MarkManagedStartupUnavailable();
+        }
+    }
+
+    private void MarkManagedStartupUnavailable()
+    {
+        if (_managedStartupReachable == false) return;
+        _managedStartupReachable = false;
+        _managedLoginTask = null;
+        RefreshLoginStartup();
+    }
+
+    private async Task RefreshManagedLoginTaskAsync(CancellationToken token)
+    {
+        var query = _loginTaskQuery ??= Task.Run(() => new GuardTasks(AppContext.BaseDirectory, _pipe, _upstream).ReadLoginTask());
+        LoginTaskStatus status;
+        try { status = await query.WaitAsync(TimeSpan.FromSeconds(2), token); }
+        catch (TimeoutException) { status = new(LoginTaskRegistration.Unavailable, false); }
+        finally { if (query.IsCompleted) _loginTaskQuery = null; }
+        if (token.IsCancellationRequested || _managedLoginTask == status) return;
+        _managedLoginTask = status;
+        RefreshLoginStartup();
+    }
+
+    private void RefreshManagedLoginTaskDetails()
+    {
+        bool visible = _managedStartupReachable == true && _managedStartup is { Managed: true };
+        ManagedLoginTaskDetails.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        if (!visible) return;
+        ManagedLoginTaskRegistration.Text = "Windows 任务 · " + (_managedLoginTask?.Registration switch
+        {
+            LoginTaskRegistration.Registered => "已登记，匹配当前安装和账号",
+            LoginTaskRegistration.Missing => "缺失，请联系维护人员",
+            LoginTaskRegistration.Disabled => "已禁用，请联系维护人员",
+            LoginTaskRegistration.Conflicting => "与当前安装或账号不匹配，请联系维护人员",
+            LoginTaskRegistration.Unavailable => "暂无法读取",
+            _ => "正在核对"
+        });
+        ManagedLoginTaskRun.Text = "上次运行 · " + DescribeLoginTaskRun(_managedLoginTask);
+        ManagedLoginTaskMaintenance.Visibility = _managedLoginTask?.Maintenance == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static string DescribeLoginTaskRun(LoginTaskStatus? status)
+    {
+        if (status is { LastResult: 0x41303 }) return "从未运行";
+        if (status is not { LastRun: { Year: >= 2000 } time, LastResult: int result }) return "暂无可核对的记录";
+        string outcome = result switch
+        {
+            0 => "任务运行成功",
+            0x41301 => "任务正在运行",
+            0x41306 => "任务已停止",
+            0x41325 => "任务正在排队",
+            >= 0x41300 and <= 0x413FF => "暂无完成结果",
+            _ => $"任务运行失败（0x{result:X8}）"
+        };
+        return $"{time:g} · {outcome}";
     }
 
     // Avoid an extra elevation prompt from an older personal startup entry

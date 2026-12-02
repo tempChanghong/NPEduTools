@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -15,14 +16,28 @@ public partial class StudySurface : UserControl
 {
     public void ApplyPhotos(StudyPhotoState? photos)
     {
-        CameraIndicator.ToolTip = photos is null ? "摄像头状态待确认" : photos.State switch {
+        string text = photos is null ? "摄像头状态待确认" : photos.State switch {
             "Capturing" => "正在处理单张照片",
             "Ready" => "单张取图策略已启用 · 不连续录制",
             "WaitingPermission" => "正在等待服务器照片许可",
             "Faulted" => "照片功能暂不可用 · 噪音采样继续",
             _ => "当前无需单张取图"
         };
-        if (photos is { Pending: > 0 }) CameraIndicator.ToolTip += $" · 待上传 {photos.Pending} 张";
+        if (photos is { Pending: > 0 }) text += $" · 待上传 {photos.Pending} 张";
+        bool reviewPending = photos?.Reason == "PHOTO_QUEUE_REVIEW";
+        if (reviewPending) text += " · 有照片待核对，原文件已保留";
+        string? storageStatus = photos?.Reason switch
+        {
+            "PHOTO_JOURNAL_UNAVAILABLE" => "拍照冷却记录暂不可用",
+            "PHOTO_JOURNAL_DAMAGED" => "拍照冷却记录待核对，已暂停拍照",
+            _ when reviewPending => "有照片待核对",
+            _ => null
+        };
+        if (photos?.Reason == "PHOTO_JOURNAL_UNAVAILABLE") text += " · 下次符合拍照条件时重试";
+        PhotoStorageStatus.Text = storageStatus ?? "";
+        PhotoStorageStatus.Visibility = storageStatus is null ? Visibility.Collapsed : Visibility.Visible;
+        CameraIndicator.ToolTip = text;
+        AutomationProperties.SetName(CameraIndicator, text);
         CameraIndicator.BorderBrush = photos?.State is "Capturing" or "Ready" ? Brushes.LightSlateGray : Brushes.DimGray;
     }
     private readonly StudyPresentationTimeline _timeline;
@@ -140,11 +155,12 @@ public partial class StudySurface : UserControl
         bool capturing = fresh && state.Phase == "Active" && state.Execution is { Owner: "Schedule" or "Manual", State: "Active", SignalFresh: true } execution &&
             _noise is { State: "Active" } noise && (execution.Owner=="Schedule" || manual) && execution.SessionId == noise.SessionId &&
             (noise.Quality == "DigitalSilence" || noise.Quality is "Good" or "Clipping" && noise.CurrentDbfs is { } level && double.IsFinite(level));
-        NoiseStatus.Text = !fresh ? "监测状态待确认" : capturing ? "正在监测" : state.Execution?.Owner == "Manual" ? "当前为手动监测" :
+        NoiseStatus.Text = !fresh ? "监测状态待确认" : state.Execution?.Owner == "Manual" ? (capturing ? "正在监测" : "当前为手动监测") :
+            StudySchedulePresentation.JournalProblem(state) ?? (capturing ? "正在监测" :
             state.Settings?.Noise.Enabled == false ? "噪音监测未启用" :
             state.Execution?.Reason == "MICROPHONE_NOT_CONFIGURED" ? "尚未选择麦克风" :
             state.Execution?.Reason == "MICROPHONE_DISCONNECTED" ? "麦克风已断开 · 等待重连" :
-            state.CaptureState switch { "STARTING" or "WAITING_FRESH_SIGNAL" or "ACTIVE" => "正在等待采样", "STOPPING" => "正在停止监测", "STOPPED" => "监测已停止", "FAULTED" => "监测暂不可用", _ => "尚未开始采集" };
+            state.CaptureState switch { "STARTING" or "WAITING_FRESH_SIGNAL" or "ACTIVE" => "正在等待采样", "STOPPING" => "正在停止监测", "STOPPED" => "监测已停止", "FAULTED" => "监测暂不可用", _ => "尚未开始采集" });
         NoiseStatus.Foreground = capturing ? Collecting : Muted;
         bool estimated = state.Settings?.Noise.Estimated is not null;
         var calibrationLabel = NoiseCalibrationPresentation.Describe(_calibration, _noise, fresh);

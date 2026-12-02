@@ -42,13 +42,13 @@ internal static partial class Program
                 [new HostResponse(1, Guid.NewGuid(), "Succeeded", null, "隔离初始状态", Recording: active, Automatic: enabled)]);
             using var firstServer = Server(); var firstRead = Read(firstServer);
             first = manualFirst ? (Task)type.GetMethod("SendAsync")!.Invoke(client, ["pause", null])!
-                : (Task)type.GetMethod("SetAutomaticAsync")!.Invoke(client, ["skip-day", null])!;
+                : ((RecordingClient)client).SetAutomaticAsync("skip-day");
             PumpUntil(() => firstRead.IsCompleted, "first command did not arrive");
             var firstRequest = firstRead.GetAwaiter().GetResult();
             Assert(manualFirst ? firstRequest.Recording?.Action == "pause" : firstRequest.Automatic?.Action == "skip-day", "unexpected first command");
 
             using var secondServer = Server(); var secondRead = Read(secondServer);
-            second = (Task)type.GetMethod("SetAutomaticAsync")!.Invoke(client, ["disable", null])!;
+            second = ((RecordingClient)client).SetAutomaticAsync("disable");
             var settle = Stopwatch.StartNew();
             PumpUntil(() => settle.Elapsed >= TimeSpan.FromMilliseconds(150), "dispatcher did not settle");
             bool overlapped = secondRead.IsCompleted;

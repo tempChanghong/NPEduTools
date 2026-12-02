@@ -82,7 +82,7 @@ internal static partial class Program
             var readCommand = Read(mutation);
             var action = command == "pause"
                 ? (Task)type.GetMethod("SendAsync")!.Invoke(client, ["pause", null])!
-                : (Task)type.GetMethod("SetAutomaticAsync")!.Invoke(client, ["disable", null])!;
+                : ((RecordingClient)client).SetAutomaticAsync("disable");
             PumpUntil(() => readCommand.IsCompleted, "recording command did not arrive");
             var request = readCommand.GetAwaiter().GetResult();
             Assert(command == "pause" ? request.Recording is { Action: "pause" } manual && manual.Control == active.Control

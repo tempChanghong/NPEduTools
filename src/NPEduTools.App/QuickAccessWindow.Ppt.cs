@@ -86,7 +86,7 @@ public partial class QuickAccessWindow
 
     private void ArrangePptActions()
     {
-        double density = ((FrameworkElement)Content).LayoutTransform is System.Windows.Media.ScaleTransform transform
+        double density = SidebarContent.LayoutTransform is System.Windows.Media.ScaleTransform transform
             ? transform.ScaleX : 1;
         double width = PptStripLayout.ActualWidth;
         bool narrow = width > 0 && width * density < (_pptActions.Running ? PptDualStackThreshold : PptSingleWrapThreshold);

@@ -11,6 +11,7 @@
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <ProjectReference Include="../NPEduTools.Contracts/NPEduTools.Contracts.csproj" />
+    <ProjectReference Include="../NPEduTools.Core/NPEduTools.Core.csproj" />
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
   </ItemGroup>
   <Target Name="CopyRecordingRuntime" AfterTargets="Build" Condition="'$(ExcludeRecordingTools)' != 'true'">

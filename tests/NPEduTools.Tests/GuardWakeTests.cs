@@ -43,8 +43,10 @@ public sealed class GuardWakeTests : IDisposable
         _files.Write("expected-exit.json",new GuardExpectedExit(_registration.Generation,new(20,200),end));
         _guard.Tick(10,true);Assert.Null(_files.Read<GuardRecoveryEvent>("recovery.json"));
     }
-    [Fact]
-    public void Managed_login_wakes_once_unlocked_but_a_deliberate_exit_stays_down_across_a_guard_restart()
+    [Theory]
+    [InlineData("WindowsSessionEnding")]
+    [InlineData("GuardStorageUnavailable")]
+    public void Managed_login_wakes_once_unlocked_but_a_deliberate_exit_stays_down_across_a_guard_restart(string stopReason)
     {
         var host = new GuardProcess(20, 200);
         Publish(Plan(new GuardWakeWindow(_clock.Utc.AddDays(-1), _clock.Utc.AddHours(-1))));
@@ -55,7 +57,8 @@ public sealed class GuardWakeTests : IDisposable
         reopened.Tick(15, true);
         Assert.Empty(_processes.Starts);
 
-        _files.Stop(_registration.Generation, "WindowsSessionEnding");
+        _files.Stop(_registration.Generation, stopReason);
+        Assert.False(reopened.Tick(16, true));
         _files.ResumeLogin(_registration.Generation);
         var nextLogin = new GuardSupervisor(_files, _registration, _processes, _clock);
         nextLogin.Tick(0, false);

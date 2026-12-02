@@ -3,27 +3,25 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using NPEduTools.Contracts;
 
 namespace NPEduTools.App;
 
 public partial class RecordingWindow : Window
 {
-    private sealed record Preferences(int Version, RecordingOptions Options);
     internal static RecordingOptions? ReadSavedOptions(string endpoint)
     {
         string path = StartupPreferencesStore.PathFor(endpoint).Replace(".startup.json", ".recording.json", StringComparison.Ordinal);
-        if (!File.Exists(path)) return null;
-        if (new FileInfo(path).Length > 16384) throw new InvalidDataException("录制设置过大。");
-        var settings = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(path));
-        if (settings is not { Version: 1, Options: not null } || RecordingContract.Validate(settings.Options) is not null) throw new InvalidDataException("录制设置无效。");
-        return settings.Options;
+        var current = RecordingPreferencesStore.Read(path);
+        if (current.Damage is not null) throw new InvalidDataException("录课偏好文件已损坏。请在录制设置中恢复。");
+        return current.Options;
     }
     private readonly RecordingClient _client;
     private readonly Func<Task<RecordingEnvironment>> _probe;
     private readonly string _endpoint;
     private readonly string _preferencesPath;
-    private bool _shutdown, _readable = true, _probing, _viewReady, _editing, _probeWhenIdle;
+    private bool _shutdown, _probing, _viewReady, _editing, _probeWhenIdle;
     internal Action? WorkspaceReturn { get; init; }
     private Action? _returnToPlan;
     private string? _stateError;
@@ -31,6 +29,9 @@ public partial class RecordingWindow : Window
     private string? _deviceSelectionError;
     private RecordingEnvironment? _environment;
     private RecordingOptions? _saved;
+    private RecordingPreferencesStore.Snapshot? _preferences;
+    private string? _preferenceProblem;
+    private bool _confirmPreferenceRecovery;
     private bool _preparingStart;
     private long _startGeneration;
     internal RecordingWindow(RecordingClient client, string endpoint)
@@ -42,28 +43,26 @@ public partial class RecordingWindow : Window
         _endpoint = endpoint;
         _preferencesPath = StartupPreferencesStore.PathFor(endpoint).Replace(".startup.json", ".recording.json", StringComparison.Ordinal);
         InitializeComponent();
-        ((FrameworkElement)Content).IsVisibleChanged += (_, args) =>
+        var body = (FrameworkElement)Content;
+        body.IsVisibleChanged += (_, args) =>
         {
-            if (args.NewValue is false) _startGeneration++;
+            if (args.NewValue is false)
+            {
+                _startGeneration++;
+                _confirmPreferenceRecovery = false;
+                UpdatePreferenceWarning();
+            }
+        };
+        body.PreviewKeyDown += (_, args) =>
+        {
+            if (args.Key != Key.Escape || !_confirmPreferenceRecovery) return;
+            args.Handled = true;
+            CancelRecoveryConfirmation();
         };
         OutputDirectory.TextChanged += (_, _) => { if (_viewReady) { RecordingPreferenceFeedback.Text = ""; UpdateReadySummary(); } };
         DesktopDialogSizing.Attach(this, endpoint);
-        OutputDirectory.Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "NPEduTools");
-        try
-        {
-            if (File.Exists(_preferencesPath))
-            {
-                if (new FileInfo(_preferencesPath).Length > 16384) throw new InvalidDataException();
-                var document = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(_preferencesPath));
-                if (document is not { Version: 1 } || document.Options is null || RecordingContract.Validate(document.Options) is not null) throw new InvalidDataException();
-                _saved = document.Options;
-                OutputDirectory.Text = _saved.OutputDirectory;
-                SystemSound.IsChecked = _saved.SystemAudio; MicrophoneSound.IsChecked = _saved.Microphone;
-                FpsChoice.SelectedIndex = _saved.FramesPerSecond == 8 ? 0 : 1; QualityChoice.SelectedIndex = _saved.MaximumHeight == 1080 ? 0 : 1;
-            }
-        }
-        catch (Exception error) when (error is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
-        { _readable = false; RecordingError.Text = "保存的录制偏好无法读取，原文件已保留。本次仍可选择设置并录制。"; }
+        ReadPreferences();
+        ApplySavedOptions(_preferences?.Options);
         _client.Changed += Apply;
         Loaded += async (_, _) => { _viewReady = true; _probeWhenIdle = _client.State.Active; await ProbeAsync(); Apply(_client.State); };
         Closing += (_, e) => { if (!_shutdown) { e.Cancel = true; Hide(); } };
@@ -101,7 +100,7 @@ public partial class RecordingWindow : Window
             MicrophoneChoice.ItemsSource = AudioChoices(_environment.Microphones, microphone, "系统默认麦克风", "上次选择的麦克风 · 当前不可用");
             SpeakerChoice.SelectedValue = speaker; MicrophoneChoice.SelectedValue = microphone;
             if (_environment.Error is not null) RecordingError.Text = _environment.Error;
-            else if (_readable) RecordingError.Text = "";
+            else RecordingError.Text = "";
             UpdateSummary(); UpdateSound(); UpdateReadySummary();
         }
         catch (Exception error) when (error is not OutOfMemoryException) { RecordingError.Text = error.Message; _environment = null; }
@@ -207,26 +206,130 @@ public partial class RecordingWindow : Window
             return "所选麦克风当前不可用，请重新检测、明确重选设备或取消该音源。";
         return null;
     }
+    private const string PreferencesUnavailable = "录课偏好暂时无法读取，请关闭正在使用该文件的程序后重试。";
+    private const string PreferencesDamaged = "录课偏好文件已损坏，已暂停保存。原文件已保留。";
+    private void ReadPreferences()
+    {
+        try
+        {
+            _preferences = RecordingPreferencesStore.Read(_preferencesPath);
+            _preferenceProblem = null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _preferences = null;
+            _preferenceProblem = PreferencesUnavailable;
+        }
+    }
+    private void ApplySavedOptions(RecordingOptions? options)
+    {
+        _saved = options;
+        OutputDirectory.Text = options?.OutputDirectory ??
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "NPEduTools");
+        SystemSound.IsChecked = options?.SystemAudio ?? true;
+        MicrophoneSound.IsChecked = options?.Microphone ?? true;
+        FpsChoice.SelectedIndex = options?.FramesPerSecond == 15 ? 1 : 0;
+        QualityChoice.SelectedIndex = options?.MaximumHeight == 720 ? 1 : 0;
+        DisplayChoice.SelectedIndex = SpeakerChoice.SelectedIndex = MicrophoneChoice.SelectedIndex = -1;
+    }
+    private bool CanSavePreferences => _preferences is { Damage: null };
+    private bool CanCheckPreferences => !_probing && !_preparingStart && !_client.State.Active;
+    private void UpdatePreferenceWarning()
+    {
+        bool damaged = _preferences?.Damage is not null;
+        bool unhealthy = !CanSavePreferences;
+        PreferenceWarning.Visibility = unhealthy ? Visibility.Visible : Visibility.Collapsed;
+        PreferenceWarningText.Text = _preferenceProblem ?? (damaged ? PreferencesDamaged : "");
+        PreferenceConfirmationText.Visibility = _confirmPreferenceRecovery ? Visibility.Visible : Visibility.Collapsed;
+        ReloadPreferences.Visibility = _confirmPreferenceRecovery ? Visibility.Collapsed : Visibility.Visible;
+        BeginPreferenceRecovery.Visibility = damaged && !_confirmPreferenceRecovery ? Visibility.Visible : Visibility.Collapsed;
+        ConfirmPreferenceRecovery.Visibility = CancelPreferenceRecovery.Visibility =
+            _confirmPreferenceRecovery ? Visibility.Visible : Visibility.Collapsed;
+        ReloadPreferences.IsEnabled = BeginPreferenceRecovery.IsEnabled = ConfirmPreferenceRecovery.IsEnabled = CanCheckPreferences;
+    }
+    private async void ReloadPreferencesClicked(object sender, RoutedEventArgs e)
+    {
+        if (!CanCheckPreferences) return;
+        _confirmPreferenceRecovery = false;
+        ReadPreferences();
+        Apply(_client.State);
+        if (!CanSavePreferences) return;
+        ApplySavedOptions(_preferences!.Options);
+        await ProbeAsync();
+        RecordingPreferenceFeedback.Text = "已重新读取录课偏好。";
+        RecordingPreferenceFeedback.ToolTip = null;
+    }
+    private void BeginPreferenceRecoveryClicked(object sender, RoutedEventArgs e)
+    {
+        if (!CanCheckPreferences || _preferences?.Damage is null) return;
+        _confirmPreferenceRecovery = true;
+        Apply(_client.State);
+        CancelPreferenceRecovery.Focus();
+    }
+    private void CancelPreferenceRecoveryClicked(object sender, RoutedEventArgs e) => CancelRecoveryConfirmation();
+    private void CancelRecoveryConfirmation()
+    {
+        _confirmPreferenceRecovery = false;
+        Apply(_client.State);
+        BeginPreferenceRecovery.Focus();
+    }
+    private async void ConfirmPreferenceRecoveryClicked(object sender, RoutedEventArgs e)
+    {
+        if (!CanCheckPreferences || !_confirmPreferenceRecovery || _preferences?.Damage is not { } damage) return;
+        _confirmPreferenceRecovery = false;
+        string? backup;
+        try
+        {
+            (_preferences, backup) = RecordingPreferencesStore.BackUpDamage(_preferencesPath, damage);
+            _preferenceProblem = _preferences.Damage is not null ? "录课偏好已变化。请重新核对后再恢复。" : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            _preferenceProblem = "未能备份原录课偏好。请检查文件是否被占用或有写入权限。";
+            Apply(_client.State);
+            return;
+        }
+        Apply(_client.State);
+        if (!CanSavePreferences) return;
+        ApplySavedOptions(_preferences!.Options);
+        await ProbeAsync();
+        RecordingPreferenceFeedback.Text = backup is null
+            ? "偏好文件已变化，已重新读取当前设置。"
+            : "已备份原录课偏好并恢复默认。请核对设置后保存。";
+        RecordingPreferenceFeedback.ToolTip = backup;
+        _editing = true;
+        Apply(_client.State);
+        SaveSettings.Focus();
+    }
     private bool SavePreferences(RecordingOptions options)
     {
-        if (_readable)
+        if (!CanSavePreferences) return false;
+        try
         {
-            try
+            var current = RecordingPreferencesStore.Read(_preferencesPath);
+            if (current.Damage is not null || current.Options != _saved)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(_preferencesPath)!);
-                File.WriteAllText(_preferencesPath + ".tmp", JsonSerializer.Serialize(new Preferences(1, options)));
-                File.Move(_preferencesPath + ".tmp", _preferencesPath, true); _saved = options;
-                RecordingError.Text = "";
-                RecordingPreferenceFeedback.Text = "录制设置已保存。";
-                return true;
+                _preferences = current.Damage is not null ? current : null;
+                _preferenceProblem = current.Damage is not null ? null : "录课偏好已变化，请先重新读取。";
+                return false;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { RecordingError.Text = "录制设置未能保存；本次使用当前选项。"; }
+            RecordingPreferencesStore.Save(_preferencesPath, options, replaceExisting: _saved is not null);
+            _preferences = new(options);
+            _saved = options;
+            RecordingError.Text = "";
+            RecordingPreferenceFeedback.Text = "录制设置已保存。";
+            RecordingPreferenceFeedback.ToolTip = null;
+            return true;
         }
-        return false;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            RecordingError.Text = "录制设置未能保存；本次使用当前选项。";
+            return false;
+        }
     }
     private void SaveSettingsClicked(object sender, RoutedEventArgs e)
     {
-        if (OptionsFromForm() is not { } options) return;
+        if (!SaveSettings.IsEnabled || OptionsFromForm() is not { } options) return;
         if (SavePreferences(options) && _returnToPlan is null) _editing = false;
         Apply(_client.State);
     }
@@ -316,9 +419,11 @@ public partial class RecordingWindow : Window
         EditSettings.IsEnabled = !_preparingStart;
         UpdateSound();
         RecordStart.Visibility = state.Active || fromPlan ? Visibility.Collapsed : Visibility.Visible;
-        RecordStart.IsEnabled = available && !state.Active && !_probing && !_preparingStart && _environment?.Ready == true;
+        RecordStart.IsEnabled = available && !state.Active && !_probing && !_preparingStart &&
+            !_confirmPreferenceRecovery && _environment?.Ready == true;
         RecordStart.Content = _preparingStart ? "正在核对录制…" : "开始录制";
-        SaveSettings.IsEnabled = RecordStart.IsEnabled;
+        SaveSettings.IsEnabled = RecordStart.IsEnabled && CanSavePreferences;
+        UpdatePreferenceWarning();
         RecordPause.Visibility = RecordStop.Visibility = state.Active ? Visibility.Visible : Visibility.Collapsed;
         RecordPause.IsEnabled = RecordStop.IsEnabled = available && !state.Busy;
         RecordPause.Content = state.Phase == "Paused" ? "继续录制" : "暂停";

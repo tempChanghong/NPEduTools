@@ -90,4 +90,42 @@ public sealed class SchoolUpdateMaintenanceTests
         Assert.Equal(!stopped, released);
         Assert.Equal(stopped, guardPrepared);
     }
+
+    [Theory]
+    [InlineData("busy", false, "BUSY")]
+    [InlineData("cancel", false, "READY")]
+    [InlineData("policy-before", false, "POLICY")]
+    [InlineData("policy-at-commit", false, "READY,POLICY")]
+    [InlineData("commit", true, "READY")]
+    public async Task LocalUpgradeOnlyStopsAfterTheInstallerCommitsAnIdleAuthorizedReservation(string scenario,
+        bool expectedStop, string expectedStates)
+    {
+        var states = new List<string>();
+        var gate = new RuntimeOperationGate();
+        IDisposable? hold = null;
+        var maintenance = new SchoolUpdateMaintenance(() => null,
+            _ => Task.FromResult(hold = gate.TryReserveMaintenance()), () => true,
+            () => throw new InvalidOperationException("The local installer owns guardian maintenance."),
+            () => throw new InvalidOperationException(), () => throw new InvalidOperationException(), () => scenario == "busy");
+        var authorizationChecks = new List<bool>();
+        try
+        {
+            var stopped = await maintenance.HandoffLocalAsync(
+                () => scenario != "cancel" || !states.Contains("READY"),
+                () => states.Contains("READY"),
+                state => { states.Add(state); return true; },
+                consume =>
+                {
+                    Assert.Null(gate.TryEnterMutation());
+                    authorizationChecks.Add(consume);
+                    return scenario != "policy-before" && !(consume && scenario == "policy-at-commit");
+                }, default);
+            Assert.Equal(expectedStop, stopped);
+            Assert.Equal(expectedStates.Split(','), states);
+            Assert.Equal(scenario is "commit" or "policy-at-commit", authorizationChecks.Contains(true));
+            using var next = gate.TryEnterMutation();
+            Assert.Equal(expectedStop, next is null);
+        }
+        finally { hold?.Dispose(); }
+    }
 }

@@ -19,6 +19,9 @@ internal static partial class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--quick-touch-injector"]) return RunTouchInjector();
+        if (args is ["--quick-powerpoint-probe-worker", var receipt]) return RunQuickPowerPointProbe(receipt);
+        if (args is ["--quick-direct-handle-focus-fixture"]) return RunQuickDirectHandleFocusFixture();
         if (args is [var photoOutput, "--live-school-study-photo", var photoFixture])
         {
             _output = Path.GetFullPath(photoOutput);
@@ -26,9 +29,25 @@ internal static partial class Program
             try { RunSchoolStudyPhotoAcceptance(photoFixture).GetAwaiter().GetResult(); WriteResult("PASSED", null); return 0; }
             catch (Exception error) { WriteResult("FAILED", error.ToString()); return 1; }
         }
+        if (args is [var focusedOutput, "--managed-login-startup" or "--study-photo-storage-status" or "--secrandom-page-receipt"])
+        {
+            _output = Path.GetFullPath(focusedOutput);
+            Directory.CreateDirectory(_output);
+            LoadUiResources();
+            try
+            {
+                if (args[1] == "--managed-login-startup") RunManagedLoginTaskChecks();
+                else if (args[1] == "--study-photo-storage-status") RunStudyPhotoStorageStatusChecks();
+                else RunSecRandomPageReceiptChecks();
+                WriteResult("PASSED", null); return 0;
+            }
+            catch (Exception error) { WriteResult("FAILED", error.ToString()); return 1; }
+        }
         bool aboutVersionOnly = args.Length == 2 && args[1] == "--about-version";
-        bool quickBoundariesOnly = args.Length == 2 && args[1] is "--quick-boundaries" or "--quick-slideshow" or "--secrandom-sidebar-receipt" or "--quick-classroom-tools" or "--quick-recording-controls" or "--quick-recording-state" or "--quick-layout-side" or "--quick-sidebar-visibility";
-        bool quickWorkspaceOnly = args.Length == 2 && args[1] == "--quick-workspace";
+        bool quickBoundariesOnly = args.Length == 2 && args[1] is "--quick-boundaries" or "--quick-direct-handle" or
+            "--quick-powerpoint-native-touch" or "--quick-powerpoint-touch-assist" or "--quick-slideshow" or "--secrandom-sidebar-receipt" or "--quick-classroom-tools" or
+            "--quick-recording-controls" or "--quick-recording-state" or "--quick-layout-side" or "--quick-sidebar-visibility";
+        bool quickWorkspaceOnly = args.Length == 2 && args[1] is "--quick-workspace" or "--quick-motion";
         bool homeWorkspaceOnly = args.Length == 2 && args[1] == "--home-workspace";
         bool connectionWorkspaceOnly = args.Length == 2 && args[1] == "--connection-workspace";
         bool recordingWorkspaceOnly = args.Length == 2 && args[1] == "--recording-workspace";
@@ -43,7 +62,7 @@ internal static partial class Program
         bool recordingOnly = args.Length == 2 && args[1] == "--automatic-recording";
         bool manualOnly = args.Length == 2 && args[1] is "--manual-recording" or "--manual-recording-start-policy";
         bool secRandomOnly = args.Length == 2 && args[1] == "--secrandom-status";
-        bool examAwareOnly = args.Length == 2 && args[1] == "--examaware-status";
+        bool examAwareOnly = args.Length == 2 && args[1] is "--examaware-status" or "--examaware-plan-recovery";
         bool classroomOnly = args.Length == 2 && args[1] is "--classroom-status" or "--classroom-hot-switch";
         bool studyMemoryOnly = args.Length == 2 && args[1] == "--study-display-memory";
         bool studySoakOnly = args.Length == 2 && args[1] is "--study-display-soak" or "--study-display-soak-probe";
@@ -68,21 +87,21 @@ internal static partial class Program
         bool automaticRecoveryOnly = args.Length == 2 && args[1] == "--automatic-recovery";
         bool inboxOnly = args.Length == 2 && args[1] is "--notification-inbox" or "--notification-workspace";
         bool shortcutsOnly = args.Length == 2 && args[1] is "--shortcut-recovery" or "--quick-shortcuts";
-        if (args.Length != 1 && !schoolStudySeating && !aboutVersionOnly && !quickBoundariesOnly && !quickWorkspaceOnly && !connectionWorkspaceOnly && !homeWorkspaceOnly && !recordingWorkspaceOnly && !workspaceRacesOnly && !workspaceOnly && !manualStudyOnly && !readingLayoutOnly && !inputsOnly && !studyReportOnly && !studyExitOnly && !meterOnly && !calibrationOnly && !examOnly && !connectionOnly && !noiseOnly && !recordingOnly && !manualOnly && !secRandomOnly && !examAwareOnly && !classroomOnly && !scheduledDisplayOnly && !studyDisplayOnly && !studyReliabilityOnly && !studyDevicesOnly && !studyMemoryOnly && !studySoakOnly && !preparationOnly && !touchOnly && !adminOnly && !launchConfigOnly && !launchOnly && !planSaveOnly && !automaticRecoveryOnly && !inboxOnly && !shortcutsOnly) throw new ArgumentException("Usage: UiTests <output-directory> [--about-version|--quick-boundaries|--quick-slideshow|--quick-sidebar-visibility|--quick-workspace|--connection-workspace|--home-workspace|--recording-workspace|--study-workspace|--sound-meter-beta|--noise-calibration|--remote-exam|--school-connection|--noise-status|--automatic-recording|--manual-recording|--secrandom-status|--examaware-status|--classroom-status|--scheduled-display|--study-display|--homework-reading-layout|--study-reliability|--study-devices|--study-display-memory|--study-display-soak|--study-display-soak-probe|--onboarding-preparation|--touch-status|--admin-status|--launch-configuration|--classisland-launch|--recording-plan-save|--automatic-recovery|--notification-inbox|--notification-workspace|--shortcut-recovery]");
+        bool desktopRailRepairOnly = args.Length == 2 && args[1] is "--quick-avoidance-feedback" or "--quick-shape-save" or "--quick-shape-save-window" or "--shortcut-concurrency";
+        if (args.Length != 1 && !desktopRailRepairOnly && !schoolStudySeating && !aboutVersionOnly && !quickBoundariesOnly && !quickWorkspaceOnly && !connectionWorkspaceOnly && !homeWorkspaceOnly && !recordingWorkspaceOnly && !workspaceRacesOnly && !workspaceOnly && !manualStudyOnly && !readingLayoutOnly && !inputsOnly && !studyReportOnly && !studyExitOnly && !meterOnly && !calibrationOnly && !examOnly && !connectionOnly && !noiseOnly && !recordingOnly && !manualOnly && !secRandomOnly && !examAwareOnly && !classroomOnly && !scheduledDisplayOnly && !studyDisplayOnly && !studyReliabilityOnly && !studyDevicesOnly && !studyMemoryOnly && !studySoakOnly && !preparationOnly && !touchOnly && !adminOnly && !launchConfigOnly && !launchOnly && !planSaveOnly && !automaticRecoveryOnly && !inboxOnly && !shortcutsOnly) throw new ArgumentException("Usage: UiTests <output-directory> [--about-version|--quick-boundaries|--quick-direct-handle|--quick-slideshow|--quick-sidebar-visibility|--quick-workspace|--connection-workspace|--home-workspace|--recording-workspace|--study-workspace|--sound-meter-beta|--noise-calibration|--remote-exam|--school-connection|--noise-status|--automatic-recording|--manual-recording|--secrandom-status|--examaware-status|--examaware-plan-recovery|--classroom-status|--scheduled-display|--study-display|--homework-reading-layout|--study-reliability|--study-devices|--study-display-memory|--study-display-soak|--study-display-soak-probe|--onboarding-preparation|--touch-status|--admin-status|--launch-configuration|--classisland-launch|--recording-plan-save|--automatic-recovery|--notification-inbox|--notification-workspace|--shortcut-recovery|--quick-avoidance-feedback|--quick-shape-save|--quick-shape-save-window|--shortcut-concurrency]");
         _output = Path.GetFullPath(args[0]); Directory.CreateDirectory(_output);
-        var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        // Load only the real styling, never App.OnStartup or any production Host/endpoint.
-        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
-        var resources = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "AppResources.xaml")).Root!
-            .Element(presentation + "Application.Resources")!.Element(presentation + "ResourceDictionary")!;
-        resources.SetAttributeValue(XNamespace.Xmlns + "x", "http://schemas.microsoft.com/winfx/2006/xaml");
-        foreach (var source in resources.Descendants().Attributes("Source"))
-            source.Value = "/NPEduTools.App;component/" + source.Value;
-        application.Resources = (ResourceDictionary)System.Windows.Markup.XamlReader.Parse(resources.ToString());
+        var application = LoadUiResources();
         string pipe = "NPEduTools.Test.legal-ui." + Guid.NewGuid().ToString("N");
         string path = AgreementAcceptanceStore.PathFor(pipe);
         try
         {
+            if (desktopRailRepairOnly)
+            {
+                if (args[1] == "--quick-avoidance-feedback") RunQuickAvoidanceFeedbackChecks();
+                else if (args[1] == "--shortcut-concurrency") RunShortcutConcurrencyChecks();
+                else RunQuickShapeSaveChecks(visible: args[1] == "--quick-shape-save-window");
+                WriteResult("PASSED", null); return 0;
+            }
             if (shortcutsOnly && args[1] == "--quick-shortcuts")
             { RunQuickShortcutChecks(); WriteResult("PASSED", null); return 0; }
             if (schoolStudySeating) { RunSchoolStudySeatingAcceptance(args[2]); WriteResult("PASSED", null); return 0; }
@@ -91,13 +110,20 @@ internal static partial class Program
             if (quickBoundariesOnly)
             {
                 if (args[1] == "--quick-boundaries") RunQuickBoundaryChecks();
+                else if (args[1] == "--quick-direct-handle") RunQuickDirectHandleChecks();
                 else if (args[1] == "--quick-recording-state") RunQuickRecordingControlChecks(0);
                 else RunQuickSlideShowChecks(drawReceipt: args[1] == "--secrandom-sidebar-receipt",
                     classroomTools: args[1] == "--quick-classroom-tools", recordingControls: args[1] == "--quick-recording-controls",
-                    layoutSide: args[1] == "--quick-layout-side", sidebarVisibility: args[1] == "--quick-sidebar-visibility");
+                    layoutSide: args[1] == "--quick-layout-side", sidebarVisibility: args[1] == "--quick-sidebar-visibility",
+                    nativeTouch: args[1] == "--quick-powerpoint-native-touch", touchAssist: args[1] == "--quick-powerpoint-touch-assist");
                 WriteResult("PASSED", null); return 0;
             }
-            if (quickWorkspaceOnly) { RunQuickWorkspaceChecks(); WriteResult("PASSED", null); return 0; }
+            if (quickWorkspaceOnly)
+            {
+                if (args[1] == "--quick-motion") RunQuickMotionChecks();
+                else RunQuickWorkspaceChecks();
+                WriteResult("PASSED", null); return 0;
+            }
             if (connectionWorkspaceOnly) { RunConnectionWorkspaceChecks(); WriteResult("PASSED", null); return 0; }
             if (homeWorkspaceOnly) { RunHomeWorkspaceChecks(); WriteResult("PASSED", null); return 0; }
             if (recordingWorkspaceOnly) { RunRecordingWorkspaceChecks(); WriteResult("PASSED", null); return 0; }
@@ -192,7 +218,7 @@ internal static partial class Program
             }
             if (examAwareOnly)
             {
-                RunExamAwareStatusChecks();
+                RunExamAwareStatusChecks(plansOnly: args[1] == "--examaware-plan-recovery");
                 WriteResult("PASSED", null); return 0;
             }
             if (classroomOnly)
@@ -319,6 +345,20 @@ internal static partial class Program
         catch (Exception error) { WriteResult("FAILED", error.ToString()); return 1; }
         finally { if (File.Exists(path)) File.Delete(path); application.Shutdown(); }
     }
+    private static Application LoadUiResources()
+    {
+        var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        // Load the product styling without invoking App.OnStartup or a real Host.
+        XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        var resources = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "AppResources.xaml")).Root!
+            .Element(presentation + "Application.Resources")!.Element(presentation + "ResourceDictionary")!;
+        resources.SetAttributeValue(XNamespace.Xmlns + "x", "http://schemas.microsoft.com/winfx/2006/xaml");
+        foreach (var source in resources.Descendants().Attributes("Source"))
+            source.Value = "/NPEduTools.App;component/" + source.Value;
+        application.Resources = (ResourceDictionary)System.Windows.Markup.XamlReader.Parse(resources.ToString());
+        return application;
+    }
+
     private static void Exercise(Window window, Action<Window> test)
     {
         Exception? failure = null;

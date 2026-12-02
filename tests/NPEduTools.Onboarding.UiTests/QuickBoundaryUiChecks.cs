@@ -77,6 +77,8 @@ internal static partial class Program
                 Assert(edge.TouchesCaptured.Any(t => t.Id == touch.Id), "handle did not capture the starting finger");
             }
             Point HandleTop() => quick.PointToScreen(edge.TranslatePoint(new Point(), quick));
+            Point ScreenStart() => quick.PointToScreen(QuickHandleCenter(quick));
+            double Dpi() => VisualTreeHelper.GetDpi(quick).DpiScaleY;
             void MoveTo(Point screenPoint, RoutedEvent routed)
             {
                 touch.MoveTo(quick.PointFromScreen(screenPoint));
@@ -116,15 +118,66 @@ internal static partial class Program
                 quick.Collapse(false); Touch(UIElement.PreviewTouchUpEvent); Settle();
                 Assert(panel.Visibility == Visibility.Collapsed && !edge.TouchesCaptured.Any(), "dismissed panel reopened after release");
             });
-            Case("Locked handle cannot move, and a coalesced outside touch-up cannot open it", () =>
+            Case("A coalesced horizontal outside touch-up cannot open or move the handle", () =>
             {
                 var top = HandleTop();
                 string before = File.ReadAllText(preference);
                 Start();
-                touch.MoveTo(edge.TranslatePoint(new Point(edge.ActualWidth / 2, edge.ActualHeight + 6), quick));
-                Touch(UIElement.PreviewTouchUpEvent); Settle();
+                var inward = new Vector((quick.LeftSide ? 1 : -1) * 60 * Dpi(), 0);
+                MoveTo(ScreenStart() + inward, UIElement.PreviewTouchUpEvent); Settle();
                 Assert(!panel.IsVisible && !edge.TouchesCaptured.Any() && (HandleTop() - top).Length <= 2 &&
-                    File.ReadAllText(preference) == before, "an outside release opened or moved the locked handle");
+                    File.ReadAllText(preference) == before, "a horizontal outside release opened or moved the handle");
+            });
+            Case("Collapsed direct drag distinguishes jitter, horizontal cancellation, and vertical placement", () =>
+            {
+                foreach (bool compact in new[] { false, true })
+                {
+                    quick.SetSide(compact); quick.SetCompact(compact); quick.UpdateLayout();
+                    var top = HandleTop();
+                    var start = ScreenStart();
+                    double dpi = Dpi();
+                    string before = File.ReadAllText(preference);
+                    var inward = new Vector((quick.LeftSide ? 1 : -1) * 60 * dpi, -17 * dpi);
+                    Start();
+                    MoveTo(start + inward, UIElement.PreviewTouchMoveEvent);
+                    MoveTo(start, UIElement.PreviewTouchMoveEvent);
+                    MoveTo(start, UIElement.PreviewTouchUpEvent); Settle();
+                    Assert(!panel.IsVisible && !edge.TouchesCaptured.Any() && (HandleTop() - top).Length <= 2 &&
+                        File.ReadAllText(preference) == before, "horizontal slide and re-entry opened or moved the handle");
+
+                    Start();
+                    MoveTo(start - new Vector(0, 6 * dpi), UIElement.PreviewTouchMoveEvent);
+                    Assert((HandleTop() - top).Length <= 2, "small vertical jitter moved the locked position");
+                    var end = start + new Vector(0, (compact ? 34 : -34) * dpi);
+                    MoveTo(end, UIElement.PreviewTouchMoveEvent); quick.UpdateLayout();
+                    Assert(!panel.IsVisible && edge.TouchesCaptured.Any(t => t.Id == touch.Id) &&
+                        Math.Abs(HandleTop().Y - top.Y - (end.Y - start.Y)) <= 2 &&
+                        File.ReadAllText(preference) == before, "direct drag jumped, opened the panel, lost capture or saved early");
+                    MoveTo(end, UIElement.PreviewTouchUpEvent); Settle();
+                    Assert(!panel.IsVisible && !hint.IsVisible && !edge.TouchesCaptured.Any() &&
+                        File.ReadAllText(preference) != before && quick.LeftSide == compact &&
+                        Button(quick, "RailTools").IsVisible != compact, "direct release did not save while preserving the side and rail shape");
+                }
+            });
+            Case("Failed direct-drag save restores both location and preference", () =>
+            {
+                quick.UpdateLayout();
+                var top = HandleTop();
+                string before = File.ReadAllText(preference);
+                using var lockPreference = File.Open(preference, FileMode.Open, FileAccess.Read, FileShare.Read);
+                Start();
+                var end = ScreenStart() - new Vector(0, 44 * Dpi());
+                MoveTo(end, UIElement.PreviewTouchMoveEvent); quick.UpdateLayout();
+                Assert((HandleTop() - top).Length > 20, "the handle never moved before the forced write failure");
+                MoveTo(end, UIElement.PreviewTouchUpEvent); Settle();
+                quick.UpdateLayout();
+                var restored = HandleTop();
+                Assert((restored - top).Length <= 2, $"failed save restored to {restored} instead of {top}");
+                Assert(File.ReadAllText(preference) == before, "failed save changed the existing preferences");
+                Assert(!panel.IsVisible && !edge.TouchesCaptured.Any(), "failed save toggled the panel or retained capture");
+                Assert(hint.IsVisible && ((TextBlock)quick.FindName("MoveHintTitle")).Text == "位置未保存" &&
+                    ((TextBlock)quick.FindName("MoveHintDetail")).Text == "已回到原位，请重试。",
+                    "failed placement did not explain that the position was restored");
             });
             Case("Folding the active panel returns focus to the previous application", () =>
             {
@@ -211,6 +264,28 @@ internal static partial class Program
                 touch.MoveTo(quick.PointFromScreen(end)); Touch(UIElement.PreviewTouchUpEvent); Settle();
                 Assert(HasForeground(other) && !quick.IsActive && !edge.TouchesCaptured.Any(), "completed expanded drag retained foreground focus");
                 other.Close(); other = null;
+            });
+            Case("The same expanded routed touch drag collapses without a jump and commits only on release", () =>
+            {
+                quick.OpenPanel(); quick.UpdateLayout();
+                Assert(panel.IsVisible, "could not open the panel for routed drag");
+                var top = HandleTop();
+                var start = ScreenStart();
+                string before = File.ReadAllText(preference);
+                Start();
+                var end = start - new Vector(0, 38 * Dpi());
+                MoveTo(end, UIElement.PreviewTouchMoveEvent); quick.UpdateLayout();
+                Assert(!panel.IsVisible && edge.TouchesCaptured.Any(t => t.Id == touch.Id) &&
+                    Math.Abs(HandleTop().Y - top.Y - (end.Y - start.Y)) <= 2 && File.ReadAllText(preference) == before,
+                    "the collapsing panel jumped, saved early or released the original finger before drag completed");
+                end -= new Vector(0, 13 * Dpi());
+                MoveTo(end, UIElement.PreviewTouchMoveEvent); quick.UpdateLayout();
+                Assert(Math.Abs(HandleTop().Y - top.Y - (end.Y - start.Y)) <= 2, "the folded rail stopped following the original touch");
+                // WPF may reproject the release against the window that has just moved.
+                MoveTo(end - new Vector(0, 12 * Dpi()), UIElement.PreviewTouchUpEvent); Settle();
+                Assert(Math.Abs(HandleTop().Y - top.Y - (end.Y - start.Y)) <= 2 &&
+                    !edge.TouchesCaptured.Any() && !panel.IsVisible && File.ReadAllText(preference) != before,
+                    "release lost the new position, retained the touch or reopened the panel");
             });
         }
         finally

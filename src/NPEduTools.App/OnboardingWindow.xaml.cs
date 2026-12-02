@@ -365,17 +365,10 @@ public partial class OnboardingWindow : Window
             if (options.Microphone && !environment.Microphones.Any(d => options.MicrophoneId == "default" || d.Id == options.MicrophoneId))
                 throw new InvalidDataException("保存的麦克风不可用，请连接设备或取消该音源。");
             if (RecordingWindow.ReadSavedOptions(_endpoint) != options) throw new InvalidDataException("录制设置刚刚发生变化，请重新检查。");
-            await Task.Run(() =>
-            {
-                Directory.CreateDirectory(options.OutputDirectory);
-                string path = Path.Combine(options.OutputDirectory, ".npedutools-check-" + Guid.NewGuid().ToString("N"));
-                using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.DeleteOnClose))
-                { file.WriteByte(0); file.Flush(true); }
-                var drive = new DriveInfo(Path.GetPathRoot(options.OutputDirectory)!);
-                if (drive.AvailableFreeSpace < 512L * 1024 * 1024) throw new IOException("保存位置剩余空间不足 512 MB。");
-            }, _lifetime.Token);
+            long? available = await Task.Run(() => RecordingStorage.CheckWritableDirectory(options.OutputDirectory), _lifetime.Token);
             _lifetime.Token.ThrowIfCancellationRequested();
-            RecordingText.Text = $"检查通过：屏幕可用，保存目录可写。\n{options.MaximumHeight}p · {options.FramesPerSecond} fps · 系统声音{(options.SystemAudio ? "已选" : "关闭")} · 麦克风{(options.Microphone ? "已选" : "关闭")}\n保存到：{options.OutputDirectory}\n设备枚举通过；实际画面与声音请通过试录回放确认。";
+            string storageStatus = available.HasValue ? "保存目录可写" : "网络目录可写 · 无法获取剩余空间，请确认容量后继续";
+            RecordingText.Text = $"检查通过：屏幕可用，{storageStatus}。\n{options.MaximumHeight}p · {options.FramesPerSecond} fps · 系统声音{(options.SystemAudio ? "已选" : "关闭")} · 麦克风{(options.Microphone ? "已选" : "关闭")}\n保存到：{options.OutputDirectory}\n设备枚举通过；实际画面与声音请通过试录回放确认。";
             return true;
         }
         catch (Exception error) when (error is not OutOfMemoryException)

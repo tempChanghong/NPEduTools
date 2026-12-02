@@ -55,7 +55,12 @@ internal static partial class Program
             }
             new WindowInteropHelper(window).EnsureHandle();
             window.Show(); window.UpdateLayout();
-            Assert(window.IsVisible && ((FrameworkElement)window.Content).LayoutTransform is ScaleTransform { ScaleX: > 0 and <= 1 },
+            // The sidebar keeps its transparent HWND stationary while the content scales inside it.
+            var scaledContent = window is QuickAccessWindow
+                ? (FrameworkElement)window.FindName("SidebarContent")
+                : (FrameworkElement)window.Content;
+            Assert(window.IsVisible && scaledContent.IsVisible &&
+                scaledContent.LayoutTransform is ScaleTransform { ScaleX: > 0 and <= 1 },
                 "invalid density prevented a usable automatically sized window");
             return window;
         }

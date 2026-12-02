@@ -188,6 +188,8 @@ public static class Protocol
         if (request.UninstallInput is not null) return "InvalidManagedUninstallInput";
         if (request.Capability is "software.update.status" or "software.update.status.recovery" or "software.update.status.details" or "software.update.desktop-ready")
             return Validate(request with { Capability = "host.ping" });
+        if (request.Capability == "software.update.local-handoff")
+            return Validate(request with { Capability = "host.stop" });
         if (NoiseCalibrationStatusContract.BaseCapability(request.Capability) is { } calibrationBase)
             return Validate(request with { Capability = calibrationBase });
         if (request.Version != Version) return "ProtocolVersionMismatch";
@@ -306,7 +308,8 @@ public static class Protocol
         if (request.Capability == "recording.automatic")
         {
             if (request.Automatic is not { } cmd || cmd.ClientId == Guid.Empty ||
-                cmd.Action is not ("enable" or "disable" or "lease" or "skip-day" or "resume-day" or "skip-next" or "skip-upcoming") ||
+                cmd.Action is not ("enable" or "disable" or "lease" or "skip-day" or "resume-day" or "skip-next" or "skip-upcoming" or RecordingContract.SkipPlannedUpcoming) ||
+                (cmd.Action == RecordingContract.SkipPlannedUpcoming ? !RecordingContract.IsUpcomingTarget(cmd.ExpectedOccurrence) : cmd.ExpectedOccurrence is not null) ||
                 (cmd.Action == "enable" ? cmd.Options is null || RecordingContract.Validate(cmd.Options) is not null : cmd.Options is not null)) return "InvalidAutomaticCommand";
         }
         else if (request.Automatic is not null) return "UnexpectedParameters";

@@ -67,8 +67,14 @@ public sealed class GuardFiles(string directory)
     public void ResumeLogin(Guid generation)
     {
         // Only the separate logon-trigger action calls this, never a mutual restart.
-        if (StopReason(generation) == "WindowsSessionEnding")
-        { File.Delete(Path.Combine(directory, "stop.json")); SessionQuery(generation, false); }
+        // A storage failure stops recovery for this session. The next logon can retry
+        // once the profile is writable again; explicit maintenance stays stopped.
+        string? reason = StopReason(generation);
+        if (reason is "WindowsSessionEnding" or "GuardStorageUnavailable")
+        {
+            SessionQuery(generation, false);
+            if (StopReason(generation) == reason) File.Delete(Path.Combine(directory, "stop.json"));
+        }
         else if (!Stopped(generation)) SessionQuery(generation, false);
         // Logout ends the authorized pause. A guardian restart in the same
         // Windows session must leave the original expected-exit record alone.

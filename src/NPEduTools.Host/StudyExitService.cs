@@ -15,6 +15,7 @@ public sealed class StudyExitService : INpepStudyExitEvents,IAsyncDisposable
     private readonly Action<StudyHostState>? _resume;
     private readonly CancellationTokenSource _stop=new();private readonly Task _loop;
     private string? _scope,_key,_reason,_auditError;
+    private bool _journalReadUnavailable;
     private string _state="NotRequired",_audit="NotRequired";
     private Guid _id;private long _started,_failed;private StudyHostState? _begin;
     private Guid? _instance,_session;
@@ -35,7 +36,7 @@ public sealed class StudyExitService : INpepStudyExitEvents,IAsyncDisposable
     private static string Key(string scope,StudyHostState s,NoiseProtectionState p)=>
         $"{scope}|{s.Version}|{s.Window}|{p.InstanceId}|{p.SessionId}|{p.CredentialRevision}|{p.ClassroomPolicy?.Version}";
     private static bool PasswordUnavailable(NoiseProtectionState p) => !p.Configured && p.ClassroomPolicy?.ExitHost is "password" or "both";
-    public void BindExit(string? scope){lock(_sync){if(_scope!=scope){_scope=scope;_state="NotRequired";_key=null;}}}
+    public void BindExit(string? scope){lock(_sync){if(_scope!=scope){_scope=scope;_state="NotRequired";_key=null;_journalReadUnavailable=false;}}}
     public HostResponse Begin(HostRequest request)
     {
         lock(_sync) {
@@ -102,11 +103,20 @@ public sealed class StudyExitService : INpepStudyExitEvents,IAsyncDisposable
     }
     public StudyExitState Snapshot()
     {
-        lock(_sync){Tick();return new(_id,_state,_reason, _state=="Waiting"?VerificationRemaining:0,WarningRemaining,_photos.ExitOutcome(_id).State,_audit,_auditError);}
+        lock(_sync){Tick();return new(_id,_state,_reason, _state=="Waiting"?VerificationRemaining:0,WarningRemaining,_photos.ExitOutcome(_id).State,_audit,_auditError ?? (_journalReadUnavailable ? "EXIT_JOURNAL_UNAVAILABLE" : null));}
     }
     public StudyExitPacket? PendingExit()
     {
-        lock(_sync){if(_scope is null)return null;try{return _journal.Next(_scope);}catch(Exception e)when(e is IOException or UnauthorizedAccessException or InvalidDataException or NpepException or System.Text.Json.JsonException or CryptographicException){_auditError="EXIT_JOURNAL_UNAVAILABLE";return null;}}
+        lock (_sync)
+        {
+            if (_scope is null) return null;
+            try { return _journal.Next(_scope, out _journalReadUnavailable); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                _journalReadUnavailable = true;
+                return null;
+            }
+        }
     }
     public void ExitStored(Guid id){lock(_sync){if(id==_id){_audit="Stored";_auditError=null;}try{_journal.Remove(id);}catch(Exception e)when(e is IOException or UnauthorizedAccessException){_auditError="EXIT_JOURNAL_UNAVAILABLE";}}}
     public void ExitFailed(string code,Guid? id=null)

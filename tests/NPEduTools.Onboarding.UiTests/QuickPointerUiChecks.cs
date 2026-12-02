@@ -76,14 +76,14 @@ internal static partial class Program
             quick.Collapse(false); quick.UpdateLayout();
             var center = QuickHandleCenter(quick);
             first.MoveTo(center); TouchEvent(first, UIElement.PreviewTouchDownEvent);
-            first.MoveTo(center + new Vector(0, 14)); TouchEvent(first, UIElement.PreviewTouchMoveEvent); TouchEvent(first, UIElement.PreviewTouchUpEvent);
+            first.MoveTo(center + new Vector(0, 6)); TouchEvent(first, UIElement.PreviewTouchMoveEvent); TouchEvent(first, UIElement.PreviewTouchUpEvent);
             PumpUntil(() => panel.IsVisible, "routed touch jitter did not click");
             quick.Collapse(false); quick.UpdateLayout();
             center = QuickHandleCenter(quick);
             first.MoveTo(center); TouchEvent(first, UIElement.PreviewTouchDownEvent);
-            first.MoveTo(edge.TranslatePoint(new Point(edge.ActualWidth / 2, edge.ActualHeight + 2), quick));
+            first.MoveTo(center + new Vector(quick.LeftSide ? 60 : -60, -17));
             TouchEvent(first, UIElement.PreviewTouchMoveEvent); TouchEvent(first, UIElement.PreviewTouchUpEvent);
-            Assert(panel.Visibility == Visibility.Collapsed && !edge.TouchesCaptured.Any(), "routed touch drag clicks or retains capture");
+            Assert(panel.Visibility == Visibility.Collapsed && !edge.TouchesCaptured.Any(), "routed horizontal cancellation opens the panel or retains capture");
             first.MoveTo(center); TouchEvent(first, UIElement.PreviewTouchDownEvent); edge.ReleaseTouchCapture(first); TouchEvent(first, UIElement.PreviewTouchUpEvent);
             Assert(panel.Visibility == Visibility.Collapsed && !edge.TouchesCaptured.Any(), "lost touch capture still clicks");
             quick.OpenPanel(); quick.UpdateLayout();
@@ -113,11 +113,12 @@ internal static partial class Program
                 quick.SetDensity(density); quick.SetCompact(true); EnterQuickMove(quick);
                 var screen = System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(quick).Handle);
                 var area = screen.WorkingArea; var start = quick.PointToScreen(QuickHandleCenter(quick));
+                var frame = (FrameworkElement)quick.FindName("SidebarFrame");
                 void Invoke(string name, params object[] args) => typeof(QuickAccessWindow).GetMethod(name, flags)!.Invoke(quick, args);
-                Invoke("BeginHandlePress", start); Invoke("TrackHandlePress", new Point(start.X, area.Bottom - (start.Y - quick.PointToScreen(new Point(0, 0)).Y) - 10));
+                Invoke("BeginHandlePress", start); Invoke("TrackHandlePress", new Point(start.X, area.Bottom - (start.Y - frame.PointToScreen(new Point()).Y) - 10));
                 // Move far past the lower edge to exercise clamping consistently across DPI/density.
                 Invoke("TrackHandlePress", new Point(start.X, area.Bottom + 100)); quick.UpdateLayout();
-                Assert(Math.Abs(quick.PointToScreen(new Point(0, quick.ActualHeight)).Y - area.Bottom) <= 2, "density-scaled drag did not reach work-area bottom");
+                Assert(Math.Abs(frame.PointToScreen(new Point(0, frame.ActualHeight)).Y - area.Bottom) <= 2, "density-scaled drag did not reach work-area bottom");
                 Invoke("CancelHandlePress");
             }
             Checks.Add("Actual HWND mouse and simulated WPF touch: release capture before expansion, own one finger, ignore concurrent mouse input, cancel outside/late up, and clamp explicit movement at each density");

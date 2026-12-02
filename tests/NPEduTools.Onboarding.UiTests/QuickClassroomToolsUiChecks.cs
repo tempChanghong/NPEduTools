@@ -130,7 +130,7 @@ internal static partial class Program
             // Simulate a narrower work area by changing the panel allocation and its native bounds together.
             var panelColumn = (ColumnDefinition)quick.FindName("LeftColumn");
             var panelWidth = panelColumn.Width;
-            double scale = VisualTreeHelper.GetDpi(quick).DpiScaleX * ((ScaleTransform)((FrameworkElement)quick.Content).LayoutTransform).ScaleX;
+            double scale = VisualTreeHelper.GetDpi(quick).DpiScaleX * ((ScaleTransform)((FrameworkElement)quick.FindName("SidebarContent")).LayoutTransform).ScaleX;
             int narrowWidth = width - (int)Math.Round(88 * scale);
             panelColumn.Width = new GridLength(panelWidth.Value - 88);
             Assert(ResizeQuickTestWindow(hwnd, 0, resized.Right - narrowWidth, resized.Top, narrowWidth, height, 0x14), "could not narrow the panel further");

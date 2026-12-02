@@ -46,7 +46,11 @@ public partial class App : Application
         string pipe = options.Pipe;
         try
         {
+            if (AppActivation.TryRestoreExisting(options)) { Shutdown(); return; }
             if (!StartupElevation.Ensure(e.Args, relaunch: !options.DebugExternalHost)) { Shutdown(); return; }
+            _activation = new EventWaitHandle(false, EventResetMode.AutoReset, AppActivation.EventName(pipe));
+            _instance = new Mutex(false, AppActivation.InstanceName(pipe), out bool created);
+            if (!created) { if (!options.AtLogin) _activation.Set(); Shutdown(); return; }
             await StartupElevation.CheckExistingHostAsync(pipe);
         }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or System.IO.IOException or
@@ -57,9 +61,6 @@ public partial class App : Application
             Shutdown(3);
             return;
         }
-        _activation = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\{pipe}.App.Activate");
-        _instance = new Mutex(false, $@"Local\{pipe}.App", out bool created);
-        if (!created) { if (!options.AtLogin) _activation.Set(); Shutdown(); return; }
         // Consent precedes MainWindow construction, Host startup, school polling and device features.
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         try

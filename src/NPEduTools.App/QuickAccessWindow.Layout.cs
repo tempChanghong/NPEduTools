@@ -86,7 +86,7 @@ public partial class QuickAccessWindow
     private void HideFromSidebar(Button button)
     {
         if (SetManuallyHidden(true)) return;
-        var feedback = button == HideSidebarHeader ? HideSidebarHeaderError : HideSidebarLayoutError;
+        var feedback = button == HideSidebarHeader ? SidebarHeaderError : HideSidebarLayoutError;
         feedback.Text = "未能保存侧边栏显示设置，请重试。";
         feedback.Visibility = Visibility.Visible;
         Position();
@@ -105,11 +105,14 @@ public partial class QuickAccessWindow
     private void LayoutClicked(object sender, RoutedEventArgs e)
     {
         if (!_expanded || _autoHidden || IsLayoutOpen) return;
+        ClearPlacementFailure();
         InvalidatePptPress();
         CancelRecordingPress();
         DismissRecordingConfirmation(refocus: false);
         ShortcutViewRevision++;
+        SidebarHeaderError.Visibility = Visibility.Collapsed;
         LayoutSaveError.Visibility = Visibility.Collapsed;
+        LayoutShapeError.Visibility = Visibility.Collapsed;
         HideSidebarLayoutError.Visibility = Visibility.Collapsed;
         LayoutLeft.Tag = LeftSide ? "active" : null;
         LayoutRight.Tag = LeftSide ? null : "active";

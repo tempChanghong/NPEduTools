@@ -43,7 +43,8 @@ internal static partial class Program
                     new(2026, 10, 7, 10, 40, 0, TimeSpan.FromHours(8)),
                     "隔离测试课程", Guid.NewGuid(), "Recorded", "已保存", OutputFile: "fixture.mp4");
                 var active = idle with { Enabled = true, Message = "正在自动录制：隔离测试课程", Recent = [record],
-                    Next = new("隔离下一节", record.End.ToUniversalTime(), record.End.ToUniversalTime().AddMinutes(40)), NextState = "Ready" };
+                    Next = new("隔离下一节", record.End.ToUniversalTime(), record.End.ToUniversalTime().AddMinutes(40),
+                        SkipTarget: new string('a', 64)), NextState = "Ready" };
                 Show(active);
                 Assert(Text("RealStatus").Contains(active.Message), "a previous operation error masks the fresh recording status");
                 Assert(Text("AutomaticFeedbackText").Contains(validation), "validation feedback vanished instead of remaining separate from live status");
@@ -55,6 +56,10 @@ internal static partial class Program
                 Show(active);
                 Assert(Button(owner, "ToggleReal").IsEnabled && Button(owner, "RealSkip").IsEnabled && Button(owner, "RealSkipDay").IsEnabled,
                     "fresh automatic snapshot did not restore controls");
+                Show(active with { Next = active.Next! with { SkipTarget = null } });
+                Assert(Button(owner, "ToggleReal").IsEnabled && !Button(owner, "RealSkip").IsEnabled &&
+                    Button(owner, "RealSkipDay").IsEnabled && Text("NextPlanOverview").Contains("旧服务不支持定点跳过"),
+                    "a legacy snapshot without a skip target should disable only targeted skip and explain why");
                 Checks.Add("Missing saved options fails before recording; a later actual recording response replaces live status while retaining separate operation feedback");
 
                 Show(active with { Message = "录制后台连接中断；等待重新连接", Error = "当前运行状态未知" });
