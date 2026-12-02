@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 namespace NPEduTools.App;
@@ -6,8 +8,23 @@ namespace NPEduTools.App;
 public partial class MainWindow
 {
     private bool _canRestoreWithLaunch;
+    private string? _quickAvoidanceReason;
+    private bool _openQuickFeedbackTracksAvoidance;
     private Forms.ToolStripMenuItem? _trayShowSidebar;
     private bool CanRestoreMainWindow => _canRestoreWithLaunch || _tray is { Visible: true };
+
+    private void SetOpenQuickFeedback(string? message, bool tracksAvoidance = false)
+    {
+        _openQuickFeedbackTracksAvoidance = tracksAvoidance;
+        OpenQuickFeedback.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
+        OpenQuickFeedbackText.Text = message ?? "";
+        if (message is not null && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+            {
+                if (OpenQuickFeedbackText.IsVisible && OpenQuickFeedbackText.Text == message)
+                    UIElementAutomationPeer.CreatePeerForElement(OpenQuickFeedbackText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+            }));
+    }
 
     private void RefreshSidebarVisibility()
     {
@@ -28,7 +45,11 @@ public partial class MainWindow
 
     private bool SetSidebarHidden(bool hidden)
     {
-        if (_quick?.SetManuallyHidden(hidden) == true) return true;
+        if (_quick?.SetManuallyHidden(hidden) == true)
+        {
+            if (!_openQuickFeedbackTracksAvoidance && OpenQuickFeedback.Visibility == Visibility.Visible) SetOpenQuickFeedback(null);
+            return true;
+        }
         SidebarVisibilityHint.Text = "未能保存侧边栏显示设置，请重试。";
         return false;
     }

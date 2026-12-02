@@ -209,14 +209,15 @@ public partial class MainWindow : Window
         if (_quick is not { } sidebar) return;
         if (sidebar.ManuallyHidden && !SetSidebarHidden(false))
         {
-            HomeMessage.Text = SidebarVisibilityHint.Text;
+            SetOpenQuickFeedback(SidebarVisibilityHint.Text);
             return;
         }
         if (!sidebar.CanShowEntry)
         {
-            HomeMessage.Text = "侧边栏暂时避让，结束后会显示。";
+            SetOpenQuickFeedback(_quickAvoidanceReason ?? "侧边栏暂时避让，结束后可打开。", tracksAvoidance: true);
             return;
         }
+        SetOpenQuickFeedback(null);
         Hide();
         sidebar.OpenPanel();
     }

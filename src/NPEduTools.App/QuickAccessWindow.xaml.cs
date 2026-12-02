@@ -61,7 +61,7 @@ public partial class QuickAccessWindow : Window
     private double _dragOffsetY;
     private double _gestureScale = 1;
     private long _handleActivity = Stopwatch.GetTimestamp();
-    private long? _moveFailureAt;
+    private long? _placementFailureAt;
     private readonly DispatcherTimer _idleTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _studyTask, _recordingTask, _taskOrderDirty;
     private bool _recordingControlSlot, _studyNextSlot;
@@ -103,8 +103,8 @@ public partial class QuickAccessWindow : Window
         _foregroundChanged = (_, _, window, _, _, _, _) => RememberExternalForeground(window);
         _idleTimer.Tick += (_, _) =>
         {
-            if (_moveFailureAt is { } failureAt && Stopwatch.GetElapsedTime(failureAt).TotalSeconds >= 4)
-                ClearMoveFailure();
+            if (_placementFailureAt is { } failureAt && Stopwatch.GetElapsedTime(failureAt).TotalSeconds >= 4)
+                ClearPlacementFailure();
             RefreshHandleOpacity();
         };
         _idleTimer.Start();
@@ -320,7 +320,7 @@ public partial class QuickAccessWindow : Window
     {
         if (!CanShowEntry) return;
         if (_moveOrigin is not null) Collapse();
-        ClearMoveFailure();
+        ClearPlacementFailure();
         DismissDrawReceipt();
         if (!_expanded)
         {
@@ -330,7 +330,7 @@ public partial class QuickAccessWindow : Window
         }
         RefreshTaskOrder(); _expanded = true; RefreshCompact();
         PanelSurface.Visibility = Visibility.Visible;
-        HideSidebarHeaderError.Visibility = Visibility.Collapsed;
+        SidebarHeaderError.Visibility = Visibility.Collapsed;
         RefreshRail();
         if (!IsVisible) Show();
         Position(); Activate();
@@ -341,7 +341,7 @@ public partial class QuickAccessWindow : Window
         if (_closing) return;
         AbortHandleGesture();
         EndMove(save: false, restoreFocus);
-        ClearMoveFailure();
+        ClearPlacementFailure(reposition: false);
         CollapsePanel(restoreFocus);
     }
 
@@ -407,7 +407,7 @@ public partial class QuickAccessWindow : Window
     private void BeginHandlePress(Point point)
     {
         HandleActivity();
-        ClearMoveFailure();
+        ClearPlacementFailure();
         _handleInputRevision++; // A second gesture supersedes an earlier queued click.
         _handlePressStart = point; _dragging = false; _tapCancelled = false; _dragCancelled = false;
         _gestureScale = Scale();
@@ -491,8 +491,6 @@ public partial class QuickAccessWindow : Window
         }
     }
 
-    private void Save() => TrySavePlacement(_placement);
-
     private bool TrySavePlacement(Placement placement)
     {
         try
@@ -560,11 +558,7 @@ public partial class QuickAccessWindow : Window
         _moveReturnFocus = 0;
         bool failed = save && !TrySavePlacement(_placement);
         if (!save || failed) _placement = origin;
-        if (failed)
-        {
-            _moveFailureAt = Stopwatch.GetTimestamp();
-            ShowMoveHint("位置未保存", "已回到原位，请重试。");
-        }
+        if (failed) ShowPlacementFailure("位置未保存", "已回到原位，请重试。");
         else MoveHint.Visibility = Visibility.Collapsed;
         HandleActivity();
         RefreshHandleLabel();
@@ -581,22 +575,46 @@ public partial class QuickAccessWindow : Window
         MoveHint.Visibility = Visibility.Visible;
     }
 
-    private void ClearMoveFailure()
+    private void ShowPlacementFailure(string title, string detail)
     {
-        if (_moveFailureAt is null) return;
-        _moveFailureAt = null;
+        _placementFailureAt = Stopwatch.GetTimestamp();
+        ShowMoveHint(title, detail);
+    }
+
+    private void ClearPlacementFailure(bool reposition = true)
+    {
+        if (_placementFailureAt is null) return;
+        _placementFailureAt = null;
         MoveHint.Visibility = Visibility.Collapsed;
-        Position();
+        if (reposition) Position();
     }
 
     public void SetCompact(bool compact)
     {
-        Collapse();
-        _placement = _placement with { Compact = compact };
+        if (!CanShowEntry || _moveOrigin is not null || _handlePressStart is not null || _placement.Compact == compact) return;
+        var next = _placement with { Compact = compact };
+        if (!TrySavePlacement(next))
+        {
+            if (_expanded)
+            {
+                var feedback = IsLayoutOpen ? LayoutShapeError : SidebarHeaderError;
+                feedback.Text = "未能保存侧边栏形态，已保留原形态。请重试。";
+                feedback.Visibility = Visibility.Visible;
+                if (IsLayoutOpen) feedback.BringIntoView();
+            }
+            else
+            {
+                DismissDrawReceipt();
+                ShowPlacementFailure("形态未保存", "已保留原形态，请重试。");
+                HandleActivity();
+                Position();
+            }
+            return;
+        }
+        _placement = next;
         HandleActivity();
-        RefreshCompact();
-        Position();
-        Save();
+        LayoutShapeError.Visibility = SidebarHeaderError.Visibility = Visibility.Collapsed;
+        Collapse();
     }
 
     private void FoldClicked(object sender, RoutedEventArgs e) => SetCompact(!_placement.Compact);
@@ -613,7 +631,7 @@ public partial class QuickAccessWindow : Window
     private void HandleActivity() { _handleActivity = Stopwatch.GetTimestamp(); SetRailDimmed(false); }
     private void RefreshHandleOpacity()
     {
-        SetRailDimmed(_placement.Compact && !_expanded && !_autoHidden && _moveOrigin is null && _handlePressStart is null && _moveFailureAt is null &&
+        SetRailDimmed(_placement.Compact && !_expanded && !_autoHidden && _moveOrigin is null && _handlePressStart is null && _placementFailureAt is null &&
             !EdgeHandle.IsMouseOver && !EdgeHandle.IsKeyboardFocusWithin && Stopwatch.GetElapsedTime(_handleActivity).TotalSeconds >= 3);
     }
     private void RefreshShortcutColumns()

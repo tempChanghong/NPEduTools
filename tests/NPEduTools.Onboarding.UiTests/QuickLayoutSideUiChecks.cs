@@ -266,7 +266,7 @@ internal static partial class Program
                 using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
                     Tap(hide);
-                    PumpUntil(() => Control<TextBlock>("HideSidebarHeaderError").IsVisible, "a failed visibility save gave no feedback");
+                    PumpUntil(() => Control<TextBlock>("SidebarHeaderError").IsVisible, "a failed visibility save gave no feedback");
                     Assert(quick.IsVisible && !quick.ManuallyHidden && File.ReadAllText(path) == visibilityBefore,
                         "a failed visibility save hid the recovery surface");
                 }

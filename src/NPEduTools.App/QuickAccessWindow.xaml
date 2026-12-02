@@ -226,8 +226,9 @@
                     Padding="0" Style="{DynamicResource TeacherQuiet}" Click="CollapseClicked" ToolTip="收起快捷面板，保留屏边入口"
                     AutomationProperties.AutomationId="CollapseQuick" AutomationProperties.Name="收起快捷面板" />
           </Grid>
-          <TextBlock x:Name="HideSidebarHeaderError" Visibility="Collapsed" Margin="0,4,0,0" TextWrapping="Wrap"
-                     Foreground="{DynamicResource TeacherErrorBrush}" AutomationProperties.LiveSetting="Polite" />
+          <TextBlock x:Name="SidebarHeaderError" Visibility="Collapsed" Margin="0,4,0,0" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TeacherErrorBrush}" AutomationProperties.LiveSetting="Polite"
+                     AutomationProperties.AutomationId="QuickSidebarHeaderError" />
         </StackPanel>
         <Border Grid.Row="1" Background="{DynamicResource TeacherPageBrush}" CornerRadius="8" Padding="3" Margin="0,0,0,8"><Grid><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
           <Button x:Name="ToolsTab" Style="{DynamicResource TeacherTab}" Content="课堂工具" Padding="8" Click="ToolsTabClicked" AutomationProperties.AutomationId="QuickToolsTab" Margin="0,0,3,0" />
@@ -442,6 +443,9 @@
                   <Button x:Name="LayoutShape" Style="{DynamicResource TeacherButton}" Content="缩成把手"
                           MinHeight="55" Padding="12,8" Margin="0,0,0,10" HorizontalAlignment="Stretch"
                           Click="LayoutShapeClicked" AutomationProperties.AutomationId="QuickLayoutShape" />
+                  <TextBlock x:Name="LayoutShapeError" Visibility="Collapsed"
+                             Margin="0,0,0,8" TextWrapping="Wrap" Foreground="{DynamicResource TeacherErrorBrush}"
+                             AutomationProperties.AutomationId="QuickLayoutShapeError" AutomationProperties.LiveSetting="Polite" />
                   <Button x:Name="LayoutMove" Style="{DynamicResource TeacherButton}" Content="拖动微调"
                           MinHeight="55" Padding="12,8" HorizontalAlignment="Stretch"
                           Click="LayoutMoveClicked" AutomationProperties.AutomationId="QuickLayoutMove" />

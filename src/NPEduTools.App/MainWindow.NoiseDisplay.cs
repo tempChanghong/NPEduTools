@@ -73,7 +73,15 @@ public partial class MainWindow
         static bool Visible(Window? window) => window is { IsVisible: true } && window.WindowState != WindowState.Minimized;
         bool study = Visible(_studyWindow) || Visible(_manualStudyWindow) || Visible(_studyReportWindow) || Visible(_exitWarning);
         bool noticeNeedsResponse = _schoolNotification?.RequiresResponse == true || _notificationPreview?.RequiresResponse == true;
-        _quick?.SetAutoHidden(projector || study || noticeNeedsResponse);
+        string? reason = noticeNeedsResponse ? "请先处理学校通知，处理后可打开侧边栏。"
+            : study ? "自习界面正在显示，结束后可打开侧边栏。"
+            : projector ? "正在投屏，结束后可打开侧边栏。"
+            : null;
+        bool reasonChanged = _quickAvoidanceReason != reason;
+        _quickAvoidanceReason = reason;
+        _quick?.SetAutoHidden(reason is not null);
+        if (_openQuickFeedbackTracksAvoidance && (reasonChanged || reason is null))
+            SetOpenQuickFeedback(reason, tracksAvoidance: reason is not null);
     }
     private T TrackStudyPresentationWindow<T>(T window) where T : Window
     {

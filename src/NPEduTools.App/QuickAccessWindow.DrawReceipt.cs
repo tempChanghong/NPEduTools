@@ -186,7 +186,7 @@ public partial class QuickAccessWindow
             return;
         }
 
-        ClearMoveFailure();
+        ClearPlacementFailure();
         DrawReceiptCard.Visibility = Visibility.Visible;
         var (title, action) = receipt.State switch
         {

@@ -166,7 +166,7 @@
       </Grid>
     </Border>
     <Grid x:Name="WorkspaceContentSurface" Grid.Column="1" Background="{DynamicResource TeacherShellContentBrush}">
-      <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
       <Grid x:Name="WorkspaceCaption" Height="46" Margin="20,0,6,0" Background="Transparent">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto" />
@@ -205,7 +205,13 @@
           <Button Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets" FontSize="11" ToolTip="关闭窗口，保留侧边栏" Style="{DynamicResource TeacherQuiet}" Width="44" Height="44" MinHeight="44" Padding="0" Click="CloseClicked" WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.AutomationId="CloseWindow" AutomationProperties.Name="关闭主窗口" />
         </StackPanel>
       </Grid>
-      <Grid x:Name="Pages" Grid.Row="1" Margin="28,12,28,22">
+      <Border x:Name="OpenQuickFeedback" Grid.Row="1" Visibility="Collapsed" Margin="28,0,28,0" Padding="12,8"
+              Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
+              BorderThickness="1" CornerRadius="6">
+        <TextBlock x:Name="OpenQuickFeedbackText" TextWrapping="Wrap" Foreground="{DynamicResource TeacherWarningBrush}"
+                   AutomationProperties.AutomationId="OpenQuickFeedback" AutomationProperties.LiveSetting="Polite" />
+      </Border>
+      <Grid x:Name="Pages" Grid.Row="2" Margin="28,12,28,22">
         <ContentControl x:Name="ExamAwareWorkspaceHost" Visibility="Collapsed" AutomationProperties.AutomationId="ExamAwareWorkspace" />
         <ContentControl x:Name="SecRandomWorkspaceHost" Visibility="Collapsed" AutomationProperties.AutomationId="SecRandomWorkspace" />
         <ContentControl x:Name="ClassroomModeWorkspaceHost" Visibility="Collapsed" AutomationProperties.AutomationId="ClassroomModeWorkspace" />
@@ -485,9 +491,15 @@
                 <Button Content="{Binding}" ContentTemplate="{StaticResource ShortcutContent}" Style="{DynamicResource TeacherButton}" HorizontalContentAlignment="Stretch" Margin="0,0,10,10" Padding="12" MinHeight="64" ToolTip="{Binding Tip}" Click="OpenShortcutClicked" AutomationProperties.AutomationId="{Binding OpenId}" AutomationProperties.Name="{Binding Name}" />
               </DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock x:Name="HomeShortcutMessage" Margin="0,0,0,12" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" AutomationProperties.AutomationId="HomeShortcutMessage">
-              <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers></Style></TextBlock.Style>
-            </TextBlock>
+            <DockPanel>
+              <Button x:Name="HomeRepairShortcutButton" DockPanel.Dock="Right" Content="编辑此项" Style="{DynamicResource TeacherButton}"
+                      Click="RepairShortcutClicked" Visibility="Collapsed" MinHeight="44" Margin="12,0,0,12" VerticalAlignment="Center"
+                      AutomationProperties.AutomationId="HomeRepairShortcut" />
+              <TextBlock x:Name="HomeShortcutMessage" Margin="0,0,0,12" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}"
+                         TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.AutomationId="HomeShortcutMessage">
+                <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers></Style></TextBlock.Style>
+              </TextBlock>
+            </DockPanel>
 
             <Expander Header="设备准备与课堂辅助" FontSize="14" Margin="0,8,0,0"><StackPanel>
             <Border Style="{StaticResource Surface}" Padding="16"><DockPanel>
