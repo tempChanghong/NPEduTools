@@ -7,6 +7,7 @@ namespace NPEduTools.Integrations.Npep;
 
 public sealed partial class NpepRuntime
 {
+    private enum InboxOpen { Opened, Busy, Unavailable }
     private NpepInbox? _inbox;
     private Task _notificationLoop = Task.CompletedTask;
     private CancellationTokenSource? _notificationNetwork;
@@ -15,9 +16,34 @@ public sealed partial class NpepRuntime
     private void InitializeNotifications()
     {
         if (_device is null) return;
-        try { _inbox = new(_device.DataDirectory); }
-        catch (Exception error) when (Handled(error)) { _inboxError = "通知缓存无法读取，原文件已保留；状态上报不受影响。"; }
-        if (_inbox is not null) _notificationLoop = Task.Run(NotificationLoopAsync);
+        if (OpenNotificationInbox(requireExisting: false) != InboxOpen.Unavailable)
+            _notificationLoop = Task.Run(NotificationLoopAsync);
+    }
+
+    private InboxOpen OpenNotificationInbox(bool requireExisting)
+    {
+        try
+        {
+            var inbox = new NpepInbox(_device!.DataDirectory, requireExisting);
+            lock (_sync)
+            {
+                if (_disposed) return InboxOpen.Unavailable;
+                _inbox = inbox;
+                _inboxError = null;
+                return InboxOpen.Opened;
+            }
+        }
+        catch (Exception error) when (StorageError(error))
+        {
+            const int sharingViolation = unchecked((int)0x80070020);
+            const int lockViolation = unchecked((int)0x80070021);
+            bool busy = error is IOException { HResult: sharingViolation or lockViolation };
+            lock (_sync)
+                _inboxError = busy ? "本地通知收件箱暂被占用，正在自动重试。" : error is FileNotFoundException or DirectoryNotFoundException
+                    ? "找不到原通知收件箱，请核对本机文件。设备状态继续上报。"
+                    : "通知收件箱无法读取，原文件已保留。设备状态继续上报。";
+            return busy ? InboxOpen.Busy : InboxOpen.Unavailable;
+        }
     }
     private HostResponse HandleNotifications(HostRequest request)
     {
@@ -28,8 +54,13 @@ public sealed partial class NpepRuntime
         {
             lock (_sync)
             {
-                if (_inbox is null) return new(Protocol.Version, request.RequestId, "Succeeded", null, "通知状态",
-                    Inbox: new(null, "UNAVAILABLE", _inboxError ?? "通知服务尚未就绪。", 0, []));
+                if (_inbox is null)
+                {
+                    if (command.Action is "displayed" or "dismissed") return new(Protocol.Version, request.RequestId,
+                        "Rejected", "NotificationStoreUnavailable", "本次未保存通知回执，请稍后重试。");
+                    return new(Protocol.Version, request.RequestId, "Succeeded", null, "通知状态",
+                        Inbox: new(null, "UNAVAILABLE", _inboxError ?? "通知服务尚未就绪。", 0, []));
+                }
                 string? scope = CanExchangeNotifications() ? _device!.ActiveNotificationScope() : null;
                 bool awaitingScope = scope is not null && !_inbox.MatchesScope(scope);
                 bool allowed = scope is not null && !awaitingScope;
@@ -44,6 +75,15 @@ public sealed partial class NpepRuntime
 
     private async Task NotificationLoopAsync()
     {
+        // Only a real sharing/lock failure reaches this loop with no inbox. Reopen the same
+        // known file and let the existing scope checks gate every subsequent exchange.
+        for (int wait = 250; _inbox is null; wait = Math.Min(wait * 2, 4000))
+        {
+            try { await Task.Delay(wait, _lifetime.Token); }
+            catch (OperationCanceledException) { return; }
+            if (OpenNotificationInbox(requireExisting: true) == InboxOpen.Unavailable) return;
+        }
+
         long attemptedAt = 0; double delay = 0; int failures = 0;
         while (!_lifetime.IsCancellationRequested)
         {

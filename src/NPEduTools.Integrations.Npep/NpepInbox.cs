@@ -3,59 +3,88 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using NPEduTools.Contracts;
 
 namespace NPEduTools.Integrations.Npep;
 
 internal sealed record NoticeReceipt(string EventId, string PublicationId, long Revision, string Stage, DateTimeOffset OccurredAt);
-internal sealed record NoticeProgress(bool Displayed = false, bool Dismissed = false);
+internal sealed record NoticeProgress(bool Displayed = false, bool Dismissed = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? ExpiresAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? AbsentSince = null);
 internal sealed class InboxData
 {
     public string Scope { get; set; } = "";
     public List<NpepNotice> Items { get; set; } = [];
     public Dictionary<string, NoticeProgress> Progress { get; set; } = [];
     public List<NoticeReceipt> Outbox { get; set; } = [];
+    public Dictionary<string, long> ExpiredThrough { get; set; } = [];
+    public DateTimeOffset? LastChangedAt { get; set; }
     public string? ReceiptWarning { get; set; }
 }
 
 // Host credential lease also owns this file. Every mutation commits before becoming visible to WPF.
 internal sealed class NpepInbox
 {
+    private const int MaximumStoreBytes = 16 * 1024 * 1024;
     private readonly object _sync = new();
     private readonly string _path;
     private InboxData _data;
-    private DateTimeOffset _serverTime;
+    private DateTimeOffset _serverTime, _snapshotTime;
     private long _clockAt;
     private bool _fresh;
     private string _connection = "WAITING", _message = "等待首次通知同步。";
-    internal NpepInbox(string directory)
+    internal NpepInbox(string directory, bool requireExisting = false)
     {
         _path = Path.Combine(directory, "npep.notifications.dpapi");
         _data = new();
-        if (!File.Exists(_path)) return;
-        if (new FileInfo(_path).Length > 16 * 1024 * 1024) throw new IOException("Notification store exceeds limit.");
-        byte[] clear = NpepVault.Protect(File.ReadAllBytes(_path), false);
+        FileStream file;
+        try { file = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read); }
+        catch (FileNotFoundException) when (!requireExisting) { return; }
+        byte[] encrypted;
+        using (file)
+        {
+            if (file.Length > MaximumStoreBytes) throw new IOException("Notification store exceeds limit.");
+            encrypted = new byte[file.Length];
+            file.ReadExactly(encrypted);
+        }
+        byte[] clear = NpepVault.Protect(encrypted, false);
         try { _data = JsonSerializer.Deserialize<InboxData>(clear, Protocol.Json) ?? throw new JsonException(); }
         finally { CryptographicOperations.ZeroMemory(clear); }
         if (_data.Scope is not { Length: 64 } || _data.Items is null || _data.Progress is null || _data.Outbox is null ||
-            _data.Items.Count > 500 || _data.Progress.Count > 10000 || _data.Outbox.Count > 5000) throw new JsonException();
+            _data.ExpiredThrough is null || _data.Items.Count > 500 || _data.Outbox.Count > 5000 ||
+            _data.Progress.Any(entry => entry.Value is null || !TrySplitKey(entry.Key, out _, out _)) ||
+            _data.ExpiredThrough.Any(entry => entry.Key.Length is 0 or > 191 || entry.Value is <= 0 or > int.MaxValue))
+            throw new JsonException();
         foreach (var item in _data.Items)
         {
+            if (item is null) throw new JsonException();
             NpepDevice.ValidateNotice(item);
             if (!_data.Progress.ContainsKey(Key(item.PublicationId, item.Revision))) throw new JsonException();
         }
     }
     private static string Key(string id, long revision) => id + ":" + revision;
-    private InboxData Copy() => JsonSerializer.Deserialize<InboxData>(JsonSerializer.SerializeToUtf8Bytes(_data, Protocol.Json), Protocol.Json)!;
+    private static bool TrySplitKey(string key, out int separator, out int revision)
+    {
+        separator = key.LastIndexOf(':'); revision = 0;
+        return separator is > 0 and <= 191 && int.TryParse(key.AsSpan(separator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out revision) && revision > 0;
+    }
+
+    private InboxData Copy() => new()
+    {
+        Scope = _data.Scope, Items = [.. _data.Items], Progress = new(_data.Progress), Outbox = [.. _data.Outbox],
+        ExpiredThrough = new(_data.ExpiredThrough), LastChangedAt = _data.LastChangedAt, ReceiptWarning = _data.ReceiptWarning
+    };
     private void Commit(InboxData next)
     {
         byte[] clear = JsonSerializer.SerializeToUtf8Bytes(next, Protocol.Json), encrypted;
         try
         {
-            if (clear.Length > 16 * 1024 * 1024 || next.Progress.Count > 10000 || next.Outbox.Count > 5000) throw new IOException("Notification store full.");
+            if (clear.Length > MaximumStoreBytes || next.Outbox.Count > 5000) throw new IOException("Notification store full.");
             encrypted = NpepVault.Protect(clear, true);
         }
         finally { CryptographicOperations.ZeroMemory(clear); }
+        if (encrypted.Length > MaximumStoreBytes) throw new IOException("Notification store full.");
         string temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -82,18 +111,76 @@ internal sealed class NpepInbox
         {
             if (_data.Scope != scope || snapshot.Items.Count > 500 || snapshot.Items.Select(n => n.PublicationId).Distinct().Count() != snapshot.Items.Count)
                 throw new NpepException("INVALID_RESPONSE");
+            if (snapshot.SnapshotTime < _data.LastChangedAt || _clockAt != 0 && snapshot.SnapshotTime < _snapshotTime)
+                throw new NpepException("SNAPSHOT_INVALIDATED");
             var next = Copy(); next.Items = snapshot.Items.ToList();
+            var greatestRevisions = GreatestRevisions();
+            var visible = new HashSet<string>();
+            bool changed = !_data.Items.SequenceEqual(next.Items);
             foreach (var notice in next.Items)
             {
                 NpepDevice.ValidateNotice(notice);
-                if (next.Progress.TryAdd(Key(notice.PublicationId, notice.Revision), new()))
+                var key = Key(notice.PublicationId, notice.Revision);
+                visible.Add(key);
+                if (notice.Revision < greatestRevisions.GetValueOrDefault(notice.PublicationId) ||
+                    notice.Revision <= next.ExpiredThrough.GetValueOrDefault(notice.PublicationId))
+                    throw new NpepException("SNAPSHOT_INVALIDATED");
+                if (next.Progress.TryGetValue(key, out var progress))
+                {
+                    if (snapshot.SnapshotTime <= progress.AbsentSince) throw new NpepException("SNAPSHOT_INVALIDATED");
+                    var current = progress with { ExpiresAt = notice.ExpiresAt, AbsentSince = null };
+                    if (current != progress) { next.Progress[key] = current; changed = true; }
+                }
+                else
+                {
+                    next.Progress.Add(key, new(ExpiresAt: notice.ExpiresAt));
                     next.Outbox.Add(new(NpepProtocol.Id(), notice.PublicationId, notice.Revision, "RECEIVED", snapshot.ServerTime));
+                    changed = true;
+                }
             }
+            foreach (var previous in _data.Items)
+            {
+                var key = Key(previous.PublicationId, previous.Revision);
+                // An omission can be a withdrawal or a target change. Preserve the seen/dismissed
+                // revision so an older response cannot replay it and a fresh target cannot duplicate its receipt.
+                if (!visible.Contains(key)) next.Progress[key] = next.Progress[key] with
+                { ExpiresAt = previous.ExpiresAt, AbsentSince = snapshot.SnapshotTime };
+            }
+            changed |= PruneExpired(next, visible, snapshot.ServerTime);
             // Unchanged polling snapshots only refresh the clock, not the encrypted file.
-            if (!_data.Items.SequenceEqual(next.Items) || _data.Progress.Count != next.Progress.Count) Commit(next);
-            _serverTime = snapshot.ServerTime; _clockAt = Stopwatch.GetTimestamp(); _fresh = true;
+            if (changed) { next.LastChangedAt = snapshot.SnapshotTime; Commit(next); }
+            _serverTime = snapshot.ServerTime; _snapshotTime = snapshot.SnapshotTime; _clockAt = Stopwatch.GetTimestamp(); _fresh = true;
             _connection = "ONLINE"; _message = "通知已同步；关闭弹窗的次要通知可从列表主动查看。";
         }
+    }
+
+    private Dictionary<string, long> GreatestRevisions()
+    {
+        var result = new Dictionary<string, long>(_data.ExpiredThrough);
+        foreach (string key in _data.Progress.Keys)
+        {
+            if (!TrySplitKey(key, out int separator, out int revision)) throw new JsonException();
+            string id = key[..separator];
+            if (result.GetValueOrDefault(id) < revision) result[id] = revision;
+        }
+        return result;
+    }
+
+    private static bool PruneExpired(InboxData next, HashSet<string> visible, DateTimeOffset serverTime)
+    {
+        var pending = next.Outbox.Select(item => Key(item.PublicationId, item.Revision)).ToHashSet();
+        bool pruned = false;
+        foreach (var (key, progress) in next.Progress)
+        {
+            // A legacy row with no known expiry cannot be classified from absence alone.
+            if (progress.ExpiresAt is not { } expires || expires > serverTime || visible.Contains(key) || pending.Contains(key)) continue;
+            if (!TrySplitKey(key, out int separator, out int revision)) throw new JsonException();
+            string id = key[..separator];
+            next.ExpiredThrough[id] = Math.Max(next.ExpiredThrough.GetValueOrDefault(id), revision);
+            next.Progress.Remove(key);
+            pruned = true;
+        }
+        return pruned;
     }
     internal void Status(string connection, string message)
     { lock (_sync) { _connection = connection; _message = message; _fresh = false; } }
