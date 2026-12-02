@@ -10,7 +10,9 @@ internal sealed class NpepControlJournal
     internal NpepControlJournal(string directory)
     {
         _path = Path.Combine(directory, "runtime-control-outbox.json");
-        if (File.Exists(_path + ".pending") || Directory.Exists(_path)) throw new NpepException("STORAGE_UNAVAILABLE");
+        // A staging file left before replacement never authorized execution or delivery.
+        // Read only the committed path, including after an interrupted write by an older version.
+        if (Directory.Exists(_path)) throw new NpepException("STORAGE_UNAVAILABLE");
         if (!File.Exists(_path)) return;
         if (new FileInfo(_path).Length > 4 * 1024 * 1024) throw new NpepException("STORAGE_UNAVAILABLE");
         Entries = NpepProtocol.Parse(File.ReadAllBytes(_path));
@@ -28,7 +30,21 @@ internal sealed class NpepControlJournal
         if (next.Count > 256) throw new NpepException("STORAGE_UNAVAILABLE");
         byte[] bytes = System.Text.Encoding.UTF8.GetBytes(next.ToJsonString());
         if (bytes.Length > 4 * 1024 * 1024) throw new NpepException("STORAGE_UNAVAILABLE");
-        using (var file = new FileStream(_path + ".pending", FileMode.CreateNew, FileAccess.Write, FileShare.None)) { file.Write(bytes); file.Flush(true); }
-        File.Move(_path + ".pending", _path, true); Entries = next;
+        string temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                file.Write(bytes);
+                file.Flush(flushToDisk: true);
+            }
+            File.Move(temporary, _path, overwrite: true);
+            Entries = next;
+        }
+        finally
+        {
+            try { File.Delete(temporary); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        }
     }
 }

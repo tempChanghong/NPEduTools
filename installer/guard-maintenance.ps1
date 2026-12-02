@@ -332,7 +332,7 @@ function CompleteInstalledGuard($Journal,$Folder,[string]$JournalPath) {
     catch { $Journal.Phase='Prepared';throw }
     [IO.File]::Delete($Journal.Marker)
 }
-function PrepareGuardMaintenance([string]$Root,[string]$JournalPath,$Folder) {
+function PrepareGuardMaintenance([string]$Root,[string]$JournalPath,$Folder,[switch]$RestoreTasksOnComplete) {
     $members=@(GuardPlans (CurrentGuardTasks $Folder) $Root)
     $processes=@(OwnedGuardProcesses $Root)
     $instances=@($processes | ForEach-Object { GuardProcessInstance $_ })
@@ -341,7 +341,7 @@ function PrepareGuardMaintenance([string]$Root,[string]$JournalPath,$Folder) {
             throw 'Running guardian has no matching owned task group; use manual maintenance.'
         }
     }
-    $journal=[pscustomobject]@{Id=[guid]::NewGuid().ToString('N');Root=$Root;Marker=(Join-Path $Root 'app\guard-maintenance.json');JournalPath=$JournalPath;Phase='Prepared';Tasks=$members;Instances=@();Files=@()}
+    $journal=[pscustomobject]@{Id=[guid]::NewGuid().ToString('N');Root=$Root;Marker=(Join-Path $Root 'app\guard-maintenance.json');JournalPath=$JournalPath;Phase='Prepared';RestoreTasksOnComplete=[bool]$RestoreTasksOnComplete;Tasks=$members;Instances=@();Files=@()}
     if ([IO.Directory]::Exists((Join-Path $Root 'app'))) {
         foreach($file in @(Get-ChildItem -LiteralPath (Join-Path $Root 'app') -File -Recurse -Force)) {
             $journal.Files+= [pscustomobject]@{Path=$file.FullName;Hash=(GuardFileFingerprint $file.FullName)}
@@ -515,7 +515,11 @@ function PrepareLocalUpgrade([string]$Root,[string]$JournalPath,$Folder,$Setup) 
 function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$Setup,$Paths) {
     if ($Setup.HasExited) { throw 'The owning setup exited before maintenance began.' }
     $runtime=@(OwnedLocalUpgradeRuntime $Root)
-    if ($runtime.Count -eq 0) { PrepareGuardMaintenance $Root $JournalPath $Folder; return }
+    if ($runtime.Count -eq 0) {
+        # No original session will be restarted to register its tasks again.
+        PrepareGuardMaintenance $Root $JournalPath $Folder -RestoreTasksOnComplete
+        return
+    }
     $app=@($runtime | Where-Object Name -eq 'NPEduTools.App.exe')
     $service=@($runtime | Where-Object Name -eq 'NPEduTools.Host.exe')
     if ($app.Count -ne 1 -or $service.Count -ne 1) { throw 'Cannot verify the running desktop and Host pair. Exit NPEduTools normally before retrying.' }
@@ -655,7 +659,8 @@ try {
                 $service=New-Object -ComObject Schedule.Service;$service.Connect();$folder=$service.GetFolder('\')
             }
             RestoreGuardMaintenance $journal $folder $journalPath
-        } elseif ($Action -eq 'CompleteInstall') {
+        } elseif ($Action -eq 'CompleteInstall' -or
+            ($Action -eq 'Complete' -and $journal.RestoreTasksOnComplete -eq $true)) {
             $folder=$null
             if ($journal.Phase -eq 'Prepared' -and @($journal.Tasks).Count -gt 0) {
                 $service=New-Object -ComObject Schedule.Service;$service.Connect();$folder=$service.GetFolder('\')

@@ -199,8 +199,9 @@ function CheckLocalUpgradeHandoff {
         }
     }
     $setup=[pscustomobject]@{Id=$PID;SessionId=7;HasExited=$false}
-    foreach ($decision in @('BUSY','POLICY','READY')) {
-        $f=Fixture ('local-upgrade-'+$decision) -Default
+    foreach ($scenario in @('BUSY','POLICY','READY','READY-COMPLETE')) {
+        $decision=if ($scenario -eq 'READY-COMPLETE') { 'READY' } else { $scenario }
+        $f=Fixture ('local-upgrade-'+$scenario) -Default
         $signals=LocalUpgradePaths $f.Root
         [IO.Directory]::CreateDirectory((Split-Path $signals.Request)) | Out-Null
         $script:upgradeRuntime=@(
@@ -219,9 +220,16 @@ function CheckLocalUpgradeHandoff {
             Throws 'local restart cannot run during an unfinished maintenance journal' {
                 RestartLocalUpgrade $f.Root $journal $f.Transaction $f.Folder
             } 'did not complete'
-            $previousRuns=$script:runs
-            try { RestoreGuardMaintenance $journal $f.Folder $f.Journal }
-            finally { $script:runs=$previousRuns }
+            if ($scenario -eq 'READY-COMPLETE') {
+                $result=MaintenanceWithoutScheduler 'Complete' $f
+                Check 'active local upgrade completes without registering idle tasks before the original session starts' (
+                    $result.ExitCode -eq 0 -and -not $result.SchedulerCalled -and $f.Folder.Rows.Count -eq 0 -and
+                    (ReadGuardJson $f.Journal).Phase -eq 'Completed' -and -not [IO.File]::Exists($journal.Marker))
+            } else {
+                $previousRuns=$script:runs
+                try { RestoreGuardMaintenance $journal $f.Folder $f.Journal }
+                finally { $script:runs=$previousRuns }
+            }
             $f.Folder | Add-Member -Force ScriptMethod GetTask {
                 param($name)
                 if (-not $this.Rows.ContainsKey($name)) { throw 'Test task missing.' }
@@ -238,12 +246,43 @@ function CheckLocalUpgradeHandoff {
             }
             RestartLocalUpgrade $f.Root (ReadGuardJson $f.Journal) $f.Transaction $f.Folder
             $restart=$f.Folder.Launched[-1]
-            Check 'restored local upgrade starts the original interactive session once' ($restart.Name.EndsWith('.App') -and
+            Check ('local upgrade starts the original interactive session once after '+ $scenario) ($restart.Name.EndsWith('.App') -and
                 $restart.Flags -eq 12 -and $restart.Session -eq $setup.SessionId -and $restart.Sid -eq $sid -and
                 -not [IO.File]::Exists((Join-Path $f.Transaction 'local-upgrade-restart.json')))
         }
         Check ('local handoff withdraws owned signals on '+$decision) (-not [IO.File]::Exists($signals.Request) -and
             -not [IO.File]::Exists($signals.Ready) -and -not [IO.File]::Exists($signals.Commit))
+    }
+
+    foreach ($keepMaintenance in @($false,$true)) {
+        $f=Fixture ('idle-local-upgrade-'+$keepMaintenance) -Default
+        [IO.Directory]::CreateDirectory((Split-Path (LocalUpgradePaths $f.Root).Request)) | Out-Null
+        $stopPath=Join-Path $f.Data 'stop.json'
+        if ($keepMaintenance) { WriteGuardJson $stopPath @{Generation=$f.Generation;Reason='Maintenance'} }
+        $priorStop=GuardFileSnapshot $stopPath
+        $originalTasks=@($f.Folder.Rows.Values)
+        $script:upgradeRuntime=@()
+        PrepareLocalUpgrade $f.Root $f.Journal $f.Folder $setup
+        $journal=ReadGuardJson $f.Journal
+        Check ('idle local upgrade prepares but does not reserve an App restart ('+$keepMaintenance+')') (
+            $f.Folder.Rows.Count -eq 0 -and [IO.File]::Exists($journal.Marker) -and
+            -not [IO.File]::Exists((Join-Path $f.Transaction 'local-upgrade-restart.json')))
+        [IO.File]::WriteAllText((Join-Path $f.Root 'app\NPEduTools.App.exe'),'NEW VERSION fixture')
+        $result=MaintenanceWithoutScheduler 'Complete' $f
+        Check ('idle local upgrade needs Task Scheduler to restore existing login tasks ('+$keepMaintenance+')') (
+            $result.ExitCode -eq 1 -and $result.SchedulerCalled -and [IO.File]::Exists($journal.Marker) -and
+            (ReadGuardJson $f.Journal).Phase -eq 'Prepared')
+        CompleteInstalledGuard (ReadGuardJson $f.Journal) $f.Folder $f.Journal
+        $different=@($originalTasks | Where-Object { $f.Folder.Rows[$_.Name].Xml -cne $_.Xml })
+        Check ('idle local upgrade keeps all original tasks and stops without launching a program ('+$keepMaintenance+')') (
+            $f.Folder.Rows.Count -eq 4 -and $different.Count -eq 0 -and $f.Folder.Launched.Count -eq 0 -and
+            (GuardFileSnapshot $stopPath) -ceq $priorStop -and -not [IO.File]::Exists($journal.Marker))
+        $result=MaintenanceWithoutScheduler 'Complete' $f
+        Check ('completed idle upgrade does not repeat task registration ('+$keepMaintenance+')') (
+            $result.ExitCode -eq 0 -and -not $result.SchedulerCalled -and $f.Folder.Registered.Count -eq 4)
+        $result=MaintenanceWithoutScheduler 'RestartLocalUpgrade' $f
+        Check ('idle local upgrade completes without asking Task Scheduler to start App or Host ('+$keepMaintenance+')') (
+            $result.ExitCode -eq 0 -and -not $result.SchedulerCalled -and $f.Folder.Launched.Count -eq 0)
     }
 
     $f=Fixture 'local-upgrade-interruption' -Default
