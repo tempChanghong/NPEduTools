@@ -32,7 +32,8 @@ internal static partial class Program
         try
         {
             quick.Show(); quick.SetDensity(.8); quick.OpenPanel(); quick.UpdateLayout();
-            Assert(((FrameworkElement)quick.Content).LayoutTransform is ScaleTransform { ScaleX: <= .8 }, "quick panel density not applied");
+            var content = (FrameworkElement)quick.FindName("SidebarContent");
+            Assert(content.LayoutTransform is ScaleTransform { ScaleX: > 0 and <= .8 }, "quick panel density not applied");
             Snapshot(quick, "quick-compact-expanded.png"); quick.Collapse(false); quick.UpdateLayout();
             Snapshot(quick, "quick-compact-rail.png");
         }

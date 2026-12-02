@@ -141,7 +141,8 @@ internal static partial class Program
                 await Protocol.WriteAsync(commandServer, response, timeout.Token);
             }
             var reply = Reply();
-            var action = (Task)typeof(AutoRecordingWindow).GetMethod("AutomaticActionAsync", flags)!.Invoke(window, ["disable", null])!;
+            var action = (Task)typeof(AutoRecordingWindow).GetMethod("AutomaticActionAsync", flags)!
+                .Invoke(window, ["disable", null, null])!;
             Assert(!Button(window, "ToggleReal").IsEnabled && !Button(window, "RealSkip").IsEnabled && !Button(window, "RealSkipDay").IsEnabled,
                 "pending automatic command leaves another schedule mutation available");
             PumpUntil(() => action.IsCompleted && reply.IsCompleted, "automatic operation did not settle");
