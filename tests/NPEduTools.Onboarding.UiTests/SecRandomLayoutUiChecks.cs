@@ -175,8 +175,9 @@ internal static partial class Program
                 "操作等待已结束，请核实 SecRandom 中的结果。", DateTimeOffset.Now, "timeout") };
             Volatile.Write(ref current, uncertain);
             PumpUntil(() => acknowledge.IsVisible && acknowledge.IsEnabled, "timeout did not show the acknowledgement action");
-            Assert(!draw.IsEnabled && !winner.IsVisible && operationText.Text.Contains("结果待核实") && operationText.Text.Contains("抽取历史"),
-                "timed-out draw shows a previous winner or does not explain reconciliation");
+            Assert(!draw.IsEnabled && winner.Text.StartsWith("上次回执：", StringComparison.Ordinal) &&
+                operationText.Text.Contains("待核实") && operationText.Text.Contains("抽取历史"),
+                "timed-out draw did not label the previous winner or explain reconciliation");
             Assert(!editor.IsVisible && path.Text == "unsaved-second-program.exe", "the path editor obscured recovery or discarded the draft");
             CaptureSizes("uncertain", acknowledge);
 
@@ -184,7 +185,7 @@ internal static partial class Program
             Click(window, "CheckButton");
             PumpUntil(() => commands.Count >= 7 && !acknowledge.IsEnabled, "checking the interface did not start");
             Assert(commands.Count == 7 && commands.Last().SecRandom?.Action == "check", "the uncertain state dispatched another draw");
-            Assert(acknowledge.IsVisible && operationText.Text.Contains("结果待核实"), "a pending interface check displaced the unresolved draw");
+            Assert(acknowledge.IsVisible && operationText.Text.Contains("待核实"), "a pending interface check displaced the unresolved draw");
             Volatile.Write(ref readStatus, false);
             PumpUntil(() => ((TextBlock)window.FindName("Connection")).Text.Contains("未确认"), "lost status was not surfaced");
             Assert(acknowledge.IsVisible && !acknowledge.IsEnabled && operationText.Text.Contains("后台恢复后"),

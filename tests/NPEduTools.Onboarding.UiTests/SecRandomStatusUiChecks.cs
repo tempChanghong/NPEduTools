@@ -41,12 +41,14 @@ internal static partial class Program
             {
                 render.Invoke(window, [ready]);
                 Assert(Button(owner, "DrawButton").IsEnabled, "confirmed ready state blocks draw");
+                Guid submitted = Guid.Empty;
                 async Task DropReply()
                 {
                     await server.WaitForConnectionAsync(timeout.Token);
                     var request = await Protocol.ReadAsync<HostRequest>(server, timeout.Token);
                     Assert(request.Capability == "secrandom.command" && request.SecRandom?.Action == "quick-draw",
                         "unexpected request routed into isolated fixture");
+                    submitted = request.RequestId;
                     server.Disconnect(); // Only this fake Host sees the request; no actual SecRandom or draw.
                 }
                 var reply = DropReply();
@@ -55,7 +57,7 @@ internal static partial class Program
                 PumpUntil(() => command.IsCompleted && reply.IsCompleted, "dropped draw response did not settle");
                 command.GetAwaiter().GetResult(); reply.GetAwaiter().GetResult();
                 Assert(((TextBlock)owner.FindName("Connection")).Text.Contains("未确认"), "lost response keeps an old ready connection label");
-                Assert(((TextBlock)owner.FindName("OperationText")).Text.Contains("仅供核对") &&
+                Assert(((TextBlock)owner.FindName("OperationText")).Text.Contains("待核实") && Button(owner, "CheckSidebarDrawButton").IsVisible &&
                     ((TextBlock)owner.FindName("WinnerText")).Text.Contains("上次回执"), "disconnect hides history or presents the old winner as the new result");
                 owner.Width = 620; owner.Height = 540;
                 Snapshot(owner, "secrandom-unconfirmed.png");
@@ -65,11 +67,13 @@ internal static partial class Program
                 var blocked = (Task)typeof(SecRandomWindow).GetMethod("RunAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(window, ["quick-draw", false, null])!;
                 Assert(blocked.IsCompleted, "unknown state attempts another draw request");
-                render.Invoke(window, [ready with { Operation = ready.Operation! with { State = "Unknown", Winner = null } }]);
+                var unknown = ready.Operation! with { RequestId = submitted, State = "Unknown", Winner = null };
+                render.Invoke(window, [ready with { Operation = unknown }]);
                 Assert(!Button(owner, "DrawButton").IsEnabled && Button(owner, "AcknowledgeButton").IsEnabled, "fresh unknown state bypasses manual reconciliation");
+                render.Invoke(window, [ready with { Operation = unknown with { State = "Acknowledged" } }]);
                 render.Invoke(window, [ready with { ExecutablePath = null, Operation = null }]);
                 Assert(!Button(owner, "DrawButton").IsEnabled && ((WrapPanel)owner.FindName("ConfigActions")).IsEnabled, "unconfigured state does not allow configuration or incorrectly permits drawing");
-                Checks.Add("Real point-name window and isolated pipe: a lost draw response disables commands until a new Host snapshot confirms the result");
+                Checks.Add("Real point-name window and isolated pipe: a lost draw response disables another draw until the matching original receipt confirms the result");
                 Checks.Add("Disconnected history is labelled as a previous receipt; unknown requires reconciliation; unconfigured permits setup; minimum 620x540 layout");
                 window.Shutdown();
             });
@@ -206,7 +210,7 @@ internal static partial class Program
                 replies.GetAwaiter().GetResult();
                 Assert(command.GetAwaiter().GetResult() is { State: SidebarDrawState.Pending } receipt &&
                     receipt.RequestId == submitted && draws == 1, "sidebar retries the draw or claims success without a final receipt");
-                Assert(!Button(owner, "DrawButton").IsEnabled && ((TextBlock)owner.FindName("OperationText")).Text.Contains("结果待核实") &&
+                Assert(!Button(owner, "DrawButton").IsEnabled && ((TextBlock)owner.FindName("OperationText")).Text.Contains("待核实") &&
                     string.IsNullOrEmpty(((TextBlock)owner.FindName("WinnerText")).Text),
                     "sidebar reconnect guidance presents an old operation as current or enables repeat draw");
                 Checks.Add("Sidebar uses a fresh revision, sends one draw and preserves its request receipt; a lost final status disables commands and never automatically redraws");

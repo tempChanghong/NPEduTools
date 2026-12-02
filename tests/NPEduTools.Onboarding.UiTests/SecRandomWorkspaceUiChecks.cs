@@ -91,7 +91,7 @@ internal static partial class Program
             PumpUntil(() => acknowledge.IsVisible && acknowledge.IsEnabled, "the original draw could not be reconciled from the main window");
             Assert(!draw.IsEnabled && Volatile.Read(ref draws) == 0, "receiving an uncertain result reissued a draw");
             var result = (TextBlock)controller.FindName("OperationText");
-            Assert(scroll.VerticalOffset == 0 && result.Text.Contains("结果待核实"), "pending reconciliation was not displayed at the top");
+            Assert(scroll.VerticalOffset == 0 && result.Text.Contains("待核实"), "pending reconciliation was not displayed at the top");
             foreach (var element in new FrameworkElement[] { result, acknowledge })
             {
                 Rect bounds = element.TransformToAncestor(scroll).TransformBounds(new Rect(element.RenderSize));
@@ -105,10 +105,11 @@ internal static partial class Program
             PumpUntil(() => draw.IsEnabled && !acknowledge.IsVisible, "the original draw did not clear after explicit reconciliation");
 
             Click(main, "HomeTab", true);
-            Volatile.Write(ref state, pending);
+            Guid sidebarOriginal = Guid.NewGuid();
+            Volatile.Write(ref state, pending with { Operation = pending.Operation! with { RequestId = sidebarOriginal } });
             var quick = (Task<SidebarDrawReceipt>)typeof(MainWindow).GetMethod("QuickDrawSecRandomAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, null)!;
             PumpUntil(() => quick.IsCompleted, "side-rail read did not finish");
-            Assert(!panel.IsVisible && quick.GetAwaiter().GetResult() is { State: SidebarDrawState.Pending } receipt && receipt.RequestId == original,
+            Assert(!panel.IsVisible && quick.GetAwaiter().GetResult() is { State: SidebarDrawState.Pending } receipt && receipt.RequestId == sidebarOriginal,
                 "side-rail guidance stole the current workspace or lost the original request");
             Assert(new WindowInteropHelper(controller).Handle == 0 && Volatile.Read(ref draws) == 0,
                 "side-rail guidance opened a separate window or resent the original draw");
