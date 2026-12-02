@@ -1,5 +1,7 @@
+using System.IO;
 using System.IO.Pipes;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -14,14 +16,21 @@ internal static partial class Program
         Player: new(true, []));
     private static void ShowExamAware(ExamAwareWindow window, ExamAwareStatus? state) =>
         typeof(ExamAwareWindow).GetMethod("Render", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)!.Invoke(window, [state]);
-    private static Task RunExamAware(ExamAwareWindow window, string capability, ExamAwarePlanInput? plan = null) =>
+    private static Task RunExamAware(ExamAwareWindow window, string capability) =>
         (Task)typeof(ExamAwareWindow).GetMethod("RunAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(window, [capability, false, null, plan is null ? null : (object)7L, plan])!;
-    private static void RunExamAwareStatusChecks()
+            .Invoke(window, [capability, false, null, null, null])!;
+    private static void RunExamAwareStatusChecks(bool plansOnly)
     {
         var previous = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Application.Current.Dispatcher));
-        try { RunEmbeddedExamAwareWorkspaceCheck(); RunExamAwareLayoutAndStatesCheck(); RunExamAwareConfirmationChecks(); RunExamAwareProtocolChecks(); RunExamAwareQuickChecks(); RunExamAwareOrderingCheck(); RunExamAwareOrderingCheck(true); RunExamAwareLostReplyCheck(); RunExamAwareExportCheck(); }
+        try
+        {
+            RunExamAwarePlanRecoveryChecks();
+            if (plansOnly) return;
+            RunEmbeddedExamAwareWorkspaceCheck(); RunExamAwareLayoutAndStatesCheck(); RunExamAwareConfirmationChecks();
+            RunExamAwareProtocolChecks(); RunExamAwareQuickChecks(); RunExamAwareOrderingCheck(); RunExamAwareOrderingCheck(true);
+            RunExamAwareLostReplyCheck(); RunExamAwareExportCheck();
+        }
         finally { SynchronizationContext.SetSynchronizationContext(previous); }
     }
     private static void RunExamAwareLayoutAndStatesCheck()
@@ -247,6 +256,8 @@ internal static partial class Program
         var window = new ExamAwareWindow(pipe);
         var original = ReadyExamAware();
         var prepared = ReadyExamAware("隔离新方案");
+        string file = Path.GetTempFileName();
+        File.WriteAllBytes(file, ExamPlanBytes("隔离新方案"));
         try
         {
             Exercise(window, owner =>
@@ -263,12 +274,20 @@ internal static partial class Program
                     var request = await Read(commandServer);
                     Assert(request.Capability == "examaware.plan" && request.ExamPlan?.Action == "prepare" && request.ExpectedRevision == 7 && Protocol.Validate(request) is null,
                         "plan command lost its expected revision or protocol bounds");
+                    prepared = prepared with
+                    {
+                        PlanOperation = new(request.RequestId, "Prepared", "隔离方案已校验"),
+                        PreparedPlan = prepared.PreparedPlan! with
+                        {
+                            Sha256 = Convert.ToHexStringLower(SHA256.HashData(Convert.FromBase64String(request.ExamPlan!.DataBase64!)))
+                        }
+                    };
                     await Protocol.WriteAsync(commandServer, new HostResponse(Protocol.Version, request.RequestId,
                         "Accepted", null, "隔离方案校验回执", ExamAware: prepared), timeout.Token);
                 }
                 var reply = ReplyToPrepare();
-                // The fake Host supplies its own summary; this does not validate an actual exam file or call the bridge.
-                var command = RunExamAware(window, "examaware.plan", new("prepare", Convert.ToBase64String("{}"u8.ToArray())));
+                // The fake Host returns a summary tied to the selected file and the received request ID.
+                var command = SelectExamPlanForTest(window, file);
                 PumpUntil(() => command.IsCompleted && reply.IsCompleted, "isolated plan response did not finish");
                 command.GetAwaiter().GetResult(); reply.GetAwaiter().GetResult();
                 Assert(Summary().Contains("隔离新方案"), "new preparation receipt did not render");
@@ -307,7 +326,7 @@ internal static partial class Program
                 window.Shutdown();
             });
         }
-        finally { window.Shutdown(); }
+        finally { window.Shutdown(); File.Delete(file); }
     }
     private static void RunExamAwareExportCheck()
     {

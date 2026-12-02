@@ -26,7 +26,7 @@ public partial class ExamAwareWindow : Window
         InitializeComponent();
         DesktopDialogSizing.Attach(this, pipe);
         PageScroll.SizeChanged += (_, e) => UpdatePageLayout(e.NewSize.Width);
-        Closing += (_, e) => { if (!_closing) { e.Cancel = true; Hide(); } };
+        Closing += (_, e) => { if (!_closing) { e.Cancel = true; CancelPlanRead(); Hide(); } };
         Closed += (_, _) => { _closing = true; _lifetime.Cancel(); };
         Render(null);
         _ = PollAsync();
@@ -60,6 +60,7 @@ public partial class ExamAwareWindow : Window
         _generation++;
         _workspaceAwaitingStatus = true;
         if (visible) Render(_state);
+        else CancelPlanRead();
     }
 
     private void BackClicked(object sender, RoutedEventArgs e) => _returnToWorkspace?.Invoke();
@@ -71,11 +72,12 @@ public partial class ExamAwareWindow : Window
         OverviewCard.Padding = compact ? new Thickness(12, 10, 12, 10) : new Thickness(16, 12, 16, 12);
         UpdateConnectionColumns(contentWidth);
     }
-    private async Task<HostResponse> RequestAsync(string capability, bool save = false, bool? autoStartEnabled = null, long? expectedRevision = null, ExamAwarePlanInput? plan = null)
+    private async Task<HostResponse> RequestAsync(string capability, bool save = false, bool? autoStartEnabled = null, long? expectedRevision = null,
+        ExamAwarePlanInput? plan = null, Guid? requestId = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         deadline.CancelAfter(TimeSpan.FromSeconds(5));
-        return await HostClient.RequestAsync(_pipe, new HostRequest(Protocol.Version, Guid.NewGuid(), capability,
+        return await HostClient.RequestAsync(_pipe, new HostRequest(Protocol.Version, requestId ?? Guid.NewGuid(), capability,
             ExecutablePath: save ? Executable.Text.Trim() : null,
             ExpectedRevision: expectedRevision ?? (save ? _revision : null), AutoStartEnabled: autoStartEnabled, ExamPlan: plan), deadline.Token);
     }
@@ -295,7 +297,7 @@ public partial class ExamAwareWindow : Window
         {
             var response = await RequestAsync(capability, save, autoStartEnabled, expectedRevision, plan);
             if (_closing) return;
-            if (plan?.Action == "prepare") _allowPreparedPlan = response.Outcome == "Accepted";
+            if (plan?.Action == "start" && response.Outcome == "Accepted") _planPreparation = null;
             _protocolMismatch = false;
             if (response.Outcome == "Succeeded" && (capability is "examaware.config.set" or "examaware.pairing.reset"))
                 ConnectionChanged(capability);

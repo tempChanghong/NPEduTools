@@ -62,7 +62,7 @@ internal static partial class Program
         bool recordingOnly = args.Length == 2 && args[1] == "--automatic-recording";
         bool manualOnly = args.Length == 2 && args[1] is "--manual-recording" or "--manual-recording-start-policy";
         bool secRandomOnly = args.Length == 2 && args[1] == "--secrandom-status";
-        bool examAwareOnly = args.Length == 2 && args[1] == "--examaware-status";
+        bool examAwareOnly = args.Length == 2 && args[1] is "--examaware-status" or "--examaware-plan-recovery";
         bool classroomOnly = args.Length == 2 && args[1] is "--classroom-status" or "--classroom-hot-switch";
         bool studyMemoryOnly = args.Length == 2 && args[1] == "--study-display-memory";
         bool studySoakOnly = args.Length == 2 && args[1] is "--study-display-soak" or "--study-display-soak-probe";
@@ -87,7 +87,7 @@ internal static partial class Program
         bool automaticRecoveryOnly = args.Length == 2 && args[1] == "--automatic-recovery";
         bool inboxOnly = args.Length == 2 && args[1] is "--notification-inbox" or "--notification-workspace";
         bool shortcutsOnly = args.Length == 2 && args[1] is "--shortcut-recovery" or "--quick-shortcuts";
-        if (args.Length != 1 && !schoolStudySeating && !aboutVersionOnly && !quickBoundariesOnly && !quickWorkspaceOnly && !connectionWorkspaceOnly && !homeWorkspaceOnly && !recordingWorkspaceOnly && !workspaceRacesOnly && !workspaceOnly && !manualStudyOnly && !readingLayoutOnly && !inputsOnly && !studyReportOnly && !studyExitOnly && !meterOnly && !calibrationOnly && !examOnly && !connectionOnly && !noiseOnly && !recordingOnly && !manualOnly && !secRandomOnly && !examAwareOnly && !classroomOnly && !scheduledDisplayOnly && !studyDisplayOnly && !studyReliabilityOnly && !studyDevicesOnly && !studyMemoryOnly && !studySoakOnly && !preparationOnly && !touchOnly && !adminOnly && !launchConfigOnly && !launchOnly && !planSaveOnly && !automaticRecoveryOnly && !inboxOnly && !shortcutsOnly) throw new ArgumentException("Usage: UiTests <output-directory> [--about-version|--quick-boundaries|--quick-direct-handle|--quick-slideshow|--quick-sidebar-visibility|--quick-workspace|--connection-workspace|--home-workspace|--recording-workspace|--study-workspace|--sound-meter-beta|--noise-calibration|--remote-exam|--school-connection|--noise-status|--automatic-recording|--manual-recording|--secrandom-status|--examaware-status|--classroom-status|--scheduled-display|--study-display|--homework-reading-layout|--study-reliability|--study-devices|--study-display-memory|--study-display-soak|--study-display-soak-probe|--onboarding-preparation|--touch-status|--admin-status|--launch-configuration|--classisland-launch|--recording-plan-save|--automatic-recovery|--notification-inbox|--notification-workspace|--shortcut-recovery]");
+        if (args.Length != 1 && !schoolStudySeating && !aboutVersionOnly && !quickBoundariesOnly && !quickWorkspaceOnly && !connectionWorkspaceOnly && !homeWorkspaceOnly && !recordingWorkspaceOnly && !workspaceRacesOnly && !workspaceOnly && !manualStudyOnly && !readingLayoutOnly && !inputsOnly && !studyReportOnly && !studyExitOnly && !meterOnly && !calibrationOnly && !examOnly && !connectionOnly && !noiseOnly && !recordingOnly && !manualOnly && !secRandomOnly && !examAwareOnly && !classroomOnly && !scheduledDisplayOnly && !studyDisplayOnly && !studyReliabilityOnly && !studyDevicesOnly && !studyMemoryOnly && !studySoakOnly && !preparationOnly && !touchOnly && !adminOnly && !launchConfigOnly && !launchOnly && !planSaveOnly && !automaticRecoveryOnly && !inboxOnly && !shortcutsOnly) throw new ArgumentException("Usage: UiTests <output-directory> [--about-version|--quick-boundaries|--quick-direct-handle|--quick-slideshow|--quick-sidebar-visibility|--quick-workspace|--connection-workspace|--home-workspace|--recording-workspace|--study-workspace|--sound-meter-beta|--noise-calibration|--remote-exam|--school-connection|--noise-status|--automatic-recording|--manual-recording|--secrandom-status|--examaware-status|--examaware-plan-recovery|--classroom-status|--scheduled-display|--study-display|--homework-reading-layout|--study-reliability|--study-devices|--study-display-memory|--study-display-soak|--study-display-soak-probe|--onboarding-preparation|--touch-status|--admin-status|--launch-configuration|--classisland-launch|--recording-plan-save|--automatic-recovery|--notification-inbox|--notification-workspace|--shortcut-recovery]");
         _output = Path.GetFullPath(args[0]); Directory.CreateDirectory(_output);
         var application = LoadUiResources();
         string pipe = "NPEduTools.Test.legal-ui." + Guid.NewGuid().ToString("N");
@@ -210,7 +210,7 @@ internal static partial class Program
             }
             if (examAwareOnly)
             {
-                RunExamAwareStatusChecks();
+                RunExamAwareStatusChecks(plansOnly: args[1] == "--examaware-plan-recovery");
                 WriteResult("PASSED", null); return 0;
             }
             if (classroomOnly)

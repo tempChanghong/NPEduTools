@@ -223,6 +223,7 @@
                  AutomationProperties.AutomationId="ExamAwarePlayerState" AutomationProperties.LiveSetting="Polite"/>
       <WrapPanel x:Name="PlanActions" Margin="0,0,0,4">
        <Button Style="{StaticResource TeacherButton}" x:Name="PreparePlanButton" Content="选择并校验方案…" Click="PreparePlanClicked" IsEnabled="False" Margin="0,0,8,6" AutomationProperties.AutomationId="ExamAwarePreparePlan"/>
+       <Button Style="{StaticResource TeacherQuiet}" x:Name="CancelPlanReadButton" Content="取消读取" Click="CancelPlanReadClicked" Visibility="Collapsed" Margin="0,0,8,6" AutomationProperties.AutomationId="ExamAwareCancelPlanRead"/>
        <Button Style="{StaticResource TeacherPrimary}" x:Name="PresentPlanButton" Content="开始放映" Click="PresentPlanClicked" IsEnabled="False" Margin="0,0,0,6" AutomationProperties.AutomationId="ExamAwarePresentPlan"/>
       </WrapPanel>
       <TextBlock x:Name="PlanFileText" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,2,0,6">
