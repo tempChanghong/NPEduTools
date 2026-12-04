@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using NPEduTools.Contracts;
 using NPEduTools.Core;
@@ -19,20 +20,21 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
     private RecordingDisplay? _display;
     private string? _directory, _output;
     private int _width, _height;
-    private Process? _encoder;
+    private RecordingEncoder? _encoder;
     private AudioInput? _audio;
-    private Task? _progress, _errors, _monitor;
+    private Task? _progress, _errors, _monitor, _audioCleanup;
     private TaskCompletionSource? _ready;
-    private long _frames, _dropped, _completedFrames, _completedDropped, _overruns;
+    private long _frames, _dropped, _completedFrames, _completedDropped, _overruns, _cutoffAt;
     private readonly RecordingProgressWatch _progressWatch = new();
     private double _seconds, _completedSeconds;
     private string _lastError = "";
     public RecordingState State => Volatile.Read(ref _state);
     // Independent watchdog path: must remain usable while the command gate or a driver is blocked.
-    public void KillCapture()
+    public void EnforceCaptureDeadline(long cutoffAt, long now)
     {
-        try { var encoder = _encoder; if (encoder is not null && !encoder.HasExited) encoder.Kill(true); }
-        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        Interlocked.CompareExchange(ref _cutoffAt, cutoffAt, 0);
+        if (Volatile.Read(ref _encoder) is { } encoder) encoder.EnforceCutoff(cutoffAt, now);
+        else Volatile.Read(ref _audio)?.StopCapture();
     }
     public void StartMonitor() => _monitor = MonitorAsync();
 
@@ -44,12 +46,15 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
             switch (command.Action)
             {
                 case "start" when !State.Active:
+                    if (AudioStillReleasing()) break;
                     if (command.Options is null) throw new InvalidDataException("缺少录制选项。");
                     await StartAsync(command.Options); break;
                 case "pause" when State.Phase == "Recording":
+                    _encoder?.RequestStop(Stopwatch.GetTimestamp());
                     SetState("Pausing", "正在保存当前片段…");
                     await EndPartAsync(); SetState("Paused", "已暂停，点击继续录制"); break;
                 case "resume" when State.Phase == "Paused":
+                    if (AudioStillReleasing()) break;
                     SetState("Starting", "正在恢复录制…");
                     await StartPartAsync(); SetState("Recording", "正在录制"); break;
                 case "stop" when State.Active:
@@ -97,42 +102,58 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
     }
     private async Task StartPartAsync()
     {
+        CheckCaptureBudget();
         var options = _options!;
         _frames = _dropped = 0; _seconds = 0; _lastError = "";
         _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _progressWatch.Advanced(Stopwatch.GetTimestamp());
         string part = $"part-{_parts.Count + 1:D4}.mkv";
+        AudioInput? audio = null;
         if (options.SystemAudio || options.Microphone)
         {
-            _audio = new(options);
-            await _audio.PrepareAsync();
+            audio = new(options);
+            Volatile.Write(ref _audio, audio);
+            CheckCaptureBudget();
+            await audio.PrepareAsync();
         }
-        double? remaining = captureBudget?.Invoke();
-        if (remaining <= 0) throw new InvalidOperationException("会话已到截止时间，不能继续采集。");
-        List<string> arguments = ["-hide_banner", "-loglevel", "warning", "-n", "-stats_period", "0.5", "-progress", "pipe:1", "-filter_threads", "1",
+        List<string> arguments = ["-hide_banner", "-loglevel", "verbose", "-nostats", "-n", "-stats_period", "0.5", "-progress", "pipe:1", "-filter_threads", "1",
             "-thread_queue_size", "2", "-f", "gdigrab", "-framerate", options.FramesPerSecond.ToString(CultureInfo.InvariantCulture), "-draw_mouse", "1"];
         if (fixtureWindow is null)
             arguments.AddRange(["-offset_x", _display!.Left.ToString(CultureInfo.InvariantCulture), "-offset_y", _display.Top.ToString(CultureInfo.InvariantCulture),
                 "-video_size", $"{_display.Width}x{_display.Height}", "-i", "desktop"]);
         else arguments.AddRange(["-i", "title=" + fixtureWindow]);
-        if (_audio is not null) arguments.AddRange(["-thread_queue_size", "16", "-f", "f32le", "-ar", "48000", "-ac", "2", "-i", _audio.PipePath]);
+        if (audio is not null) arguments.AddRange(["-thread_queue_size", "16", "-f", "f32le", "-ar", "48000", "-ac", "2", "-i", audio.PipePath]);
         arguments.AddRange(["-map", "0:v:0"]);
-        if (_audio is not null) arguments.AddRange(["-map", "1:a:0", "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2"]);
+        if (audio is not null) arguments.AddRange(["-map", "1:a:0", "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2"]);
         arguments.AddRange(["-vf", $"scale={_width}:{_height}:flags=fast_bilinear,setsar=1", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
             "-crf", "23", "-pix_fmt", "yuv420p", "-threads", "2", "-g", (options.FramesPerSecond * 5).ToString(CultureInfo.InvariantCulture),
             "-r", options.FramesPerSecond.ToString(CultureInfo.InvariantCulture), "-fps_mode", "cfr", "-max_muxing_queue_size", "64",
             "-flush_packets", "1", "-cluster_time_limit", "1000"]);
-        if (remaining is { } limit) arguments.AddRange(["-t", limit.ToString("F3", CultureInfo.InvariantCulture)]);
+        if (CheckCaptureBudget() is { } limit) arguments.AddRange(["-t", limit.ToString("F3", CultureInfo.InvariantCulture)]);
         arguments.AddRange(["-f", "matroska", Path.Combine(_directory!, part)]);
-        _encoder = Process.Start(MediaTools.StartInfo("ffmpeg", arguments, _directory)) ?? throw new IOException("无法启动录制进程。");
-        _job.Add(_encoder);
+        var start = MediaTools.StartInfo("ffmpeg", arguments, _directory);
+        start.Environment.Remove("AV_LOG_FORCE_COLOR");
+        start.Environment["AV_LOG_FORCE_NOCOLOR"] = "1";
+        var process = Process.Start(start) ?? throw new IOException("无法启动录制进程。");
+        var encoder = new RecordingEncoder(process, audio, fixtureWindow is not null);
+        Volatile.Write(ref _encoder, encoder);
+        _job.Add(process);
         _parts.Add(part);
+        _errors = ReadErrorsAsync(encoder, process.StandardError, Path.Combine(_directory!, part + ".log"));
+        _progress = ReadProgressAsync(process.StandardOutput);
+        if (Volatile.Read(ref _cutoffAt) is > 0 and var cutoffAt)
+            encoder.EnforceCutoff(cutoffAt, Stopwatch.GetTimestamp());
         Persist();
-        _progress = ReadProgressAsync(_encoder.StandardOutput);
-        _errors = ReadErrorsAsync(_encoder.StandardError, part);
         await _ready.Task.WaitAsync(TimeSpan.FromSeconds(15));
-        if (_encoder.HasExited) throw new IOException("编码器提前退出：" + _lastError);
+        if (process.HasExited && captureBudget?.Invoke() is not <= 0) throw new IOException("编码器提前退出：" + _lastError);
         Persist();
+    }
+    private double? CheckCaptureBudget()
+    {
+        double? remaining = captureBudget?.Invoke();
+        if (remaining <= 0 || Volatile.Read(ref _cutoffAt) != 0)
+            throw new InvalidOperationException("会话已到截止时间，不能继续采集。");
+        return remaining;
     }
     private async Task ReadProgressAsync(StreamReader reader)
     {
@@ -153,38 +174,58 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
         }
         if (_frames == 0) _ready?.TrySetException(new IOException("编码器没有生成画面，请查看片段目录中的诊断日志。"));
     }
-    private async Task ReadErrorsAsync(StreamReader reader, string part)
+    private async Task ReadErrorsAsync(RecordingEncoder encoder, StreamReader reader, string path)
     {
-        await using var log = new StreamWriter(Path.Combine(_directory!, part + ".log"), false);
-        long characters = 0;
+        const int logLimit = 1024 * 1024;
+        var log = new StringBuilder();
         while (await reader.ReadLineAsync() is { } line)
         {
+            encoder.Inputs.Observe(line, Stopwatch.GetTimestamp());
             _lastError = line[..Math.Min(line.Length, 500)];
-            if (characters < 1024 * 1024) { await log.WriteLineAsync(line); characters += line.Length; }
+            int room = logLimit - log.Length;
+            if (room > Environment.NewLine.Length)
+                log.Append(line.AsSpan(0, Math.Min(line.Length, room - Environment.NewLine.Length))).AppendLine();
         }
+        // A diagnostic write must not hold up capture acknowledgments or the MP4.
+        string diagnostic = log.ToString();
+        _ = Task.Run(async () =>
+        {
+            try { await File.WriteAllTextAsync(path, diagnostic); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        });
     }
     private async Task EndPartAsync()
     {
         if (_encoder is null) return;
         var encoder = _encoder;
-        if (!encoder.HasExited)
+        var process = encoder.Process;
+        long stopAt = encoder.RequestStop(Stopwatch.GetTimestamp());
+        if (!process.HasExited)
         {
-            await encoder.StandardInput.WriteLineAsync("q");
-            await encoder.StandardInput.FlushAsync();
-            await encoder.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            try
+            {
+                var remaining = RecordingInputShutdown.FinalizationGrace - Stopwatch.GetElapsedTime(stopAt);
+                await process.WaitForExitAsync().WaitAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
+            }
+            catch (TimeoutException)
+            {
+                if (!process.HasExited) { encoder.Kill(); throw; }
+            }
         }
         if (_progress is not null) await _progress;
         if (_errors is not null) await _errors;
-        if (_audio is not null) { _overruns += _audio.Overruns; await _audio.DisposeAsync(); _audio = null; }
-        int exit = encoder.ExitCode;
-        encoder.Dispose(); _encoder = null;
-        if (exit != 0) throw new IOException("编码器异常退出：" + _lastError);
+        int exit = process.ExitCode;
+        Volatile.Write(ref _encoder, null);
+        process.Dispose();
+        await DisposeAudioAsync();
+        if (encoder.Forced || exit != 0) throw new IOException("编码器异常退出：" + _lastError);
         double duration = await MediaTools.VerifyAsync(Path.Combine(_directory!, _parts[^1]), _options!.SystemAudio || _options.Microphone, _width, _height);
         _completedSeconds += duration; _completedFrames += _frames; _completedDropped += _dropped; _dropped = 0; _frames = 0; _seconds = 0;
         Persist();
     }
     private async Task FinishAsync()
     {
+        _encoder?.RequestStop(Stopwatch.GetTimestamp());
         SetState("Saving", "正在结束录制并保存 MP4，请稍候…");
         await EndPartAsync();
         if (_parts.Count == 0) throw new InvalidDataException("没有可保存的录制片段。");
@@ -207,27 +248,42 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
     }
     private async Task AbortPartAsync()
     {
-        if (_encoder is not null)
+        if (_encoder is { } encoder)
         {
+            var process = encoder.Process;
             try
             {
-                if (!_encoder.HasExited)
-                {
-                    await _encoder.StandardInput.WriteLineAsync("q");
-                    await _encoder.StandardInput.FlushAsync();
-                    await _encoder.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
-                }
+                encoder.RequestStop(Stopwatch.GetTimestamp());
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
             }
             catch (Exception error) when (error is IOException or InvalidOperationException or TimeoutException)
-            { if (!_encoder.HasExited) _encoder.Kill(true); }
-            await _encoder.WaitForExitAsync();
+            { encoder.Kill(); }
+            await process.WaitForExitAsync();
             try { if (_progress is not null) await _progress; }
             catch (Exception error) when (error is IOException or InvalidOperationException) { }
             try { if (_errors is not null) await _errors; }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException) { }
-            _encoder.Dispose(); _encoder = null;
+            Volatile.Write(ref _encoder, null);
+            process.Dispose();
         }
-        if (_audio is not null) { _overruns += _audio.Overruns; await _audio.DisposeAsync(); _audio = null; }
+        await DisposeAudioAsync();
+    }
+    private async Task DisposeAudioAsync()
+    {
+        if (_audio is not { } audio) return;
+        Volatile.Write(ref _audio, null);
+        _overruns += audio.Overruns;
+        // The pipe is closed and the encoder has exited. A stalled audio driver
+        // cannot keep an already recorded segment from being verified and saved.
+        _audioCleanup = Task.Run(async () => await audio.DisposeAsync());
+        try { await _audioCleanup.WaitAsync(RecordingInputShutdown.CaptureGrace); }
+        catch (Exception error) when (error is TimeoutException or IOException or COMException or InvalidOperationException) { }
+    }
+    private bool AudioStillReleasing()
+    {
+        if (_audioCleanup is null || _audioCleanup.IsCompletedSuccessfully) return false;
+        publish(State with { Message = "上一段录制的音频设备尚未释放。可以保存已有片段。" });
+        return true;
     }
     private async Task MonitorAsync()
     {
@@ -241,7 +297,9 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
                 {
                     if (State.Phase == "Recording")
                     {
-                        string? failure = _encoder?.HasExited == true ? "编码进程已退出。" :
+                        // The deadline watchdog owns finalization once the capture window ends.
+                        if (Volatile.Read(ref _cutoffAt) != 0 || captureBudget?.Invoke() is <= 0) continue;
+                        string? failure = _encoder?.Process.HasExited == true ? "编码进程已退出。" :
                             _audio?.Error is not null ? "音频采集已中断：" + _audio.Error.Message :
                             _progressWatch.Stalled(Stopwatch.GetTimestamp()) ? $"连续 {RecordingProgressWatch.GraceSeconds} 秒没有新的编码画面。" :
                             MediaTools.FreeSpace(_directory!) < 256L * 1024 * 1024 ? "磁盘剩余空间不足 256 MB。" : null;
@@ -293,6 +351,7 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
     }
     public async ValueTask DisposeAsync()
     {
+        Volatile.Read(ref _encoder)?.RequestStop(Stopwatch.GetTimestamp());
         _lifetime.Cancel();
         if (_monitor is not null) await _monitor;
         if (State.Active) await CommandAsync(new("stop"));

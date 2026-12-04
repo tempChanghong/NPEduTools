@@ -52,12 +52,17 @@ var guard = Task.Run(async () =>
     {
         while (!guardLifetime.IsCancellationRequested)
         {
-            if (control.Expired(Stopwatch.GetTimestamp()))
+            long now = Stopwatch.GetTimestamp();
+            if (expiredAt == 0 && control.Current is { } current)
             {
-                if (expiredAt == 0) expiredAt = Stopwatch.GetTimestamp();
+                long cutoff = current.HardDeadline == 0 ? current.LeaseDeadline : Math.Min(current.LeaseDeadline, current.HardDeadline);
+                if (now >= cutoff) expiredAt = cutoff;
+            }
+            if (expiredAt != 0)
+            {
+                session.EnforceCaptureDeadline(expiredAt, now);
                 finish ??= Task.Run(() => session.CommandAsync(new("stop")));
-                if (Stopwatch.GetElapsedTime(expiredAt) >= TimeSpan.FromSeconds(2)) session.KillCapture();
-                if (Stopwatch.GetElapsedTime(expiredAt) >= TimeSpan.FromMinutes(3)) Environment.Exit(5);
+                if (Stopwatch.GetElapsedTime(expiredAt, now) >= TimeSpan.FromMinutes(3)) Environment.Exit(5);
             }
             await Task.Delay(100, guardLifetime.Token);
         }

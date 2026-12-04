@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Pipes;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
@@ -8,11 +9,16 @@ namespace NPEduTools.Recorder;
 
 internal sealed class AudioInput : IAsyncDisposable
 {
-    private sealed record Source(WasapiCapture Capture, MMDevice Device, BufferedWaveProvider Buffer, ISampleProvider Samples);
+    private sealed record Source(WasapiCapture Capture, MMDevice Device, BufferedWaveProvider Buffer, ISampleProvider Samples, Task<long> Stopped);
     private readonly List<Source> _sources = [];
     private readonly NamedPipeServerStream _pipe;
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly object _stopGate = new();
+    private readonly object _deviceGate = new();
     private Task? _pump;
+    private Task? _stop;
+    private int _stopping, _startedCount;
+    private Task<long>[]? _stopSignals;
     private long _overruns;
     private Exception? _error;
     private readonly RecordingAudioHealth _health = new();
@@ -53,11 +59,17 @@ internal sealed class AudioInput : IAsyncDisposable
             if (samples.WaveFormat.SampleRate != 48000) samples = new WdlResamplingSampleProvider(samples, 48000);
             capture.DataAvailable += (_, e) =>
             {
+                if (Volatile.Read(ref _stopping) != 0) return;
                 if (buffer.BufferedBytes + e.BytesRecorded > buffer.BufferLength) Interlocked.Increment(ref _overruns);
                 buffer.AddSamples(e.Buffer, 0, e.BytesRecorded);
             };
-            capture.RecordingStopped += (_, e) => { if (e.Exception is not null) Volatile.Write(ref _error, e.Exception); };
-            _sources.Add(new(capture, device, buffer, samples));
+            var stopped = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+            capture.RecordingStopped += (_, e) =>
+            {
+                if (e.Exception is not null) Volatile.Write(ref _error, e.Exception);
+                stopped.TrySetResult(Stopwatch.GetTimestamp());
+            };
+            _sources.Add(new(capture, device, buffer, samples, stopped.Task));
         }
         catch { capture?.Dispose(); device.Dispose(); throw; }
     }
@@ -65,8 +77,53 @@ internal sealed class AudioInput : IAsyncDisposable
     {
         // Device initialization can take hundreds of milliseconds. Complete it before
         // GDI starts, otherwise every segment begins with an audio/video offset.
-        await Task.Run(() => { foreach (var source in _sources) source.Capture.StartRecording(); });
+        await Task.Run(() =>
+        {
+            lock (_deviceGate)
+            {
+                foreach (var source in _sources)
+                {
+                    if (Volatile.Read(ref _stopping) != 0) return;
+                    source.Capture.StartRecording();
+                    _startedCount++;
+                }
+            }
+        });
         _pump = Task.Run(PumpAsync);
+    }
+    public Task StopCapture()
+    {
+        lock (_stopGate)
+        {
+            Volatile.Write(ref _stopping, 1);
+            return _stop ??= Task.Run(StopCaptureAsync);
+        }
+    }
+
+    public bool StoppedInTime(long cutoffAt) =>
+        Volatile.Read(ref _stopSignals) is { } signals && signals.All(signal =>
+            signal.IsCompletedSuccessfully && RecordingInputShutdown.StoppedInTime(signal.Result, cutoffAt));
+
+    private async Task StopCaptureAsync()
+    {
+        // End the PCM stream so the FFmpeg demuxer can wake even when a device is slow.
+        _lifetime.Cancel();
+        _pipe.Dispose();
+        Task<long>[] stopped;
+        lock (_deviceGate)
+        {
+            stopped = new Task<long>[_startedCount];
+            for (int index = 0; index < stopped.Length; index++)
+            {
+                var source = _sources[index];
+                try { source.Capture.StopRecording(); }
+                catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                { Volatile.Write(ref _error, error); }
+                stopped[index] = source.Stopped;
+            }
+        }
+        Volatile.Write(ref _stopSignals, stopped);
+        await Task.WhenAll(stopped);
     }
     private async Task PumpAsync()
     {
@@ -90,13 +147,12 @@ internal sealed class AudioInput : IAsyncDisposable
             }, () => { foreach (var source in _sources) source.Buffer.ClearBuffer(); },
                 () => Interlocked.Increment(ref _overruns), token, health: _health);
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception error) when (_lifetime.IsCancellationRequested && error is (OperationCanceledException or IOException or ObjectDisposedException)) { }
         catch (Exception error) when (error is not OutOfMemoryException) { Volatile.Write(ref _error, error); }
     }
     public async ValueTask DisposeAsync()
     {
-        _lifetime.Cancel();
-        await _pipe.DisposeAsync();
+        await StopCapture();
         if (_pump is not null) await _pump;
         foreach (var source in _sources) { source.Capture.Dispose(); source.Device.Dispose(); }
         _lifetime.Dispose();
