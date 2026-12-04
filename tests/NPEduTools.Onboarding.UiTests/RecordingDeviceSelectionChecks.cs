@@ -66,6 +66,7 @@ internal static partial class Program
                         Assert(Options() is null && ((TextBlock)owner.FindName("RecordingError")).Text.Contains("不可用"),
                             "a missing fixed device was accepted for recording");
                         Assert(((TextBlock)owner.FindName("ReadySummary")).Text.Contains("不可用"), "idle summary hides the missing device");
+                        Click(owner, "EditSettings");
                         Click(owner, "RecordStart"); Click(owner, "SaveSettings");
                         Assert(Unchanged(), "starting or saving silently persisted a replacement device");
                         string choice = scenario == "missing-display" ? "DisplayChoice" : scenario == "missing-speaker" ? "SpeakerChoice" : "MicrophoneChoice";

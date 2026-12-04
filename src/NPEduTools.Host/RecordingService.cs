@@ -280,6 +280,9 @@ public sealed partial class RecordingService : IAsyncDisposable
                     case "disable":
                         DisableAutomatic("自动录制已停用");
                         await StopAutomaticAsync("用户关闭自动录制"); break;
+                    case RecordingContract.SetBitrateBudgetAction:
+                        SetNextRecordingBudget(command.MaximumMegabytesPerHour);
+                        break;
                     case "skip-day":
                     case "resume-day":
                         var reading = _clock.Read(Elapsed);
@@ -305,6 +308,28 @@ public sealed partial class RecordingService : IAsyncDisposable
         { return OperationFailed(request, error.Message); }
         finally { _gate.Release(); }
     }
+
+    private void SetNextRecordingBudget(int? maximumMegabytesPerHour)
+    {
+        if (maximumMegabytesPerHour is not int budget || !RecordingContract.IsRecordingBudget(budget))
+            throw new InvalidDataException("请选择有效的每小时录制体积。");
+        if (Volatile.Read(ref _enablePreparing) != 0)
+            throw new InvalidOperationException("正在启用自动录课，请稍后再更新下一场设置。");
+        if (!_enabled) return;
+
+        lock (_leaseGate)
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (now >= _appLease || _automaticRecoveryUntil != 0 &&
+                (now >= _automaticRecoveryUntil || !HasFreshRecoveryLease(now)))
+                throw new InvalidOperationException("自动录课连接尚未确认，请恢复连接后重试。");
+            if (_options is not { } options)
+                throw new InvalidOperationException("自动录课设置尚未就绪，请稍后重试。");
+            // An already-started Recorder owns its options, including pause and resume.
+            _options = options with { MaximumMegabytesPerHour = budget };
+        }
+    }
+
     private HostResponse Reply(HostRequest request) => new(Protocol.Version, request.RequestId, "Succeeded", null, "录制状态", Recording: State, Automatic: Automatic);
     private HostResponse OperationFailed(HostRequest request, string message) => new(Protocol.Version, request.RequestId, "Rejected",
         "RecordingOperationFailed", message, Recording: State, Automatic: Automatic);

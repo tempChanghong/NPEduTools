@@ -2,11 +2,96 @@ using System.Diagnostics;
 using System.Text.Json;
 using NPEduTools.Contracts;
 using NPEduTools.Core;
+using NPEduTools.Host;
 
 namespace NPEduTools.Tests;
 
 public sealed partial class RecordingHandoffLifecycleTests
 {
+    [Fact]
+    public async Task UpdatedBudgetIsSentOnlyToTheNextAutomaticRecording()
+    {
+        await using var f = await Fixture.Open();
+        var plans = f.Plans(new(12, 45));
+        Guid client = Guid.NewGuid();
+        f.Set("_client", client);
+        f.Enable();
+        var previous = await f.StartWorker(plans[0], "recorder-ready-delayed");
+        var previousWorker = Assert.IsType<RecorderProcess>(f.Worker);
+        var start = ReadStartCommand(f);
+        long lease = f.Field<long>("_appLease");
+        long enabledAt = f.Field<long>("_enabledAt");
+        long enableVersion = f.Field<long>("_enableVersion");
+        var original = Assert.IsType<RecordingOptions>(start.Options);
+        Assert.Equal(1000, original.MaximumMegabytesPerHour);
+
+        var update = await f.Service.HandleAsync(BudgetRequest(client, 1500));
+        Assert.Equal("Succeeded", update.Outcome);
+        Assert.True(update.Automatic!.Enabled);
+        Assert.Same(previousWorker, f.Worker);
+        Assert.Equal(previous.SessionId, previousWorker.State.Control!.SessionId);
+        Assert.Equal("Recording", previousWorker.State.Phase);
+        Assert.Equal(start, ReadStartCommand(f));
+        Assert.Equal(original with { MaximumMegabytesPerHour = 1500 }, f.Field<RecordingOptions>("_options"));
+        Assert.Equal(lease, f.Field<long>("_appLease"));
+        Assert.Equal(enabledAt, f.Field<long>("_enabledAt"));
+        Assert.Equal(enableVersion, f.Field<long>("_enableVersion"));
+        Assert.Single(f.Ledger.Document.Entries);
+
+        var stop = await f.Service.HandleAsync(new(Protocol.Version, Guid.NewGuid(), "recording.command",
+            Recording: new("stop", Control: previous, ClientId: client)));
+        Assert.Equal("Succeeded", stop.Outcome);
+        await WaitForPhase(f, "Saved");
+        f.Set("_fixture", "recorder-ready-delayed");
+        f.Fresh(Now);
+        f.ContinueClock();
+        await f.Tick().WaitAsync(TimeSpan.FromSeconds(10));
+        await WaitForPhase(f, "Recording");
+
+        var next = ReadStartCommand(f);
+        Assert.Equal(plans[1].Key, next.Control!.OccurrenceId);
+        Assert.Equal(1500, next.Options!.MaximumMegabytesPerHour);
+        Assert.NotEqual(previous.SessionId, next.Control.SessionId);
+        Assert.Equal("Recorded", f.Ledger.Document.Entries.Single(entry => entry.Key == plans[0].Key).Phase);
+    }
+
+    [Fact]
+    public async Task BudgetUpdateNeedsTheOwnerAndAValidLeaseAndDoesNotRestartRecovery()
+    {
+        await using var f = await Fixture.Open();
+        var original = f.Field<RecordingOptions>("_options");
+        Guid client = Guid.NewGuid();
+        f.Set("_client", client);
+        f.Enable();
+
+        Assert.Equal("Rejected", (await f.Service.HandleAsync(BudgetRequest(Guid.NewGuid(), 1500))).Outcome);
+        Assert.Equal("Rejected", (await f.Service.HandleAsync(BudgetRequest(client, 1200))).Outcome);
+        f.Set("_appLease", 0L);
+        Assert.Equal("Rejected", (await f.Service.HandleAsync(BudgetRequest(client, 1500))).Outcome);
+        Assert.Same(original, f.Field<RecordingOptions>("_options"));
+
+        long recoveringUntil = RecorderDeadline.After(TimeSpan.FromSeconds(30));
+        long recoveryLeaseSince = Stopwatch.GetTimestamp();
+        f.Set("_automaticRecoveryUntil", recoveringUntil);
+        f.Set("_recoveryLeaseSince", recoveryLeaseSince);
+        f.Set("_appLease", recoveryLeaseSince + Stopwatch.Frequency * 8L);
+        Assert.Equal("Rejected", (await f.Service.HandleAsync(BudgetRequest(client, 1500))).Outcome);
+        await f.Service.HandleAsync(new(Protocol.Version, Guid.NewGuid(), "recording.automatic", Automatic: new("lease", client)));
+        long renewedLease = f.Field<long>("_appLease");
+
+        Assert.Equal("Succeeded", (await f.Service.HandleAsync(BudgetRequest(client, 1500))).Outcome);
+        Assert.Equal(original with { MaximumMegabytesPerHour = 1500 }, f.Field<RecordingOptions>("_options"));
+        Assert.Equal(recoveringUntil, f.Field<long>("_automaticRecoveryUntil"));
+        Assert.Equal(recoveryLeaseSince, f.Field<long>("_recoveryLeaseSince"));
+        Assert.Equal(renewedLease, f.Field<long>("_appLease"));
+        Assert.Equal("Recovering", f.Service.Automatic.NextState);
+        Assert.Empty(f.Ledger.Document.Entries);
+    }
+
+    private static HostRequest BudgetRequest(Guid client, int budget) =>
+        new(Protocol.Version, Guid.NewGuid(), "recording.automatic",
+            Automatic: new(RecordingContract.SetBitrateBudgetAction, client, MaximumMegabytesPerHour: budget));
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

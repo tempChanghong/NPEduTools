@@ -97,6 +97,30 @@ public sealed class RecordingSchedulerWaitTests
         Assert.Empty(fixture.Service.Automatic.Recent);
     }
 
+    [Fact]
+    public async Task AWaitingEnableCannotSilentlyReplaceAnAcceptedBudgetUpdate()
+    {
+        await using var fixture = new ProbeFixture();
+        await fixture.WaitForClock();
+        var update = new HostRequest(Protocol.Version, Guid.NewGuid(), "recording.automatic",
+            Automatic: new(RecordingContract.SetBitrateBudgetAction, fixture.Client, MaximumMegabytesPerHour: 1500));
+        Assert.Equal("Succeeded", (await fixture.Service.HandleAsync(update)).Outcome);
+        Assert.False(fixture.Service.Automatic.Enabled);
+
+        var enable = fixture.Service.HandleAsync(Automatic("enable", fixture.Client, fixture.Options));
+        try
+        {
+            await fixture.WaitForProbe();
+            Assert.False(enable.IsCompleted);
+            var response = await fixture.Service.HandleAsync(update).WaitAsync(TimeSpan.FromSeconds(1));
+            Assert.Equal("Rejected", response.Outcome);
+            Assert.Contains("正在启用", response.Message);
+        }
+        finally { fixture.ReleaseProbe(); }
+        Assert.Equal("Succeeded", (await enable.WaitAsync(TimeSpan.FromSeconds(5))).Outcome);
+        Assert.Equal("Succeeded", (await fixture.Service.HandleAsync(update)).Outcome);
+    }
+
     private static HostRequest Automatic(string action, Guid client, RecordingOptions? options = null) =>
         new(Protocol.Version, Guid.NewGuid(), "recording.automatic", Automatic: new(action, client, options));
 

@@ -76,11 +76,19 @@ internal static partial class Program
                 PumpUntil(() => refresh.IsCompleted, "held probe did not settle"); refresh.GetAwaiter().GetResult();
                 Assert(formLocked, "pending probe left edits/save enabled; returned microphone selection: " + Choice("MicrophoneChoice").SelectedValue);
                 Assert(File.ReadAllBytes(path).SequenceEqual(before), "probe automatically saved draft settings");
-                if (scenario is "active" or "unavailable")
+                if (scenario == "active")
+                {
+                    bool displayEnabled = Choice("DisplayChoice").IsEnabled, fpsEnabled = Choice("FpsChoice").IsEnabled;
+                    bool microphoneEnabled = Choice("MicrophoneChoice").IsEnabled, budgetEnabled = Choice("BudgetChoice").IsEnabled;
+                    bool startEnabled = Button(owner, "RecordStart").IsEnabled, saveEnabled = Button(owner, "SaveSettings").IsEnabled;
+                    bool stopEnabled = Button(owner, "RecordStop").IsEnabled;
+                    Assert(!displayEnabled && !fpsEnabled && !microphoneEnabled && !startEnabled && budgetEnabled && saveEnabled && stopEnabled,
+                        $"late probe did not restrict active settings to the next session's budget: display={displayEnabled}, fps={fpsEnabled}, microphone={microphoneEnabled}, start={startEnabled}, budget={budgetEnabled}, save={saveEnabled}, stop={stopEnabled}");
+                }
+                else if (scenario == "unavailable")
                 {
                     Assert(!settings.IsEnabled && !Button(owner, "RecordStart").IsEnabled && !Button(owner, "SaveSettings").IsEnabled,
-                        "late probe completion overrode the latest recording/connection state");
-                    if (scenario == "active") Assert(Button(owner, "RecordStop").IsEnabled, "device probe disabled active recording controls");
+                        "late probe completion overrode the disconnected state");
                 }
                 else
                 {

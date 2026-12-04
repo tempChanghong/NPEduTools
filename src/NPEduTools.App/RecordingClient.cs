@@ -321,6 +321,27 @@ internal sealed class RecordingClient : IAsyncDisposable
         }
         finally { _generation++; _sending = false; _commands.Release(); }
     }
+    internal async Task<string?> UpdateAutomaticRecordingBudgetAsync(int maximumMegabytesPerHour)
+    {
+        const string unconfirmed = "自动录课尚未确认新档位，请重新连接后再保存一次。";
+        if (_closing) return unconfirmed;
+        try
+        {
+            // Keep the settings request off the pause/stop command queue and let
+            // the Host order it against the next lesson taking its snapshot.
+            var request = new HostRequest(Protocol.Version, Guid.NewGuid(), "recording.automatic", 4000,
+                Automatic: new(RecordingContract.SetBitrateBudgetAction, _client, MaximumMegabytesPerHour: maximumMegabytesPerHour));
+            var response = await RequestAsync(request, TimeSpan.FromSeconds(5));
+            if (response.ErrorCode == "InvalidAutomaticCommand") return "当前后台不支持更新下一场录课的体积档位。";
+            return response.Outcome == "Succeeded" ? null : "自动录课未确认新档位。" + response.Message;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or OperationCanceledException or TimeoutException or JsonException or UnauthorizedAccessException or ObjectDisposedException)
+        {
+            // A lost reply does not prove the setting was rejected. Polling and
+            // the lease continue independently of this settings operation.
+            return unconfirmed;
+        }
+    }
     public async Task<bool> StopAndSaveAsync()
     {
         await SetAutomaticAsync("disable");

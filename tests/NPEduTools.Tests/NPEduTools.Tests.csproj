@@ -52,6 +52,7 @@
     <Compile Include="../../src/NPEduTools.Recorder/RecordingInputShutdown.cs" Link="Recorder/RecordingInputShutdown.cs" />
     <Compile Include="../../src/NPEduTools.Recorder/RecordingProgressWatch.cs" Link="Recorder/RecordingProgressWatch.cs" />
     <Compile Include="../../src/NPEduTools.Recorder/RecordingShareBudget.cs" Link="Recorder/RecordingShareBudget.cs" />
+    <Compile Include="../../src/NPEduTools.Recorder/RecordingBitrateBudget.cs" Link="Recorder/RecordingBitrateBudget.cs" />
     <Compile Include="../../src/NPEduTools.App/HomeRecordingPresentation.cs" Link="App/HomeRecordingPresentation.cs" />
     <Compile Include="../../src/NPEduTools.App/StartupPreferences.cs" Link="App/StartupPreferences.cs" />
     <Compile Include="../../src/NPEduTools.App/ClassroomModePresentation.cs" Link="App/ClassroomModePresentation.cs" />

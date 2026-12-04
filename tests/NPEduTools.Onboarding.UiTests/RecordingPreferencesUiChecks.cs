@@ -177,8 +177,9 @@ internal static partial class Program
                         var saved = (RecordingOptions?)typeof(RecordingWindow).GetMethod("ReadSavedOptions", BindingFlags.Static | BindingFlags.NonPublic)!
                             .Invoke(null, [pipe]);
                         var receipt = (TextBlock)owner.FindName("RecordingPreferenceFeedback");
-                        Assert(saved?.Display == "fixture" && receipt.Text.Contains("录制设置已保存") && Feedback() == "",
-                            "saving preferences must show a separate success receipt");
+                        Assert(saved?.Display == "fixture" && receipt.Text.Contains("已保存到本地") &&
+                            receipt.Text.Contains("尚未确认") && Feedback() == "" && !Button(owner, "SaveSettings").IsVisible,
+                            "detached settings save must distinguish a successful local save from the unconfirmed Host update");
                         Click(owner, "EditSettings");
                         Assert(receipt.Text == "", "the old receipt survived a new settings edit");
                     }

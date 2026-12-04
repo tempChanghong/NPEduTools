@@ -124,9 +124,13 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
         else arguments.AddRange(["-i", "title=" + fixtureWindow]);
         if (audio is not null) arguments.AddRange(["-thread_queue_size", "16", "-f", "f32le", "-ar", "48000", "-ac", "2", "-i", audio.PipePath]);
         arguments.AddRange(["-map", "0:v:0"]);
-        if (audio is not null) arguments.AddRange(["-map", "1:a:0", "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2"]);
+        if (audio is not null) arguments.AddRange(["-map", "1:a:0", "-c:a", "aac", "-b:a",
+            RecordingBitrateBudget.AudioKilobitsPerSecond.ToString(CultureInfo.InvariantCulture) + "k", "-ar", "48000", "-ac", "2"]);
+        int videoKilobits = RecordingBitrateBudget.VideoKilobitsPerSecond(options.MaximumMegabytesPerHour);
         arguments.AddRange(["-vf", $"scale={_width}:{_height}:flags=fast_bilinear,setsar=1", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-            "-crf", "23", "-pix_fmt", "yuv420p", "-threads", "2", "-g", (options.FramesPerSecond * 5).ToString(CultureInfo.InvariantCulture),
+            "-crf", "23", "-maxrate", videoKilobits.ToString(CultureInfo.InvariantCulture) + "k",
+            "-bufsize", (videoKilobits * 2).ToString(CultureInfo.InvariantCulture) + "k",
+            "-pix_fmt", "yuv420p", "-threads", "2", "-g", (options.FramesPerSecond * 5).ToString(CultureInfo.InvariantCulture),
             "-r", options.FramesPerSecond.ToString(CultureInfo.InvariantCulture), "-fps_mode", "cfr", "-max_muxing_queue_size", "64",
             "-flush_packets", "1", "-cluster_time_limit", "1000"]);
         if (CheckCaptureBudget() is { } limit) arguments.AddRange(["-t", limit.ToString("F3", CultureInfo.InvariantCulture)]);
@@ -322,6 +326,9 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
                 _parts.Sum(p => File.Exists(Path.Combine(_directory, p)) ? new FileInfo(Path.Combine(_directory, p)).Length : 0);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
+        if (phase == "Saved" && _options is { } options &&
+            RecordingBitrateBudget.IsExceeded(bytes, _completedSeconds, options.MaximumMegabytesPerHour))
+            message = "已完整保存，文件体积超过所选每小时预算。";
         var state = new RecordingState(phase, message, _completedSeconds + Volatile.Read(ref _seconds), _completedFrames + Interlocked.Read(ref _frames),
             bytes, _completedDropped + Interlocked.Read(ref _dropped), _overruns + (_audio?.Overruns ?? 0), phase == "Saved" ? _output : null, _directory,
             error is null ? null : error[..Math.Min(error.Length, 1000)], sessionControl?.Invoke());
