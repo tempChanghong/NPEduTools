@@ -57,6 +57,31 @@ public sealed class RecordingExecutionTests
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
     }
     [Fact]
+    public void OnlyAnUnsentStartCanBeWithdrawnAndPlannedAgain()
+    {
+        var directory = Directory.CreateTempSubdirectory("NPEduTools-ledger-withdraw-");
+        try
+        {
+            string path = Path.Combine(directory.FullName, "executions.json");
+            var ledger = new RecordingExecutionLedger(path);
+            var date = new DateOnly(2031, 4, 7);
+            var book = RecordingPlanBook.Create() with { Recurring = [], Dated = [new(Guid.NewGuid(), "固定测试", date, new(10, 0), new(10, 1))] };
+            var plan = Assert.Single(CalendarRecordingPlanner.Build(book, date, null));
+            var unsent = ledger.Add(Guid.Empty, date, plan, "Starting", "等待校时");
+            ledger.WithdrawUnsentStart(unsent.SessionId);
+
+            var reopened = new RecordingExecutionLedger(path);
+            reopened.Load();
+            Assert.False(reopened.Contains(Guid.Empty, plan));
+            var current = reopened.Add(Guid.Empty, date, plan, "Starting", "已重新校时");
+            reopened.Update(current.SessionId, "Recording");
+            Assert.Throws<InvalidOperationException>(() => reopened.WithdrawUnsentStart(current.SessionId));
+            Assert.True(reopened.Contains(Guid.Empty, plan));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
     public void PreviewMarksCannotSuppressRealIntentsAndCourseRenameCannotReplay()
     {
         var date = new DateOnly(2031, 4, 7); var time = new DateTimeOffset(date.ToDateTime(new(10, 0)), TimeSpan.Zero);

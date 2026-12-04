@@ -58,17 +58,27 @@ public sealed partial class RecordingHandoffLifecycleTests
     }
 
     [Fact]
-    public async Task AppLeaseExpirationStillDisablesStartsWhileOldWorkerCleanupIsPending()
+    public async Task AppLeaseExpirationBlocksStartsWhileOldWorkerCleanupIsPending()
     {
         await using var f = await Fixture.Open();
         var plans = f.Plans(new(12, 45));
         await f.FinishedWorker(plans[0]);
         f.Enable(); f.Set("_appLease", RecorderDeadline.After(TimeSpan.FromSeconds(1))); f.Fresh(Now);
         await f.Tick();
-        Assert.False(f.Field<bool>("_enabled"));
+        Assert.True(f.Service.Automatic.Enabled);
+        Assert.Equal("Recovering", f.Service.Automatic.NextState);
+        Assert.Null(f.Service.Automatic.Next);
         Assert.Single(f.Ledger.Document.Entries);
         await f.ReleaseWorker();
         f.Fresh(Now.AddSeconds(2)); await f.Tick();
+        Assert.Single(f.Ledger.Document.Entries);
+        Assert.Null(f.Worker);
+        Assert.Equal("Recovering", f.Service.Automatic.NextState);
+
+        f.Set("_automaticRecoveryUntil", Stopwatch.GetTimestamp() - Stopwatch.Frequency);
+        await f.Tick();
+        Assert.False(f.Service.Automatic.Enabled);
+        Assert.Equal("ReviewRequired", f.Service.Automatic.NextState);
         Assert.Single(f.Ledger.Document.Entries);
         Assert.Null(f.Worker);
     }

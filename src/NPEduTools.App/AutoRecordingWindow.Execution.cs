@@ -73,6 +73,11 @@ public partial class AutoRecordingWindow
     private void AutomaticChanged(AutomaticRecordingState state)
     {
         RealStatus.Text = (_realRecording.AutomaticAvailable ? state.Message : "录制后台连接中断或尚未确认；自动录课状态未知。") + (state.Error is null ? "" : " · " + state.Error);
+        if (_realRecording.AutomaticAvailable && state.NextState == "ReviewRequired")
+            RealStatus.SetResourceReference(TextBlock.ForegroundProperty, "TeacherErrorBrush");
+        else if (_realRecording.AutomaticAvailable && state.NextState == "Recovering")
+            RealStatus.SetResourceReference(TextBlock.ForegroundProperty, "TeacherWarningBrush");
+        else RealStatus.ClearValue(TextBlock.ForegroundProperty);
         ToggleReal.Content = state.Enabled ? "关闭自动录课" : "开启自动录课";
         ToggleReal.SetResourceReference(StyleProperty, state.Enabled ? "TeacherButton" : "TeacherPrimary");
         ToggleReal.ToolTip = state.SuspendedByMode ? "课堂模式暂停仍然有效；开启总开关不会解除暂停。" : "使用已保存的录制设置，按计划和学校时间执行。";
@@ -84,8 +89,13 @@ public partial class AutoRecordingWindow
         var next = confirmed ? HomeRecordingPresentation.ConfirmedNext(state) : null;
         _displayedUpcoming = next is not null;
         _displayedSkipTarget = RecordingContract.IsUpcomingTarget(next?.SkipTarget) ? next!.SkipTarget : null;
-        NextPlanOverview.Text = confirmed && !state.Enabled ? "保存安排后可手动开启自动录课" :
-            (_displayedUpcoming ? "下一节  " : "") + HomeRecordingPresentation.Next(state, confirmed);
+        NextPlanOverview.Text = confirmed && state.NextState == "ReviewRequired" && !state.SuspendedByMode
+            ? "核对后可重新开启自动录课"
+            : confirmed && state.NextState == "Recovering" && !state.SuspendedByMode
+                ? "恢复后刷新下一节安排"
+                : confirmed && !state.Enabled && !state.SuspendedByMode && state.NextState != "SkippedToday"
+                    ? "保存安排后可手动开启自动录课"
+                    : (_displayedUpcoming ? "下一节  " : "") + HomeRecordingPresentation.Next(state, confirmed);
         if (_displayedUpcoming && _displayedSkipTarget is null)
             NextPlanOverview.Text += " · 旧服务不支持定点跳过";
         RefreshAutomaticControls();
@@ -104,7 +114,7 @@ public partial class AutoRecordingWindow
     };
     private void SetAutomaticFeedback(string? message, bool pending = false, bool succeeded = false)
     {
-        AutomaticFeedbackText.Text = message is null ? "" : (pending || succeeded ? "本次操作：" : "上次操作提示：") + message;
+        AutomaticFeedbackText.Text = message is null ? "" : (pending ? "本次操作：" : "上次操作：") + message;
         AutomaticFeedbackText.SetResourceReference(TextBlock.ForegroundProperty, succeeded ? "TeacherSuccessBrush" :
             pending ? "TeacherMutedBrush" : "TeacherErrorBrush");
         AutomaticFeedbackText.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
@@ -112,11 +122,16 @@ public partial class AutoRecordingWindow
     private async Task AutomaticActionAsync(string action, RecordingOptions? options = null, string? expectedOccurrence = null)
     {
         if (_automaticChanging || !_realRecording.StateAvailable || !_realRecording.AutomaticAvailable) return;
+        var upcoming = HomeRecordingPresentation.ConfirmedNext(_realRecording.Automatic);
+        string? skippedSubject = action == RecordingContract.SkipPlannedUpcoming && upcoming?.SkipTarget == expectedOccurrence
+            ? upcoming?.Subject : null;
         _automaticChanging = true; SetAutomaticFeedback("正在等待后台确认…", pending: true); RefreshAutomaticControls();
         try
         {
             await _realRecording.SetAutomaticAsync(action, options, expectedOccurrence);
-            SetAutomaticFeedback(action == RecordingContract.SkipPlannedUpcoming ? "已跳过" : null, succeeded: true);
+            SetAutomaticFeedback(action == RecordingContract.SkipPlannedUpcoming
+                ? string.IsNullOrWhiteSpace(skippedSubject) ? "已跳过" : $"已跳过 {skippedSubject}"
+                : null, succeeded: true);
         }
         catch (Exception error) when (error is not OutOfMemoryException) { SetAutomaticFeedback(error.Message); }
         finally { _automaticChanging = false; RefreshAutomaticControls(); }

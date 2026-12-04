@@ -43,10 +43,10 @@ public sealed class RecorderProcess(string executable, string? fixture = null) :
         _errors = DrainAsync(_process);
         await _hello.Task.WaitAsync(TimeSpan.FromSeconds(8));
         if (State.Phase == "Failed" || !Alive) throw new IOException(State.Error ?? "录制组件提前退出。");
+        confirmStart?.Invoke();
         // Absolute deadlines include startup time; never grant a fresh duration after the handshake.
         if (control.Owner == "Automatic" && RecorderDeadline.SecondsUntil(control.HardDeadline) <= 0) throw new IOException("准备期间已超过截止时间。");
         _control = control with { LeaseDeadline = RecorderDeadline.After(TimeSpan.FromSeconds(8)) };
-        confirmStart?.Invoke();
         await WriteAsync(new("start", options, _control));
         _lease = LeaseAsync();
     }
@@ -120,6 +120,7 @@ public sealed class RecorderProcess(string executable, string? fixture = null) :
         finally { _write.Release(); }
     }
     public void Fail(string message) => Volatile.Write(ref _state, State with { Phase = "Failed", Message = "录制未完成", Error = message });
+    public void EndUnsentPreparation() => Volatile.Write(ref _state, new("Idle", "准备录制"));
     public async ValueTask DisposeAsync()
     {
         await _disposeGate.WaitAsync();

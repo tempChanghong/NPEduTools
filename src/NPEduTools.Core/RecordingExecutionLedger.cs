@@ -52,6 +52,13 @@ public sealed class RecordingExecutionLedger(string path)
         if (old == next) return;
         Commit(Document with { Entries = Document.Entries.Select(e => e.SessionId == session ? next : e).ToArray() });
     }
+    public void WithdrawUnsentStart(Guid session)
+    {
+        var entry = Document.Entries.Single(e => e.SessionId == session);
+        if (entry is not { Phase: "Starting", OutputFile: null, RecoveryDirectory: null })
+            throw new InvalidOperationException("只有确定未发给录制器的启动意图可以撤回。");
+        Commit(Document with { Entries = Document.Entries.Where(e => e.SessionId != session).ToArray() });
+    }
     public void SkipDate(DateOnly? date) => Commit(Document with { SkipDate = date });
     private void Commit(RecordingLedgerDocument next)
     {
