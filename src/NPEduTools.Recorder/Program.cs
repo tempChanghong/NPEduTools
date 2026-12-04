@@ -5,6 +5,7 @@ using NPEduTools.Core;
 using NPEduTools.Recorder;
 
 if (!OperatingSystem.IsWindows()) return 1;
+if (args is ["--export-share", var sourceVideo]) return await RecordingShareExport.RunAsync(sourceVideo);
 if (args is ["--probe"] or ["--probe-output", _])
 {
     var environment = MediaTools.Probe();

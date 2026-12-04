@@ -120,7 +120,7 @@ internal static partial class Program
             Assert(((TextBlock)plan.FindName("LatestRecording")).Text.Contains("结果待核对") &&
                 !((Button)plan.FindName("OpenLatestVideo")).IsEnabled && !((Button)plan.FindName("OpenLatestFolder")).IsEnabled,
                 "unconfirmed live result advertised a saved video or recovery folder");
-            AssertRow(0, saved, "已保存", video, ["打开视频", "打开文件夹"]);
+            AssertRow(0, saved, "已保存", video, ["打开视频", "导出分享副本", "打开文件夹"]);
             AssertRow(1, interrupted, "录课中断", fragments, ["检查保留片段", "仅恢复可用片段"]);
             AssertRow(2, unknown, "结果待核对");
             AssertRow(3, unknownWithParts, "结果待核对", pendingFragments, ["检查保留片段", "仅恢复可用片段"]);
@@ -134,6 +134,12 @@ internal static partial class Program
             var center = filter.TranslatePoint(new Point(filter.ActualWidth / 2, filter.ActualHeight / 2), main);
             Assert(main.InputHitTest(center) is DependencyObject hit && (ReferenceEquals(hit, filter) || filter.IsAncestorOf(hit)),
                 "the recording history filter is clipped or cannot be reached at the compact viewport");
+
+            CheckShareExportReceipt(video);
+            CheckShareExportControls(main, plan, Row, state => ApplyHistory(history, state),
+                () => clientType.GetMethod("MarkUnavailable", flags)!.Invoke(client, [null, null]), video, capture);
+            CheckShareExportWorkerProtocol(main, plan, () => Row(0), source => ApplyHistory([saved with { OutputFile = source }]));
+            ApplyHistory(history);
 
             filter.SelectedIndex = 1;
             main.UpdateLayout();

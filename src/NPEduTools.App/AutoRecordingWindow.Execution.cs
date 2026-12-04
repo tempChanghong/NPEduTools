@@ -18,7 +18,7 @@ public partial class AutoRecordingWindow
     private string? _recoveredVideo;
     private sealed record PartialRecoveryReceipt(string OutputFile, bool IsPartial, string[] SkippedParts);
     private sealed record ExecutionRow(string TimeAndSubject, string Outcome, string Reason, string? Video,
-        string? Recovery, Guid? RecoverableSession = null)
+        string? Recovery, Guid? RecoverableSession = null, Guid? ExportableSession = null)
     {
         public string Location => Video is not null ? "视频：" + Video : Recovery is not null ? "保留片段：" + Recovery : "";
         public string? Folder => Video is not null ? Path.GetDirectoryName(Video) : Recovery;
@@ -26,6 +26,8 @@ public partial class AutoRecordingWindow
         public bool HasFolder => !string.IsNullOrWhiteSpace(Folder);
         public bool HasLocation => Location.Length > 0;
         public bool CanRecover => RecoverableSession.HasValue && Recovery is not null;
+        public bool CanExportShare => ExportableSession.HasValue;
+        public string ShareActionName => $"导出分享副本，{TimeAndSubject}";
         public string FolderAction => Video is not null ? "打开文件夹" : Outcome is "录课中断" or "结果待核对" ? "检查保留片段" : "打开保留片段";
         public override string ToString() => string.Join("\n", TimeAndSubject, Outcome, Reason, Location);
     }
@@ -47,7 +49,8 @@ public partial class AutoRecordingWindow
             $"{e.Date:yyyy-MM-dd} {e.Start:HH:mm} · {e.Subject}", PhaseLabel(e), e.Reason,
             e.Phase == "Recorded" && !string.IsNullOrWhiteSpace(e.OutputFile) ? e.OutputFile : null,
             string.IsNullOrWhiteSpace(e.RecoveryDirectory) ? null : e.RecoveryDirectory,
-            CanOfferRecovery(e) ? e.SessionId : null)).ToArray();
+            CanOfferRecovery(e) ? e.SessionId : null,
+            CanOfferShareExport(e) ? e.SessionId : null)).ToArray();
     }
     private static ExecutionRow LatestResult(RecordingState state) => new("", "", state.Message,
         state.Phase == "Saved" && !string.IsNullOrWhiteSpace(state.OutputFile) ? state.OutputFile : null,
@@ -66,7 +69,8 @@ public partial class AutoRecordingWindow
         OpenLatestFolder.Content = result.Recovery is not null ? "打开保留片段" : "打开文件夹";
         StopCurrent.Visibility = state.Active ? Visibility.Visible : Visibility.Collapsed;
         StopCurrent.IsEnabled = _realRecording.StateAvailable && state.Active && !state.Busy;
-        UpdateRecoveryAvailability();
+        if (_realRecording.StateAvailable && state.Active) CancelShareExport(nextRecording: true);
+        UpdateMediaActionAvailability();
         RefreshAutomaticControls();
     }
     private void OpenLatestVideoClicked(object sender, RoutedEventArgs e) => OpenLatestPath(LatestResult(_realRecording.State).Video);
@@ -83,7 +87,7 @@ public partial class AutoRecordingWindow
     private void CancelRecoveryClicked(object sender, RoutedEventArgs e) => _recovery?.Cancel();
     private async void RecoverAvailableClicked(object sender, RoutedEventArgs e)
     {
-        if (_recovery is not null || sender is not FrameworkElement { DataContext: ExecutionRow { CanRecover: true } row } ||
+        if (_recovery is not null || _shareExport is not null || sender is not FrameworkElement { DataContext: ExecutionRow { CanRecover: true } row } ||
             row.Recovery is not { } directory) return;
         if (_realRecording.StateAvailable && _realRecording.State.Active)
         {
@@ -93,7 +97,7 @@ public partial class AutoRecordingWindow
         if (MessageBox.Show(WorkspacePanel.DialogOwner(this),
             $"{row.TimeAndSubject}\n\n将可读片段另存为新视频。缺失或损坏的片段会从恢复视频中略过。",
             "仅恢复可用片段", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
-        if (_shutdown || _recovery is not null || _realRecording.StateAvailable && _realRecording.State.Active) return;
+        if (_shutdown || _recovery is not null || _shareExport is not null || _realRecording.StateAvailable && _realRecording.State.Active) return;
         if (!_recordRows.Any(entry => entry.SessionId == row.RecoverableSession &&
             entry.RecoveryDirectory == directory && CanOfferRecovery(entry)))
         {
@@ -106,7 +110,7 @@ public partial class AutoRecordingWindow
         // The worker can verify input and output for ten minutes each, with two minutes for remuxing.
         deadline.CancelAfter(TimeSpan.FromMinutes(23));
         _recovery = recovery;
-        UpdateRecoveryAvailability();
+        UpdateMediaActionAvailability();
         _recoveredVideo = null;
         OpenRecoveredVideo.Visibility = Visibility.Collapsed;
         CancelRecovery.Visibility = Visibility.Visible;
@@ -139,11 +143,10 @@ public partial class AutoRecordingWindow
             if (!_shutdown)
             {
                 CancelRecovery.Visibility = Visibility.Collapsed;
-                UpdateRecoveryAvailability();
+                UpdateMediaActionAvailability();
             }
         }
     }
-    private void UpdateRecoveryAvailability() => RealEvents.Tag = _recovery is null && (!_realRecording.StateAvailable || !_realRecording.State.Active);
     private static bool CanOfferRecovery(RecordingExecution entry) => entry.HasRecoverableParts &&
         entry.Phase is ("Failed" or "Interrupted" or "Unconfirmed") &&
         !string.IsNullOrWhiteSpace(entry.RecoveryDirectory) && Path.IsPathFullyQualified(entry.RecoveryDirectory);

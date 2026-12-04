@@ -55,18 +55,44 @@ internal static class MediaTools
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         return info;
     }
-    public static async Task<string> RunAsync(string tool, IEnumerable<string> arguments, string directory, TimeSpan timeout)
+    public static async Task<string> RunAsync(string tool, IEnumerable<string> arguments, string directory, TimeSpan timeout,
+        CancellationToken cancellation = default, Action<string>? onOutputLine = null, bool background = false)
     {
+        cancellation.ThrowIfCancellationRequested();
         using var process = Process.Start(StartInfo(tool, arguments, directory)) ?? throw new IOException("无法启动媒体处理进程。");
         using var job = new ProcessJob();
         job.Add(process);
-        var output = process.StandardOutput.ReadToEndAsync();
+        if (background) PreferBackgroundPriority(process);
+        var output = onOutputLine is null ? process.StandardOutput.ReadToEndAsync() : ReadLinesAsync(process.StandardOutput, onOutputLine);
         var errors = process.StandardError.ReadToEndAsync();
-        try { await process.WaitForExitAsync().WaitAsync(timeout); }
-        catch { if (!process.HasExited) process.Kill(true); await process.WaitForExitAsync(); throw; }
-        string error = await errors;
-        if (process.ExitCode != 0) throw new IOException($"媒体处理失败（{process.ExitCode}）：{error[..Math.Min(error.Length, 700)]}");
+        try { await process.WaitForExitAsync().WaitAsync(timeout, cancellation); }
+        catch
+        {
+            if (!process.HasExited)
+            {
+                try { process.Kill(true); }
+                catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            }
+            job.Dispose();
+            try { await Task.WhenAll(process.WaitForExitAsync(), output, errors).WaitAsync(TimeSpan.FromSeconds(2)); }
+            catch (Exception error) when (error is TimeoutException or InvalidOperationException or IOException) { }
+            throw;
+        }
+        string stderr = await errors;
+        if (process.ExitCode != 0) throw new IOException($"媒体处理失败（{process.ExitCode}）：{stderr[..Math.Min(stderr.Length, 700)]}");
         return await output;
+    }
+
+    public static void PreferBackgroundPriority(Process process)
+    {
+        try { process.PriorityClass = ProcessPriorityClass.BelowNormal; }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+    }
+
+    private static async Task<string> ReadLinesAsync(StreamReader reader, Action<string> onLine)
+    {
+        while (await reader.ReadLineAsync() is { } line) onLine(line);
+        return "";
     }
     public static async Task<double> VerifyAsync(string path, bool audio, int width, int height)
     {
