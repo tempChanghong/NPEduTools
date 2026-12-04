@@ -186,13 +186,14 @@ try:
         time.sleep(.2)
     else: raise AssertionError('Recorder failed to finalize after Host loss')
     verify(result['state']['outputFile'])
-    host = start_host(); idle(2)
-    recovered = status()['automatic']
-    assert not recovered['enabled'] and recovered['recent'][0]['phase'] == 'Interrupted'
+    host = start_host()
+    recovered = wait(lambda s: s['automatic']['recent'][0]['phase'] == 'Recorded')['automatic']
+    assert not recovered['enabled'] and recovered['recent'][0]['sessionId'] == session_id
+    assert recovered['recent'][0]['outputFile'] == result['state']['outputFile']
     assert auto('enable', options=options)['outcome'] == 'Succeeded'
     idle(2)
     assert not status()['recording']['active']
-    passed('Fixed window works without timetable; killed Host triggers worker finalization; restart marks Interrupted and never replays')
+    passed('Fixed window works without timetable; killed Host triggers worker finalization; restart reconciles the saved result and never replays')
     auto('disable'); fixed_book(duration=30, delay=1)
     assert auto('enable', options=options)['outcome'] == 'Succeeded'
     wait(lambda s: s['recording']['phase'] == 'Recording' and s['recording']['control']['owner'] == 'Automatic')

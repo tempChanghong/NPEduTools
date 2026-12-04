@@ -8,7 +8,7 @@ using NPEduTools.Core;
 namespace NPEduTools.Host;
 
 /// <summary>One owner for manual/automatic sessions. All mutations and start intents are serialized.</summary>
-public sealed class RecordingService : IAsyncDisposable
+public sealed partial class RecordingService : IAsyncDisposable
 {
     private static readonly long AutomaticLeaseTicks = Stopwatch.Frequency * 12L;
     private static readonly long AutomaticRecoveryTicks = Stopwatch.Frequency * 30L;
@@ -61,6 +61,7 @@ public sealed class RecordingService : IAsyncDisposable
         _fixture = pipe.StartsWith("NPEduTools.Test.", StringComparison.Ordinal) ? Environment.GetEnvironmentVariable("NPEEDUTOOLS_RECORDING_FIXTURE") : null;
         _ledger = new(Path.Combine(directory, "recording-executions.json"));
         try { _ledger.Load(); } catch (Exception error) when (error is not OutOfMemoryException) { _valid = false; _error = error.Message; }
+        _restartReconciliation = _valid ? ReconcileRestartedRecordingsAsync(_lifetime.Token) : Task.CompletedTask;
         _loop = RunAsync();
     }
     public RecordingState State => _worker?.State ?? _last;
@@ -75,7 +76,7 @@ public sealed class RecordingService : IAsyncDisposable
                 localPause ? "课堂模式已暂停自动录制；原计划保留。" : _message;
             var value = new AutomaticRecordingState(_enabled, _client,
                 message, _ledger.Document.SkipDate,
-                _ledger.Document.Entries.TakeLast(20).Reverse().ToArray(), string.IsNullOrEmpty(_error) ? null : _error, localPause || remotePause, upcoming.Next, upcoming.State);
+                RecentExecutions(), string.IsNullOrEmpty(_error) ? null : _error, localPause || remotePause, upcoming.Next, upcoming.State);
             // Long Unicode paths/reasons must not make the entire status endpoint exceed its frame limit.
             while (value.Recent.Length > 0 && JsonSerializer.SerializeToUtf8Bytes(value, Protocol.Json).Length > 32000)
                 value = value with { Recent = value.Recent[..^1] };
@@ -339,8 +340,11 @@ public sealed class RecordingService : IAsyncDisposable
         string phase = state.Phase switch { "Starting" => "Starting", "Recording" => "Recording", "Paused" or "Pausing" => "Paused",
             "Saving" => "Finalizing", "Saved" => "Recorded", _ => "Failed" };
         var prior = _ledger.Document.Entries.Single(e => e.SessionId == control.SessionId);
-        string? reason = phase == "Recorded" && prior.Phase != "Recorded" ? prior.Reason + "；会话已结束，MP4 已保存并校验" : state.Phase == "Failed" ? state.Error :
-            prior.Phase == "Starting" && phase == "Recording" ? prior.Reason + "；录制器已确认开始" : null;
+        string? reason = phase == "Recorded" && prior.Phase != "Recorded"
+            ? RecordingExecutionLedger.AppendDiagnostic(prior.Reason, "会话已结束，MP4 已保存并校验。")
+            : state.Phase == "Failed" ? state.Error :
+                prior.Phase == "Starting" && phase == "Recording"
+                    ? RecordingExecutionLedger.AppendDiagnostic(prior.Reason, "录制器已确认开始。") : null;
         _ledger.Update(control.SessionId, phase, reason, state);
         if (!state.Active) _activePlan = null;
     }
@@ -591,7 +595,7 @@ public sealed class RecordingService : IAsyncDisposable
                 ? $"恢复后于学校时间 {effectiveNow:HH:mm:ss} 开始录制剩余课时，等待录制器确认"
                 : "启动意图已保存，等待录制器确认";
             if (!string.IsNullOrEmpty(plan.OverlapNotice)) startReason += "；" + plan.OverlapNotice;
-            var entry = _ledger.Add(source?.ProfileId ?? Guid.Empty, date, plan, "Starting", startReason, plans);
+            var entry = _ledger.Add(source?.ProfileId ?? Guid.Empty, date, plan, "Starting", startReason, plans, recordingRoot: _options!.OutputDirectory);
             _activePlan = plan; _activeProfile = source?.ProfileId ?? Guid.Empty;
             var owner = new RecorderControl("Automatic", entry.SessionId, entry.Key, hardDeadline, RecorderDeadline.After(TimeSpan.FromSeconds(8)));
             try
@@ -665,7 +669,7 @@ public sealed class RecordingService : IAsyncDisposable
     {
         var prior = _ledger.Document.Entries.Single(e => e.SessionId == control.SessionId);
         string combined = prior.Reason.Contains(reason, StringComparison.Ordinal) ? prior.Reason :
-            string.IsNullOrEmpty(prior.Reason) ? reason : prior.Reason + "；" + reason;
+            RecordingExecutionLedger.AppendDiagnostic(prior.Reason, reason);
         _ledger.Update(control.SessionId, "Finalizing", combined, State);
     }
     // A withdrawn task is already stopping: its old ordering/profile no longer
@@ -753,7 +757,9 @@ public sealed class RecordingService : IAsyncDisposable
         // Keep observing finalization to persist Recorded only after the worker confirms verified output.
         var wait = Stopwatch.StartNew();
         while (State.Active && wait.Elapsed < TimeSpan.FromMinutes(3)) await Task.Delay(100);
-        _lifetime.Cancel(); await _loop;
+        _lifetime.Cancel();
+        await _loop;
+        await _restartReconciliation;
         if (_activePlan is not null && State.Control is { Owner: "Automatic" } c)
         {
             try { _ledger.Update(c.SessionId, State.Phase == "Saved" ? "Recorded" : "Interrupted", state: State); } catch (IOException) { }

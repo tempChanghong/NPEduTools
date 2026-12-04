@@ -84,10 +84,11 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
         Directory.CreateDirectory(options.OutputDirectory);
         if (MediaTools.FreeSpace(options.OutputDirectory, queryNetwork: true) < RecordingStorage.MinimumAvailableBytes)
             throw new IOException("可用空间不足 512 MB，请选择其他保存位置。");
-        string name = sessionControl?.Invoke() is { Owner: "Automatic" } automatic ? "自动微课-" + automatic.SessionId.ToString("N") :
-            "微课-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8];
-        _output = Path.Combine(Path.GetFullPath(options.OutputDirectory), name + ".mp4");
-        _directory = Path.Combine(Path.GetFullPath(options.OutputDirectory), ".npeedutools-sessions", name);
+        string root = Path.GetFullPath(options.OutputDirectory);
+        _directory = sessionControl?.Invoke() is { Owner: "Automatic" } automatic
+            ? RecordingSessionEvidence.GetAutomaticDirectory(root, automatic.SessionId)
+            : Path.Combine(root, ".npeedutools-sessions", "微课-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N")[..8]);
+        _output = Path.Combine(root, Path.GetFileName(_directory) + ".mp4");
         Directory.CreateDirectory(_directory);
         _parts.Clear(); _completedFrames = _overruns = _frames = _dropped = 0; _seconds = _completedSeconds = 0;
         SetState("Starting", "正在准备屏幕与音频…");
@@ -195,7 +196,9 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
             "-map", "0", "-c", "copy", "-movflags", "+faststart", temporary], _directory!, TimeSpan.FromMinutes(2));
         _completedSeconds = await MediaTools.VerifyAsync(temporary, _options!.SystemAudio || _options.Microphone, _width, _height);
         File.Move(temporary, _output!);
-        SetState("Saved", "已保存，可以打开视频或所在文件夹");
+        // Keep the original pieces until the verified result can be read back
+        // after losing the Host connection.
+        if (!SetState("Saved", "已保存，可以打开视频或所在文件夹")) return;
         foreach (var part in _parts)
         {
             try { File.Delete(Path.Combine(_directory!, part)); }
@@ -252,7 +255,7 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
         }
         catch (OperationCanceledException) { }
     }
-    private void SetState(string phase, string message, string? error = null)
+    private bool SetState(string phase, string message, string? error = null)
     {
         long bytes = 0;
         try
@@ -265,18 +268,28 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
             bytes, _completedDropped + Interlocked.Read(ref _dropped), _overruns + (_audio?.Overruns ?? 0), phase == "Saved" ? _output : null, _directory,
             error is null ? null : error[..Math.Min(error.Length, 1000)], sessionControl?.Invoke());
         Volatile.Write(ref _state, state);
-        Persist(); publish(state);
+        bool persisted = Persist(durable: phase == "Saved");
+        publish(state);
+        return persisted;
     }
-    private void Persist()
+    private bool Persist(bool durable = false)
     {
-        if (_directory is null) return;
+        if (_directory is null) return false;
         try
         {
             string path = Path.Combine(_directory, "session.json");
-            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(new { version = 1, options = _options, width = _width, height = _height, output = _output, parts = _parts, state = State }, RecordingContract.Json));
+            var manifest = new { version = 1, options = _options, width = _width, height = _height, output = _output, parts = _parts, state = State };
+            if (durable)
+            {
+                using var stream = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough);
+                JsonSerializer.Serialize(stream, manifest, RecordingContract.Json);
+                stream.Flush(flushToDisk: true);
+            }
+            else File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(manifest, RecordingContract.Json));
             File.Move(path + ".tmp", path, true);
+            return true;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
     }
     public async ValueTask DisposeAsync()
     {

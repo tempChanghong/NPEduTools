@@ -41,10 +41,15 @@ public sealed class RecordingExecutionTests
             var date = new DateOnly(2031, 4, 7);
             var book = RecordingPlanBook.Create() with { Recurring = [], Dated = [new(Guid.NewGuid(), "固定测试", date, new(10, 0), new(10, 1))] };
             var plan = Assert.Single(CalendarRecordingPlanner.Build(book, date, null));
-            var entry = ledger.Add(Guid.Empty, date, plan, "Starting", "已提交启动意图");
+            var entry = ledger.Add(Guid.Empty, date, plan, "Starting", "已提交启动意图", recordingRoot: directory);
+            Assert.Null(entry.RecoveryDirectory);
             Assert.True(File.Exists(path));
             var restarted = new RecordingExecutionLedger(path); restarted.Load();
-            Assert.Equal("Interrupted", Assert.Single(restarted.Document.Entries).Phase);
+            var interrupted = Assert.Single(restarted.Document.Entries);
+            Assert.Equal("Interrupted", interrupted.Phase);
+            Assert.Contains("尚未收到开录确认", interrupted.Reason);
+            Assert.DoesNotContain("保留片段", interrupted.Reason);
+            Assert.Equal(RecordingSessionEvidence.GetAutomaticDirectory(directory, entry.SessionId), restarted.RecoveryHint(interrupted));
             Assert.True(restarted.Contains(Guid.Empty, plan));
             Assert.Throws<InvalidDataException>(() => restarted.Add(Guid.Empty, date, plan, "Starting", "重放"));
             restarted.SkipDate(date); restarted.Update(entry.SessionId, "Recorded", state: new("Saved", "已保存", OutputFile: "verified.mp4"));
@@ -67,12 +72,13 @@ public sealed class RecordingExecutionTests
             var date = new DateOnly(2031, 4, 7);
             var book = RecordingPlanBook.Create() with { Recurring = [], Dated = [new(Guid.NewGuid(), "固定测试", date, new(10, 0), new(10, 1))] };
             var plan = Assert.Single(CalendarRecordingPlanner.Build(book, date, null));
-            var unsent = ledger.Add(Guid.Empty, date, plan, "Starting", "等待校时");
+            var unsent = ledger.Add(Guid.Empty, date, plan, "Starting", "等待校时", recordingRoot: directory.FullName);
             ledger.WithdrawUnsentStart(unsent.SessionId);
 
             var reopened = new RecordingExecutionLedger(path);
             reopened.Load();
             Assert.False(reopened.Contains(Guid.Empty, plan));
+            Assert.Null(reopened.Document.ExpectedRecoveryDirectories);
             var current = reopened.Add(Guid.Empty, date, plan, "Starting", "已重新校时");
             reopened.Update(current.SessionId, "Recording");
             Assert.Throws<InvalidOperationException>(() => reopened.WithdrawUnsentStart(current.SessionId));

@@ -13,29 +13,36 @@ public partial class AutoRecordingWindow
     private bool _displayedUpcoming;
     private RecordingExecution[] _recordRows = [];
     private int _recordFilter;
-    private sealed record ExecutionRow(string Title, string Reason, string? Video, string? Recovery)
+    private sealed record ExecutionRow(string TimeAndSubject, string Outcome, string Reason, string? Video, string? Recovery)
     {
         public string Location => Video is not null ? "视频：" + Video : Recovery is not null ? "保留片段：" + Recovery : "";
         public string? Folder => Video is not null ? Path.GetDirectoryName(Video) : Recovery;
         public bool HasVideo => !string.IsNullOrWhiteSpace(Video);
         public bool HasFolder => !string.IsNullOrWhiteSpace(Folder);
-        public string FolderAction => Video is null ? "打开保留片段" : "打开文件夹";
-        public override string ToString() => string.Join("\n", Title, Reason, Location);
+        public bool HasLocation => Location.Length > 0;
+        public string FolderAction => Video is not null ? "打开文件夹" : Outcome == "录课中断" ? "检查保留片段" : "打开保留片段";
+        public override string ToString() => string.Join("\n", TimeAndSubject, Outcome, Reason, Location);
     }
     private void RecordFilterChanged(object sender, SelectionChangedEventArgs e)
     { _recordFilter = RecordFilter.SelectedIndex; RefreshRecordRows(); }
     private void RefreshRecordRows()
     {
         if (RealEvents is null || RealEventsEmpty is null) return;
-        var rows = _recordRows.Where(e => _recordFilter == 0 || _recordFilter == 1 && (e.Phase is "Failed" or "Interrupted" or "Conflict" or "Missed") || _recordFilter == 2 && e.Phase == "Recorded").ToArray();
+        var rows = _recordRows.Where(e => _recordFilter switch
+        {
+            1 => e.Phase is "Failed" or "Interrupted" or "Conflict" or "Missed" || e.Phase == "Skipped" && !HasTeacherSkip(e),
+            2 => e.Phase == "Recorded",
+            3 => HasTeacherSkip(e),
+            _ => true
+        }).ToArray();
         RealEventsEmpty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         RealEventsEmpty.Text = _recordFilter == 0 ? "暂无自动录课记录；到达已启用的计划时间后才会执行。" : "此筛选下暂无自动录课记录。";
         RealEvents.ItemsSource = rows.Select(e => new ExecutionRow(
-            $"{e.Date:yyyy-MM-dd} {e.Start:HH:mm} · {e.Subject} · {PhaseLabel(e.Phase)}", e.Reason,
+            $"{e.Date:yyyy-MM-dd} {e.Start:HH:mm} · {e.Subject}", PhaseLabel(e), e.Reason,
             e.Phase == "Recorded" && !string.IsNullOrWhiteSpace(e.OutputFile) ? e.OutputFile : null,
             string.IsNullOrWhiteSpace(e.RecoveryDirectory) ? null : e.RecoveryDirectory)).ToArray();
     }
-    private static ExecutionRow LatestResult(RecordingState state) => new("", state.Message,
+    private static ExecutionRow LatestResult(RecordingState state) => new("", "", state.Message,
         state.Phase == "Saved" && !string.IsNullOrWhiteSpace(state.OutputFile) ? state.OutputFile : null,
         state.Phase == "Failed" && !string.IsNullOrWhiteSpace(state.RecoveryDirectory) ? state.RecoveryDirectory : null);
     private void RecordingChanged(RecordingState state)
@@ -103,10 +110,13 @@ public partial class AutoRecordingWindow
         RealSkip.Visibility = _realRecording.AutomaticAvailable && _displayedUpcoming ? Visibility.Visible : Visibility.Collapsed;
         RealSkip.IsEnabled = available && _displayedSkipTarget is not null;
     }
-    private static string PhaseLabel(string phase) => phase switch
+    private static bool HasTeacherSkip(RecordingExecution entry) => entry is { Phase: "Skipped", SkipReceipt: { } receipt } &&
+        RecordingContract.IsUpcomingTarget(receipt.Occurrence) && (entry.Fixed || receipt.ProfileId == entry.ProfileId);
+    private static string PhaseLabel(RecordingExecution entry) => entry.Phase switch
     {
         "Starting" => "准备录制", "Recording" => "录制中", "Paused" => "已暂停", "Finalizing" => "正在保存",
-        "Recorded" => "已保存", "Skipped" => "已跳过", "Missed" => "已错过", "Conflict" => "计划冲突", "Interrupted" => "中断待检查", _ => "未完成"
+        "Recorded" => "已保存", "Skipped" => HasTeacherSkip(entry) ? "老师跳过" : "未执行", "Missed" => "错过录制",
+        "Conflict" => "计划冲突", "Interrupted" => "录课中断", _ => "未完成"
     };
     private void SetAutomaticFeedback(string? message, bool pending = false, bool succeeded = false)
     {

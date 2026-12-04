@@ -291,7 +291,7 @@
           <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
           <Border Style="{DynamicResource SettingsGroupSurface}" Padding="12,8" Margin="0,0,0,8">
             <StackPanel>
-              <TextBlock Text="最近一次录课结果" Style="{DynamicResource SettingsLabel}" />
+              <TextBlock Text="当前录制状态" Style="{DynamicResource SettingsLabel}" />
               <TextBlock x:Name="LatestRecording" Text="正在确认当前录制状态" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,4,0,0" />
               <TextBlock x:Name="LatestRecordingPath" Style="{DynamicResource SettingsHint}" />
               <WrapPanel Margin="0,4,0,0">
@@ -301,7 +301,10 @@
             </StackPanel>
           </Border>
           <DockPanel Grid.Row="1" Margin="0,0,0,6">
-            <ComboBox DockPanel.Dock="Right" x:Name="RecordFilter" SelectedIndex="0" SelectionChanged="RecordFilterChanged" Width="164" MinHeight="44" AutomationProperties.Name="自动录课记录筛选"><ComboBoxItem Content="全部自动记录" /><ComboBoxItem Content="需要处理" /><ComboBoxItem Content="已保存" /></ComboBox>
+            <ComboBox DockPanel.Dock="Right" x:Name="RecordFilter" SelectedIndex="0" SelectionChanged="RecordFilterChanged" Width="164" MinHeight="44"
+                      AutomationProperties.Name="自动录课记录筛选">
+              <ComboBoxItem Content="全部自动记录" /><ComboBoxItem Content="需要处理" /><ComboBoxItem Content="已保存" /><ComboBoxItem Content="老师跳过" />
+            </ComboBox>
             <StackPanel VerticalAlignment="Center">
               <TextBlock Text="自动录课记录" Style="{DynamicResource SettingsLabel}" />
               <TextBlock x:Name="RecordsError" Foreground="{DynamicResource TeacherErrorBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
@@ -315,17 +318,45 @@
                 <ListBox.ItemTemplate>
                   <DataTemplate>
                     <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,0,0,1" Padding="6,8">
-                      <StackPanel>
-                        <TextBlock Text="{Binding Title}" Style="{DynamicResource SettingsLabel}" />
-                        <TextBlock Text="{Binding Reason}" Style="{DynamicResource SettingsHint}" />
-                        <TextBlock Text="{Binding Location}" Style="{DynamicResource SettingsHint}" />
-                        <WrapPanel>
-                          <Button Content="打开视频" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordVideoClicked" Margin="0,0,4,0"
-                           Visibility="{Binding HasVideo, Converter={StaticResource RecordingLocationVisibility}}" />
-                          <Button Content="{Binding FolderAction}" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordFolderClicked"
-                           Visibility="{Binding HasFolder, Converter={StaticResource RecordingLocationVisibility}}" />
+                      <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,8,0">
+                          <DockPanel>
+                            <Border DockPanel.Dock="Left" BorderThickness="1" CornerRadius="4" Padding="6,1" Margin="0,0,8,0" VerticalAlignment="Center">
+                              <Border.Style>
+                                <Style TargetType="Border">
+                                  <Setter Property="BorderBrush" Value="{DynamicResource TeacherLineBrush}" />
+                                  <Setter Property="TextElement.Foreground" Value="{DynamicResource TeacherMutedBrush}" />
+                                  <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Outcome}" Value="已保存">
+                                      <Setter Property="TextElement.Foreground" Value="{DynamicResource TeacherSuccessBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Outcome}" Value="录课中断">
+                                      <Setter Property="TextElement.Foreground" Value="{DynamicResource TeacherWarningBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Outcome}" Value="错过录制">
+                                      <Setter Property="TextElement.Foreground" Value="{DynamicResource TeacherWarningBrush}" />
+                                    </DataTrigger>
+                                  </Style.Triggers>
+                                </Style>
+                              </Border.Style>
+                              <TextBlock Text="{Binding Outcome}" FontSize="12" FontWeight="SemiBold" />
+                            </Border>
+                            <TextBlock Text="{Binding TimeAndSubject}" Style="{DynamicResource SettingsLabel}"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding TimeAndSubject}" VerticalAlignment="Center" />
+                          </DockPanel>
+                          <TextBlock Text="{Binding Reason}" Style="{DynamicResource SettingsHint}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Location}" Style="{DynamicResource SettingsHint}" Margin="0,2,0,0"
+                                     TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Location}"
+                                     Visibility="{Binding HasLocation, Converter={StaticResource RecordingLocationVisibility}}" />
+                        </StackPanel>
+                        <WrapPanel Grid.Column="1" VerticalAlignment="Top">
+                          <Button Content="打开视频" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordVideoClicked" MinHeight="44" Margin="0,0,4,0"
+                                  Visibility="{Binding HasVideo, Converter={StaticResource RecordingLocationVisibility}}" />
+                          <Button Content="{Binding FolderAction}" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordFolderClicked" MinHeight="44"
+                                  Visibility="{Binding HasFolder, Converter={StaticResource RecordingLocationVisibility}}" />
                         </WrapPanel>
-                      </StackPanel>
+                      </Grid>
                     </Border>
                   </DataTemplate>
                 </ListBox.ItemTemplate>
