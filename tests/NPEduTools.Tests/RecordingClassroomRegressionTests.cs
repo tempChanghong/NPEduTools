@@ -93,14 +93,17 @@ public sealed class RecordingClassroomRegressionTests
     }
 
     [Theory]
-    [InlineData("Automatic", true)] [InlineData("Manual", false)]
-    public void OnlyPriorAutomaticLessonMayDelayTheNextWithoutSkipping(string owner, bool expected)
+    [InlineData("Automatic")] [InlineData("Manual")]
+    public void SavingMayDelayTheNextLessonWithoutSkipping(string owner)
     {
         var rows = CalendarRecordingPlanner.Build(RecordingPlanBook.Create(), Date, Day("语文"));
         var state = new RecordingState("Saving", "收尾", Control: new(owner, Guid.NewGuid(), rows[0].Key, 0, 0));
-        Assert.Equal(expected, RecordingService.CanWaitForAutomaticHandoff(state, rows[0], rows[1], rows[1].Start, Profile, Profile));
+        Assert.True(RecordingService.CanWaitForAutomaticHandoff(state, rows[0], rows[1], rows[1].Start, Profile, Profile));
         Assert.False(RecordingService.CanWaitForAutomaticHandoff(state, rows[0], rows[1], rows[1].Lesson.End, Profile, Profile));
-        Assert.False(RecordingService.CanWaitForAutomaticHandoff(state, rows[0], rows[1], rows[1].Start, Profile, Guid.NewGuid()));
+        if (owner == "Automatic")
+            Assert.False(RecordingService.CanWaitForAutomaticHandoff(state, rows[0], rows[1], rows[1].Start, Profile, Guid.NewGuid()));
+        else
+            Assert.False(RecordingService.CanWaitForAutomaticHandoff(state with { Phase = "Recording" }, null, rows[1], rows[1].Start, Profile, Profile));
         Assert.False(RecordingService.CanWaitForAutomaticHandoff(state, rows[0], rows[1], Morning, Profile, Profile));
     }
 

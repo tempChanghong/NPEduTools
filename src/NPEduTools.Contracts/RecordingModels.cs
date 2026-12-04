@@ -37,6 +37,9 @@ public sealed record RecordingState(string Phase, string Message, double Seconds
 public static class RecordingContract
 {
     public const string SkipPlannedUpcoming = "skip-planned-upcoming";
+    public const int RecorderBusyExitCode = 3;
+    public static RecordingState RecorderBusyStartupState { get; } =
+        new("Failed", "已有微课录制进程", Error: "请先停止已有录制。");
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public static bool IsUpcomingTarget(string? target) => target is { Length: 64 } && target.All(char.IsAsciiHexDigit);
     public static void ValidateState(RecordingState state)

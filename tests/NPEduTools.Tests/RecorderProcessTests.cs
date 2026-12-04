@@ -71,6 +71,80 @@ public sealed class RecorderProcessTests
     }
 
     [Theory]
+    [InlineData("recorder-busy", true)]
+    [InlineData("recorder-busy-wrong-exit", false)]
+    [InlineData("recorder-exit-three", false)]
+    public async Task RetryableBusyRequiresBothTheStartupReceiptAndTheMatchingExitCode(string mode, bool retryable)
+    {
+        string executable = Path.Combine(AppContext.BaseDirectory, "GuardFixture", "NPEduTools.GuardFixture.exe");
+        await using var recorder = new RecorderProcess(executable, mode);
+        var control = new RecorderControl("Automatic", Guid.NewGuid(), "synthetic-course",
+            RecorderDeadline.After(TimeSpan.FromMinutes(5)), RecorderDeadline.After(TimeSpan.FromSeconds(8)));
+        var error = await Assert.ThrowsAnyAsync<IOException>(() => recorder.StartAsync(
+            new("synthetic", Path.GetTempPath()), control, () => throw new InvalidOperationException("Unexpected start confirmation")));
+        if (retryable) Assert.IsType<RecorderBusyException>(error);
+        else Assert.IsType<IOException>(error);
+        Assert.False(recorder.StartMayHaveBeenSent);
+        await recorder.DisposeAsync();
+        Assert.False(recorder.Alive);
+    }
+
+    [Fact]
+    public async Task AsyncConfirmationCompletesBeforeStartIsAllowedToReachTheWorker()
+    {
+        string executable = Path.Combine(AppContext.BaseDirectory, "GuardFixture", "NPEduTools.GuardFixture.exe");
+        await using var recorder = new RecorderProcess(executable, "recorder-ready");
+        var control = new RecorderControl("Manual", Guid.NewGuid(), "", 0, RecorderDeadline.After(TimeSpan.FromSeconds(8)));
+        var confirming = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var start = recorder.StartAsync(new("synthetic", Path.GetTempPath()), control, () =>
+        {
+            confirming.SetResult();
+            return allowStart.Task;
+        });
+        try
+        {
+            await confirming.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(recorder.StartMayHaveBeenSent);
+            Assert.Equal("Starting", recorder.State.Phase);
+        }
+        finally { allowStart.TrySetResult(); }
+        await start;
+        await WaitForPhaseAsync(recorder, "Recording");
+        Assert.True(recorder.StartMayHaveBeenSent);
+        Assert.Throws<InvalidOperationException>(recorder.EndUnsentPreparation);
+    }
+
+    [Fact]
+    public async Task AnOutputProbeCanBeCanceledWithoutTouchingTheRecorderOrPlainDeviceProbe()
+    {
+        string directory = Directory.CreateTempSubdirectory("NPEduTools-output-probe-").FullName;
+        string executable = Path.Combine(AppContext.BaseDirectory, "GuardFixture", "NPEduTools.GuardFixture.exe");
+        await using var recorder = new RecorderProcess(executable);
+        using var cancel = new CancellationTokenSource();
+        File.WriteAllText(Path.Combine(directory, "hold-probe"), "hold");
+        var probe = recorder.ProbeAsync(directory, cancel.Token);
+        try
+        {
+            using var waitForProbe = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (!File.Exists(Path.Combine(directory, "probe-entered"))) await Task.Delay(20, waitForProbe.Token);
+            var device = await recorder.ProbeAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(device.Ready);
+            Assert.False(probe.IsCompleted);
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probe);
+            Assert.False(recorder.Alive);
+        }
+        finally
+        {
+            cancel.Cancel();
+            try { await probe; }
+            catch (OperationCanceledException) { }
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Theory]
     [InlineData("recorder-invalid-phase")]
     [InlineData("recorder-invalid-seconds")]
     [InlineData("recorder-invalid-counter")]
@@ -152,6 +226,7 @@ public sealed class RecorderProcessTests
             Assert.False(recorder.State.Active);
             Assert.True(control.Matches(recorder.State.Control));
             Assert.NotNull(recorder.State.Error);
+            Assert.True(recorder.StartMayHaveBeenSent);
             await Task.Delay(TimeSpan.FromSeconds(2.3));
             Assert.False(File.Exists(Path.Combine(directory, "leases-after-eof.txt")), "Host kept renewing an unconfirmed live worker");
         }

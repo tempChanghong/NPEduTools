@@ -66,10 +66,19 @@ internal static partial class Program
                 PumpUntil(() => statusReply.IsCompleted, "status response before lease did not finish");
                 statusReply.GetAwaiter().GetResult();
                 broken.Disconnect();
-                var lease = Read(broken);
-                PumpUntil(() => lease.IsCompleted, "isolated lease request did not arrive");
-                request = lease.GetAwaiter().GetResult();
-                Assert(request.Automatic?.Action == "lease", "unexpected mutation before malformed lease response");
+                while (true)
+                {
+                    var next = Read(broken);
+                    PumpUntil(() => next.IsCompleted, "isolated lease request did not arrive");
+                    request = next.GetAwaiter().GetResult();
+                    if (request.Automatic?.Action == "lease") break;
+                    Assert(request.Capability == "recording.status", "unexpected mutation before malformed lease response");
+                    var reply = Protocol.WriteAsync(broken, new HostResponse(Protocol.Version, request.RequestId,
+                        "Succeeded", null, "隔离正常状态", Recording: active, Automatic: automatic), timeout.Token);
+                    PumpUntil(() => reply.IsCompleted, "status response before lease did not finish");
+                    reply.GetAwaiter().GetResult();
+                    broken.Disconnect();
+                }
             }
             async Task InvalidReply()
             {

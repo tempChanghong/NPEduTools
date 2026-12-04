@@ -200,6 +200,7 @@ public sealed partial class RecordingHandoffLifecycleTests
     {
         private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
         private SchoolClockFrame _frame = SchoolClockFrame.Unavailable("隔离时钟");
+        private Stopwatch? _advancingClock;
         public string DirectoryPath { get; } = Directory.CreateTempSubdirectory("NPEduTools-handoff-").FullName;
         public string ReleasePath => Path.Combine(DirectoryPath, "release-worker");
         public RecordingService Service { get; }
@@ -212,7 +213,7 @@ public sealed partial class RecordingHandoffLifecycleTests
         {
             Actions = new(_ => throw new InvalidOperationException("No physical capture in fixture"), () => [],
                 management: new NoiseManagementStore(DirectoryPath));
-            Service = new("NPEduTools.Test.handoff." + Guid.NewGuid().ToString("N"), DirectoryPath, () => _frame,
+            Service = new("NPEduTools.Test.handoff." + Guid.NewGuid().ToString("N"), DirectoryPath, Snapshot,
                 classroomActions: Actions);
         }
         public T Field<T>(string name) => (T)typeof(RecordingService).GetField(name, Flags)!.GetValue(Service)!;
@@ -257,6 +258,7 @@ public sealed partial class RecordingHandoffLifecycleTests
         { File.WriteAllText(ReleasePath, "done"); await Wait(() => Worker?.Alive != true); }
         public void Fresh(DateTimeOffset now, DaySchedule? source = null)
         {
+            _advancingClock = null;
             var clock = Field<SchoolClockTracker>("_clock");
             Guid connection = Guid.NewGuid(), bridge = Guid.NewGuid(); var at = Stopwatch.GetElapsedTime(0);
             for (int i = 0; i < 3; i++)
@@ -265,6 +267,20 @@ public sealed partial class RecordingHandoffLifecycleTests
                 clock.Accept(_frame, at - TimeSpan.FromSeconds(1 - i * .5), 0);
             }
             Assert.True(clock.Read(Stopwatch.GetElapsedTime(0)).CanStart);
+        }
+        public void ContinueClock() => _advancingClock = Stopwatch.StartNew();
+        private SchoolClockFrame Snapshot()
+        {
+            if (_advancingClock is null) return _frame;
+            var elapsed = _advancingClock.Elapsed;
+            long steps = elapsed.Ticks / TimeSpan.FromMilliseconds(100).Ticks;
+            var advanced = TimeSpan.FromMilliseconds(100 * steps);
+            return _frame with
+            {
+                Sequence = _frame.Sequence + steps,
+                SchoolNow = _frame.SchoolNow + advanced,
+                AgeMs = (elapsed - advanced).TotalMilliseconds
+            };
         }
         public Task Tick() => (Task)typeof(RecordingService).GetMethod("TickAsync", Flags)!.Invoke(Service, null)!;
         private static async Task Wait(Func<bool> ready)

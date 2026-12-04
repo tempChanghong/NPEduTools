@@ -31,7 +31,11 @@ internal sealed class RecordingClient : IAsyncDisposable
     public event Action<RecordingState>? Changed;
     public event Action<AutomaticRecordingState>? AutomaticChanged;
     public RecordingClient(Dispatcher dispatcher, string pipe)
-    { _dispatcher = dispatcher; _pipe = pipe; _poll = PollAsync(); }
+    {
+        _dispatcher = dispatcher;
+        _pipe = pipe;
+        _poll = Task.WhenAll(PollAsync(), RenewLeasesAsync());
+    }
     public static async Task<RecordingEnvironment> ProbeAsync()
     {
         string executable = Path.Combine(AppContext.BaseDirectory, "Recorder", "NPEduTools.Recorder.exe");
@@ -46,14 +50,14 @@ internal sealed class RecordingClient : IAsyncDisposable
     }
     private Task<HostResponse> RequestAsync(string capability, AutomaticRecordingCommand? automatic = null)
         => RequestAsync(new HostRequest(Protocol.Version, Guid.NewGuid(), capability, 15000, Automatic: automatic));
-    private async Task<HostResponse> RequestAsync(HostRequest request)
+    private async Task<HostResponse> RequestAsync(HostRequest request, TimeSpan? replyTimeout = null)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token); timeout.CancelAfter(TimeSpan.FromSeconds(18));
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        timeout.CancelAfter(replyTimeout ?? TimeSpan.FromSeconds(18));
         return await HostClient.RequestAsync(_pipe, request, timeout.Token);
     }
     private async Task PollAsync()
     {
-        long leased = 0;
         try
         {
             while (!_lifetime.IsCancellationRequested)
@@ -64,23 +68,51 @@ internal sealed class RecordingClient : IAsyncDisposable
                     var response = await RequestAsync("recording.status");
                     if (response.Outcome != "Succeeded" || response.Recording is null || response.Automatic is null)
                         throw new InvalidDataException("后台未返回完整的录课状态。");
-                    await _dispatcher.InvokeAsync(() => { if (!_closing && !_sending && generation == _generation) Apply(response); });
-                    // UI synchronization context: a frozen/dead App cannot renew control indefinitely.
-                    if (Stopwatch.GetElapsedTime(leased) >= TimeSpan.FromSeconds(2))
-                    {
-                        var lease = await RequestAsync("recording.automatic", automatic: new("lease", _client));
-                        if (lease.Outcome != "Succeeded") throw new InvalidDataException("录课管理租约未确认。");
-                        leased = Stopwatch.GetTimestamp();
-                    }
+                    await _dispatcher.InvokeAsync(() => { if (!_closing && !_sending && generation == _generation) Apply(response); },
+                        DispatcherPriority.Normal, _lifetime.Token);
                 }
                 catch (Exception error) when (error is IOException or InvalidDataException or OperationCanceledException or TimeoutException or JsonException or UnauthorizedAccessException)
                 {
                     if (!_closing) await _dispatcher.InvokeAsync(() =>
                     {
                         if (!_closing && !_sending && generation == _generation) MarkUnavailable();
-                    });
+                    }, DispatcherPriority.Normal, _lifetime.Token);
                 }
                 await Task.Delay(500, _lifetime.Token);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+    private async Task RenewLeasesAsync()
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+            while (await timer.WaitForNextTickAsync(_lifetime.Token))
+            {
+                long generation = 0;
+                try
+                {
+                    // Each heartbeat starts on the UI dispatcher. A frozen or closed
+                    // App cannot keep renewing. The Host qualifies the same client ID
+                    // for both manual and automatic leases without changing ownership.
+                    var lease = await _dispatcher.InvokeAsync(() =>
+                    {
+                        generation = _generation;
+                        return RequestAsync(new HostRequest(Protocol.Version, Guid.NewGuid(), "recording.automatic", 3000,
+                            Automatic: new("lease", _client)), TimeSpan.FromSeconds(4));
+                    }, DispatcherPriority.Normal, _lifetime.Token).Task.Unwrap();
+                    if (lease.Outcome != "Succeeded") throw new InvalidDataException("录课管理租约未确认。");
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or OperationCanceledException or TimeoutException or JsonException or UnauthorizedAccessException)
+                {
+                    if (!_lifetime.IsCancellationRequested) await _dispatcher.InvokeAsync(() =>
+                    {
+                        if (_closing || _sending || generation != _generation) return;
+                        _generation++;
+                        MarkUnavailable();
+                    }, DispatcherPriority.Normal, _lifetime.Token);
+                }
             }
         }
         catch (OperationCanceledException) { }
@@ -217,6 +249,7 @@ internal sealed class RecordingClient : IAsyncDisposable
             State = State with { Phase = action switch { "start" or "resume" => "Starting", "pause" => "Pausing", _ => "Saving" }, Message = "后台正在处理录制操作…" };
             Changed?.Invoke(State);
             var response = await RequestAsync(request);
+            if (_closing) return null;
             if (action == "start" && response is { Outcome: "Rejected", ErrorCode: "CLASSROOM_ACTION_DENIED"
                 or "CLASSROOM_RECORDING_SOURCE_REQUIRED" or "CLASSROOM_USB_REQUIRED" or "CLASSROOM_POLICY_CHANGED" or "MANAGEMENT_REQUIRED" })
             {
@@ -252,8 +285,8 @@ internal sealed class RecordingClient : IAsyncDisposable
                 MarkUnavailable(previous, "本次操作未确认；" + error.Message);
             else { State = State with { Message = "录制操作未确认，请查看后台状态", Error = error.Message }; Changed?.Invoke(State); }
         }
-        // Polling continues to renew leases while a command is pending. Queries started
-        // during that command must not overwrite its receipt when they complete later.
+        // Heartbeats run while a command is pending. Queries started during that
+        // command must not overwrite its receipt when they complete later.
         finally
         {
             if (entered) { _generation++; _sending = false; _commands.Release(); }
@@ -270,6 +303,7 @@ internal sealed class RecordingClient : IAsyncDisposable
             if (_closing) return;
             _generation++; _sending = true;
             var response = await RequestAsync("recording.automatic", automatic: new(action, _client, options, expectedOccurrence));
+            if (_closing) return;
             if (action == RecordingContract.SkipPlannedUpcoming && response.ErrorCode == "InvalidAutomaticCommand")
                 throw new InvalidOperationException("旧服务不支持定点跳过，本次未跳过。");
             if (response.Automatic is null)

@@ -1,12 +1,24 @@
 using System.Text.Json;
 using System.Diagnostics;
 using NPEduTools.Contracts;
+using NPEduTools.Core;
 using NPEduTools.Recorder;
 
 if (!OperatingSystem.IsWindows()) return 1;
-if (args.SequenceEqual(["--probe"]))
+if (args is ["--probe"] or ["--probe-output", _])
 {
-    Console.WriteLine(JsonSerializer.Serialize(MediaTools.Probe(), RecordingContract.Json));
+    var environment = MediaTools.Probe();
+    if (environment.Ready && args is ["--probe-output", var directory])
+    {
+        try
+        {
+            if (!Path.IsPathFullyQualified(directory)) throw new ArgumentException("请选择完整的保存目录。");
+            RecordingStorage.CheckWritableDirectory(directory);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { environment = environment with { Ready = false, Error = error.Message }; }
+    }
+    Console.WriteLine(JsonSerializer.Serialize(environment, RecordingContract.Json));
     return 0;
 }
 string? fixture = args.Length == 2 && args[0] == "--fixture-window" ? args[1] : null;
@@ -15,8 +27,8 @@ if (args.Length > 0 && fixture is null && recovery is null) return 2;
 using var instance = new Mutex(false, @"Local\NPEduTools.MicroLessonRecorder", out bool first);
 if (!first)
 {
-    Console.WriteLine(JsonSerializer.Serialize(new RecordingState("Failed", "已有微课录制进程", Error: "请先停止已有录制。"), RecordingContract.Json));
-    return 3;
+    Console.WriteLine(JsonSerializer.Serialize(RecordingContract.RecorderBusyStartupState, RecordingContract.Json));
+    return RecordingContract.RecorderBusyExitCode;
 }
 if (recovery is not null)
 {
