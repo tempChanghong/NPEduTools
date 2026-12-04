@@ -72,6 +72,17 @@
           </WrapPanel>
         </Grid>
 
+        <Border x:Name="AutoRecordingNotice" Margin="0,8,0,2" Padding="12,8"
+                Background="{DynamicResource TeacherHoverBrush}" BorderBrush="{DynamicResource TeacherShellLineBrush}"
+                BorderThickness="3,1,1,1" CornerRadius="8" Visibility="Collapsed">
+          <StackPanel>
+            <TextBlock x:Name="AutoRecordingNoticeTitle" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"
+                       AutomationProperties.AutomationId="AutoRecordingNoticeTitle" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock x:Name="AutoRecordingNoticeDetail" Margin="0,3,0,0" FontSize="13" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TeacherMutedBrush}" />
+          </StackPanel>
+        </Border>
+
         <!-- 压低视觉层级的次要辅助行 -->
         <WrapPanel Margin="0,4,0,0" VerticalAlignment="Center">
           <Button x:Name="RealSkipDay" Content="今天不再录制" ToolTip="今天不再自动录制，并结束正在进行的自动录课。" Style="{DynamicResource TeacherQuiet}" Click="RealSkipDayClicked"

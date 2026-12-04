@@ -72,12 +72,13 @@ public partial class AutoRecordingWindow
     private async void StopCurrentClicked(object sender, RoutedEventArgs e) => await _realRecording.SendAsync("stop");
     private void AutomaticChanged(AutomaticRecordingState state)
     {
-        RealStatus.Text = (_realRecording.AutomaticAvailable ? state.Message : "录制后台连接中断或尚未确认；自动录课状态未知。") + (state.Error is null ? "" : " · " + state.Error);
-        if (_realRecording.AutomaticAvailable && state.NextState == "ReviewRequired")
-            RealStatus.SetResourceReference(TextBlock.ForegroundProperty, "TeacherErrorBrush");
-        else if (_realRecording.AutomaticAvailable && state.NextState == "Recovering")
-            RealStatus.SetResourceReference(TextBlock.ForegroundProperty, "TeacherWarningBrush");
-        else RealStatus.ClearValue(TextBlock.ForegroundProperty);
+        bool confirmed = _realRecording.AutomaticAvailable;
+        var notice = HomeRecordingPresentation.AutomaticNotice(state, confirmed, _realRecording.AutomaticRestartNeedsEnable);
+        HomeRecordingPresentation.ShowNotice(AutoRecordingNotice, AutoRecordingNoticeTitle, AutoRecordingNoticeDetail, notice);
+        RealStatus.Text = !confirmed ? "录制后台连接中断或尚未确认" : notice is null || state.NextState == "Unknown" ? state.Message :
+            state.Enabled ? "自动录课已开启" : "自动录课未开启";
+        if (confirmed && !string.IsNullOrWhiteSpace(state.Error))
+            RealStatus.Text += " · " + state.Error;
         ToggleReal.Content = state.Enabled ? "关闭自动录课" : "开启自动录课";
         ToggleReal.SetResourceReference(StyleProperty, state.Enabled ? "TeacherButton" : "TeacherPrimary");
         ToggleReal.ToolTip = state.SuspendedByMode ? "课堂模式暂停仍然有效；开启总开关不会解除暂停。" : "使用已保存的录制设置，按计划和学校时间执行。";
@@ -85,17 +86,12 @@ public partial class AutoRecordingWindow
         RealSkipDay.Content = skippedToday ? "恢复今日自动录制" : "今天不再录制";
         RealSkipDay.ToolTip = skippedToday ? "恢复今天余下的自动录课安排。" : "今天不再自动录制，并结束正在进行的自动录课。";
         if (!_recordRows.SequenceEqual(state.Recent)) { _recordRows = state.Recent; RefreshRecordRows(); }
-        bool confirmed = _realRecording.AutomaticAvailable;
         var next = confirmed ? HomeRecordingPresentation.ConfirmedNext(state) : null;
         _displayedUpcoming = next is not null;
         _displayedSkipTarget = RecordingContract.IsUpcomingTarget(next?.SkipTarget) ? next!.SkipTarget : null;
-        NextPlanOverview.Text = confirmed && state.NextState == "ReviewRequired" && !state.SuspendedByMode
-            ? "核对后可重新开启自动录课"
-            : confirmed && state.NextState == "Recovering" && !state.SuspendedByMode
-                ? "恢复后刷新下一节安排"
-                : confirmed && !state.Enabled && !state.SuspendedByMode && state.NextState != "SkippedToday"
-                    ? "保存安排后可手动开启自动录课"
-                    : (_displayedUpcoming ? "下一节  " : "") + HomeRecordingPresentation.Next(state, confirmed);
+        NextPlanOverview.Visibility = notice is null ? Visibility.Visible : Visibility.Collapsed;
+        NextPlanOverview.Text = notice is null
+            ? (_displayedUpcoming ? "下一节  " : "") + HomeRecordingPresentation.Next(state, confirmed) : "";
         if (_displayedUpcoming && _displayedSkipTarget is null)
             NextPlanOverview.Text += " · 旧服务不支持定点跳过";
         RefreshAutomaticControls();

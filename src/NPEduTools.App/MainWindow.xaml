@@ -383,6 +383,19 @@
                     </DockPanel>
                     <TextBlock x:Name="RecordingHomeStatus" Text="正在读取后台状态" Style="{DynamicResource SettingsHint}"
                                Margin="0,5,0,0" AutomationProperties.AutomationId="RecordingHomeStatus" />
+                    <Border x:Name="HomeRecordingNotice" Margin="0,10,0,0" Padding="10,8"
+                            Background="{DynamicResource TeacherHoverBrush}" BorderBrush="{DynamicResource TeacherShellLineBrush}"
+                            BorderThickness="3,1,1,1" CornerRadius="8" Visibility="Collapsed">
+                      <StackPanel>
+                        <TextBlock x:Name="HomeRecordingNoticeTitle" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="HomeRecordingNoticeTitle" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock x:Name="HomeRecordingNoticeDetail" Margin="0,3,0,0" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TeacherMutedBrush}" />
+                        <Button x:Name="HomeRecordingNoticeAction" Style="{DynamicResource TeacherQuiet}" Margin="0,5,0,0"
+                                Padding="10,4" MinHeight="44" HorizontalAlignment="Left" Content="核对录课安排 ›"
+                                Click="OpenRecordingPlanClicked" AutomationProperties.AutomationId="HomeRecordingNoticeAction" Visibility="Collapsed" />
+                      </StackPanel>
+                    </Border>
                   </StackPanel>
                   <Button x:Name="RecordingHomeButton" Grid.Row="1" Click="HomeRecordingPrimaryClicked"
                           Style="{DynamicResource TeacherButton}" MinHeight="56" MinWidth="132" HorizontalAlignment="Left"

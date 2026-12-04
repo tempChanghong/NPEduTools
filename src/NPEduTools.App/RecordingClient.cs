@@ -20,12 +20,14 @@ internal sealed class RecordingClient : IAsyncDisposable
     private readonly Guid _client = Guid.NewGuid();
     private string? _pending;
     private bool _closing, _sending, _manualSending;
+    private bool _lastConfirmedAutomaticOwned;
     private long _generation;
     public RecordingState State { get; private set; } = new("Idle", "准备录制");
     public bool StateAvailable { get; private set; }
     internal SidebarStop? StopFromSidebar { get; private set; }
     public bool AutomaticAvailable { get; private set; }
     public AutomaticRecordingState Automatic { get; private set; } = new(false, Guid.Empty, "自动录制未启用", null, []);
+    internal bool AutomaticRestartNeedsEnable { get; private set; }
     public event Action<RecordingState>? Changed;
     public event Action<AutomaticRecordingState>? AutomaticChanged;
     public RecordingClient(Dispatcher dispatcher, string pipe)
@@ -103,7 +105,23 @@ internal sealed class RecordingClient : IAsyncDisposable
         if (response.Automatic is { } snapshot &&
             (snapshot.Recent is null || snapshot.Recent.Any(entry => entry is null)))
             throw new InvalidDataException("后台录课记录格式无效；当前状态未确认。");
-        if (response.Automatic is { } auto) { AutomaticAvailable = true; Automatic = auto; AutomaticChanged?.Invoke(auto); }
+        if (response.Automatic is { } auto)
+        {
+            if (response.Outcome == "Succeeded" && response.Recording is not null)
+            {
+                if (auto is { Enabled: false, NextState: "Disabled", ClientId: var owner } && owner == Guid.Empty)
+                {
+                    // An explicit disable retains the owner. Only the fresh Host baseline
+                    // after our own confirmed session can prove that authorization was lost.
+                    AutomaticRestartNeedsEnable |= _lastConfirmedAutomaticOwned;
+                }
+                else AutomaticRestartNeedsEnable = false;
+                _lastConfirmedAutomaticOwned = auto.Enabled && auto.ClientId == _client;
+            }
+            AutomaticAvailable = true;
+            Automatic = auto;
+            AutomaticChanged?.Invoke(auto);
+        }
         else
         {
             AutomaticAvailable = false;

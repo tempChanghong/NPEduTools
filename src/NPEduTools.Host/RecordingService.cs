@@ -70,8 +70,11 @@ public sealed class RecordingService : IAsyncDisposable
         {
             bool localPause = _modePaused(), remotePause = _remoteExamPaused();
             var upcoming = ReadUpcoming(localPause || remotePause);
+            string message = upcoming.State == "ReviewRequired" ? _message :
+                remotePause ? "远程考试状态已暂停自动录制；原计划保留。" :
+                localPause ? "课堂模式已暂停自动录制；原计划保留。" : _message;
             var value = new AutomaticRecordingState(_enabled, _client,
-                remotePause ? "远程考试状态已暂停自动录制；原计划保留。" : localPause ? "课堂模式已暂停自动录制；原计划保留。" : _message, _ledger.Document.SkipDate,
+                message, _ledger.Document.SkipDate,
                 _ledger.Document.Entries.TakeLast(20).Reverse().ToArray(), string.IsNullOrEmpty(_error) ? null : _error, localPause || remotePause, upcoming.Next, upcoming.State);
             // Long Unicode paths/reasons must not make the entire status endpoint exceed its frame limit.
             while (value.Recent.Length > 0 && JsonSerializer.SerializeToUtf8Bytes(value, Protocol.Json).Length > 32000)
@@ -394,7 +397,11 @@ public sealed class RecordingService : IAsyncDisposable
 
     private void BeginAutomaticRecovery(long started, long leaseSince)
     {
-        if (_automaticRecoveryUntil == 0) _automaticRecoveryUntil = started + AutomaticRecoveryTicks;
+        if (_automaticRecoveryUntil == 0)
+        {
+            _automaticRecoveryUntil = started + AutomaticRecoveryTicks;
+            _message = "后台曾短暂停顿，正在重新确认连接和学校时间。";
+        }
         _recoveryLeaseSince = Math.Max(_recoveryLeaseSince, leaseSince);
         _clock.RequireFreshSamples();
     }

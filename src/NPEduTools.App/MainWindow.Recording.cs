@@ -90,8 +90,16 @@ public partial class MainWindow
         if (_recording?.StateAvailable == true && _recording.State.Phase is "Saved" or "Failed") ShowRecordingWorkspace("Records");
         else ShowRecording();
     }
-    private void RefreshHomeRecordingNext(AutomaticRecordingState state) =>
-        HomeRecordingNext.Text = HomeRecordingPresentation.Next(state, _recording.AutomaticAvailable);
+    private void RefreshHomeRecordingNext(AutomaticRecordingState state)
+    {
+        bool confirmed = _recording.AutomaticAvailable;
+        var notice = HomeRecordingPresentation.AutomaticNotice(state, confirmed, _recording.AutomaticRestartNeedsEnable);
+        HomeRecordingPresentation.ShowNotice(HomeRecordingNotice, HomeRecordingNoticeTitle, HomeRecordingNoticeDetail, notice);
+        HomeRecordingNoticeAction.Visibility = notice?.NeedsAction == true ? Visibility.Visible : Visibility.Collapsed;
+        HomeRecordingNext.Text = notice?.NeedsAction == true ? "核对并开启后刷新下一节" :
+            confirmed && state.Enabled && !state.SuspendedByMode && state.NextState == "Recovering" ? "恢复后刷新下一节" :
+            HomeRecordingPresentation.Next(state, confirmed);
+    }
     private async void SkipAutomaticToday()
     {
         try { await _recording.SetAutomaticAsync("skip-day"); }

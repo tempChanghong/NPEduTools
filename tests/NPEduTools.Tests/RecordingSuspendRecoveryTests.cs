@@ -150,6 +150,11 @@ public sealed class RecordingSuspendRecoveryTests
         Assert.Equal("ReviewRequired", f.Automatic.NextState);
         Assert.Null(f.Automatic.Next);
         Assert.Empty(f.Ledger.Document.Entries);
+
+        f.RemoteExamPaused = true;
+        Assert.True(f.Automatic.SuspendedByMode);
+        Assert.Equal("ReviewRequired", f.Automatic.NextState);
+        Assert.Contains("学校日期发生跳变", f.Automatic.Message);
     }
 
     [Fact]

@@ -2,6 +2,8 @@ using NPEduTools.Contracts;
 
 namespace NPEduTools.App;
 
+internal sealed record AutomaticRecordingNotice(string Title, string Detail, string Brush, bool NeedsAction = false);
+
 internal static partial class HomeRecordingPresentation
 {
     public static (string Text, string Mark, string Brush) Phase(string phase, bool confirmed) => (confirmed ? phase : "") switch
@@ -40,6 +42,45 @@ internal static partial class HomeRecordingPresentation
     };
     public static string Action(RecordingState state, bool confirmed) => !confirmed ? "检查录课状态" :
         state.Active ? "管理当前录课" : state.Phase is "Saved" or "Failed" ? "查看录制结果" : state.Phase == "Idle" ? "立即录课" : "检查录课状态";
+
+    public static AutomaticRecordingNotice? AutomaticNotice(AutomaticRecordingState state, bool confirmed, bool restartNeedsEnable)
+    {
+        const string quiet = "TeacherMutedBrush";
+        const string warning = "TeacherWarningBrush";
+        if (!confirmed) return new("自动录课状态待确认", "等待录制后台重新连接。", quiet);
+
+        bool modePaused = state.SuspendedByMode || state.NextState == "Suspended";
+        if (state.NextState == "ReviewRequired")
+        {
+            string detail = string.IsNullOrWhiteSpace(state.Message) ? "请核对学校时间和录课安排后重新开启。" : state.Message;
+            if (modePaused) return new("当前模式已暂停自动录课", "暂停仍有效。" + detail, quiet, true);
+            return new("自动录课待核对", detail, "TeacherErrorBrush", true);
+        }
+
+        if (!state.Enabled && restartNeedsEnable)
+        {
+            const string detail = "录制后台已重启，原计划保留。请核对后手动开启自动录课。";
+            return modePaused
+                ? new("当前模式已暂停自动录课", "暂停仍有效。" + detail, quiet, true)
+                : new("自动录课需要重新开启", detail, warning, true);
+        }
+
+        if (modePaused)
+            return new("当前模式已暂停自动录课",
+                state.Enabled ? "原计划保留，模式解除后继续按安排执行。" : "原计划保留。总开关未开启，模式恢复后仍需手动开启。", quiet);
+        if (state.NextState == "SkippedToday")
+            return new("今天已暂停自动录课", "今天剩余课程已跳过，原计划保留。", quiet);
+        if (!state.Enabled)
+            return new(state.ClientId == Guid.Empty ? "自动录课未开启" : "自动录课已关闭", "计划保留，手动开启后按安排执行。", quiet);
+        if (state.NextState == "Recovering")
+            return new("正在恢复自动录课",
+                string.IsNullOrWhiteSpace(state.Message) ? "原管理窗口重新连接且校时通过后，会按安排自动恢复。" :
+                    state.Message + " 条件满足后会按安排自动恢复。", warning);
+        if (state.NextState == "ClockPending")
+            return new("正在核对学校时间", "ClassIsland 时间确认后，会继续按安排录课。", warning);
+        return null;
+    }
+
     public static string Next(AutomaticRecordingState state, bool confirmed)
     {
         if (!confirmed) return "后台尚未确认录课安排";
