@@ -22,7 +22,7 @@ if (args is ["--probe"] or ["--probe-output", _])
     return 0;
 }
 string? fixture = args.Length == 2 && args[0] == "--fixture-window" ? args[1] : null;
-string? recovery = args.Length == 2 && args[0] == "--recover" ? args[1] : null;
+string? recovery = args is ["--recover" or "--recover-partial", var recoveryDirectory] ? recoveryDirectory : null;
 if (args.Length > 0 && fixture is null && recovery is null) return 2;
 using var instance = new Mutex(false, @"Local\NPEduTools.MicroLessonRecorder", out bool first);
 if (!first)
@@ -34,8 +34,8 @@ if (recovery is not null)
 {
     try
     {
-        string path = await RecordingRecovery.RecoverAsync(recovery);
-        Console.WriteLine(JsonSerializer.Serialize(new { outputFile = path }, RecordingContract.Json));
+        var result = await RecordingRecovery.RecoverAsync(recovery, onlyUsableParts: args[0] == "--recover-partial");
+        Console.WriteLine(JsonSerializer.Serialize(result, RecordingContract.Json));
         return 0;
     }
     catch (Exception error) when (error is not OutOfMemoryException)

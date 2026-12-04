@@ -21,7 +21,11 @@ public sealed record AutomaticRecordingCommand(string Action, Guid ClientId, Rec
 public sealed record RecordingSkipReceipt(string Occurrence, Guid ProfileId);
 public sealed record RecordingExecution(string Key, Guid ProfileId, DateOnly Date, bool Fixed, DateTimeOffset Start,
     DateTimeOffset End, string Subject, Guid SessionId, string Phase, string Reason, string? OutputFile = null, string? RecoveryDirectory = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecordingSkipReceipt? SkipReceipt = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecordingSkipReceipt? SkipReceipt = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasRecoverableParts { get; init; }
+}
 public sealed record UpcomingRecording(string Subject, DateTimeOffset Start, DateTimeOffset End, string ClockSource = "ClassIsland",
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SkipTarget = null);
 public sealed record AutomaticRecordingState(bool Enabled, Guid ClientId, string Message, DateOnly? SkipDate,
@@ -46,7 +50,7 @@ public static class RecordingContract
     {
         // This is transport validation, not a recording-duration policy. Keep
         // empty messages and unowned idle/error snapshots compatible.
-        if (state.Phase is not ("Idle" or "Starting" or "Recording" or "Pausing" or "Paused" or "Saving" or "Saved" or "Failed") ||
+        if (state.Phase is not ("Idle" or "Starting" or "Recording" or "Pausing" or "Paused" or "Saving" or "Saved" or "Failed" or "Unconfirmed") ||
             state.Message is null || !double.IsFinite(state.Seconds) || state.Seconds < 0 ||
             state.Seconds >= TimeSpan.MaxValue.TotalSeconds || state.Frames < 0 || state.Bytes < 0 ||
             state.DroppedFrames < 0 || state.AudioOverruns < 0)

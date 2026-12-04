@@ -1,4 +1,5 @@
 using NPEduTools.Contracts;
+using NPEduTools.Core;
 using NPEduTools.Host;
 using System.Diagnostics;
 using System.Reflection;
@@ -148,18 +149,58 @@ public sealed class RecorderProcessTests
     [InlineData("recorder-invalid-phase")]
     [InlineData("recorder-invalid-seconds")]
     [InlineData("recorder-invalid-counter")]
-    public async Task InvalidStateAfterHandshakeWithdrawsTheActiveClaim(string mode)
+    public async Task InvalidStateAfterStartLeavesTheOriginalOutcomeUnconfirmed(string mode)
     {
         string executable = Path.Combine(AppContext.BaseDirectory, "GuardFixture", "NPEduTools.GuardFixture.exe");
         await using var recorder = new RecorderProcess(executable, mode);
         var control = new RecorderControl("Manual", Guid.NewGuid(), "", 0, RecorderDeadline.After(TimeSpan.FromSeconds(8)));
         await recorder.StartAsync(new("synthetic", Path.GetTempPath()), control);
-        await WaitForPhaseAsync(recorder, "Failed");
+        await WaitForPhaseAsync(recorder, "Unconfirmed");
         Assert.True(recorder.Alive, "invalid receipt must be rejected before the fixture exits");
         Assert.False(recorder.State.Active);
         Assert.True(control.Matches(recorder.State.Control));
         Assert.Equal(0, recorder.State.Seconds);
         Assert.Equal(0, recorder.State.Frames);
+        Assert.NotNull(recorder.State.Error);
+    }
+
+    [Theory]
+    [InlineData("recorder-stale-after-saved")]
+    [InlineData("recorder-malformed-after-saved")]
+    public async Task ConfirmedSaveSurvivesLateNonterminalOrMalformedStatus(string mode)
+    {
+        string executable = Path.Combine(AppContext.BaseDirectory, "GuardFixture", "NPEduTools.GuardFixture.exe");
+        string directory = Path.GetTempPath();
+        await using var recorder = new RecorderProcess(executable, mode);
+        var control = new RecorderControl("Automatic", Guid.NewGuid(), "synthetic-course",
+            RecorderDeadline.After(TimeSpan.FromMinutes(1)), RecorderDeadline.After(TimeSpan.FromSeconds(8)));
+        string session = RecordingSessionEvidence.GetAutomaticDirectory(directory, control.SessionId);
+        await recorder.StartAsync(new("synthetic", directory), control);
+        await WaitForPhaseAsync(recorder, "Recording");
+        await recorder.CommandAsync("stop", control);
+        await WaitForPhaseAsync(recorder, "Saved");
+        await recorder.DisposeAsync();
+
+        Assert.Equal("Saved", recorder.State.Phase);
+        Assert.True(control.Matches(recorder.State.Control));
+        Assert.Equal(RecordingSessionEvidence.GetExpectedOutput(session, control.SessionId), recorder.State.OutputFile);
+        Assert.True(recorder.State.Bytes > 0);
+        Assert.Null(recorder.State.Error);
+    }
+
+    [Fact]
+    public async Task IncompleteSavedReceiptLeavesTheOriginalOutcomeUnconfirmed()
+    {
+        string executable = Path.Combine(AppContext.BaseDirectory, "GuardFixture", "NPEduTools.GuardFixture.exe");
+        await using var recorder = new RecorderProcess(executable, "recorder-incomplete-saved");
+        var control = new RecorderControl("Manual", Guid.NewGuid(), "", 0, RecorderDeadline.After(TimeSpan.FromSeconds(8)));
+        await recorder.StartAsync(new("synthetic", Path.GetTempPath()), control);
+        await WaitForPhaseAsync(recorder, "Recording");
+        await recorder.CommandAsync("stop", control);
+        await WaitForPhaseAsync(recorder, "Unconfirmed");
+
+        Assert.True(control.Matches(recorder.State.Control));
+        Assert.Null(recorder.State.OutputFile);
         Assert.NotNull(recorder.State.Error);
     }
 
@@ -219,9 +260,7 @@ public sealed class RecorderProcessTests
         {
             var control = new RecorderControl("Manual", Guid.NewGuid(), "", 0, RecorderDeadline.After(TimeSpan.FromSeconds(8)));
             await recorder.StartAsync(new("synthetic", directory), control);
-            var observed = Stopwatch.StartNew();
-            while (recorder.State.Phase != "Failed" && observed.Elapsed < TimeSpan.FromSeconds(4)) await Task.Delay(20);
-            Assert.Equal("Failed", recorder.State.Phase);
+            await WaitForPhaseAsync(recorder, "Unconfirmed");
             Assert.True(recorder.Alive, "fixture must still be alive to distinguish status EOF from process exit");
             Assert.False(recorder.State.Active);
             Assert.True(control.Matches(recorder.State.Control));

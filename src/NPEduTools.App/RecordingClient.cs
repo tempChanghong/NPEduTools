@@ -177,7 +177,7 @@ internal sealed class RecordingClient : IAsyncDisposable
             (state.Phase != "Saved" || string.IsNullOrWhiteSpace(state.OutputFile)) ||
             sidebarStop.Phase == SidebarStopPhase.Saving && state.Phase is ("Starting" or "Recording" or "Paused" or "Pausing")))
             return;
-        bool expected = state.Phase is "Failed" or "Saved" || _pending switch
+        bool expected = state.Phase is "Failed" or "Saved" or "Unconfirmed" || _pending switch
         {
             "start" or "resume" => state.Phase is "Starting" or "Recording",
             "pause" => state.Phase is "Pausing" or "Paused",
@@ -194,6 +194,7 @@ internal sealed class RecordingClient : IAsyncDisposable
             {
                 "Saving" => SidebarStopPhase.Saving,
                 "Saved" => string.IsNullOrWhiteSpace(state.OutputFile) ? SidebarStopPhase.Unconfirmed : SidebarStopPhase.Saved,
+                "Unconfirmed" => SidebarStopPhase.Unconfirmed,
                 "Failed" => SidebarStopPhase.Failed,
                 _ => unconfirmed ? SidebarStopPhase.Unconfirmed : sidebarStop!.Phase
             };

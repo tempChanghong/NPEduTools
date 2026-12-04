@@ -321,22 +321,31 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
             bytes = phase == "Saved" ? new FileInfo(_output!).Length : _directory is null ? 0 :
                 _parts.Sum(p => File.Exists(Path.Combine(_directory, p)) ? new FileInfo(Path.Combine(_directory, p)).Length : 0);
         }
-        catch (IOException) { }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { }
         var state = new RecordingState(phase, message, _completedSeconds + Volatile.Read(ref _seconds), _completedFrames + Interlocked.Read(ref _frames),
             bytes, _completedDropped + Interlocked.Read(ref _dropped), _overruns + (_audio?.Overruns ?? 0), phase == "Saved" ? _output : null, _directory,
             error is null ? null : error[..Math.Min(error.Length, 1000)], sessionControl?.Invoke());
+        if (phase == "Saved")
+        {
+            bool saved = bytes > 0 && Persist(state, durable: true);
+            if (!saved) state = state with { Phase = "Unconfirmed", Message = "录制结果待核对，原始片段已保留",
+                OutputFile = null, Error = "无法确认最终文件或保存凭据，请检查原会话目录。" };
+            Volatile.Write(ref _state, state);
+            publish(state);
+            return saved;
+        }
         Volatile.Write(ref _state, state);
-        bool persisted = Persist(durable: phase == "Saved");
+        bool persisted = Persist(state);
         publish(state);
         return persisted;
     }
-    private bool Persist(bool durable = false)
+    private bool Persist(RecordingState? snapshot = null, bool durable = false)
     {
         if (_directory is null) return false;
         try
         {
             string path = Path.Combine(_directory, "session.json");
-            var manifest = new { version = 1, options = _options, width = _width, height = _height, output = _output, parts = _parts, state = State };
+            var manifest = new { version = 1, options = _options, width = _width, height = _height, output = _output, parts = _parts, state = snapshot ?? State };
             if (durable)
             {
                 using var stream = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough);

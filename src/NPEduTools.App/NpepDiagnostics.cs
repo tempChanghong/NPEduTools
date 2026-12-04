@@ -47,7 +47,7 @@ public static class NpepDiagnostics
                 ["modeCheckedAt"] = At(local?.ClassroomMode?.CheckedAt),
                 ["automaticPaused"] = local?.ClassroomMode?.AutomaticPaused,
                 ["automaticRecordingEnabled"] = local?.Automatic?.Enabled,
-                ["recordingPhase"] = Choice(local?.Recording?.Phase, "Idle Starting Recording Pausing Paused Saving Saved Failed Interrupted"),
+                ["recordingPhase"] = Choice(local?.Recording?.Phase, "Idle Starting Recording Pausing Paused Saving Saved Failed Interrupted Unconfirmed"),
                 ["schoolClockState"] = Choice(local?.SchoolClock?.State, "Advancing WarmingUp Discontinuous FrozenSuspected Stale Unavailable"),
                 ["examAwareBridge"] = Choice(local?.ExamAware?.BridgeState, "Connected Disconnected Unavailable UnsupportedVersion"),
                 ["examAwareVersion"] = Version(local?.ExamAware?.AppVersion)

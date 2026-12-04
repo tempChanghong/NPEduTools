@@ -54,6 +54,11 @@ public sealed partial class RecordingService : IAsyncDisposable
     private static TimeSpan Elapsed => Stopwatch.GetElapsedTime(0);
     public RecordingService(string pipe, string directory, Func<SchoolClockFrame> snapshot, Func<bool>? modePaused = null,
         Func<bool>? remoteExamPaused = null, RuntimeOperationGate? runtimeGate = null, NoiseService? classroomActions = null)
+        : this(RecordingSessionEvidence.Inspect, pipe, directory, snapshot, modePaused, remoteExamPaused, runtimeGate, classroomActions)
+    { }
+
+    internal RecordingService(Func<RecordingExecution, RecordingSessionFinding> inspect, string pipe, string directory, Func<SchoolClockFrame> snapshot,
+        Func<bool>? modePaused = null, Func<bool>? remoteExamPaused = null, RuntimeOperationGate? runtimeGate = null, NoiseService? classroomActions = null)
     {
         _snapshot = snapshot;
         _modePaused = modePaused ?? (() => false);
@@ -66,7 +71,7 @@ public sealed partial class RecordingService : IAsyncDisposable
         _fixture = pipe.StartsWith("NPEduTools.Test.", StringComparison.Ordinal) ? Environment.GetEnvironmentVariable("NPEEDUTOOLS_RECORDING_FIXTURE") : null;
         _ledger = new(Path.Combine(directory, "recording-executions.json"));
         try { _ledger.Load(); } catch (Exception error) when (error is not OutOfMemoryException) { _valid = false; _error = error.Message; }
-        _restartReconciliation = _valid ? ReconcileRestartedRecordingsAsync(_lifetime.Token) : Task.CompletedTask;
+        _reconciliation = _valid ? ReconcileRecordingsAsync(inspect, _lifetime.Token) : Task.CompletedTask;
         _loop = RunAsync();
     }
     public RecordingState State => _worker?.State ?? _last;
@@ -395,7 +400,7 @@ public sealed partial class RecordingService : IAsyncDisposable
             if (!_worker.Alive) _worker = null;
             throw;
         }
-        catch (Exception error) when (error is not OutOfMemoryException) { _worker.Fail(error.Message); throw; }
+        catch (Exception error) when (error is not OutOfMemoryException) { _worker.LoseReceipt(error.Message); throw; }
     }
     private async Task<bool> RetireAsync()
     {
@@ -413,15 +418,28 @@ public sealed partial class RecordingService : IAsyncDisposable
     private void ObserveAutomaticState(RecordingState state)
     {
         if (_activePlan is not { } active || state.Control is not { Owner: "Automatic" } control || control.OccurrenceId != active.Key) return;
-        string phase = state.Phase switch { "Starting" => "Starting", "Recording" => "Recording", "Paused" or "Pausing" => "Paused",
-            "Saving" => "Finalizing", "Saved" => "Recorded", _ => "Failed" };
         var prior = _ledger.Document.Entries.Single(e => e.SessionId == control.SessionId);
+        var expectedDirectory = _ledger.RecoveryHint(prior);
+        bool confirmed = state.Phase == "Saved" && state.Bytes > 0 && state.OutputFile is { } output && Path.IsPathFullyQualified(output) &&
+            (expectedDirectory is null || string.Equals(output,
+                RecordingSessionEvidence.GetExpectedOutput(expectedDirectory, control.SessionId), StringComparison.OrdinalIgnoreCase));
+        string phase = state.Phase switch { "Starting" => "Starting", "Recording" => "Recording", "Paused" or "Pausing" => "Paused",
+            "Saving" => "Finalizing", "Saved" when confirmed => "Recorded", "Saved" or "Unconfirmed" => "Unconfirmed", _ => "Failed" };
         string? reason = phase == "Recorded" && prior.Phase != "Recorded"
             ? RecordingExecutionLedger.AppendDiagnostic(prior.Reason, "会话已结束，MP4 已保存并校验。")
-            : state.Phase == "Failed" ? state.Error :
+            : phase == "Unconfirmed" ? RecordingExecutionLedger.AppendDiagnostic(prior.Reason, state.Error ?? "保存凭据不完整，结果待核对。") :
+                phase == "Failed" ? state.Error :
                 prior.Phase == "Starting" && phase == "Recording"
                     ? RecordingExecutionLedger.AppendDiagnostic(prior.Reason, "录制器已确认开始。") : null;
+        if (phase != "Recorded") state = state with { OutputFile = null, RecoveryDirectory = expectedDirectory ?? state.RecoveryDirectory };
         _ledger.Update(control.SessionId, phase, reason, state);
+        if (state.Phase == "Saved" && !confirmed)
+        {
+            const string explanation = "保存凭据不完整，结果待核对。";
+            _worker?.RequireOutputVerification(control.SessionId, explanation);
+            if (_last.Control?.Matches(control) == true)
+                _last = state with { Phase = "Unconfirmed", Message = explanation, Error = explanation };
+        }
         if (!state.Active) _activePlan = null;
     }
     private async Task RunAsync()
@@ -737,7 +755,7 @@ public sealed partial class RecordingService : IAsyncDisposable
                 return;
             }
             catch (Exception error) when (error is not OutOfMemoryException)
-            { _ledger.Update(entry.SessionId, "Failed", error.Message, State); _activePlan = null; }
+            { ObserveAutomaticState(State); }
             break;
         }
         var next = SetUpcoming(plans, source, now.Value.AddMilliseconds(_clock.Read(Elapsed).AgeMs));
@@ -844,7 +862,7 @@ public sealed partial class RecordingService : IAsyncDisposable
         finally { _gate.Release(); }
     }
     public static bool CanReserveForRuntime(RecordingState state, bool workerAlive) =>
-        !workerAlive && state.Phase is "Idle" or "Saved" or "Failed";
+        !workerAlive && state.Phase is "Idle" or "Saved" or "Failed" or "Unconfirmed";
 
     public async Task<IDisposable> FinishAndReserveForExamAsync(CancellationToken token)
     {
@@ -872,7 +890,7 @@ public sealed partial class RecordingService : IAsyncDisposable
             while (watch.Elapsed < TimeSpan.FromSeconds(60))
             {
                 token.ThrowIfCancellationRequested();
-                if (saving && State.Phase == "Failed") throw new RemoteExamException("RECORDING_SAVE_FAILED");
+                if (saving && State.Phase is "Failed" or "Unconfirmed") throw new RemoteExamException("RECORDING_SAVE_FAILED");
                 if (CanReserveForRuntime(State, _worker is { Alive: true }))
                     return new RuntimeOperationGate.Lease(() => Interlocked.Exchange(ref _runtimeReserved, 0));
                 await Task.Delay(100, token);
@@ -906,10 +924,15 @@ public sealed partial class RecordingService : IAsyncDisposable
         while (State.Active && wait.Elapsed < TimeSpan.FromMinutes(3)) await Task.Delay(100);
         _lifetime.Cancel();
         await _loop;
-        await _restartReconciliation;
+        await _reconciliation;
         if (_activePlan is not null && State.Control is { Owner: "Automatic" } c)
         {
-            try { _ledger.Update(c.SessionId, State.Phase == "Saved" ? "Recorded" : "Interrupted", state: State); } catch (IOException) { }
+            try
+            {
+                if (!State.Active) ObserveAutomaticState(State);
+                else _ledger.Update(c.SessionId, "Interrupted", state: State);
+            }
+            catch (IOException) { }
         }
         if (_worker is not null) await _worker.DisposeAsync();
         _preflightLifetime.Dispose();

@@ -18,7 +18,7 @@ public sealed class RecordingSessionEvidenceTests
 
         Assert.Equal(Path.Combine(fixture.Root, ".npeedutools-sessions", $"自动微课-{fixture.Entry.SessionId:N}"),
             RecordingSessionEvidence.GetAutomaticDirectory(fixture.Root, fixture.Entry.SessionId));
-        Assert.Equal(new RecordingSessionFinding(fixture.Output, false), finding);
+        Assert.Equal(new RecordingSessionFinding(fixture.Output, false, 3), finding);
         Assert.Equal(finding, RecordingSessionEvidence.Inspect(fixture.Entry));
         Assert.Equal(manifest, File.ReadAllBytes(fixture.Manifest));
     }

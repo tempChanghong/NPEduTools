@@ -27,7 +27,7 @@ public sealed class RecordingExecutionLedger(string path)
             e.Reason is null or { Length: > 2000 } || e.OutputFile is { Length: > 2048 } || e.RecoveryDirectory is { Length: > 2048 } ||
             e.SkipReceipt is { } receipt && (e.Phase != "Skipped" || !RecordingContract.IsUpcomingTarget(receipt.Occurrence) ||
                 !e.Fixed && receipt.ProfileId != e.ProfileId) ||
-            e.Phase is not ("Starting" or "Recording" or "Paused" or "Finalizing" or "Recorded" or "Skipped" or "Missed" or "Conflict" or "Failed" or "Interrupted")) ||
+            e.Phase is not ("Starting" or "Recording" or "Paused" or "Finalizing" or "Recorded" or "Skipped" or "Missed" or "Conflict" or "Failed" or "Interrupted" or "Unconfirmed")) ||
             doc.Entries.Select(e => e.SessionId).Distinct().Count() != doc.Entries.Length || doc.Entries.Select(e => e.Key).Distinct().Count() != doc.Entries.Length)
             throw new InvalidDataException("执行账本损坏或版本未知，原文件已保留。");
         Document = doc;
@@ -37,6 +37,10 @@ public sealed class RecordingExecutionLedger(string path)
 
     private static RecordingExecution DescribeRestart(RecordingExecution entry)
     {
+        // Older Hosts recorded these specific transport errors as failures.
+        if (entry is { Phase: "Failed", Reason: "录制状态连接提前结束；当前状态未确认，请检查输出文件和保留片段。录制器将按截止或租约结束。"
+            or "录制状态连接中断，录制器将按截止或租约结束。" })
+            return entry with { Phase = "Unconfirmed", OutputFile = null };
         string? diagnostic = entry.Phase switch
         {
             "Starting" => "后台重启，尚未收到开录确认。",
@@ -58,9 +62,9 @@ public sealed class RecordingExecutionLedger(string path)
         return previous[..Math.Min(previous.Length, 1999 - diagnosis.Length)] + " " + diagnosis;
     }
 
-    public string? RecoveryHint(RecordingExecution entry) => entry.RecoveryDirectory ??
-        (Document.ExpectedRecoveryDirectories?.TryGetValue(entry.SessionId, out var path) == true && path is { Length: > 0 and <= 2048 }
-            ? path : null);
+    public string? RecoveryHint(RecordingExecution entry) =>
+        Document.ExpectedRecoveryDirectories?.TryGetValue(entry.SessionId, out var path) == true && path is { Length: > 0 and <= 2048 }
+            ? path : entry.RecoveryDirectory;
 
     public bool Contains(Guid profile, PlannedRecording p, PlannedRecording[]? plans = null) => Document.Entries.Any(e => p.Fixed ? e.Key == p.Key :
         !e.Fixed && e.ProfileId == profile && (e.Key == p.Key || e.Start < p.Lesson.End && p.Lesson.Start < e.End &&
@@ -89,7 +93,7 @@ public sealed class RecordingExecutionLedger(string path)
         var next = old with { Phase = phase, Reason = reason ?? old.Reason, OutputFile = state?.OutputFile ?? old.OutputFile,
             RecoveryDirectory = state?.RecoveryDirectory ?? old.RecoveryDirectory };
         if (old == next) return;
-        var expected = next.RecoveryDirectory is not null || phase is "Recorded" or "Missed"
+        var expected = phase is "Recorded" or "Missed"
             ? WithoutRecoveryHint(session) : Document.ExpectedRecoveryDirectories;
         Commit(Document with { Entries = Document.Entries.Select(e => e.SessionId == session ? next : e).ToArray(), ExpectedRecoveryDirectories = expected });
     }

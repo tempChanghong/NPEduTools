@@ -87,7 +87,7 @@ public partial class MainWindow
     }
     private void HomeRecordingPrimaryClicked(object sender, RoutedEventArgs e)
     {
-        if (_recording?.StateAvailable == true && _recording.State.Phase is "Saved" or "Failed") ShowRecordingWorkspace("Records");
+        if (_recording?.StateAvailable == true && _recording.State.Phase is "Saved" or "Failed" or "Unconfirmed") ShowRecordingWorkspace("Records");
         else ShowRecording();
     }
     private void RefreshHomeRecordingNext(AutomaticRecordingState state)

@@ -11,6 +11,7 @@ public sealed class RecorderProcess(string executable, string? fixture = null) :
     private static readonly TimeSpan StartupTimeout = TimeSpan.FromSeconds(8);
     private readonly SemaphoreSlim _write = new(1, 1);
     private readonly SemaphoreSlim _disposeGate = new(1, 1);
+    private readonly object _receiptGate = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly TaskCompletionSource<RecordingState?> _hello = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Process? _process;
@@ -82,8 +83,10 @@ public sealed class RecorderProcess(string executable, string? fixture = null) :
                 if (!receivedHello && (state.Phase is not ("Idle" or "Failed") || state.Control is not null ||
                     string.IsNullOrWhiteSpace(state.Message)))
                     throw new InvalidDataException("录制组件未返回有效的启动状态。");
+                if (state.Phase == "Saved" && (state.Bytes <= 0 || state.OutputFile is not { } output || !Path.IsPathFullyQualified(output)))
+                    state = Unconfirmed(state, "录制器没有返回完整的保存凭据。请核对原会话目录。");
                 if (state.Phase != "Idle" && (state.Control is null && state.Phase == "Failed" || _control?.Matches(state.Control) == true))
-                    Volatile.Write(ref _state, state);
+                    AcceptReceipt(state);
                 if (!receivedHello)
                 {
                     receivedHello = true;
@@ -93,12 +96,12 @@ public sealed class RecorderProcess(string executable, string? fixture = null) :
             // stdout can close while the worker remains alive. Withdraw its
             // active claim now so the independent lease loop cannot keep an
             // unobservable capture alive while this reader waits for process exit.
-            if (State.Active) Fail("录制状态连接提前结束；当前状态未确认，请检查输出文件和保留片段。录制器将按截止或租约结束。");
+            LoseReceipt("录制状态连接提前结束；当前状态未确认，请检查输出文件和保留片段。录制器将按截止或租约结束。");
             _hello.TrySetResult(null);
             await process.WaitForExitAsync();
         }
         catch (Exception error) when (error is IOException or InvalidDataException or JsonException or InvalidOperationException)
-        { Fail("录制状态连接中断，录制器将按截止或租约结束。"); }
+        { LoseReceipt("录制状态连接中断，录制器将按截止或租约结束。"); }
         finally { _hello.TrySetResult(null); }
     }
     private static async Task DrainAsync(Process process)
@@ -137,9 +140,12 @@ public sealed class RecorderProcess(string executable, string? fixture = null) :
             string payload = JsonSerializer.Serialize(command, RecordingContract.Json);
             if (command.Action == "start")
             {
-                if (State.Phase == "Failed") throw new IOException(State.Error ?? "录制组件提前退出。");
-                // A canceled or failed write may still have transmitted start.
-                Volatile.Write(ref _startMayHaveBeenSent, true);
+                lock (_receiptGate)
+                {
+                    if (State.Phase == "Failed") throw new IOException(State.Error ?? "录制组件提前退出。");
+                    // A canceled or failed write may still have transmitted start.
+                    Volatile.Write(ref _startMayHaveBeenSent, true);
+                }
             }
             await _process.StandardInput.WriteLineAsync(payload.AsMemory(), deadline.Token);
             await _process.StandardInput.FlushAsync(deadline.Token);
@@ -147,6 +153,44 @@ public sealed class RecorderProcess(string executable, string? fixture = null) :
         finally { _write.Release(); }
     }
     public void Fail(string message) => Volatile.Write(ref _state, State with { Phase = "Failed", Message = "录制未完成", Error = message });
+
+    internal void LoseReceipt(string reason)
+    {
+        lock (_receiptGate)
+        {
+            while (Volatile.Read(ref _state) is { Active: true } previous)
+            {
+                var next = StartMayHaveBeenSent ? Unconfirmed(previous, reason) :
+                    previous with { Phase = "Failed", Message = "录制未完成", Error = reason, OutputFile = null };
+                if (ReferenceEquals(Interlocked.CompareExchange(ref _state, next, previous), previous)) return;
+            }
+        }
+    }
+
+    private void AcceptReceipt(RecordingState receipt)
+    {
+        while (Volatile.Read(ref _state) is { Active: true } previous)
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _state, receipt, previous), previous)) return;
+    }
+
+    private static RecordingState Unconfirmed(RecordingState state, string reason) =>
+        state with { Phase = "Unconfirmed", Message = "录制结果待核对", OutputFile = null, Error = reason };
+
+    internal void RequireOutputVerification(Guid session, string reason)
+    {
+        var previous = Volatile.Read(ref _state);
+        if (previous.Phase == "Saved" && Volatile.Read(ref _control)?.SessionId == session)
+            Interlocked.CompareExchange(ref _state, Unconfirmed(previous, reason), previous);
+    }
+
+    internal void ConfirmRecoveredOutput(RecordingExecution entry, RecordingState receipt)
+    {
+        var previous = Volatile.Read(ref _state);
+        if (previous.Phase != "Unconfirmed" || Volatile.Read(ref _control) is not { Owner: "Automatic" } control ||
+            control.SessionId != entry.SessionId || control.OccurrenceId != entry.Key) return;
+        Interlocked.CompareExchange(ref _state, previous with { Phase = receipt.Phase, Message = receipt.Message,
+            Bytes = receipt.Bytes, OutputFile = receipt.OutputFile, RecoveryDirectory = receipt.RecoveryDirectory, Error = null }, previous);
+    }
     public void EndUnsentPreparation()
     {
         if (StartMayHaveBeenSent) throw new InvalidOperationException("开录命令可能已经送达。");

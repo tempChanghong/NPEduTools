@@ -308,6 +308,19 @@
             <StackPanel VerticalAlignment="Center">
               <TextBlock Text="自动录课记录" Style="{DynamicResource SettingsLabel}" />
               <TextBlock x:Name="RecordsError" Foreground="{DynamicResource TeacherErrorBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+              <TextBlock x:Name="RecoveryFeedback" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsHint}">
+                    <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+              <WrapPanel>
+                <Button x:Name="OpenRecoveredVideo" Content="打开恢复视频" Style="{DynamicResource TeacherQuiet}" Click="OpenRecoveredVideoClicked"
+                        MinHeight="44" Visibility="Collapsed" />
+                <Button x:Name="CancelRecovery" Content="取消恢复" Style="{DynamicResource TeacherQuiet}" Click="CancelRecoveryClicked"
+                        MinHeight="44" Visibility="Collapsed" />
+              </WrapPanel>
             </StackPanel>
           </DockPanel>
           <Border Grid.Row="2" Style="{DynamicResource SettingsGroupSurface}" Padding="6">
@@ -334,6 +347,9 @@
                                     <DataTrigger Binding="{Binding Outcome}" Value="录课中断">
                                       <Setter Property="TextElement.Foreground" Value="{DynamicResource TeacherWarningBrush}" />
                                     </DataTrigger>
+                                    <DataTrigger Binding="{Binding Outcome}" Value="结果待核对">
+                                      <Setter Property="TextElement.Foreground" Value="{DynamicResource TeacherWarningBrush}" />
+                                    </DataTrigger>
                                     <DataTrigger Binding="{Binding Outcome}" Value="错过录制">
                                       <Setter Property="TextElement.Foreground" Value="{DynamicResource TeacherWarningBrush}" />
                                     </DataTrigger>
@@ -350,12 +366,17 @@
                                      TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Location}"
                                      Visibility="{Binding HasLocation, Converter={StaticResource RecordingLocationVisibility}}" />
                         </StackPanel>
-                        <WrapPanel Grid.Column="1" VerticalAlignment="Top">
-                          <Button Content="打开视频" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordVideoClicked" MinHeight="44" Margin="0,0,4,0"
-                                  Visibility="{Binding HasVideo, Converter={StaticResource RecordingLocationVisibility}}" />
-                          <Button Content="{Binding FolderAction}" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordFolderClicked" MinHeight="44"
-                                  Visibility="{Binding HasFolder, Converter={StaticResource RecordingLocationVisibility}}" />
-                        </WrapPanel>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Top" HorizontalAlignment="Right">
+                          <WrapPanel>
+                            <Button Content="打开视频" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordVideoClicked" MinHeight="44" Margin="0,0,4,0"
+                                    Visibility="{Binding HasVideo, Converter={StaticResource RecordingLocationVisibility}}" />
+                            <Button Content="{Binding FolderAction}" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordFolderClicked" MinHeight="44"
+                                    Visibility="{Binding HasFolder, Converter={StaticResource RecordingLocationVisibility}}" />
+                          </WrapPanel>
+                          <Button Content="仅恢复可用片段" Style="{DynamicResource TeacherQuiet}" Click="RecoverAvailableClicked" MinHeight="44"
+                                  Visibility="{Binding CanRecover, Converter={StaticResource RecordingLocationVisibility}}"
+                                  IsEnabled="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}, TargetNullValue=True}" />
+                        </StackPanel>
                       </Grid>
                     </Border>
                   </DataTemplate>

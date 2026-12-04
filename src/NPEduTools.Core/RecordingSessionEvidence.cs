@@ -4,7 +4,7 @@ using NPEduTools.Contracts;
 
 namespace NPEduTools.Core;
 
-public readonly record struct RecordingSessionFinding(string? VerifiedOutput, bool HasParts);
+public readonly record struct RecordingSessionFinding(string? VerifiedOutput, bool HasParts, long VerifiedBytes = 0);
 
 public static class RecordingSessionEvidence
 {
@@ -13,6 +13,21 @@ public static class RecordingSessionEvidence
 
     public static string GetAutomaticDirectory(string outputDirectory, Guid sessionId) =>
         Path.Combine(Path.GetFullPath(outputDirectory), SessionsDirectory, $"自动微课-{sessionId:N}");
+
+    public static string? GetExpectedOutput(string directory, Guid sessionId)
+    {
+        if (!Path.IsPathFullyQualified(directory)) return null;
+        try
+        {
+            var session = new DirectoryInfo(Path.GetFullPath(directory));
+            return session.Parent is { Name: SessionsDirectory, Parent: { } output } &&
+                string.Equals(directory, GetAutomaticDirectory(output.FullName, sessionId), PathComparison)
+                ? Path.Combine(output.FullName, session.Name + ".mp4") : null;
+        }
+        catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException) { return null; }
+    }
+
+    private static StringComparison PathComparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     public static RecordingSessionFinding Inspect(RecordingExecution entry)
     {
@@ -23,9 +38,7 @@ public static class RecordingSessionEvidence
         try
         {
             var session = new DirectoryInfo(Path.GetFullPath(directory));
-            if (session.Parent is not { Name: SessionsDirectory, Parent: { } outputDirectory } ||
-                !string.Equals(directory, GetAutomaticDirectory(outputDirectory.FullName, entry.SessionId), StringComparison.Ordinal) ||
-                !IsRegularDirectoryTree(session))
+            if (GetExpectedOutput(directory, entry.SessionId) is not { } output || !IsRegularDirectoryTree(session))
                 return default;
 
             string manifestPath = Path.Combine(session.FullName, "session.json");
@@ -47,14 +60,13 @@ public static class RecordingSessionEvidence
                 control.GetProperty("occurrenceId").GetString() != entry.Key)
                 return default;
 
-            string output = Path.Combine(outputDirectory.FullName, session.Name + ".mp4");
-            if (manifest.GetProperty("output").GetString() != output) return default;
+            if (!string.Equals(manifest.GetProperty("output").GetString(), output, PathComparison)) return default;
 
             var phase = state.GetProperty("phase").GetString();
-            if (phase is not ("Starting" or "Recording" or "Pausing" or "Paused" or "Saving" or "Failed" or "Saved")) return default;
-            string? verifiedOutput = phase == "Saved" && state.GetProperty("outputFile").GetString() == output &&
+            if (phase is not ("Starting" or "Recording" or "Pausing" or "Paused" or "Saving" or "Failed" or "Saved" or "Unconfirmed")) return default;
+            long verifiedBytes = phase == "Saved" && string.Equals(state.GetProperty("outputFile").GetString(), output, PathComparison) &&
                 state.GetProperty("bytes").TryGetInt64(out var savedBytes) && savedBytes > 0 && FileLength(output) == savedBytes
-                ? output : null;
+                ? savedBytes : 0;
 
             var parts = manifest.GetProperty("parts");
             if (parts.GetArrayLength() > 9999) return default;
@@ -65,7 +77,7 @@ public static class RecordingSessionEvidence
                 if (element.GetString() is not { } part || !IsPartName(part) || !partNames.Add(part)) return default;
                 if (!hasParts) hasParts = FileLength(Path.Combine(session.FullName, part)) > 0;
             }
-            return new(verifiedOutput, hasParts);
+            return new(verifiedBytes > 0 ? output : null, hasParts, verifiedBytes);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException or
             ArgumentException or NotSupportedException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException)

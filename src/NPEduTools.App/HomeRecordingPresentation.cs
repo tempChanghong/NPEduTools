@@ -15,6 +15,7 @@ internal static partial class HomeRecordingPresentation
         "Paused" => ("已暂停", "Ⅱ", "TeacherWarningBrush"),
         "Saving" => ("保存中", "…", "TeacherMutedBrush"),
         "Saved" => ("已保存", "✓", "TeacherSuccessBrush"),
+        "Unconfirmed" => ("结果待核对", "?", "TeacherWarningBrush"),
         "Failed" => ("未完成", "!", "TeacherErrorBrush"),
         _ => ("状态未知", "?", "TeacherMutedBrush")
     };
@@ -38,10 +39,10 @@ internal static partial class HomeRecordingPresentation
         "Starting" => "录课准备中", "Recording" => state.Control?.Owner switch
         { "Automatic" => "自动录课进行中", "Manual" => "手动录课进行中", _ => "录课进行中 · 来源待确认" },
         "Paused" => "录课已暂停", "Pausing" => "正在暂停录课", "Saving" => "正在保存录课", "Saved" => "上次录课已保存",
-        "Failed" => "上次录课未完成", "Idle" => "当前没有录课任务", _ => "录课状态待确认"
+        "Unconfirmed" => "上次录课结果待核对", "Failed" => "上次录课未完成", "Idle" => "当前没有录课任务", _ => "录课状态待确认"
     };
     public static string Action(RecordingState state, bool confirmed) => !confirmed ? "检查录课状态" :
-        state.Active ? "管理当前录课" : state.Phase is "Saved" or "Failed" ? "查看录制结果" : state.Phase == "Idle" ? "立即录课" : "检查录课状态";
+        state.Active ? "管理当前录课" : state.Phase is "Saved" or "Failed" or "Unconfirmed" ? "查看录制结果" : state.Phase == "Idle" ? "立即录课" : "检查录课状态";
 
     public static AutomaticRecordingNotice? AutomaticNotice(AutomaticRecordingState state, bool confirmed, bool restartNeedsEnable)
     {

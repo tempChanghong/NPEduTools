@@ -1,5 +1,6 @@
 using System.IO;
 using System.Reflection;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -35,22 +36,28 @@ internal static partial class Program
         // tests how the view represents that evidence and never opens any location.
         string video = Path.Combine(_output, "recovered-fixture.mp4");
         string fragments = Path.Combine(_output, "interrupted-fixture");
+        string pendingFragments = Path.Combine(_output, "unconfirmed-fixture");
         RecordingExecution Entry(string subject, string phase, string reason, int halfHour) => new(
             Guid.NewGuid().ToString("N"), profile, DateOnly.FromDateTime(at.Date), false,
             at.AddMinutes(halfHour * 30), at.AddMinutes(halfHour * 30 + 20), subject, Guid.NewGuid(), phase, reason);
         var saved = Entry("语文", "Recorded", "后台重启后确认上次成品已保存并校验。", 5) with { OutputFile = video };
-        var interrupted = Entry("地理", "Interrupted", "上次录课尚未确认完成；发现保留片段。", 4) with { RecoveryDirectory = fragments };
-        var unknown = Entry("信息技术", "Interrupted", "上次录课结果未确认。", 3);
+        var interrupted = Entry("地理", "Interrupted", "上次录课尚未确认完成；发现保留片段。", 4) with
+            { RecoveryDirectory = fragments, HasRecoverableParts = true };
+        var unknown = Entry("信息技术", "Unconfirmed", "上次录课结果未确认。", 3);
+        var unknownWithParts = Entry("历史", "Unconfirmed", "已发现原会话保留片段。", 2) with
+            { RecoveryDirectory = pendingFragments, HasRecoverableParts = true };
+        var failedWithParts = Entry("化学", "Failed", "录像设备停止响应，已发现保留片段。", 2) with
+            { RecoveryDirectory = fragments, HasRecoverableParts = true };
         var skipped = Entry("数学", "Skipped", "老师已定点跳过这节。", 2) with { SkipReceipt = new(new string('A', 64), profile) };
         var occupied = Entry("物理", "Skipped", "上一会话仍然占用，本次没有开始。", 1);
         var missed = Entry("英语", "Missed", "有效录制时段已结束。", 0);
-        RecordingExecution[] history = [saved, interrupted, unknown, skipped, occupied, missed];
+        RecordingExecution[] history = [saved, interrupted, unknown, unknownWithParts, failedWithParts, skipped, occupied, missed];
 
-        void ApplyHistory(RecordingExecution[] recent)
+        void ApplyHistory(RecordingExecution[] recent, RecordingState? current = null)
         {
             var status = new AutomaticRecordingState(false, Guid.Empty, "自动录课未开启", null, recent, NextState: "Disabled");
             apply.Invoke(client, [new HostResponse(Protocol.Version, Guid.NewGuid(), "Succeeded", null,
-                "isolated recording history", Recording: new("Idle", "准备录制"), Automatic: status)]);
+                "isolated recording history", Recording: current ?? new("Idle", "准备录制"), Automatic: status)]);
             main.UpdateLayout();
         }
 
@@ -100,27 +107,52 @@ internal static partial class Program
                         $"{entry.Subject}: evidence location was not displayed");
                 else
                     Assert(!text.Any(value => value.Contains(video, StringComparison.Ordinal) ||
-                        value.Contains(fragments, StringComparison.Ordinal)), $"{entry.Subject}: another row's location was retained");
+                        value.Contains(fragments, StringComparison.Ordinal) || value.Contains(pendingFragments, StringComparison.Ordinal)),
+                        $"{entry.Subject}: another row's location was retained");
                 var buttons = FlowElements<Button>(row).Where(button => button.IsVisible).ToArray();
                 Assert(buttons.All(button => button.IsEnabled) &&
                     buttons.Select(button => button.Content?.ToString()).SequenceEqual(actions ?? []),
                     $"{entry.Subject}: unexpected actions {string.Join(", ", buttons.Select(button => button.Content))}");
             }
 
-            ApplyHistory(history);
+            ApplyHistory(history, new("Unconfirmed", "录制连接中断，结果尚未核对。", OutputFile: video));
             Assert(list.Items.Count == history.Length && !empty.IsVisible, "confirmed history is incomplete");
+            Assert(((TextBlock)plan.FindName("LatestRecording")).Text.Contains("结果待核对") &&
+                !((Button)plan.FindName("OpenLatestVideo")).IsEnabled && !((Button)plan.FindName("OpenLatestFolder")).IsEnabled,
+                "unconfirmed live result advertised a saved video or recovery folder");
             AssertRow(0, saved, "已保存", video, ["打开视频", "打开文件夹"]);
-            AssertRow(1, interrupted, "录课中断", fragments, ["检查保留片段"]);
-            AssertRow(2, unknown, "录课中断");
-            AssertRow(3, skipped, "老师跳过");
-            AssertRow(4, occupied, "未执行");
-            AssertRow(5, missed, "错过录制");
+            AssertRow(1, interrupted, "录课中断", fragments, ["检查保留片段", "仅恢复可用片段"]);
+            AssertRow(2, unknown, "结果待核对");
+            AssertRow(3, unknownWithParts, "结果待核对", pendingFragments, ["检查保留片段", "仅恢复可用片段"]);
+            AssertRow(4, failedWithParts, "未完成", fragments, ["打开保留片段", "仅恢复可用片段"]);
+            AssertRow(5, skipped, "老师跳过");
+            AssertRow(6, occupied, "未执行");
+            AssertRow(7, missed, "错过录制");
             Row(0);
             Snapshot(main, capture + "-all.png");
             Reachable(main, filter);
             var center = filter.TranslatePoint(new Point(filter.ActualWidth / 2, filter.ActualHeight / 2), main);
             Assert(main.InputHitTest(center) is DependencyObject hit && (ReferenceEquals(hit, filter) || filter.IsAncestorOf(hit)),
                 "the recording history filter is clipped or cannot be reached at the compact viewport");
+
+            filter.SelectedIndex = 1;
+            main.UpdateLayout();
+            Assert(list.Items.Count == 6, "attention filter lost the unconfirmed rows");
+            AssertRow(2, unknownWithParts, "结果待核对", pendingFragments, ["检查保留片段", "仅恢复可用片段"]);
+            var parseReceipt = typeof(AutoRecordingWindow).GetMethod("ReadRecoveryReceipt", BindingFlags.Static | BindingFlags.NonPublic)!;
+            string ValidReceipt(string outputFile) => JsonSerializer.Serialize(new
+            { outputFile, isPartial = true, skippedParts = new[] { "part-0002.mkv" } }, RecordingContract.Json);
+            string partialVideo = Path.Combine(pendingFragments, "部分恢复-fixture.mp4");
+            var receipt = parseReceipt.Invoke(null, [pendingFragments, ValidReceipt(partialVideo)]);
+            Assert(receipt is not null && (string?)receipt.GetType().GetProperty("OutputFile")?.GetValue(receipt) == partialVideo,
+                "valid partial receipt did not expose the separate output path");
+            try
+            {
+                parseReceipt.Invoke(null, [pendingFragments, ValidReceipt(video)]);
+                Assert(false, "a receipt from another folder could replace this session's recovery result");
+            }
+            catch (TargetInvocationException error) when (error.InnerException is InvalidDataException) { }
+            Checks.Add("Recording history shows unconfirmed results without claiming a saved video, offers partial recovery only for verified fragment directories, and rejects a receipt from another directory.");
 
             Assert(filter.Items.Count == 4 && filter.Items[3] is ComboBoxItem { Content: "老师跳过" },
                 "the fourth history filter is not the explicit teacher-skip filter");
