@@ -14,6 +14,7 @@ using NPEduTools.App;
 using NPEduTools.Contracts;
 using NPEduTools.Core;
 using NPEduTools.Host;
+using NPEduTools.Integrations.Npep;
 
 internal static partial class Program
 {
@@ -46,7 +47,7 @@ internal static partial class Program
         }
     }
 
-    private static void RunStudyBanjianAcceptance(bool verifyPolicy, string? policyFramePath)
+    private static void RunStudyBanjianAcceptance(bool verifyPolicy, string? policyFramePath, StudyBanjianLiveRun? live)
     {
         Assert(OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19045) && Environment.UserInteractive &&
             Process.GetCurrentProcess().SessionId > 0, "An interactive Windows desktop is required.");
@@ -68,9 +69,12 @@ internal static partial class Program
                 "The standalone Banjian window never opened.", 20);
             Assert(BanjianWindowTitle(ordinaryWindow) == "班笺", "The pre-existing window must be ordinary Banjian.");
             var evidence = new List<object>();
-            RunStudyBanjianCase(folder, ordinaryWindow, normal.Id, manualMode: false, verifyPolicy, policyFrames, evidence);
-            RunStudyBanjianCase(folder, ordinaryWindow, normal.Id, manualMode: true, verifyPolicy, policyFrames, evidence);
-            File.WriteAllText(Path.Combine(_output, verifyPolicy ? "study-banjian-policy-evidence.json" : "study-banjian-evidence.json"),
+            if (live?.SelectedMode is not "manual")
+                RunStudyBanjianCase(folder, ordinaryWindow, normal.Id, manualMode: false, verifyPolicy, policyFrames, live, evidence);
+            if (live?.SelectedMode is not "scheduled")
+                RunStudyBanjianCase(folder, ordinaryWindow, normal.Id, manualMode: true, verifyPolicy, policyFrames, live, evidence);
+            string name = live is not null ? "study-banjian-live-evidence.json" : verifyPolicy ? "study-banjian-policy-evidence.json" : "study-banjian-evidence.json";
+            File.WriteAllText(Path.Combine(_output, name),
                 JsonSerializer.Serialize(new
                 {
                     windows = Environment.OSVersion.VersionString,
@@ -82,7 +86,8 @@ internal static partial class Program
                     appHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(StudyWindow).Assembly.Location))),
                     hostHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(StudyDisplayService).Assembly.Location))),
                     input = "Actual Win32 mouse and screenshots; isolated Host named pipe and deterministic microphone frames",
-                    classroomPolicyInput = policyFrames is not null ? "replayed device frames from isolated KV/PostgreSQL" : verifyPolicy ? "synthetic device frames" : null,
+                    classroomPolicyInput = live is not null ? "Live isolated KV/PostgreSQL through the production NPEP device and runtime" :
+                        policyFrames is not null ? "replayed device frames from isolated KV/PostgreSQL" : verifyPolicy ? "synthetic device frames" : null,
                     classroomPolicyFrameHash = policyFrames?.Sha256,
                     cases = evidence
                 }, new JsonSerializerOptions { WriteIndented = true }));
@@ -96,7 +101,7 @@ internal static partial class Program
     }
 
     private static void RunStudyBanjianCase(string folder, nint ordinaryWindow, int ordinaryPid, bool manualMode, bool verifyPolicy,
-        StudyBanjianPolicyFrames? policyFrames, List<object> evidence)
+        StudyBanjianPolicyFrames? policyFrames, StudyBanjianLiveRun? live, List<object> evidence)
     {
         string mode = manualMode ? "manual" : "scheduled";
         void Trace(string detail) => File.AppendAllText(Path.Combine(_output, "runner-progress.log"),
@@ -107,7 +112,7 @@ internal static partial class Program
         var audio = new StudyBanjianSignal();
         var policyDirectory = Path.Combine(folder, mode, "policy");
         var noise = new NoiseService(_ => audio, () => [new("study-test-mic", audio.DeviceName)], clock,
-            management: verifyPolicy ? new NoiseManagementStore(policyDirectory, clock) : null);
+            management: verifyPolicy || live is not null ? new NoiseManagementStore(policyDirectory, clock) : null);
         var config = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "study-device-cases.json")))!
             [0]!["value"]!.DeepClone().AsObject();
         if (policyFrames is not null)
@@ -117,7 +122,7 @@ internal static partial class Program
         }
         var settings = config["effective"]!["settings"]!;
         var rules = settings["schedule"]!["rules"]!.AsArray();
-        rules[0]!["end"] = verifyPolicy ? "19:04" : "19:02";
+        rules[0]!["end"] = live is not null ? "19:30" : verifyPolicy ? "19:04" : "19:02";
         settings["noise"]!["redLineDbfs"] = -40;
         settings["noise"]!["mediumLineDbfs"] = -50;
         settings["noise"]!["highContinuousSeconds"] = 3;
@@ -140,6 +145,8 @@ internal static partial class Program
         typeof(StudyDisplayService).GetProperty("BanjianAccess", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .SetValue(scheduled, noise); // Mirror Host Program wiring without exporting an internal policy seam.
         string pipe = "NPEduTools.Test.study-banjian." + Guid.NewGuid().ToString("N");
+        NpepRuntime? runtime = null;
+        var livePolicy = live is null ? null : new SchoolManagementService(noise, new StudyDeviceService(() => [], policyDirectory), policyDirectory);
         var server = Task.Run(() => new PipeServer(pipe, new DeviceReader(), _ => { }, noise: noise, study: school,
             studyDisplay: scheduled, manualStudy: manual).RunAsync(stop.Token));
         const string boardContent = "受控班笺验收：完成第八页，写清依据。";
@@ -147,6 +154,15 @@ internal static partial class Program
         var statusTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         try
         {
+            if (live is not null)
+            {
+                string vaultDirectory = live.VaultDirectory ?? Path.Combine(folder, "live-device-vault");
+                config["identity"] = live.Register(vaultDirectory, stop.Token);
+                config["scope"] = live.Scope.DeepClone();
+                runtime = live.StartRuntime(vaultDirectory, livePolicy!, SchoolClock);
+                live.WaitForSetup(mode, runtime, livePolicy!);
+                Trace("live KV initial policy installed on original pairing");
+            }
             school.BindStudy(config["identity"]!.ToJsonString());
             var classroomPolicy = verifyPolicy ? new StudyBanjianPolicyFixture(noise, policyDirectory, config["identity"]!.AsObject(), policyFrames) : null;
             classroomPolicy?.Publish("default");
@@ -259,6 +275,12 @@ internal static partial class Program
                 PumpUntil(() => noise.Snapshot().Summary?.SampledSeconds >= before.Summary!.SampledSeconds + 1,
                     $"{mode}: capture did not advance with companion in the foreground.");
                 var during = ReadNoise();
+                if (live is not null)
+                {
+                    evidence.Add(VerifyStudyBanjianLive(live, mode, owner, ordinaryWindow, child, window, open,
+                        runtime!, livePolicy!, policyDirectory, ReadStudy, Read, ReadNoise, noise.Snapshot, before));
+                    return;
+                }
                 var returnBounds = returnButton.Current.BoundingRectangle;
                 Assert(!returnBounds.IsEmpty && !returnButton.Current.IsOffscreen, $"{mode}: return button is not inside the visible viewport.");
                 ClickFixturePoint(child, new Point(returnBounds.Left + returnBounds.Width / 2, returnBounds.Top + returnBounds.Height / 2),
@@ -345,7 +367,7 @@ internal static partial class Program
                         Trace($"Host display: {state.Phase}/{state.PolicyState}; selected={state.Display?.Selected}; " +
                             $"available={state.Display?.Available}; manual={state.Manual?.State}; clock={state.SchoolNow:O}; " +
                             $"homework={state.Homework?.State}/{state.Homework?.Date}; window={state.Window?.Start:O}/{state.Window?.End:O}");
-                    window.Apply(state, reply.Noise ?? ReadNoise());
+                    window.Apply(state, reply.Noise ?? ReadNoise(), connection: runtime?.Snapshot());
                     return state;
                 }
 
@@ -358,7 +380,7 @@ internal static partial class Program
                     try
                     {
                         var reply = await HostClient.RequestAsync(pipe, manualMode ? "manual.study.status" : "study.status", stop.Token);
-                        if (!stop.IsCancellationRequested && reply.Study is { } state) window.Apply(state, reply.Noise);
+                        if (!stop.IsCancellationRequested && reply.Study is { } state) window.Apply(state, reply.Noise, connection: runtime?.Snapshot());
                     }
                     catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
                     finally { polling = false; }
@@ -395,6 +417,7 @@ internal static partial class Program
             Trace("dispose fixture capture services on worker");
             Task.Run(async () =>
             {
+                if (runtime is not null) await runtime.DisposeAsync();
                 await manual.DisposeAsync();
                 await school.DisposeAsync();
                 await scheduler.DisposeAsync();

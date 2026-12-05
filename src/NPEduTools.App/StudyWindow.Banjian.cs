@@ -17,12 +17,14 @@ public sealed partial class StudyWindow
     private const int BanjianMessageLimit = 2 * 1024 * 1024;
     private const int BanjianMinimumWidth = 420;
     private const int BanjianMinimumHeight = 280;
+    private const string BanjianWindowTitle = "班笺 · 自习";
     private static readonly JsonSerializerOptions BanjianJson = new(JsonSerializerDefaults.Web)
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
     private Process? _banjianProcess;
+    private nint _banjianWindow;
     private StudyBanjianOpen? _banjianTarget;
     private CancellationTokenSource? _banjianOpening;
     private BanjianPlacement? _banjianPlacement;
@@ -51,7 +53,7 @@ public sealed partial class StudyWindow
         if (CurrentBanjianTarget() is not { } target || _banjianOpening is not null) return;
         if (_banjianProcess is { } open)
         {
-            nint handle = open.MainWindowHandle;
+            nint handle = BanjianWindow(open);
             if (handle != 0) SetBanjianForeground(handle);
             return;
         }
@@ -197,7 +199,7 @@ public sealed partial class StudyWindow
             return;
         }
         if (_banjianProcess is not { } process || process.HasExited) return;
-        if (process.MainWindowHandle == 0 && Stopwatch.GetElapsedTime(_banjianStarted) > TimeSpan.FromSeconds(10))
+        if (BanjianWindow(process) == 0 && Stopwatch.GetElapsedTime(_banjianStarted) > TimeSpan.FromSeconds(10))
         {
             CloseBanjian();
             _surface.SetBanjianStatus("班笺窗口没有就绪，请重试。");
@@ -246,6 +248,27 @@ public sealed partial class StudyWindow
         _surface.FocusBanjianEntry();
     }
 
+    private nint BanjianWindow(Process process)
+    {
+        uint processId = (uint)process.Id;
+        bool VisibleChild(nint window) => window != 0 && IsWindowVisible(window) &&
+            GetWindowThreadProcessId(window, out uint owner) != 0 && owner == processId;
+        if (VisibleChild(_banjianWindow)) return _banjianWindow;
+
+        // The taskbar-free Avalonia window can be owned by a hidden helper HWND.
+        // Process.MainWindowHandle excludes owned windows even after this reader is visible.
+        _banjianWindow = 0;
+        var caption = new StringBuilder(64);
+        EnumWindows((window, _) =>
+        {
+            if (!VisibleChild(window) || GetWindowText(window, caption, caption.Capacity) == 0 ||
+                !string.Equals(caption.ToString(), BanjianWindowTitle, StringComparison.Ordinal)) return true;
+            _banjianWindow = window;
+            return false;
+        }, 0);
+        return _banjianWindow;
+    }
+
     private void CloseBanjian()
     {
         _banjianTarget = null;
@@ -265,13 +288,13 @@ public sealed partial class StudyWindow
         {
             if (!process.HasExited)
             {
-                nint handle = process.MainWindowHandle;
+                nint handle = BanjianWindow(process);
                 if (handle != 0) HideBanjianWindow(handle, 0);
                 process.Kill(); // Only this session's dedicated read-only child is owned here.
             }
         }
         catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-        finally { process.Dispose(); }
+        finally { _banjianWindow = 0; process.Dispose(); }
     }
 
     private BanjianPlacement? GetBanjianPlacement()
@@ -331,4 +354,13 @@ public sealed partial class StudyWindow
     private static extern bool SetBanjianForeground(nint handle);
     [DllImport("user32.dll", EntryPoint = "ShowWindowAsync")]
     private static extern bool HideBanjianWindow(nint handle, int command);
+    private delegate bool BanjianWindowVisitor(nint handle, nint parameter);
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(BanjianWindowVisitor visitor, nint parameter);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(nint handle);
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint handle, out uint processId);
+    [DllImport("user32.dll", EntryPoint = "GetWindowTextW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetWindowText(nint handle, StringBuilder text, int capacity);
 }
