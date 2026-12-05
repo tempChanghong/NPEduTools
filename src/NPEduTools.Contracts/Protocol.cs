@@ -42,7 +42,9 @@ public sealed record HostRequest(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SoftwareUpdateConsent? SoftwareUpdateConsent = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsitePolicyBrowserEvidence? WebsitePolicyEvidence = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ManagedUninstallInput? UninstallInput = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StudyBanjianOpen? StudyBanjian = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StudyBanjianOpen? StudyBanjian = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool StudyBanjianLeased = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? StudyBanjianPermit = null);
 
 public sealed record LessonStatusDto(
     DateTimeOffset SampleStartedAt,
@@ -97,7 +99,8 @@ public sealed record HostResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StudyPresentationEpoch? PresentationEpoch = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SoftwareUpdateStatus? SoftwareUpdate = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsitePolicyDesktopState? WebsitePolicy = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ManagedUninstallStatus? UninstallStatus = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ManagedUninstallStatus? UninstallStatus = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? StudyBanjianPermit = null);
 
 public sealed record ManagedUninstallInput(string PolicyVersion, string? Password);
 public sealed record ManagedUninstallStatus(string State, string? Target = null, string? Factor = null,
@@ -228,11 +231,13 @@ public static class Protocol
         if (request.Capability == "study.homework" ? request.StudyHomework is not { SnapshotId.Length: 64, Index: >= 0 and < 128 } read ||
             !read.SnapshotId.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') : request.StudyHomework is not null)
             return "InvalidStudyHomeworkRead";
-        if (request.Capability is "study.banjian" or "manual.study.banjian" ? request.StudyBanjian is not { } board ||
-            !ValidStudyDisplayIdentity(board.InstanceId, board.Version, board.Window) ||
-            (request.Capability == "manual.study.banjian" ? board.ManualSessionId is null || board.ManualSessionId == Guid.Empty : board.ManualSessionId is not null) ||
-            board.SnapshotId is { } snapshot && (snapshot.Length != 64 || !snapshot.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'))
-            : request.StudyBanjian is not null) return "InvalidStudyBanjianOpen";
+        if (request.Capability is "study.banjian" or "manual.study.banjian" ?
+            !request.StudyBanjianLeased || !ValidStudyBanjianTarget(request.StudyBanjian) ||
+            (request.Capability == "manual.study.banjian") != request.StudyBanjian!.ManualSessionId.HasValue ||
+            request.StudyBanjianPermit == Guid.Empty ||
+            request.StudyBanjianPermit.HasValue && request.NoiseAuthorization.HasValue
+            : request.StudyBanjian is not null || request.StudyBanjianLeased || request.StudyBanjianPermit.HasValue)
+            return "InvalidStudyBanjianOpen";
         if (request.Capability == "manual.study.banjian" && request.ObserveMs != 0) return "UnexpectedParameters";
         if (request.Capability.StartsWith("study.", StringComparison.Ordinal) && request.ObserveMs != 0) return "UnexpectedParameters";
         if (request.Capability == "study.reminder" ? request.StudyReminder is not { Phase: "Preparing" or "Active" or "Ended" or "Discipline" } reminder ||
@@ -249,7 +254,8 @@ public static class Protocol
             return "InvalidNoiseManagementCommand";
         if (request.NoiseAuthorization is { } grant && (grant == Guid.Empty || !NoiseInterruption(request) &&
             !(request.Capability == "manual.study.command" && request.ManualStudy?.Action == "start") &&
-            !(request.Capability == "recording.command" && request.Recording?.Action == "start"))) return "UnexpectedParameters";
+            !(request.Capability == "recording.command" && request.Recording?.Action == "start") &&
+            request.Capability is not ("study.banjian" or "manual.study.banjian"))) return "UnexpectedParameters";
         if (request.Capability == "secrandom.command" ? request.SecRandom is null || !SecRandomContract.Valid(request.SecRandom) : request.SecRandom is not null)
             return "InvalidSecRandomCommand";
         if (request.Capability.StartsWith("secrandom.", StringComparison.Ordinal) && request.ObserveMs != 0) return "UnexpectedParameters";
@@ -263,7 +269,7 @@ public static class Protocol
             "study.devices.refresh-microphone-policy" or "study.banjian" or "manual.study.banjian" or
             "manual.study.command" or "manual.study.status" or "manual.study.report.status" or "study.recovery.status" or "study.report.status" or "study.exit.begin" or "study.exit.status" or "study.photos.exit-intent" or "study.photos.flush" or "study.status.photos" or "study.devices.microphone" or "study.devices.status" or "study.devices.refresh" or "study.devices.select" or "study.status.seating" or "study.seating" or "study.seating.upload.status" or "study.seating.upload" or "study.seating.upload.status.scoped" or "study.seating.upload.scoped" or "study.seating.presentation" or "study.status" or "study.hide" or "study.show" or "study.reminder" or "study.homework" or "study.presentation" or "study.presentation.epoch" or "secrandom.status" or "secrandom.receipt" or "secrandom.config.set" or "secrandom.command" or
             "examaware.status" or "examaware.config.set" or "examaware.start" or "examaware.settings" or "examaware.plugins" or "examaware.pairing.get" or "examaware.pairing.reset" or "examaware.quit" or "examaware.autostart.set" or "examaware.plan" or
-            "noise.meter.command" or "noise.reference.status" or "noise.reference.command" or "noise.calibration.status" or "noise.calibration.command" or "noise.status" or "noise.devices" or "noise.command" or "noise.display.status" or "noise.display.return" or "noise.management.status" or "noise.management.status.classroom-policy" or "noise.management.status.classroom-policy.v2" or "noise.management.status.classroom-policy.v4" or "noise.management.status.classroom-policy.v5" or "noise.management.command" or "noise.management.prepare-exit" or "recording.status" or "recording.command" or "recording.automatic" or
+            "noise.meter.command" or "noise.reference.status" or "noise.reference.command" or "noise.calibration.status" or "noise.calibration.command" or "noise.status" or "noise.devices" or "noise.command" or "noise.display.status" or "noise.display.return" or "noise.management.status" or "noise.management.status.classroom-policy" or "noise.management.status.classroom-policy.v2" or "noise.management.status.classroom-policy.v4" or "noise.management.status.classroom-policy.v5" or "noise.management.status.classroom-policy.v7" or "noise.management.command" or "noise.management.prepare-exit" or "recording.status" or "recording.command" or "recording.automatic" or
             "classisland.day-plan" or "classisland.school-clock" or "classisland.schedule" or "classisland.config.get" or "classisland.config.set" or "classisland.start" or "classisland.verify" or "classisland.execution.get" or
             "presentation.touch.status" or "presentation.touch.enable" or "presentation.touch.disable" or
             "presentation.touch.pause" or "presentation.touch.resume" or "presentation.touch.compat.on" or "presentation.touch.compat.off")) return "UnknownCapability";
@@ -340,7 +346,12 @@ public static class Protocol
         window.Start.Offset == TimeSpan.Zero && window.End.Offset == TimeSpan.Zero && window.Start.Year >= 2000 && window.End.Year <= 9998 &&
         window.End > window.Start && window.End - window.Start <= TimeSpan.FromHours(3);
 
-    public static string NoisePurpose(HostRequest r) => r.Capability == "manual.study.command" && r.ManualStudy?.Action == "start" ? "start-manual-study" :
+    internal static bool ValidStudyBanjianTarget(StudyBanjianOpen? target) => target is { } board &&
+        ValidStudyDisplayIdentity(board.InstanceId, board.Version, board.Window) && board.ManualSessionId != Guid.Empty &&
+        (board.SnapshotId is null || board.SnapshotId.Length == 64 && board.SnapshotId.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'));
+
+    public static string NoisePurpose(HostRequest r) => r.Capability is "study.banjian" or "manual.study.banjian" ? "open-study-banjian" :
+        r.Capability == "manual.study.command" && r.ManualStudy?.Action == "start" ? "start-manual-study" :
         r.Capability == "recording.command" && r.Recording?.Action == "start" ? "start-manual-recording" :
         r.Capability is "host.stop" or "noise.management.prepare-exit" ? "maintenance" :
         r.Capability == "noise.command" ? "stop" :

@@ -224,7 +224,10 @@ await using var manualStudy=new ManualStudyService(noise,studySettings.DisplaySn
     inactivity: desktopInactivity.Read);
 studySettings.ManualHomeworkNow = manualStudy.HomeworkNow;
 var studyDisplay = new StudyDisplayService(studySettings.DisplaySnapshot, thresholds: noise.StudyThresholds, directory: Path.Combine(dataDirectory, "npep"),
-    calibratedThresholds: noise.ResolveCalibration, disciplineClaimed: noise.RecordStudyReminder, projection: projecting, inactivity: desktopInactivity.Read);
+    calibratedThresholds: noise.ResolveCalibration, disciplineClaimed: noise.RecordStudyReminder, projection: projecting, inactivity: desktopInactivity.Read)
+{
+    BanjianAccess = noise
+};
 await using var studyCaptureJournal = new StudyCaptureJournal(Path.Combine(dataDirectory, "diagnostics"));
 await using var studyReportCheckpoints = new StudyReportCheckpointStore(Path.Combine(dataDirectory, "diagnostics"));
 await using var studyReport = new StudyReportService(studySettings.DisplaySnapshot, noise.StudyReportSnapshot,

@@ -22,12 +22,16 @@ internal static partial class Program
         if (args is ["--quick-touch-injector"]) return RunTouchInjector();
         if (args is ["--quick-powerpoint-probe-worker", var receipt]) return RunQuickPowerPointProbe(receipt);
         if (args is ["--quick-direct-handle-focus-fixture"]) return RunQuickDirectHandleFocusFixture();
-        if (args is [var studyBoardOutput, "--study-banjian"])
+        if (args is [_, "--study-banjian"] or [_, "--study-banjian-policy"] or [_, "--study-banjian-policy", _])
         {
-            _output = Path.GetFullPath(studyBoardOutput);
+            _output = Path.GetFullPath(args[0]);
             Directory.CreateDirectory(_output);
             LoadUiResources();
-            try { RunStudyBanjianAcceptance(); WriteResult("PASSED", null); return 0; }
+            try
+            {
+                RunStudyBanjianAcceptance(args[1] == "--study-banjian-policy", args.Length == 3 ? args[2] : null);
+                WriteResult("PASSED", null); return 0;
+            }
             catch (Exception error) { WriteResult("FAILED", error.ToString()); return 1; }
         }
         if (args is [var photoOutput, "--live-school-study-photo", var photoFixture])

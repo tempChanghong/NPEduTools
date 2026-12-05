@@ -12,14 +12,14 @@ internal sealed record ClassroomUsbKey(string KeyId, string MediaHash, string Se
 // The school-wide sequence can change even when this particular classroom's rules do not.
 internal sealed record ClassroomPolicy(long Revision, string PolicyId, string Source, string Stop, string Exit,
     IReadOnlyList<ClassroomUsbKey> Keys, int SchemaVersion, string? SwitchMode, string? StartManualStudy = null,
-    string? StartManualRecording = null)
+    string? StartManualRecording = null, string? OpenStudyBanjian = null)
 {
     internal static bool IsDigest(string? text) =>
         text is { Length: 64 } && text.All(ch => ch is >= '0' and <= '9' or >= 'a' and <= 'f');
 
     internal static ClassroomPolicy Parse(JsonNode? node)
     {
-        if (node is not JsonObject p || p.Count != 6 || p["schemaVersion"]?.GetValue<int>() is not (1 or 2 or 3 or 4 or 5) ||
+        if (node is not JsonObject p || p.Count != 6 || p["schemaVersion"]?.GetValue<int>() is not (1 or 2 or 3 or 4 or 5 or 7) ||
             p["revision"]?.GetValue<long>() is not { } rev || rev < 0 || rev > NpepProtocol.MaxInteger ||
             p["policyId"]?.GetValue<string>() is not { } id || !IsDigest(id) || !p.ContainsKey("actions") ||
             p["source"]?.GetValue<string>() is not ("LEGACY" or "GRADE" or "CLASS") ||
@@ -49,19 +49,24 @@ internal sealed record ClassroomPolicy(long Revision, string PolicyId, string So
             parsed.Add(new(keyId, media, secret));
         }
         string EffectiveRule(string action) => schema >= 3 && actions[action] is null ? "default" : ReadRule(actions[action]);
+        string? banjianRule = actions["openStudyBanjian"] is { } board ? ReadRule(board) : null;
+        if (banjianRule is not (null or "allow" or "deny" or "password"))
+            throw new InvalidDataException("Invalid Banjian classroom action.");
         return new(rev, id, source, EffectiveRule("stopScheduledMonitoring"), EffectiveRule("exitBackground"),
             parsed.OrderBy(k => k.KeyId, StringComparer.Ordinal).ToArray(), schema,
             actions["switchClassroomMode"] is { } switchMode ? ReadRule(switchMode) : null,
             actions["startManualStudy"] is { } study ? ReadRule(study) : null,
-            actions["startManualRecording"] is { } recording ? ReadRule(recording) : null);
+            actions["startManualRecording"] is { } recording ? ReadRule(recording) : null, banjianRule);
     }
 
     private static bool ValidActionKeys(JsonObject actions, int schema)
     {
-        int count = schema >= 3 ? schema : schema == 2 && actions.ContainsKey("switchClassroomMode") ? 3 : 2;
+        // Device schema 7 adds Banjian to the five existing device actions.
+        // Managed uninstall (Console schema 6) has its own device capability.
+        int count = schema == 7 ? 6 : schema >= 3 ? schema : schema == 2 && actions.ContainsKey("switchClassroomMode") ? 3 : 2;
         return actions.Count == count && actions.ContainsKey("stopScheduledMonitoring") && actions.ContainsKey("exitBackground") &&
             (schema < 3 || actions.ContainsKey("switchClassroomMode")) && (schema < 4 || actions.ContainsKey("startManualStudy")) &&
-            (schema < 5 || actions.ContainsKey("startManualRecording"));
+            (schema < 5 || actions.ContainsKey("startManualRecording")) && (schema < 7 || actions.ContainsKey("openStudyBanjian"));
     }
 
     private static string ReadRule(JsonNode? node)
@@ -86,16 +91,20 @@ internal sealed record ClassroomPolicy(long Revision, string PolicyId, string So
     {
         if (Revision < prior.Revision || SchemaVersion == 1 && prior.SwitchMode is not null) return false;
         if (PolicyId == prior.PolicyId) return SameBaseRules(prior) && SwitchMode == prior.SwitchMode &&
-            StartManualStudy == prior.StartManualStudy && StartManualRecording == prior.StartManualRecording;
+            StartManualStudy == prior.StartManualStudy && StartManualRecording == prior.StartManualRecording &&
+            OpenStudyBanjian == prior.OpenStudyBanjian;
         if (Revision > prior.Revision) return true;
         if (SchemaVersion <= prior.SchemaVersion) return false;
-        // Only actions omitted by the previous wire format can reveal a new class override or USB pool.
+        // Only actions omitted by the previous wire format can reveal a more specific scope or USB pool.
         bool revealsStudy = prior.SchemaVersion < 4 && StartManualStudy is not null;
         bool revealsRecording = prior.SchemaVersion < 5 && StartManualRecording is not null;
-        if (Source != prior.Source && !((revealsStudy || revealsRecording) && Source == "CLASS" &&
-            prior.Source is "GRADE" or "LEGACY")) return false;
+        bool revealsBanjian = SchemaVersion == 7 && (OpenStudyBanjian is not null || Source != "LEGACY");
+        bool revealsClass = (revealsStudy || revealsRecording || revealsBanjian) && Source == "CLASS" &&
+            prior.Source is "GRADE" or "LEGACY";
+        bool revealsGrade = revealsBanjian && Source == "GRADE" && prior.Source == "LEGACY";
+        if (Source != prior.Source && !revealsClass && !revealsGrade) return false;
         bool oldPoolNeeded = UsesUsb(Stop) || UsesUsb(Exit) || UsesUsb(SwitchMode) ||
-            prior.SchemaVersion >= 4 && UsesUsb(StartManualStudy);
+            prior.SchemaVersion >= 4 && UsesUsb(StartManualStudy) || prior.SchemaVersion >= 5 && UsesUsb(StartManualRecording);
         bool revealsUsb = revealsStudy && UsesUsb(StartManualStudy) || revealsRecording && UsesUsb(StartManualRecording);
         if (!Keys.SequenceEqual(prior.Keys) && !(revealsUsb && !oldPoolNeeded && prior.Keys.Count == 0)) return false;
         // Match exactly the old wire projection of this revision before replacing it.
@@ -103,7 +112,8 @@ internal sealed record ClassroomPolicy(long Revision, string PolicyId, string So
         return Project(Stop) == prior.Stop && Project(Exit) == prior.Exit &&
             (prior.SchemaVersion == 1 && prior.Source != "LEGACY" || SwitchMode == prior.SwitchMode) &&
             (prior.SchemaVersion < 4 || StartManualStudy == prior.StartManualStudy) &&
-            (Stop != prior.Stop || Exit != prior.Exit || SwitchMode != prior.SwitchMode || revealsStudy || revealsRecording);
+            (prior.SchemaVersion < 5 || StartManualRecording == prior.StartManualRecording) &&
+            (Stop != prior.Stop || Exit != prior.Exit || SwitchMode != prior.SwitchMode || revealsStudy || revealsRecording || revealsBanjian);
     }
 }
 
@@ -227,7 +237,9 @@ internal sealed class ClassroomPolicyStore
                 incoming.SchemaVersion < 3 && baseline is { Source: not "LEGACY", SchemaVersion: >= 3 } priorV3 &&
                 (priorV3.Stop == "default" || priorV3.Exit == "default") ||
                 incoming.SchemaVersion < 4 && baseline?.StartManualStudy is not null ||
-                incoming.SchemaVersion < 5 && baseline?.StartManualRecording is not null)
+                incoming.SchemaVersion < 5 && baseline?.StartManualRecording is not null ||
+                incoming.SchemaVersion < 7 && baseline is { SchemaVersion: 7 } priorV7 &&
+                (priorV7.OpenStudyBanjian is not null || incoming.Revision <= priorV7.Revision && incoming.PolicyId != priorV7.PolicyId))
             {
                 _advertised = false;
                 return;
@@ -281,7 +293,7 @@ internal sealed class ClassroomPolicyStore
         bool legacy = policy is null || policy.Source == "LEGACY";
         if (!_hold && legacy && !_managedBackground)
         {
-            _noise.SetClassroomActionPolicy(null, null, null, null, manualStudyScopeVersion: manualVersion);
+            _noise.SetClassroomActionPolicy(null, null, null, null, credentialScope: _scope, manualStudyScopeVersion: manualVersion);
             return;
         }
         // Existing ALLOW rules remain visible in the administrator's policy editor
@@ -294,7 +306,7 @@ internal sealed class ClassroomPolicyStore
         _noise.SetClassroomActionPolicy(token, _hold ? "deny" : legacy ? "default" : policy!.Stop, exit,
             _hold || policy is null ? null : () => _usb.HasRegisteredKey(policy.Keys),
             _scope, _hold ? "deny" : policy?.SwitchMode, manualRule, manualVersion, _hold ? "deny" : policy?.StartManualRecording,
-            _managedBackground, exitReview, policy?.Keys.Count > 0);
+            _managedBackground, exitReview, policy?.Keys.Count > 0, _hold ? "deny" : policy?.OpenStudyBanjian);
     }
 
     private void Write(Saved next)

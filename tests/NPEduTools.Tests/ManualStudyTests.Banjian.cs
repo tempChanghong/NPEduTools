@@ -12,7 +12,8 @@ public sealed partial class ManualStudyTests
         await f.Active();
         var shown = f.Manual.Display.Snapshot();
         var request = new HostRequest(Protocol.Version, Guid.NewGuid(), "manual.study.banjian",
-            StudyBanjian: new(shown.Display!.InstanceId, shown.Version!, shown.Window!, shown.Manual!.SessionId, null));
+            StudyBanjian: new(shown.Display!.InstanceId, shown.Version!, shown.Window!, shown.Manual!.SessionId, null),
+            StudyBanjianLeased: true);
         Assert.Null(Protocol.Validate(request));
         var before = f.Noise.StudyReportSnapshot()!.Raw.SampledSeconds;
         var grant = f.Manual.Handle(request);
@@ -43,5 +44,58 @@ public sealed partial class ManualStudyTests
         await f.Ended();
         f.Blocked = false;
         Assert.Equal("Rejected", f.Manual.Handle(request).Outcome);
+    }
+
+    [Fact]
+    public async Task Study_Banjian_password_grant_is_scoped_and_revokes_without_touching_manual_capture()
+    {
+        await using var f = new Fixture(managed: true);
+        Assert.Null(f.Noise.BindSchoolManagement(Scope));
+        Assert.Null(f.Noise.ApplySchoolManagement(Scope, SchoolManagementTests.Credential()));
+        f.Noise.SetClassroomActionPolicy(Version, "allow", "allow", null, Scope, openStudyBanjian: "password");
+        Assert.Equal("Succeeded", f.Start().Outcome);
+        await f.Active();
+        var shown = f.Manual.Display.Snapshot();
+        var target = new HostRequest(1, Guid.NewGuid(), "manual.study.banjian",
+            StudyBanjian: new(shown.Display!.InstanceId, shown.Version!, shown.Window!, shown.Manual!.SessionId, null),
+            StudyBanjianLeased: true);
+        Assert.Equal("MANAGEMENT_REQUIRED", f.Manual.Handle(target).ErrorCode);
+
+        var prior = f.Noise.ManagementHandle(new(1, Guid.NewGuid(), "noise.management.status.classroom-policy.v5"));
+        Assert.Null(prior.NoiseProtection!.ClassroomPolicy!.OpenStudyBanjian);
+        var modern = f.Noise.ManagementHandle(new(1, Guid.NewGuid(), "noise.management.status.classroom-policy.v7"));
+        var status = modern.NoiseProtection!;
+        Assert.Equal("password", status.ClassroomPolicy!.OpenStudyBanjian);
+
+        HostResponse Authorize(string secret, StudyBanjianOpen? board) => f.Noise.ManagementHandle(new(1, Guid.NewGuid(),
+            "noise.management.command", NoiseManagement: new("authorize", secret, Purpose: Protocol.NoisePurpose(target),
+                InstanceId: status.InstanceId, SessionId: status.SessionId, TargetRequestId: target.RequestId,
+                ClassroomPolicyVersion: status.ClassroomPolicy.Version, StudyBanjianTarget: board)));
+        Assert.Equal("InvalidNoiseManagementCommand", Authorize("school-password", null).ErrorCode);
+        Assert.Equal("MANAGEMENT_SECRET_INVALID", Authorize("wrong-password", target.StudyBanjian).ErrorCode);
+        var wrongTicket = Assert.IsType<Guid>(Authorize("school-password",
+            target.StudyBanjian! with { ManualSessionId = Guid.NewGuid() }).NoiseProtection?.Ticket);
+        Assert.Equal("MANAGEMENT_REQUIRED", f.Manual.Handle(target with { NoiseAuthorization = wrongTicket }).ErrorCode);
+
+        var ticket = Assert.IsType<Guid>(Authorize("school-password", target.StudyBanjian).NoiseProtection?.Ticket);
+        var accepted = target with { NoiseAuthorization = ticket };
+        var permit = Assert.IsType<Guid>(f.Manual.Handle(accepted).StudyBanjianPermit);
+        Assert.Equal("MANAGEMENT_REQUIRED", f.Manual.Handle(accepted).ErrorCode);
+        var renewal = target with { RequestId = Guid.NewGuid(), StudyBanjianPermit = permit };
+        Assert.Equal(permit, f.Manual.Handle(renewal).StudyBanjianPermit);
+
+        f.Noise.SetClassroomActionPolicy(NextVersion, "deny", "deny", null, Scope, openStudyBanjian: "password");
+        Assert.Equal(permit, f.Manual.Handle(renewal).StudyBanjianPermit);
+        Assert.Null(f.Noise.ApplySchoolManagement(Scope, SchoolManagementTests.Credential(2)));
+        Assert.Equal("CLASSROOM_POLICY_CHANGED", f.Manual.Handle(renewal).ErrorCode);
+        var before = f.Noise.StudyReportSnapshot()!.Raw.SampledSeconds;
+        for (int i = 0; i < 5; i++)
+        {
+            f.Time.Ms += 100;
+            f.Captures[0].Sample();
+        }
+        Assert.True(f.Noise.StudyReportSnapshot()!.Raw.SampledSeconds > before);
+        Assert.Equal("Active", f.Manual.Status().State);
+        Assert.False(f.Captures[0].Disposed);
     }
 }

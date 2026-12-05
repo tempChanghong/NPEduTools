@@ -18,7 +18,7 @@ public sealed partial class NoiseManagementStore
     private sealed record Credential(int Version, string Salt, string Hash);
     private sealed record Ticket(Guid InstanceId, Guid? SessionId, string Purpose, Guid RequestId, long IssuedAt,
         string? ClassroomPolicyVersion, bool RequiresUsb, long? NoiseRevision, bool RequiresClassroomPassword,
-        ManualStudyCommand? ManualStudyTarget, RecorderCommand? RecordingTarget);
+        ManualStudyCommand? ManualStudyTarget, RecorderCommand? RecordingTarget, StudyBanjianOpen? StudyBanjianTarget);
     private const int Iterations = 210000;
     public NoiseManagementStore(string directory, TimeProvider? time = null)
         : this(directory, time, null, false, null) { }
@@ -90,13 +90,13 @@ public sealed partial class NoiseManagementStore
     }
     internal (Guid? Ticket, string? Error) IssueAfterVerification(Guid instance, Guid? session, string purpose,
         Guid requestId, string? policyVersion, bool requiresUsb, long? noiseRevision = null, bool requiresClassroomPassword = false,
-        ManualStudyCommand? manualStudyTarget = null, RecorderCommand? recordingTarget = null)
+        ManualStudyCommand? manualStudyTarget = null, RecorderCommand? recordingTarget = null, StudyBanjianOpen? studyBanjianTarget = null)
     {
         foreach (var id in _tickets.Where(p => _time.GetElapsedTime(p.Value.IssuedAt).TotalSeconds >= 60).Select(p => p.Key).ToArray()) _tickets.Remove(id);
         if (_tickets.Count >= 32) return (null, "MANAGEMENT_RATE_LIMITED");
         Guid ticket = Guid.NewGuid();
         _tickets[ticket] = new(instance, session, purpose, requestId, _time.GetTimestamp(), policyVersion, requiresUsb,
-            noiseRevision, requiresClassroomPassword, manualStudyTarget, recordingTarget);
+            noiseRevision, requiresClassroomPassword, manualStudyTarget, recordingTarget, studyBanjianTarget);
         return (ticket, null);
     }
     internal bool RequiresUsb(Guid? ticket, Guid requestId, string policyVersion) =>
@@ -111,12 +111,12 @@ public sealed partial class NoiseManagementStore
 
     internal bool CheckTicket(Guid? ticket, Guid instance, Guid? session, string purpose, Guid requestId,
         string? policyVersion, long? noiseRevision, bool consume, ManualStudyCommand? manualStudyTarget = null,
-        RecorderCommand? recordingTarget = null)
+        RecorderCommand? recordingTarget = null, StudyBanjianOpen? studyBanjianTarget = null)
     {
         if (ticket is null || !_tickets.TryGetValue(ticket.Value, out var t) ||
             t.InstanceId != instance || t.SessionId != session || t.Purpose != purpose || t.RequestId != requestId ||
             t.ClassroomPolicyVersion != policyVersion || t.NoiseRevision != noiseRevision || t.ManualStudyTarget != manualStudyTarget ||
-            t.RecordingTarget != recordingTarget ||
+            t.RecordingTarget != recordingTarget || t.StudyBanjianTarget != studyBanjianTarget ||
             _time.GetElapsedTime(t.IssuedAt).TotalSeconds >= 60) return false;
         if (consume) _tickets.Remove(ticket.Value);
         return true;

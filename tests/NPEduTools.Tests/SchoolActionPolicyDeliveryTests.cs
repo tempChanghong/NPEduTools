@@ -19,6 +19,21 @@ public sealed class SchoolActionPolicyDeliveryTests
         ["usbKeys"] = new JsonArray()
     };
 
+    private static JsonObject StudyBanjianPolicy(int schema, long revision, string id, string source, JsonObject? rule = null)
+    {
+        var actions = new JsonObject
+        {
+            ["stopScheduledMonitoring"] = null, ["exitBackground"] = null, ["switchClassroomMode"] = null,
+            ["startManualStudy"] = null, ["startManualRecording"] = null
+        };
+        if (schema == 7) actions["openStudyBanjian"] = rule;
+        return new JsonObject
+        {
+            ["schemaVersion"] = schema, ["revision"] = revision, ["policyId"] = id, ["source"] = source,
+            ["actions"] = actions, ["usbKeys"] = new JsonArray()
+        };
+    }
+
     private sealed class Screen : IAsyncDisposable
     {
         private readonly JsonObject _credential;
@@ -98,6 +113,53 @@ public sealed class SchoolActionPolicyDeliveryTests
             await Noise.DisposeAsync();
             if (Directory.Exists(_directory)) Directory.Delete(_directory, true);
         }
+    }
+
+    [Fact]
+    public async Task Study_Banjian_delivery_preserves_new_schema_restriction_through_old_server_and_restart()
+    {
+        await using var screen = new Screen();
+        ClassroomActionPolicyState? ReadBoardPolicy() => screen.Noise.ManagementHandle(
+            new(1, Guid.NewGuid(), "noise.management.status.classroom-policy.v7")).NoiseProtection!.ClassroomPolicy;
+        var older = screen.Envelope(StudyBanjianPolicy(5, 3, FirstId, "LEGACY"));
+        screen.School.ApplySchool(older);
+        Assert.Null(ReadBoardPolicy());
+
+        var deny = StudyBanjianPolicy(7, 3, SecondId, "GRADE", Rule("DENY"));
+        screen.School.ApplySchool(screen.Envelope(deny));
+        Assert.Equal("deny", ReadBoardPolicy()!.OpenStudyBanjian);
+        Assert.Equal(7, screen.Receipt()["schemaVersion"]!.GetValue<int>());
+        Assert.Equal(SecondId, screen.Receipt()["policyId"]!.GetValue<string>());
+
+        var thirdId = new string('c', 64);
+        var malformed = StudyBanjianPolicy(7, 4, thirdId, "GRADE", Rule("VERIFY", "USB"));
+        screen.School.ApplySchool(screen.Envelope(malformed));
+        Assert.Equal("deny", ReadBoardPolicy()!.OpenStudyBanjian);
+        Assert.Equal("CLASSROOM_POLICY_INVALID", screen.Receipt()["error"]!.GetValue<string>());
+
+        older["actionPolicy"]!["revision"] = 4L;
+        screen.School.ApplySchool(older);
+        Assert.Equal("deny", ReadBoardPolicy()!.OpenStudyBanjian);
+        Assert.Null(screen.School.ObserveSchool()["actionPolicyReceipt"]);
+        await screen.ReloadOffline();
+        Assert.Equal("deny", ReadBoardPolicy()!.OpenStudyBanjian);
+
+        screen.School.ApplySchool(screen.Envelope(StudyBanjianPolicy(7, 4, thirdId, "CLASS")));
+        Assert.Null(ReadBoardPolicy()!.OpenStudyBanjian);
+        Assert.Equal(thirdId, screen.Receipt()["policyId"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Study_Banjian_class_default_override_can_reveal_a_new_digest_at_the_same_revision()
+    {
+        var older = ClassroomPolicy.Parse(StudyBanjianPolicy(5, 3, FirstId, "GRADE"));
+        var reset = ClassroomPolicy.Parse(StudyBanjianPolicy(7, 3, SecondId, "CLASS"));
+        Assert.Null(reset.OpenStudyBanjian);
+        Assert.True(reset.CanFollow(older));
+
+        var changedExistingRule = StudyBanjianPolicy(7, 3, SecondId, "CLASS");
+        changedExistingRule["actions"]!["stopScheduledMonitoring"] = Rule("ALLOW");
+        Assert.False(ClassroomPolicy.Parse(changedExistingRule).CanFollow(older));
     }
 
     [Fact]

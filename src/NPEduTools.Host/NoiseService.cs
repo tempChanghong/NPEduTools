@@ -77,6 +77,7 @@ public sealed partial class NoiseService(Func<string, INoiseCapture> create, Fun
     {
         "noise.management.status.classroom-policy" => 1, "noise.management.status.classroom-policy.v2" => 2,
         "noise.management.status.classroom-policy.v4" => 4, "noise.management.status.classroom-policy.v5" => 5,
+        "noise.management.status.classroom-policy.v7" => 7,
         _ => 0
     };
 
@@ -84,7 +85,11 @@ public sealed partial class NoiseService(Func<string, INoiseCapture> create, Fun
     {
         int version = ClassroomStatusVersion(request.Capability);
         if (request.NoiseManagement is { ClassroomPolicyVersion: not null } command)
-            version = command.Purpose switch { "switch-classroom-mode" => 2, "start-manual-study" => 4, "start-manual-recording" => 5, _ => 1 };
+            version = command.Purpose switch
+            {
+                "switch-classroom-mode" => 2, "start-manual-study" => 4, "start-manual-recording" => 5,
+                "open-study-banjian" => 7, _ => 1
+            };
         return version == 0 ? Protection() : ClassroomProtection(version);
     }
 

@@ -26,6 +26,9 @@ public sealed partial class StudyWindow
     private StudyBanjianOpen? _banjianTarget;
     private CancellationTokenSource? _banjianOpening;
     private BanjianPlacement? _banjianPlacement;
+    private Guid? _banjianPermit;
+    private Process? _checkingBanjianPermit;
+    private long _banjianPermitChecked;
     private long _banjianStarted;
 
     private StudyBanjianOpen? CurrentBanjianTarget() => !_shutdown && IsVisible &&
@@ -69,18 +72,33 @@ public sealed partial class StudyWindow
             homework = snapshot;
         }
 
-        using var opening = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var opening = new CancellationTokenSource();
         _banjianOpening = opening;
         _banjianTarget = target;
+        bool StillOpening() => _banjianOpening == opening && CurrentBanjianTarget() == target;
         try
         {
-            var request = new HostRequest(Protocol.Version, Guid.NewGuid(), _manual ? "manual.study.banjian" : "study.banjian",
-                StudyBanjian: target);
-            var reply = await HostClient.RequestAsync(_pipe, request, opening.Token);
-            if (_banjianOpening != opening || CurrentBanjianTarget() != target) return;
-            if (reply.RequestId != request.RequestId || reply.Outcome != "Succeeded" || BanjianTarget(reply.Study) != target)
+            var request = BanjianRequest(target);
+            var reply = await SendBanjianRequestAsync(request, opening.Token);
+            if (!StillOpening()) return;
+            if (reply.RequestId == request.RequestId && reply.ErrorCode == "MANAGEMENT_REQUIRED")
             {
-                _surface.SetBanjianStatus("本场自习状态已变化，请稍后打开班笺。");
+                var authorized = await NoiseManagementDialog.AuthorizeAsync(this, _pipe, request,
+                    reportBlocked: _surface.SetBanjianStatus, stillCurrent: StillOpening);
+                if (authorized is null || !StillOpening()) return;
+                reply = await SendBanjianRequestAsync(authorized, opening.Token);
+                if (!StillOpening()) return;
+            }
+            if (reply.RequestId != request.RequestId || reply.Outcome != "Succeeded" ||
+                reply.StudyBanjianPermit is not { } permit || permit == Guid.Empty || BanjianTarget(reply.Study) != target)
+            {
+                _surface.SetBanjianStatus(reply.ErrorCode switch
+                {
+                    "CLASSROOM_ACTION_DENIED" => "学校已禁止在自习中打开班笺。",
+                    "MANAGEMENT_NOT_CONFIGURED" => "本班管理口令尚不可用，请联系学校管理员。",
+                    "UnknownCapability" => "后台版本暂不支持受控班笺，可继续使用「放大作业」。",
+                    _ => "暂时无法核实本场班笺权限，请重试。"
+                });
                 return;
             }
 
@@ -109,10 +127,14 @@ public sealed partial class StudyWindow
                 return;
             }
             _banjianPlacement = placement;
-            await StartBanjianAsync(executable, payload, opening.Token);
+            _banjianPermit = permit;
+            _banjianPermitChecked = Stopwatch.GetTimestamp();
+            using var startup = CancellationTokenSource.CreateLinkedTokenSource(opening.Token);
+            startup.CancelAfter(TimeSpan.FromSeconds(5));
+            await StartBanjianAsync(executable, payload, startup.Token);
             if (_banjianOpening == opening) _surface.SetBanjianStatus(null);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or
             TimeoutException or OperationCanceledException or JsonException or System.ComponentModel.Win32Exception)
         {
             if (_banjianOpening == opening)
@@ -126,9 +148,20 @@ public sealed partial class StudyWindow
             if (_banjianOpening == opening)
             {
                 _banjianOpening = null;
-                if (_banjianProcess is null) _banjianTarget = null;
+                if (_banjianProcess is null) CloseBanjian();
             }
         }
+    }
+
+    private HostRequest BanjianRequest(StudyBanjianOpen target, Guid? permit = null) =>
+        new(Protocol.Version, Guid.NewGuid(), _manual ? "manual.study.banjian" : "study.banjian",
+            StudyBanjian: target, StudyBanjianPermit: permit, StudyBanjianLeased: true);
+
+    private async Task<HostResponse> SendBanjianRequestAsync(HostRequest request, CancellationToken cancellation = default)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(TimeSpan.FromMilliseconds(1200));
+        return await HostClient.RequestAsync(_pipe, request, deadline.Token);
     }
 
     private async Task StartBanjianAsync(string executable, string payload, CancellationToken cancellation)
@@ -163,11 +196,41 @@ public sealed partial class StudyWindow
             CloseBanjian();
             return;
         }
-        if (_banjianProcess is { } process && !process.HasExited && process.MainWindowHandle == 0 &&
-            Stopwatch.GetElapsedTime(_banjianStarted) > TimeSpan.FromSeconds(10))
+        if (_banjianProcess is not { } process || process.HasExited) return;
+        if (process.MainWindowHandle == 0 && Stopwatch.GetElapsedTime(_banjianStarted) > TimeSpan.FromSeconds(10))
         {
             CloseBanjian();
             _surface.SetBanjianStatus("班笺窗口没有就绪，请重试。");
+            return;
+        }
+        if (_banjianPermit is { } permit && _checkingBanjianPermit != process &&
+            Stopwatch.GetElapsedTime(_banjianPermitChecked) >= TimeSpan.FromMilliseconds(500))
+            _ = CheckBanjianPermitAsync(process, target, permit);
+    }
+
+    private async Task CheckBanjianPermitAsync(Process process, StudyBanjianOpen target, Guid permit)
+    {
+        _checkingBanjianPermit = process;
+        _banjianPermitChecked = Stopwatch.GetTimestamp();
+        var request = BanjianRequest(target, permit);
+        string message = "无法核实班笺权限，已收起班笺。";
+        try
+        {
+            var reply = await SendBanjianRequestAsync(request);
+            if (reply.RequestId == request.RequestId && reply.Outcome == "Succeeded" &&
+                reply.StudyBanjianPermit == permit && BanjianTarget(reply.Study) == target) return;
+            message = reply.ErrorCode == "CLASSROOM_ACTION_DENIED" ? "学校已禁止在自习中打开班笺。" : "自习权限已更新，班笺已收起。";
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or
+            TimeoutException or OperationCanceledException or JsonException) { }
+        finally
+        {
+            if (ReferenceEquals(_checkingBanjianPermit, process)) _checkingBanjianPermit = null;
+        }
+        if (ReferenceEquals(_banjianProcess, process))
+        {
+            CloseBanjian();
+            if (CurrentBanjianTarget() == target) _surface.SetBanjianStatus(message);
         }
     }
 
@@ -187,6 +250,8 @@ public sealed partial class StudyWindow
     {
         _banjianTarget = null;
         _banjianPlacement = null;
+        _banjianPermit = null;
+        _checkingBanjianPermit = null;
         var opening = _banjianOpening;
         _banjianOpening = null;
         opening?.Cancel();

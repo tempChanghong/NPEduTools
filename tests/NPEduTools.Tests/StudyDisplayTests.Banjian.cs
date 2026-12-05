@@ -8,7 +8,8 @@ public sealed partial class StudyDisplayTests
 {
     private static HostRequest OpenBanjian(StudyHostState state, string? snapshotId = null) =>
         new(Protocol.Version, Guid.NewGuid(), state.Manual is null ? "study.banjian" : "manual.study.banjian",
-            StudyBanjian: new(state.Display!.InstanceId, state.Version!, state.Window!, state.Manual?.SessionId, snapshotId));
+            StudyBanjian: new(state.Display!.InstanceId, state.Version!, state.Window!, state.Manual?.SessionId, snapshotId),
+            StudyBanjianLeased: true);
 
     [Fact]
     public void Scheduled_banjian_grant_matches_the_live_display_and_homework_scope()
@@ -29,8 +30,13 @@ public sealed partial class StudyDisplayTests
         Assert.Equal("Rejected", service.Handle(OpenBanjian(shown)).Outcome);
 
         projection = true;
+        Assert.False(service.Snapshot().Display!.Available);
         Assert.Equal("Rejected", service.Handle(open).Outcome);
         projection = false;
+        Assert.Equal("CLASSROOM_POLICY_CHANGED", service.Handle(open with
+        {
+            RequestId = Guid.NewGuid(), StudyBanjianPermit = grant.StudyBanjianPermit
+        }).ErrorCode);
         service.Handle(Hide(shown));
         Assert.Equal("Rejected", service.Handle(open).Outcome);
         scope = "class-B";
@@ -65,7 +71,12 @@ public sealed partial class StudyDisplayTests
         Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(scheduled with { StudyBanjian = null }));
         Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(scheduled with { StudyBanjian = command with { SnapshotId = "not-a-snapshot" } }));
         Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(scheduled with { StudyBanjian = command with { ManualSessionId = Guid.NewGuid() } }));
-        Assert.Equal("UnexpectedParameters", Protocol.Validate(scheduled with { NoiseAuthorization = Guid.NewGuid() }));
+        Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(scheduled with { StudyBanjianLeased = false }));
+        Assert.Null(Protocol.Validate(scheduled with { NoiseAuthorization = Guid.NewGuid() }));
+        Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(scheduled with
+        {
+            NoiseAuthorization = Guid.NewGuid(), StudyBanjianPermit = Guid.NewGuid()
+        }));
         Assert.Equal("UnexpectedParameters", Protocol.Validate(scheduled with { ExecutablePath = "program.exe" }));
         Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(scheduled with { Capability = "study.status" }));
 
@@ -73,5 +84,28 @@ public sealed partial class StudyDisplayTests
         Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(manual));
         Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(manual with { StudyBanjian = command with { ManualSessionId = Guid.Empty } }));
         Assert.Null(Protocol.Validate(manual with { StudyBanjian = command with { ManualSessionId = Guid.NewGuid() } }));
+    }
+
+    [Fact]
+    public async Task Banjian_lease_uses_monotonic_expiry_and_checks_live_scheduled_policy()
+    {
+        var clock = new Clock();
+        var state = State();
+        await using var noise = new NoiseService(_ => throw new InvalidOperationException("No capture required."), () => [], clock);
+        var service = new StudyDisplayService(() => ("class-A", true, state), clock) { BanjianAccess = noise };
+        var open = OpenBanjian(service.Snapshot());
+        var firstPermit = Assert.IsType<Guid>(service.Handle(open).StudyBanjianPermit);
+        HostResponse Renew(Guid permit) => service.Handle(open with { RequestId = Guid.NewGuid(), StudyBanjianPermit = permit });
+        Assert.Equal("CLASSROOM_POLICY_CHANGED", Renew(Guid.NewGuid()).ErrorCode);
+        clock.Ms = 5000;
+        Assert.Equal(firstPermit, Renew(firstPermit).StudyBanjianPermit);
+        clock.Ms = 11000;
+        Assert.Equal("CLASSROOM_POLICY_CHANGED", Renew(firstPermit).ErrorCode);
+
+        var secondPermit = Assert.IsType<Guid>(service.Handle(open).StudyBanjianPermit);
+        noise.SetClassroomActionPolicy(new('a', 64), "allow", "allow", null, "class-A", openStudyBanjian: "deny");
+        Assert.Equal("CLASSROOM_ACTION_DENIED", Renew(secondPermit).ErrorCode);
+        Assert.Equal("CLASSROOM_ACTION_DENIED", service.Handle(open).ErrorCode);
+        Assert.Same(state.Execution, service.Snapshot().Execution);
     }
 }

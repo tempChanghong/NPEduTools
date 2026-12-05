@@ -46,12 +46,13 @@ internal static partial class Program
         }
     }
 
-    private static void RunStudyBanjianAcceptance()
+    private static void RunStudyBanjianAcceptance(bool verifyPolicy, string? policyFramePath)
     {
         Assert(OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19045) && Environment.UserInteractive &&
             Process.GetCurrentProcess().SessionId > 0, "An interactive Windows desktop is required.");
         string executable = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Banjian", "Banjian.App.exe"));
         Assert(File.Exists(executable), "Place the same Banjian publish used by the app next to the runner.");
+        var policyFrames = policyFramePath is null ? null : StudyBanjianPolicyFrames.Load(policyFramePath);
         string folder = Path.Combine(_output, "fixture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var launch = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(executable)! };
@@ -67,9 +68,9 @@ internal static partial class Program
                 "The standalone Banjian window never opened.", 20);
             Assert(BanjianWindowTitle(ordinaryWindow) == "班笺", "The pre-existing window must be ordinary Banjian.");
             var evidence = new List<object>();
-            RunStudyBanjianCase(folder, ordinaryWindow, normal.Id, manualMode: false, evidence);
-            RunStudyBanjianCase(folder, ordinaryWindow, normal.Id, manualMode: true, evidence);
-            File.WriteAllText(Path.Combine(_output, "study-banjian-evidence.json"),
+            RunStudyBanjianCase(folder, ordinaryWindow, normal.Id, manualMode: false, verifyPolicy, policyFrames, evidence);
+            RunStudyBanjianCase(folder, ordinaryWindow, normal.Id, manualMode: true, verifyPolicy, policyFrames, evidence);
+            File.WriteAllText(Path.Combine(_output, verifyPolicy ? "study-banjian-policy-evidence.json" : "study-banjian-evidence.json"),
                 JsonSerializer.Serialize(new
                 {
                     windows = Environment.OSVersion.VersionString,
@@ -81,6 +82,8 @@ internal static partial class Program
                     appHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(StudyWindow).Assembly.Location))),
                     hostHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(StudyDisplayService).Assembly.Location))),
                     input = "Actual Win32 mouse and screenshots; isolated Host named pipe and deterministic microphone frames",
+                    classroomPolicyInput = policyFrames is not null ? "replayed device frames from isolated KV/PostgreSQL" : verifyPolicy ? "synthetic device frames" : null,
+                    classroomPolicyFrameHash = policyFrames?.Sha256,
                     cases = evidence
                 }, new JsonSerializerOptions { WriteIndented = true }));
         }
@@ -92,7 +95,8 @@ internal static partial class Program
         }
     }
 
-    private static void RunStudyBanjianCase(string folder, nint ordinaryWindow, int ordinaryPid, bool manualMode, List<object> evidence)
+    private static void RunStudyBanjianCase(string folder, nint ordinaryWindow, int ordinaryPid, bool manualMode, bool verifyPolicy,
+        StudyBanjianPolicyFrames? policyFrames, List<object> evidence)
     {
         string mode = manualMode ? "manual" : "scheduled";
         void Trace(string detail) => File.AppendAllText(Path.Combine(_output, "runner-progress.log"),
@@ -101,12 +105,19 @@ internal static partial class Program
         var clock = new StudyBanjianClock(manualMode);
         using var stop = new CancellationTokenSource();
         var audio = new StudyBanjianSignal();
-        var noise = new NoiseService(_ => audio, () => [new("study-test-mic", audio.DeviceName)], clock);
+        var policyDirectory = Path.Combine(folder, mode, "policy");
+        var noise = new NoiseService(_ => audio, () => [new("study-test-mic", audio.DeviceName)], clock,
+            management: verifyPolicy ? new NoiseManagementStore(policyDirectory, clock) : null);
         var config = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "study-device-cases.json")))!
             [0]!["value"]!.DeepClone().AsObject();
+        if (policyFrames is not null)
+        {
+            config["identity"] = policyFrames.Identity.DeepClone();
+            if (policyFrames.Scope is { } scope) config["scope"] = scope.DeepClone();
+        }
         var settings = config["effective"]!["settings"]!;
         var rules = settings["schedule"]!["rules"]!.AsArray();
-        rules[0]!["end"] = "19:02";
+        rules[0]!["end"] = verifyPolicy ? "19:04" : "19:02";
         settings["noise"]!["redLineDbfs"] = -40;
         settings["noise"]!["mediumLineDbfs"] = -50;
         settings["noise"]!["highContinuousSeconds"] = 3;
@@ -126,6 +137,8 @@ internal static partial class Program
         school.ManualHomeworkNow = manual.HomeworkNow;
         var scheduled = new StudyDisplayService(school.DisplaySnapshot, clock, noise.StudyThresholds,
             Path.Combine(folder, mode, "reminders"), projection: () => projection);
+        typeof(StudyDisplayService).GetProperty("BanjianAccess", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(scheduled, noise); // Mirror Host Program wiring without exporting an internal policy seam.
         string pipe = "NPEduTools.Test.study-banjian." + Guid.NewGuid().ToString("N");
         var server = Task.Run(() => new PipeServer(pipe, new DeviceReader(), _ => { }, noise: noise, study: school,
             studyDisplay: scheduled, manualStudy: manual).RunAsync(stop.Token));
@@ -135,6 +148,8 @@ internal static partial class Program
         try
         {
             school.BindStudy(config["identity"]!.ToJsonString());
+            var classroomPolicy = verifyPolicy ? new StudyBanjianPolicyFixture(noise, policyDirectory, config["identity"]!.AsObject(), policyFrames) : null;
+            classroomPolicy?.Publish("default");
             var selected = noise.Snapshot();
             var selection = Read(new HostRequest(1, Guid.NewGuid(), "noise.command",
                 Noise: new("select", selected.InstanceId, selected.Revision, "study-test-mic")));
@@ -252,7 +267,15 @@ internal static partial class Program
                 var afterReturn = ReadNoise();
                 SameCapture(before, during, afterReturn);
 
+                classroomPolicy?.Publish("allow");
                 child = Launch(owner, open);
+                if (classroomPolicy is not null)
+                {
+                    evidence.Add(VerifyStudyBanjianPolicy(classroomPolicy, mode, owner, ordinaryWindow, child,
+                        window, open, stage, title, loud => audio.Loud = loud, ReadStudy, Read, ReadNoise, before));
+                    Assert(BanjianWindowTitle(ordinaryWindow) == "班笺", $"{mode}: policy change closed the ordinary Banjian window.");
+                    return;
+                }
                 audio.Loud = true;
                 PumpUntil(() => { Refresh(); return stage.IsVisible && title.Text == "注意纪律" && !IsBanjianWindowVisible(child); },
                     $"{mode}: a real Host discipline reminder did not reclaim the foreground.", 14);
@@ -314,7 +337,7 @@ internal static partial class Program
                 });
                 Checks.Add($"{mode}: Win32 clicks open and return from a separate, read-only Banjian in the study bounds; same actual Host capture session accumulated frames during show, return and discipline; replacement/end withdrew the companion.");
 
-                void Refresh()
+                StudyHostState ReadStudy()
                 {
                     var reply = Read(new HostRequest(1, Guid.NewGuid(), manualMode ? "manual.study.status" : "study.status"));
                     var state = reply.Study ?? throw new InvalidOperationException($"{mode}: Host omitted its study state.");
@@ -323,7 +346,10 @@ internal static partial class Program
                             $"available={state.Display?.Available}; manual={state.Manual?.State}; clock={state.SchoolNow:O}; " +
                             $"homework={state.Homework?.State}/{state.Homework?.Date}; window={state.Window?.Start:O}/{state.Window?.End:O}");
                     window.Apply(state, reply.Noise ?? ReadNoise());
+                    return state;
                 }
+
+                void Refresh() => ReadStudy();
 
                 async void PollStatus(object? sender, EventArgs args)
                 {
