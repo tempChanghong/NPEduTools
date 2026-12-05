@@ -10,7 +10,7 @@ NPEduTools 是一款面向 Windows 教室大屏的桌面应用。通过常驻侧
 
 [下载](https://github.com/tempChanghong/NPEduTools/releases) · [使用指南](docs/GETTING-STARTED.md) · [文档目录](docs/README.md) · [反馈问题](https://github.com/tempChanghong/NPEduTools/issues) · [官方网站](https://novark.ink)
 
-当前源码版本：**v1.1.10 · EVA-02（二号机）**。[本版说明](docs/releases/v1.1.10.md) · [已发布版本与下载](https://github.com/tempChanghong/NPEduTools/releases)。本版重点改善麦克风重连、自习展示与报告连续性、快速校准和快捷入口稳定性，并增加返回当前自习展示的入口。源码版本不代表已发布安装包或已完成实机验收。
+当前源码版本为 **v1.1.15c · EVA-02（二号机）**。本版改善自动录课恢复，支持录制体积设置和分享副本，并可在自习时打开只读班笺。[本版说明](docs/releases/v1.1.15c.md) · [已发布版本与下载](https://github.com/tempChanghong/NPEduTools/releases)
 
 ## 能做什么
 
