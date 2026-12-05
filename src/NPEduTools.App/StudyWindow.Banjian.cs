@@ -60,6 +60,16 @@ public sealed partial class StudyWindow
 
         // The bytes come from this window's existing, hash-checked Host feed, never
         // from a separately logged-in Banjian profile or another display.
+        if (target.SnapshotId is null && _state!.Settings?.Homework.Enabled == true)
+        {
+            _surface.SetBanjianStatus(_state.Homework?.State switch
+            {
+                "UNSUPPORTED" => "学校服务暂不支持读取本场作业。",
+                "UNAVAILABLE" => "本场作业暂不可用，请稍后重试。",
+                _ => "本场作业正在同步，请稍后打开班笺。"
+            });
+            return;
+        }
         StudyHomeworkSnapshot? homework = null;
         if (target.SnapshotId is { } id)
         {
@@ -98,6 +108,7 @@ public sealed partial class StudyWindow
                 {
                     "CLASSROOM_ACTION_DENIED" => "学校已禁止在自习中打开班笺。",
                     "MANAGEMENT_NOT_CONFIGURED" => "本班管理口令尚不可用，请联系学校管理员。",
+                    "STUDY_BANJIAN_HOMEWORK_UNAVAILABLE" => "本场作业尚未同步，请稍后打开班笺。",
                     "UnknownCapability" => "后台版本暂不支持受控班笺，可继续使用「放大作业」。",
                     _ => "暂时无法核实本场班笺权限，请重试。"
                 });
@@ -221,7 +232,12 @@ public sealed partial class StudyWindow
             var reply = await SendBanjianRequestAsync(request);
             if (reply.RequestId == request.RequestId && reply.Outcome == "Succeeded" &&
                 reply.StudyBanjianPermit == permit && BanjianTarget(reply.Study) == target) return;
-            message = reply.ErrorCode == "CLASSROOM_ACTION_DENIED" ? "学校已禁止在自习中打开班笺。" : "自习权限已更新，班笺已收起。";
+            message = reply.ErrorCode switch
+            {
+                "CLASSROOM_ACTION_DENIED" => "学校已禁止在自习中打开班笺。",
+                "STUDY_BANJIAN_HOMEWORK_UNAVAILABLE" => "本场作业尚未同步，班笺已收起。",
+                _ => "自习权限已更新，班笺已收起。"
+            };
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or
             TimeoutException or OperationCanceledException or JsonException) { }

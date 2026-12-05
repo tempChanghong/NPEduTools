@@ -48,7 +48,7 @@ public sealed partial class StudyDisplayTests
     [Fact]
     public void Scheduled_banjian_allows_an_empty_board_only_during_the_current_active_window()
     {
-        var state = State("Preparing", -30);
+        var state = State("Preparing", -30) with { Settings = Settings with { Homework = Settings.Homework with { Enabled = false } } };
         var service = new StudyDisplayService(() => ("class-A", true, state));
         var request = OpenBanjian(service.Snapshot());
         Assert.Equal("Rejected", service.Handle(request).Outcome);
@@ -59,6 +59,34 @@ public sealed partial class StudyDisplayTests
         var nextWindow = new SchoolNoiseWindow(Window.Start.AddDays(1), Window.End.AddDays(1));
         state = state with { Window = nextWindow, SchoolNow = nextWindow.Start.AddMinutes(1) };
         Assert.Equal("Rejected", service.Handle(request).Outcome);
+    }
+
+    [Theory]
+    [InlineData("WAITING")]
+    [InlineData("UNAVAILABLE")]
+    [InlineData("UNSUPPORTED")]
+    public void Pending_homework_cannot_open_an_empty_Banjian_board(string homeworkState)
+    {
+        var state = State();
+        var pendingHomework = new StudyHomeworkState(homeworkState, null, 0, "2026-10-12", state.Version);
+        state = state with { Homework = pendingHomework };
+        var service = new StudyDisplayService(() => ("class-A", true, state));
+        var pending = OpenBanjian(service.Snapshot());
+        Assert.Equal("STUDY_BANJIAN_HOMEWORK_UNAVAILABLE", service.Handle(pending).ErrorCode);
+
+        string snapshotId = new('c', 64);
+        state = state with { Homework = new("READY", snapshotId, 1, "2026-10-12", state.Version) };
+        var ready = OpenBanjian(service.Snapshot(), snapshotId);
+        Guid permit = Assert.IsType<Guid>(service.Handle(ready).StudyBanjianPermit);
+        var renewal = ready with { StudyBanjianPermit = permit };
+        Assert.Equal(permit, service.Handle(renewal).StudyBanjianPermit);
+
+        var verified = state.Homework;
+        state = state with { Homework = pendingHomework };
+        Assert.Null(service.Snapshot().Homework!.SnapshotId);
+        state = state with { Homework = verified };
+        Assert.Equal("CLASSROOM_POLICY_CHANGED", service.Handle(renewal).ErrorCode);
+        Assert.NotNull(service.Handle(ready).StudyBanjianPermit);
     }
 
     [Fact]
@@ -90,7 +118,7 @@ public sealed partial class StudyDisplayTests
     public async Task Banjian_lease_uses_monotonic_expiry_and_checks_live_scheduled_policy()
     {
         var clock = new Clock();
-        var state = State();
+        var state = State() with { Settings = Settings with { Homework = Settings.Homework with { Enabled = false } } };
         await using var noise = new NoiseService(_ => throw new InvalidOperationException("No capture required."), () => [], clock);
         var service = new StudyDisplayService(() => ("class-A", true, state), clock) { BanjianAccess = noise };
         var open = OpenBanjian(service.Snapshot());

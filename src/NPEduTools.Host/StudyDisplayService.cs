@@ -71,7 +71,7 @@ public sealed partial class StudyDisplayService(Func<(string? Scope, bool Select
             state = state with { ProjectionPriority = projectionPriority };
             bool available = !projectionPriority && current.Selected && state.PolicyState == "APPLIED" && state.ClockReady &&
                 state.Window is not null && state.Phase is "Preparing" or "Active" or "Ended" && hidden <= 0;
-            if (!available || state.Phase != "Active") _banjianLease = null;
+            if (!available || state.Phase != "Active" || BanjianHomeworkUnavailable(state)) _banjianLease = null;
             state = state with { Display = new(_instance, current.Selected, available, hidden, _stageReminders.Error,
                 hidden > 0 && !_manualHidden ? _hiddenReturn.Ready : null) };
             return state with { Threshold = ObserveThreshold(state) };
@@ -140,14 +140,12 @@ public sealed partial class StudyDisplayService(Func<(string? Scope, bool Select
             state is { PolicyState: "APPLIED", Phase: "Active", ClockReady: true, ProjectionPriority: false,
                 Display: { Selected: true, Available: true }, SchoolNow: { } now } &&
             command.InstanceId == _instance && command.Version == state.Version && command.Window == state.Window &&
-            now >= command.Window.Start && now < command.Window.End && command.SnapshotId == homework &&
+            now >= command.Window.Start && now < command.Window.End &&
             (manual ? state.Manual is { State: "Active", SessionId: { } session } && command.ManualSessionId == session
                     : state.Manual is null && command.ManualSessionId is null);
-        if (!authorized || command is null)
-        {
-            if (request.StudyBanjianPermit is { } rejected && _banjianLease?.Id == rejected) _banjianLease = null;
-            return new(1, request.RequestId, "Rejected", "STUDY_BANJIAN_UNAVAILABLE", "自习或作业范围已变化，暂不能打开班笺。");
-        }
+        if (!authorized || command is null) return BanjianDenied(request, "STUDY_BANJIAN_UNAVAILABLE");
+        if (BanjianHomeworkUnavailable(state)) return BanjianDenied(request, "STUDY_BANJIAN_HOMEWORK_UNAVAILABLE");
+        if (command.SnapshotId != homework) return BanjianDenied(request, "STUDY_BANJIAN_UNAVAILABLE");
 
         var lease = _banjianLease;
         if (request.StudyBanjianPermit is { } id &&
@@ -162,6 +160,9 @@ public sealed partial class StudyDisplayService(Func<(string? Scope, bool Select
         return new(1, request.RequestId, "Succeeded", null, "允许显示本场自习的只读班笺。", Study: state, StudyBanjianPermit: permit);
     }
 
+    private static bool BanjianHomeworkUnavailable(StudyHostState state) =>
+        state.Settings?.Homework.Enabled == true && state.Homework is not { State: "READY", SnapshotId: not null };
+
     private HostResponse BanjianDenied(HostRequest request, string error)
     {
         if (request.StudyBanjianPermit is { } id && _banjianLease?.Id == id) _banjianLease = null;
@@ -170,6 +171,8 @@ public sealed partial class StudyDisplayService(Func<(string? Scope, bool Select
             "CLASSROOM_ACTION_DENIED" => "学校安全策略禁止在自习中打开班笺。",
             "MANAGEMENT_REQUIRED" => "需要验证本班的学校管理口令。",
             "MANAGEMENT_NOT_CONFIGURED" => "本班的学校管理口令尚不可用，请联系学校管理员。",
+            "STUDY_BANJIAN_UNAVAILABLE" => "自习或作业范围已变化，暂不能打开班笺。",
+            "STUDY_BANJIAN_HOMEWORK_UNAVAILABLE" => "本场作业尚未同步，暂不能打开班笺。",
             _ => "自习班笺的授权已变化，请重新打开。"
         };
         return new(1, request.RequestId, "Rejected", error, message);
