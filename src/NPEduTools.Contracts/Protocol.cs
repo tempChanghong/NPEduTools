@@ -41,7 +41,8 @@ public sealed record HostRequest(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StudySeatingUploadCommand? SeatingUpload = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SoftwareUpdateConsent? SoftwareUpdateConsent = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsitePolicyBrowserEvidence? WebsitePolicyEvidence = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ManagedUninstallInput? UninstallInput = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ManagedUninstallInput? UninstallInput = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StudyBanjianOpen? StudyBanjian = null);
 
 public sealed record LessonStatusDto(
     DateTimeOffset SampleStartedAt,
@@ -227,6 +228,12 @@ public static class Protocol
         if (request.Capability == "study.homework" ? request.StudyHomework is not { SnapshotId.Length: 64, Index: >= 0 and < 128 } read ||
             !read.SnapshotId.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') : request.StudyHomework is not null)
             return "InvalidStudyHomeworkRead";
+        if (request.Capability is "study.banjian" or "manual.study.banjian" ? request.StudyBanjian is not { } board ||
+            !ValidStudyDisplayIdentity(board.InstanceId, board.Version, board.Window) ||
+            (request.Capability == "manual.study.banjian" ? board.ManualSessionId is null || board.ManualSessionId == Guid.Empty : board.ManualSessionId is not null) ||
+            board.SnapshotId is { } snapshot && (snapshot.Length != 64 || !snapshot.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'))
+            : request.StudyBanjian is not null) return "InvalidStudyBanjianOpen";
+        if (request.Capability == "manual.study.banjian" && request.ObserveMs != 0) return "UnexpectedParameters";
         if (request.Capability.StartsWith("study.", StringComparison.Ordinal) && request.ObserveMs != 0) return "UnexpectedParameters";
         if (request.Capability == "study.reminder" ? request.StudyReminder is not { Phase: "Preparing" or "Active" or "Ended" or "Discipline" } reminder ||
             !ValidStudyDisplayIdentity(reminder.InstanceId, reminder.Version, reminder.Window) ||
@@ -253,7 +260,7 @@ public static class Protocol
         if (request.Capability == "npep.notifications" ? request.Notification is null || !NpepNotificationContract.Valid(request.Notification) : request.Notification is not null) return "InvalidNotificationCommand";
         if (request.RequestId == Guid.Empty) return "InvalidRequestId";
         if (request.Capability is not ("remoteexam.preflight" or "remoteexam.inspect" or "remoteexam.status" or "remoteexam.command" or "npep.status" or "npep.diagnostics" or "npep.command" or "npep.notifications" or "host.ping" or "host.stop" or "host.cached-status" or "classroom.status" or "classroom.refresh" or "classroom.set" or "classroom.restore" or "classroom.retry" or "classisland.status" or "classisland.watch" or
-            "study.devices.refresh-microphone-policy" or
+            "study.devices.refresh-microphone-policy" or "study.banjian" or "manual.study.banjian" or
             "manual.study.command" or "manual.study.status" or "manual.study.report.status" or "study.recovery.status" or "study.report.status" or "study.exit.begin" or "study.exit.status" or "study.photos.exit-intent" or "study.photos.flush" or "study.status.photos" or "study.devices.microphone" or "study.devices.status" or "study.devices.refresh" or "study.devices.select" or "study.status.seating" or "study.seating" or "study.seating.upload.status" or "study.seating.upload" or "study.seating.upload.status.scoped" or "study.seating.upload.scoped" or "study.seating.presentation" or "study.status" or "study.hide" or "study.show" or "study.reminder" or "study.homework" or "study.presentation" or "study.presentation.epoch" or "secrandom.status" or "secrandom.receipt" or "secrandom.config.set" or "secrandom.command" or
             "examaware.status" or "examaware.config.set" or "examaware.start" or "examaware.settings" or "examaware.plugins" or "examaware.pairing.get" or "examaware.pairing.reset" or "examaware.quit" or "examaware.autostart.set" or "examaware.plan" or
             "noise.meter.command" or "noise.reference.status" or "noise.reference.command" or "noise.calibration.status" or "noise.calibration.command" or "noise.status" or "noise.devices" or "noise.command" or "noise.display.status" or "noise.display.return" or "noise.management.status" or "noise.management.status.classroom-policy" or "noise.management.status.classroom-policy.v2" or "noise.management.status.classroom-policy.v4" or "noise.management.status.classroom-policy.v5" or "noise.management.command" or "noise.management.prepare-exit" or "recording.status" or "recording.command" or "recording.automatic" or

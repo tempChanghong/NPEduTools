@@ -78,6 +78,7 @@ public sealed partial class StudyDisplayService(Func<(string? Scope, bool Select
         {
             var state = Snapshot();
             if (request.Capability == "study.status") return new(1, request.RequestId, "Succeeded", null, "学校自习状态。", Study: state);
+            if (request.Capability is "study.banjian" or "manual.study.banjian") return AuthorizeBanjian(request, state);
             if (request.Capability == "study.presentation.epoch") return PresentationEpoch(request, state);
             if (request.Capability == "study.presentation") return ReceivePresentation(request, state);
             if (request.Capability == "study.reminder")
@@ -121,5 +122,23 @@ public sealed partial class StudyDisplayService(Func<(string? Scope, bool Select
             }
             return new(1, request.RequestId, "Succeeded", null, "临时收起展示，监测按原规则运行。", Study: Snapshot());
         }
+    }
+
+    private HostResponse AuthorizeBanjian(HostRequest request, StudyHostState state)
+    {
+        var command = request.StudyBanjian;
+        var homework = state.Settings?.Homework.Enabled == true && state.Homework is { State: "READY" } ready
+            ? ready.SnapshotId : null;
+        bool manual = request.Capability == "manual.study.banjian";
+        bool authorized = _scope is not null && command is not null &&
+            state is { PolicyState: "APPLIED", Phase: "Active", ClockReady: true, ProjectionPriority: false,
+                Display: { Selected: true, Available: true }, SchoolNow: { } now } &&
+            command.InstanceId == _instance && command.Version == state.Version && command.Window == state.Window &&
+            now >= command.Window.Start && now < command.Window.End && command.SnapshotId == homework &&
+            (manual ? state.Manual is { State: "Active", SessionId: { } session } && command.ManualSessionId == session
+                    : state.Manual is null && command.ManualSessionId is null);
+        return authorized
+            ? new(1, request.RequestId, "Succeeded", null, "允许打开本场自习的只读班笺。", Study: state)
+            : new(1, request.RequestId, "Rejected", "STUDY_BANJIAN_UNAVAILABLE", "自习或作业范围已变化，暂不能打开班笺。");
     }
 }

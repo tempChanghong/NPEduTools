@@ -65,6 +65,9 @@ public sealed class ManualStudyService : IAsyncDisposable
     public HostResponse Handle(HostRequest r)
     {
         if(r.Capability=="manual.study.status"){Tick();return Reply(r) with {Study=Display.Snapshot()};}
+        if (r.Capability == "manual.study.banjian")
+            return _blocked() ? Reply(r, "Rejected", "STUDY_BANJIAN_UNAVAILABLE", "当前自习正在切换，暂不能打开班笺。")
+                : Display.Handle(r);
         lock(_sync)
         {
             Tick();

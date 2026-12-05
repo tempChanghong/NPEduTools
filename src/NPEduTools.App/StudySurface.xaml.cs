@@ -202,6 +202,7 @@ public partial class StudySurface : UserControl
         if (!fresh) _audio.Stop();
         RenderAutomaticSeating(); RenderSeating();
         RenderHomework(state, fresh);
+        OpenBanjianButton.IsEnabled = OpenBanjian is not null && CanOpenBanjian;
         NoticeTime.Text = Clock.Text;
         _renderedAt = fresh ? _time.GetTimestamp() : null;
     }

@@ -33,6 +33,8 @@ public sealed record StudyDisplayState(Guid InstanceId, bool Selected, bool Avai
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? StageAudioError = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? IdleReady = null);
 public sealed record StudyHideCommand(Guid InstanceId, string Version, SchoolNoiseWindow Window);
+public sealed record StudyBanjianOpen(Guid InstanceId, string Version, SchoolNoiseWindow Window,
+    Guid? ManualSessionId, string? SnapshotId);
 public sealed record StudyReminderCommand(Guid InstanceId, string Version, SchoolNoiseWindow Window, string Phase,
     Guid? DisciplineId = null, Guid? SessionId = null);
 // Local UI observation, not permission to show or evidence of physical screen pixels.

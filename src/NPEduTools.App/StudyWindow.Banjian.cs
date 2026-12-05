@@ -1,0 +1,269 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Windows.Interop;
+using NPEduTools.Contracts;
+
+namespace NPEduTools.App;
+
+public sealed partial class StudyWindow
+{
+    private const int BanjianMessageLimit = 2 * 1024 * 1024;
+    private const int BanjianMinimumWidth = 420;
+    private const int BanjianMinimumHeight = 280;
+    private static readonly JsonSerializerOptions BanjianJson = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    private Process? _banjianProcess;
+    private StudyBanjianOpen? _banjianTarget;
+    private CancellationTokenSource? _banjianOpening;
+    private BanjianPlacement? _banjianPlacement;
+    private long _banjianStarted;
+
+    private StudyBanjianOpen? CurrentBanjianTarget() => !_shutdown && IsVisible &&
+        WindowState != System.Windows.WindowState.Minimized && _surface.CanOpenBanjian
+        ? BanjianTarget(_state)
+        : null;
+
+    private StudyBanjianOpen? BanjianTarget(StudyHostState? state)
+    {
+        if (state is not { Phase: "Active", PolicyState: "APPLIED", ClockReady: true, ProjectionPriority: false,
+            SchoolNow: not null, Display: { Available: true, Selected: true } display,
+            Version: { } version, Window: { } window }) return null;
+        if (_manual ? state.Manual is not { State: "Active", SessionId: not null } : state.Manual is not null) return null;
+        return new(display.InstanceId, version, window, state.Manual?.SessionId,
+            state.Settings?.Homework.Enabled == true && state.Homework is { State: "READY" } homework ? homework.SnapshotId : null);
+    }
+
+    private async Task OpenBanjianAsync()
+    {
+        if (CurrentBanjianTarget() is not { } target || _banjianOpening is not null) return;
+        if (_banjianProcess is { } open)
+        {
+            nint handle = open.MainWindowHandle;
+            if (handle != 0) SetBanjianForeground(handle);
+            return;
+        }
+
+        // The bytes come from this window's existing, hash-checked Host feed, never
+        // from a separately logged-in Banjian profile or another display.
+        StudyHomeworkSnapshot? homework = null;
+        if (target.SnapshotId is { } id)
+        {
+            var source = _state!.Homework!;
+            var expectedKey = $"{target.InstanceId}/{source.Version}/{source.Date}/{id}";
+            if (_homeworkKey != expectedKey || _homeworkSnapshot is not { } snapshot ||
+                snapshot.Version != source.Version || snapshot.Date != source.Date)
+            {
+                _surface.SetBanjianStatus("本场作业正在同步，请稍后打开班笺。");
+                return;
+            }
+            homework = snapshot;
+        }
+
+        using var opening = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        _banjianOpening = opening;
+        _banjianTarget = target;
+        try
+        {
+            var request = new HostRequest(Protocol.Version, Guid.NewGuid(), _manual ? "manual.study.banjian" : "study.banjian",
+                StudyBanjian: target);
+            var reply = await HostClient.RequestAsync(_pipe, request, opening.Token);
+            if (_banjianOpening != opening || CurrentBanjianTarget() != target) return;
+            if (reply.RequestId != request.RequestId || reply.Outcome != "Succeeded" || BanjianTarget(reply.Study) != target)
+            {
+                _surface.SetBanjianStatus("本场自习状态已变化，请稍后打开班笺。");
+                return;
+            }
+
+            var executable = FindBanjianCompanion();
+            if (executable is null)
+            {
+                _surface.SetBanjianStatus("本机未安装支持自习阅读的班笺，可继续使用「放大作业」。");
+                return;
+            }
+            if (GetBanjianPlacement() is not { } placement)
+            {
+                _surface.SetBanjianStatus("当前屏幕空间不足，可继续使用「放大作业」。");
+                return;
+            }
+
+            var bounds = placement.Bounds;
+            BanjianAssignment[] assignments = homework?.Items.Select(item =>
+                new BanjianAssignment(item.Id, item.Subject, item.Title, item.Content,
+                    string.Join(" · ", item.Sources.Select(source => source.Name).Distinct(StringComparer.Ordinal).Take(2)))).ToArray() ?? [];
+            var payload = JsonSerializer.Serialize(new BanjianPayload(target.InstanceId,
+                reply.Study!.SchoolNow!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, assignments), BanjianJson);
+            if (Encoding.UTF8.GetByteCount(payload) > BanjianMessageLimit)
+            {
+                _surface.SetBanjianStatus("本场作业内容超过班笺读取上限，可继续使用「放大作业」。");
+                return;
+            }
+            _banjianPlacement = placement;
+            await StartBanjianAsync(executable, payload, opening.Token);
+            if (_banjianOpening == opening) _surface.SetBanjianStatus(null);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or
+            TimeoutException or OperationCanceledException or JsonException or System.ComponentModel.Win32Exception)
+        {
+            if (_banjianOpening == opening)
+            {
+                CloseBanjian();
+                if (CurrentBanjianTarget() == target) _surface.SetBanjianStatus("班笺暂时无法打开，可继续使用「放大作业」。");
+            }
+        }
+        finally
+        {
+            if (_banjianOpening == opening)
+            {
+                _banjianOpening = null;
+                if (_banjianProcess is null) _banjianTarget = null;
+            }
+        }
+    }
+
+    private async Task StartBanjianAsync(string executable, string payload, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var start = new ProcessStartInfo(executable)
+        {
+            WorkingDirectory = Path.GetDirectoryName(executable)!,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            StandardInputEncoding = new UTF8Encoding(false)
+        };
+        start.ArgumentList.Add("--study-companion");
+        var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the Banjian companion.");
+        _banjianProcess = process;
+        _banjianStarted = Stopwatch.GetTimestamp();
+        process.Exited += (_, _) => Dispatcher.BeginInvoke(new Action(() => BanjianExited(process)));
+        process.EnableRaisingEvents = true;
+        var input = process.StandardInput;
+        input.NewLine = "\n";
+        await input.WriteLineAsync(payload.AsMemory(), cancellation);
+        await input.FlushAsync(cancellation);
+    }
+
+    private void CheckBanjian()
+    {
+        if (_banjianTarget is not { } target) return;
+        if (CurrentBanjianTarget() != target ||
+            _banjianPlacement is { } placement && GetBanjianPlacement() != placement)
+        {
+            CloseBanjian();
+            return;
+        }
+        if (_banjianProcess is { } process && !process.HasExited && process.MainWindowHandle == 0 &&
+            Stopwatch.GetElapsedTime(_banjianStarted) > TimeSpan.FromSeconds(10))
+        {
+            CloseBanjian();
+            _surface.SetBanjianStatus("班笺窗口没有就绪，请重试。");
+        }
+    }
+
+    private void BanjianExited(Process process)
+    {
+        if (!ReferenceEquals(_banjianProcess, process)) return;
+        bool restoreFocus = _banjianTarget is { } target && CurrentBanjianTarget() == target;
+        bool failed = process.ExitCode != 0;
+        CloseBanjian();
+        if (!restoreFocus) return;
+        if (failed) _surface.SetBanjianStatus("班笺暂时无法打开，可继续使用「放大作业」。");
+        Activate();
+        _surface.FocusBanjianEntry();
+    }
+
+    private void CloseBanjian()
+    {
+        _banjianTarget = null;
+        _banjianPlacement = null;
+        var opening = _banjianOpening;
+        _banjianOpening = null;
+        opening?.Cancel();
+
+        var process = _banjianProcess;
+        _banjianProcess = null;
+        if (process is null) return;
+        try { process.StandardInput.BaseStream.Dispose(); }
+        catch (Exception error) when (error is IOException or InvalidOperationException) { }
+        try
+        {
+            if (!process.HasExited)
+            {
+                nint handle = process.MainWindowHandle;
+                if (handle != 0) HideBanjianWindow(handle, 0);
+                process.Kill(); // Only this session's dedicated read-only child is owned here.
+            }
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        finally { process.Dispose(); }
+    }
+
+    private BanjianPlacement? GetBanjianPlacement()
+    {
+        nint owner = new WindowInteropHelper(this).Handle;
+        if (owner == 0 || !GetBanjianOwnerBounds(owner, out var area)) return null;
+        uint dpi = GetDpiForWindow(owner);
+        if (dpi == 0) return null;
+        int minimumWidth = (int)Math.Ceiling(BanjianMinimumWidth * dpi / 96.0);
+        int minimumHeight = (int)Math.Ceiling(BanjianMinimumHeight * dpi / 96.0);
+        int width = area.Right - area.Left, height = area.Bottom - area.Top;
+        int side = Math.Min(Math.Max(12, width / 30), (width - minimumWidth) / 2);
+        int vertical = Math.Min(height / 5 + height / 10, height - minimumHeight);
+        if (side < 12 || vertical < 24) return null;
+        // Preserve room for the study header and footer, with less padding on smaller displays.
+        int top = vertical * 2 / 3;
+        return new(new(area.Left + side, area.Top + top, area.Right - side, area.Bottom - (vertical - top)), dpi);
+    }
+
+    private static string? FindBanjianCompanion()
+    {
+        foreach (string root in new[] { AppContext.BaseDirectory, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) })
+        {
+            if (string.IsNullOrEmpty(root)) continue;
+            string app = Path.Combine(root, "Banjian", "Banjian.App.exe");
+            if (!File.Exists(app)) continue;
+            try
+            {
+                using var stream = File.OpenRead(Path.ChangeExtension(app, ".dll"));
+                using var pe = new PEReader(stream);
+                var metadata = pe.GetMetadataReader();
+                // An older EXE can ignore unknown arguments and open the ordinary editor.
+                if (metadata.TypeDefinitions.Any(handle =>
+                    {
+                        var type = metadata.GetTypeDefinition(handle);
+                        return metadata.GetString(type.Namespace) == "Banjian" &&
+                            metadata.GetString(type.Name) == "StudyCompanionSession";
+                    }))
+                    return app;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException) { }
+        }
+        return null;
+    }
+
+    private sealed record BanjianAssignment(string Id, string Subject, string Title, string Content, string Group);
+    private sealed record BanjianPayload(Guid SessionId, string Date, int Left, int Top, int Width, int Height, BanjianAssignment[] Assignments);
+    private readonly record struct BanjianPlacement(BanjianRect Bounds, uint Dpi);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct BanjianRect(int Left, int Top, int Right, int Bottom);
+    [DllImport("user32.dll", EntryPoint = "GetWindowRect")]
+    private static extern bool GetBanjianOwnerBounds(nint handle, out BanjianRect bounds);
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint handle);
+    [DllImport("user32.dll", EntryPoint = "SetForegroundWindow")]
+    private static extern bool SetBanjianForeground(nint handle);
+    [DllImport("user32.dll", EntryPoint = "ShowWindowAsync")]
+    private static extern bool HideBanjianWindow(nint handle, int command);
+}
