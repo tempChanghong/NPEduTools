@@ -44,17 +44,34 @@ function Fixture([string]$Name,[switch]$Default) {
     $pipe=if ($Default) { 'default' } else { 'NPEduTools.Test.Maintenance.'+[guid]::NewGuid().ToString('N') };$key=(GuardHash ($sid+'|'+$pipe)).Substring(0,24)
     $registration=@{Generation=[guid]::NewGuid().ToString();App=@{Id=$PID;StartedUtcTicks=1};Upstream=$null;BundleDirectory=(Join-Path $root 'app')}
     WriteGuardJson (Join-Path $data 'registration.json') $registration
-    $folder=[pscustomobject]@{Rows=@{};Deleted=@();Registered=@();Launched=@();FailDelete=$null;FailRun=$false;FailRegisterAfter=-1}
+    $folder=[pscustomobject]@{Rows=@{};Deleted=@();Registered=@();Launched=@();FailDelete=$null;FailRun=$false;DropRun=$false;FailRegisterAfter=-1;DropRegistration=$null}
     $folder | Add-Member ScriptMethod GetTasks { param($flags) return @($this.Rows.Values) }
     $folder | Add-Member ScriptMethod DeleteTask { param($name,$flags) if ($this.FailDelete -eq $name) { $this.FailDelete=$null;throw 'Synthetic deletion failure' };$this.Rows.Remove($name);$this.Deleted+=$name }
     $folder | Add-Member ScriptMethod RegisterTask {
         param($name,$xml,$flags,$user,$password,$logon,$sddl)
         if ($this.Registered.Count -eq $this.FailRegisterAfter) { throw 'Synthetic registration failure' }
-        $this.Rows[$name]=[pscustomobject]@{Name=$name;Xml=$xml}
+        $task=[pscustomobject]@{Name=$name;Xml=$xml}
+        if ($this.DropRegistration -ne $name) { $this.Rows[$name]=$task }
         $this.Registered+=$name
-        return $this.Rows[$name]
+        return $task
     }
-    $folder | Add-Member ScriptMethod GetTask { param($name) $task=[pscustomobject]@{Name=$name;Folder=$this};$task | Add-Member ScriptMethod Run {param($value) if($this.Folder.FailRun){$this.Folder.FailRun=$false;throw 'Synthetic guardian restart failure'};$script:runs++;$this.Folder.Launched+=$this.Name };return $task }
+    $folder | Add-Member ScriptMethod GetTask {
+        param($name)
+        if (-not $this.Rows.ContainsKey($name)) { throw 'Fixture task missing.' }
+        $task=[pscustomobject]@{Name=$name;Folder=$this}
+        $task | Add-Member ScriptMethod Run {
+            param($value)
+            if ($this.Folder.FailRun) { $this.Folder.FailRun=$false;throw 'Synthetic guardian restart failure' }
+            $script:runs++;$this.Folder.Launched+=$this.Name
+            # A Task Scheduler request still succeeds if Guard immediately exits
+            # at its installer marker check.
+            if (-not $this.Folder.DropRun -and
+                -not [IO.File]::Exists((Join-Path $script:active.Root 'app\guard-maintenance.json'))) {
+                $script:active.Running=$true
+            }
+        }
+        return $task
+    }
     foreach($role in @('Guard','Login','App','Host')) {
         $name='NPEduTools.Guard.'+$key+'.'+$role
         $folder.Rows[$name]=[pscustomobject]@{Name=$name;Xml=(TaskXml $role $root $pipe $sid)}
@@ -70,7 +87,10 @@ function GuardData([string]$Sid,[string]$Endpoint) {
 function OwnedGuardProcesses([string]$Root) {
     if ($Root -ne $script:active.Root) { throw 'Fixture process scope mismatch' }
     $stop=ReadGuardJson (Join-Path $script:active.Data 'stop.json')
-    if ($script:active.Running -and ($script:active.NeverStops -or $null -eq $stop -or $stop.Generation -ne $script:active.Generation)) {
+    if (-not $script:active.NeverStops -and $null -ne $stop -and $stop.Generation -eq $script:active.Generation) {
+        $script:active.Running=$false
+    }
+    if ($script:active.Running) {
         $path=Join-Path $Root 'app\Guard\svchost.exe'
         $arguments=if($script:active.Pipe -eq 'default'){'--default-pipe'}else{'--pipe "'+$script:active.Pipe+'"'}
         $line=if($null -ne $script:active.CommandLine){$script:active.CommandLine}else{'"'+$path+'" '+$arguments}
@@ -199,16 +219,31 @@ function CheckLocalUpgradeHandoff {
         }
     }
     $setup=[pscustomobject]@{Id=$PID;SessionId=7;HasExited=$false}
-    foreach ($scenario in @('BUSY','POLICY','READY','READY-COMPLETE')) {
-        $decision=if ($scenario -eq 'READY-COMPLETE') { 'READY' } else { $scenario }
+    foreach ($scenario in @('BUSY','POLICY','MAINTENANCE','READY','READY-COMPLETE','READY-INCOMPLETE')) {
+        $decision=if ($scenario -in @('MAINTENANCE','READY-COMPLETE','READY-INCOMPLETE')) { 'READY' } else { $scenario }
         $f=Fixture ('local-upgrade-'+$scenario) -Default
+        $originalTasks=@($f.Folder.Rows.Values)
         $signals=LocalUpgradePaths $f.Root
         [IO.Directory]::CreateDirectory((Split-Path $signals.Request)) | Out-Null
         $script:upgradeRuntime=@(
             [pscustomobject]@{Name='NPEduTools.App.exe';SessionId=$setup.SessionId;ProcessId=761;CreationDate=1},
             [pscustomobject]@{Name='NPEduTools.Host.exe';SessionId=$setup.SessionId;ProcessId=762;CreationDate=2}
         )
-        if ($decision -ne 'READY') {
+        if ($scenario -eq 'MAINTENANCE') {
+            $stopPath=Join-Path $f.Data 'stop.json'
+            WriteGuardJson $stopPath @{Generation=$f.Generation;Reason='Maintenance'}
+            $priorStop=GuardFileSnapshot $stopPath
+            Throws 'running local upgrade refuses an explicit stop before requesting an App relaunch' {
+                PrepareLocalUpgrade $f.Root $f.Journal $f.Folder $setup
+            } 'original account is in guardian maintenance'
+            $different=@($originalTasks | Where-Object { $f.Folder.Rows[$_.Name].Xml -cne $_.Xml })
+            Check 'running local upgrade preserves the explicit stop, task quartet and original processes' (
+                (GuardFileSnapshot $stopPath) -ceq $priorStop -and $f.Folder.Rows.Count -eq 4 -and $different.Count -eq 0 -and
+                $script:upgradeRuntime.Count -eq 2 -and $f.Folder.Deleted.Count -eq 0 -and $f.Folder.Registered.Count -eq 0 -and
+                $f.Folder.Launched.Count -eq 0 -and -not [IO.File]::Exists($f.Journal) -and
+                -not [IO.File]::Exists((Join-Path $f.Root 'app\guard-maintenance.json')) -and
+                -not [IO.File]::Exists((Join-Path $f.Transaction 'local-upgrade-restart.json')))
+        } elseif ($decision -ne 'READY') {
             Throws ('local handoff stops before maintenance on '+$decision) {
                 PrepareLocalUpgrade $f.Root $f.Journal $f.Folder $setup
             } ('LOCAL_UPGRADE_'+$decision)
@@ -220,11 +255,18 @@ function CheckLocalUpgradeHandoff {
             Throws 'local restart cannot run during an unfinished maintenance journal' {
                 RestartLocalUpgrade $f.Root $journal $f.Transaction $f.Folder
             } 'did not complete'
-            if ($scenario -eq 'READY-COMPLETE') {
+            if ($scenario -in @('READY-COMPLETE','READY-INCOMPLETE')) {
+                Check 'running local upgrade journals the original task restore' ($journal.RestoreTasksOnComplete -eq $true)
+                [IO.File]::WriteAllText((Join-Path $f.Root 'app\NPEduTools.App.exe'),'NEW VERSION fixture')
                 $result=MaintenanceWithoutScheduler 'Complete' $f
-                Check 'active local upgrade completes without registering idle tasks before the original session starts' (
-                    $result.ExitCode -eq 0 -and -not $result.SchedulerCalled -and $f.Folder.Rows.Count -eq 0 -and
-                    (ReadGuardJson $f.Journal).Phase -eq 'Completed' -and -not [IO.File]::Exists($journal.Marker))
+                Check 'running local upgrade cannot complete if login tasks cannot be restored' (
+                    $result.ExitCode -eq 1 -and $result.SchedulerCalled -and $f.Folder.Rows.Count -eq 0 -and
+                    (ReadGuardJson $f.Journal).Phase -eq 'Prepared' -and [IO.File]::Exists($journal.Marker))
+                CompleteInstalledGuard (ReadGuardJson $f.Journal) $f.Folder $f.Journal
+                $different=@($originalTasks | Where-Object { $f.Folder.Rows[$_.Name].Xml -cne $_.Xml })
+                Check 'running local upgrade restores the exact quartet before relaunching App' (
+                    $f.Folder.Rows.Count -eq 4 -and $different.Count -eq 0 -and $f.Folder.Launched.Count -eq 0 -and
+                    (ReadGuardJson $f.Journal).Phase -eq 'Installed' -and -not [IO.File]::Exists($journal.Marker))
             } else {
                 $previousRuns=$script:runs
                 try { RestoreGuardMaintenance $journal $f.Folder $f.Journal }
@@ -244,13 +286,31 @@ function CheckLocalUpgradeHandoff {
                 }
                 return $task
             }
+            $launches=$f.Folder.Launched.Count
+            $registrations=$f.Folder.Registered.Count
+            if ($scenario -eq 'READY-INCOMPLETE') {
+                $loginTask='NPEduTools.Guard.'+$f.Key+'.Login'
+                $loginDefinition=$f.Folder.Rows[$loginTask]
+                $f.Folder.Rows.Remove($loginTask)
+                Throws 'App and Host alone cannot complete the original session restart' {
+                    RestartLocalUpgrade $f.Root (ReadGuardJson $f.Journal) $f.Transaction $f.Folder
+                } 'incomplete guardian login registration'
+                Check 'incomplete login registration retains the restart record without recreating the missing task' (
+                    $script:upgradeRuntime.Count -eq 2 -and $f.Folder.Launched.Count -eq $launches+1 -and
+                    $f.Folder.Rows.Count -eq 3 -and $f.Folder.Registered.Count -eq $registrations -and
+                    [IO.File]::Exists((Join-Path $f.Transaction 'local-upgrade-restart.json')))
+                $f.Folder.Rows[$loginTask]=$loginDefinition
+            }
             RestartLocalUpgrade $f.Root (ReadGuardJson $f.Journal) $f.Transaction $f.Folder
             $restart=$f.Folder.Launched[-1]
             Check ('local upgrade starts the original interactive session once after '+ $scenario) ($restart.Name.EndsWith('.App') -and
                 $restart.Flags -eq 12 -and $restart.Session -eq $setup.SessionId -and $restart.Sid -eq $sid -and
+                $f.Folder.Launched.Count -eq $launches+1 -and $f.Folder.Registered.Count -eq $registrations -and
                 -not [IO.File]::Exists((Join-Path $f.Transaction 'local-upgrade-restart.json')))
+            RestartLocalUpgrade $f.Root (ReadGuardJson $f.Journal) $f.Transaction $f.Folder
+            Check ('repeated local restart does not launch again after '+ $scenario) ($f.Folder.Launched.Count -eq $launches+1)
         }
-        Check ('local handoff withdraws owned signals on '+$decision) (-not [IO.File]::Exists($signals.Request) -and
+        Check ('local handoff withdraws owned signals on '+$scenario) (-not [IO.File]::Exists($signals.Request) -and
             -not [IO.File]::Exists($signals.Ready) -and -not [IO.File]::Exists($signals.Commit))
     }
 
@@ -330,12 +390,16 @@ try {
     Check 'already installed checkout does not require Task Scheduler or reinstall tasks' ($f.Folder.Registered.Count -eq 4)
 
     $f=Fixture 'standalone-explicit-maintenance'
+    $loginTask='NPEduTools.Guard.'+$f.Key+'.Login'
+    $f.Folder.Rows[$loginTask].Xml=$f.Folder.Rows[$loginTask].Xml.Replace('<Actions','<Settings><Enabled>false</Enabled></Settings><Actions')
+    $disabledXml=$f.Folder.Rows[$loginTask].Xml
     $stopPath=Join-Path $f.Data 'stop.json'
     WriteGuardJson $stopPath @{Generation=$f.Generation;Reason='Maintenance'}
     $stop=GuardFileSnapshot $stopPath
     PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
     CompleteInstalledGuard (ReadGuardJson $f.Journal) $f.Folder $f.Journal
     Check 'a pre-existing explicit maintenance stop is restored byte for byte' ((GuardFileSnapshot $stopPath) -ceq $stop -and $f.Folder.Launched.Count -eq 0)
+    Check 'a disabled login task remains disabled after completion' ($f.Folder.Rows[$loginTask].Xml -ceq $disabledXml)
 
     $f=Fixture 'standalone-registration-interrupted'
     PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
@@ -348,6 +412,24 @@ try {
     $f.Folder.FailRegisterAfter=-1
     CompleteInstalledGuard (ReadGuardJson $f.Journal) $f.Folder $f.Journal
     Check 'retry registers only the remaining original tasks and clears the owned marker' ($f.Folder.Registered.Count -eq 4 -and -not [IO.File]::Exists($journal.Marker))
+
+    $f=Fixture 'standalone-registration-dropped'
+    PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
+    $journal=ReadGuardJson $f.Journal
+    $loginTask='NPEduTools.Guard.'+$f.Key+'.Login'
+    $f.Folder.DropRegistration=$loginTask
+    Throws 'scheduler success without retaining the login definition is reported' {
+        CompleteInstalledGuard $journal $f.Folder $f.Journal
+    } 'task.*(restore|read|missing|confirm|register|verif)|login'
+    Check 'the marker and original stop fence a task that failed scheduler readback' (
+        [IO.File]::Exists($journal.Marker) -and (ReadGuardJson $f.Journal).Phase -eq 'Prepared' -and
+        (ReadGuardJson (Join-Path $f.Data 'stop.json')).InstallerTransaction -eq $journal.Id -and
+        $f.Folder.Registered.Count -eq 4 -and $f.Folder.Rows.Count -eq 3 -and $f.Folder.Launched.Count -eq 0)
+    $f.Folder.DropRegistration=$null
+    CompleteInstalledGuard (ReadGuardJson $f.Journal) $f.Folder $f.Journal
+    Check 'readback failure retry restores only the absent login task before removing the marker' (
+        $f.Folder.Registered.Count -eq 5 -and $f.Folder.Registered[-1] -ceq $loginTask -and $f.Folder.Rows.Count -eq 4 -and
+        (ReadGuardJson $f.Journal).Phase -eq 'Installed' -and -not [IO.File]::Exists($journal.Marker) -and $f.Folder.Launched.Count -eq 0)
 
     $f=Fixture 'standalone-stop-changed'
     PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
@@ -394,7 +476,7 @@ try {
     Check 'generation-scoped stop persisted before completion' ((ReadGuardJson (Join-Path $f.Data 'stop.json')).Generation -eq $f.Generation)
     Check 'maintenance marker present and registration preserved' ([IO.File]::Exists($journal.Marker) -and (GuardFileSnapshot (Join-Path $f.Data 'registration.json')) -eq $original)
     RestoreGuardMaintenance $journal $f.Folder $f.Journal
-    Check 'cancel restores tasks, original stop and only guardian launch' ($f.Folder.Rows.Count -eq 4 -and -not [IO.File]::Exists((Join-Path $f.Data 'stop.json')) -and $script:runs -eq 1)
+    Check 'cancel restores tasks, original stop and a resident guardian' ($f.Folder.Rows.Count -eq 4 -and -not [IO.File]::Exists((Join-Path $f.Data 'stop.json')) -and $f.Running -and $script:runs -eq 1)
     Check 'cancel releases installation marker' (-not [IO.File]::Exists($journal.Marker))
     RestoreGuardMaintenance $journal $f.Folder $f.Journal
     Check 'repeated rollback does not launch twice' ($script:runs -eq 1)
@@ -409,6 +491,24 @@ try {
     $f=Fixture 'partial-failure';$f.Folder.FailDelete='NPEduTools.Guard.'+$f.Key+'.Host'
     Throws 'partial deletion failure rolls back' {PrepareGuardMaintenance $f.Root $f.Journal $f.Folder} 'Synthetic deletion failure'
     Check 'partial rollback restores all tasks and clears maintenance' ($f.Folder.Rows.Count -eq 4 -and -not [IO.File]::Exists((Join-Path $f.Root 'app\guard-maintenance.json')))
+
+    $f=Fixture 'rollback-registration-dropped'
+    PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
+    $journal=ReadGuardJson $f.Journal
+    $loginTask='NPEduTools.Guard.'+$f.Key+'.Login'
+    $f.Folder.DropRegistration=$loginTask
+    Throws 'rollback rejects scheduler success without a retained login task' {
+        RestoreGuardMaintenance $journal $f.Folder $f.Journal
+    } 'Could not confirm the restored guardian task'
+    Check 'rollback task readback failure retains its fence and exact recovery record' (
+        [IO.File]::Exists($journal.Marker) -and (ReadGuardJson $f.Journal).Phase -eq 'Prepared' -and
+        (ReadGuardJson (Join-Path $f.Data 'stop.json')).InstallerTransaction -eq $journal.Id -and
+        $f.Folder.Rows.Count -eq 3 -and $f.Folder.Launched.Count -eq 0)
+    $f.Folder.DropRegistration=$null
+    RestoreGuardMaintenance (ReadGuardJson $f.Journal) $f.Folder $f.Journal
+    Check 'rollback retry writes only the missing task before guardian launch' (
+        $f.Folder.Registered.Count -eq 5 -and $f.Folder.Registered[-1] -ceq $loginTask -and
+        $f.Running -and -not [IO.File]::Exists($journal.Marker))
 
     $f=Fixture 'mismatch';$name='NPEduTools.Guard.'+$f.Key+'.Host';$f.Folder.Rows[$name].Xml=$f.Folder.Rows[$name].Xml.Replace('NPEduTools.Guard.v2','Other.Product')
     Throws 'all ownership checked before touching any member' {PrepareGuardMaintenance $f.Root $f.Journal $f.Folder} 'ownership mismatch'
@@ -428,11 +528,12 @@ try {
     }
 
     $f=Fixture 'missing-guardian';$f.Running=$false
+    $beforeIdle=$script:runs
     [IO.File]::Delete((Join-Path $f.Root 'app\Guard\svchost.exe'))
     PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
     Check 'missing guardian executable does not block owned task cleanup' ($f.Folder.Rows.Count -eq 0)
     RestoreGuardMaintenance (ReadGuardJson $f.Journal) $f.Folder $f.Journal
-    Check 'idle missing-guardian rollback never starts components' ($script:runs -eq 3)
+    Check 'idle missing-guardian rollback never starts components' ($script:runs -eq $beforeIdle)
 
     $f=Fixture 'changed-bundle';PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
     [IO.File]::WriteAllText((Join-Path $f.Root 'app\Host\NPEduTools.Host.exe'),'PARTIAL UPGRADE')
@@ -452,7 +553,9 @@ try {
     $journal=ReadGuardJson $f.Journal
     $f.Folder.FailRun=$true
     Throws 'rollback guardian launch failure is reported' {RestoreGuardMaintenance $journal $f.Folder $f.Journal} 'Synthetic guardian restart failure'
-    Check 'failed rollback launch retains transaction ownership for retry' ([IO.File]::Exists($journal.Marker) -and (ReadGuardJson $f.Journal).Phase -eq 'Prepared')
+    Check 'failed rollback launch retains a restart checkpoint without a marker that would block startup' (
+        -not [IO.File]::Exists($journal.Marker) -and (ReadGuardJson $f.Journal).Phase -eq 'RestartPending' -and
+        $f.Folder.Rows.Count -eq 4 -and -not $f.Running)
     $beforeRetry=$script:runs
     $retryJournal=ReadGuardJson $f.Journal
     RestoreGuardMaintenance $retryJournal $f.Folder $f.Journal
@@ -460,7 +563,52 @@ try {
     RestoreGuardMaintenance (ReadGuardJson $f.Journal) $f.Folder $f.Journal
     Check 'successful rollback retry is durable and does not relaunch twice' ((ReadGuardJson $f.Journal).Phase -eq 'Restored' -and $script:runs -eq ($beforeRetry+1))
 
-    foreach($change in @('bundle','generation','task')) {
+    $f=Fixture 'rollback-resident-not-started'
+    PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
+    $journal=ReadGuardJson $f.Journal
+    $f.Folder.DropRun=$true
+    Throws 'scheduler acceptance without a live resident does not complete rollback' {
+        RestoreGuardMaintenance $journal $f.Folder $f.Journal
+    } 'resident guardian did not start'
+    Check 'unconfirmed guardian launch leaves the task definitions available and keeps the restart checkpoint' (
+        (ReadGuardJson $f.Journal).Phase -eq 'RestartPending' -and $f.Folder.Rows.Count -eq 4 -and
+        $f.Folder.Launched.Count -eq 1 -and -not $f.Running -and -not [IO.File]::Exists($journal.Marker))
+    # The normal scheduler timer could have recovered it before the retry.
+    $f.Running=$true
+    RestoreGuardMaintenance (ReadGuardJson $f.Journal) $f.Folder $f.Journal
+    Check 'retry confirms an already live resident without another launch' (
+        (ReadGuardJson $f.Journal).Phase -eq 'Restored' -and $f.Folder.Launched.Count -eq 1)
+
+    $f=Fixture 'rollback-restart-checkpoint-write-failure'
+    PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
+    $journal=ReadGuardJson $f.Journal
+    & {
+        $persist=${function:WriteGuardJson}
+        function WriteGuardJson([string]$Path,$Value) {
+            if ($Path -ceq $f.Journal -and $Value.Phase -eq 'Restored') { throw 'Synthetic final checkpoint write failure' }
+            & $persist $Path $Value
+        }
+        Throws 'failure persisting a confirmed restart is reported' {
+            RestoreGuardMaintenance $journal $f.Folder $f.Journal
+        } 'Synthetic final checkpoint write failure'
+    }
+    Check 'a live resident survives an interrupted final checkpoint' (
+        (ReadGuardJson $f.Journal).Phase -eq 'RestartPending' -and $f.Running -and $f.Folder.Launched.Count -eq 1)
+    RestoreGuardMaintenance (ReadGuardJson $f.Journal) $f.Folder $f.Journal
+    Check 'retry finalizes an interrupted confirmation without duplicate starts' (
+        (ReadGuardJson $f.Journal).Phase -eq 'Restored' -and $f.Folder.Launched.Count -eq 1)
+
+    $f=Fixture 'rollback-explicit-maintenance'
+    $stopPath=Join-Path $f.Data 'stop.json'
+    WriteGuardJson $stopPath @{Generation=$f.Generation;Reason='Maintenance'}
+    $priorStop=GuardFileSnapshot $stopPath
+    PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
+    RestoreGuardMaintenance (ReadGuardJson $f.Journal) $f.Folder $f.Journal
+    Check 'rollback preserves explicit maintenance and does not start its resident' (
+        (GuardFileSnapshot $stopPath) -ceq $priorStop -and $f.Folder.Launched.Count -eq 0 -and
+        (ReadGuardJson $f.Journal).Phase -eq 'Restored')
+
+    foreach($change in @('bundle','generation','task','stop')) {
         $f=Fixture ('rollback-retry-changed-'+$change)
         PrepareGuardMaintenance $f.Root $f.Journal $f.Folder
         $f.Folder.FailRun=$true
@@ -469,10 +617,12 @@ try {
             'bundle' {[IO.File]::WriteAllText((Join-Path $f.Root 'app\Host\NPEduTools.Host.exe'),'CHANGED AFTER FAILED ROLLBACK');$pattern='Application files changed'}
             'generation' {$r=ReadGuardJson (Join-Path $f.Data 'registration.json');$r.Generation=[guid]::NewGuid().ToString();WriteGuardJson (Join-Path $f.Data 'registration.json') $r;$pattern='generation changed'}
             'task' {$name='NPEduTools.Guard.'+$f.Key+'.Guard';$f.Folder.Rows[$name].Xml=$f.Folder.Rows[$name].Xml.Replace('NPEduTools.Guard.v2','Other.Product');$pattern='ownership mismatch'}
+            'stop' {WriteGuardJson (Join-Path $f.Data 'stop.json') @{Generation=$f.Generation;Reason='Maintenance'};$pattern='maintenance stop changed'}
         }
         $beforeRetry=$script:runs
         Throws ('rollback retry rejects changed '+$change) {RestoreGuardMaintenance (ReadGuardJson $f.Journal) $f.Folder $f.Journal} $pattern
-        Check ('changed '+$change+' preserves rollback marker without launching') ([IO.File]::Exists((Join-Path $f.Root 'app\guard-maintenance.json')) -and $script:runs -eq $beforeRetry)
+        Check ('changed '+$change+' preserves restart checkpoint without launching') (
+            (ReadGuardJson $f.Journal).Phase -eq 'RestartPending' -and $script:runs -eq $beforeRetry)
     }
 
     $f=Fixture 'rollback-checkpoint-write-failure'
@@ -495,17 +645,20 @@ try {
         $markerLock=[IO.File]::Open($journal.Marker,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
         try {
             Throws ('rollback marker cleanup '+$owner+' failure is reported') {RestoreGuardMaintenance $journal $f.Folder $f.Journal} 'Delete'
-            Check ('completed rollback '+$owner+' remains durable despite locked marker') ((ReadGuardJson $f.Journal).Phase -eq 'Restored' -and [IO.File]::Exists($journal.Marker))
+            Check ('rollback restart checkpoint '+$owner+' remains durable despite locked marker') (
+                (ReadGuardJson $f.Journal).Phase -eq 'RestartPending' -and [IO.File]::Exists($journal.Marker) -and $f.Folder.Launched.Count -eq 0)
         } finally { $markerLock.Dispose() }
         $beforeRetry=$script:runs;$beforeRegisters=$f.Folder.Registered.Count
         if($owner -eq 'foreign') {
             $foreignId=[guid]::NewGuid().ToString('N')
             WriteGuardJson $journal.Marker @{Id=$foreignId}
-            Throws 'completed rollback cannot remove another transaction marker' {RestoreGuardMaintenance (ReadGuardJson $f.Journal) $f.Folder $f.Journal} 'ownership changed'
+            Throws 'pending rollback restart cannot remove another transaction marker' {RestoreGuardMaintenance (ReadGuardJson $f.Journal) $f.Folder $f.Journal} 'ownership changed'
             Check 'foreign marker remains untouched without restarting or registering' ((ReadGuardJson $journal.Marker).Id -eq $foreignId -and $script:runs -eq $beforeRetry -and $f.Folder.Registered.Count -eq $beforeRegisters)
         } else {
             RestoreGuardMaintenance (ReadGuardJson $f.Journal) $f.Folder $f.Journal
-            Check 'completed rollback retries marker cleanup without duplicate actions' (-not [IO.File]::Exists($journal.Marker) -and $script:runs -eq $beforeRetry -and $f.Folder.Registered.Count -eq $beforeRegisters)
+            Check 'pending rollback retries marker cleanup before requesting one restart' (
+                -not [IO.File]::Exists($journal.Marker) -and $script:runs -eq ($beforeRetry+1) -and
+                $f.Folder.Registered.Count -eq $beforeRegisters -and $f.Running)
         }
     }
 

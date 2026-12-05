@@ -37,6 +37,41 @@ public sealed class GuardMaintenanceProcessTests
         finally { DeleteState(pipe); }
     }
 
+    [Theory]
+    [InlineData("missing", "RegistrationUnavailable")]
+    [InlineData("damaged", "RegistrationUnavailable")]
+    [InlineData("foreign-bundle", "BundleMismatch")]
+    [InlineData("explicit-maintenance", "Stopped")]
+    public async Task Login_bootstrap_records_a_scoped_reason_without_changing_the_exit_result(string condition, string reason)
+    {
+        string pipe = "NPEduTools.Test.LoginStatus." + Guid.NewGuid().ToString("N");
+        var files = GuardFiles.ForPipe(pipe);
+        var registration = new GuardRegistration(Guid.NewGuid(), GuardProcess.Current(), null,
+            condition == "foreign-bundle" ? Path.Combine(Bundle, "another-installation") : Bundle);
+        try
+        {
+            if (condition == "damaged")
+            {
+                Directory.CreateDirectory(StateDirectory(pipe));
+                File.WriteAllText(Path.Combine(StateDirectory(pipe), "registration.json"), "{broken");
+            }
+            else if (condition != "missing") files.Write("registration.json", registration);
+            if (condition == "explicit-maintenance") files.Stop(registration.Generation, "Maintenance");
+            byte[]? stop = files.Exists("stop.json") ? File.ReadAllBytes(Path.Combine(StateDirectory(pipe), "stop.json")) : null;
+
+            var before = DateTimeOffset.UtcNow;
+            Assert.Equal(0, await Execute(["--pipe", pipe, "--at-login"]));
+            using var log = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(StateDirectory(pipe), "login-status.json")));
+            Assert.Equal(reason, log.RootElement.GetProperty("Reason").GetString());
+            Assert.InRange(log.RootElement.GetProperty("ObservedAtUtc").GetDateTimeOffset(), before, DateTimeOffset.UtcNow);
+            Assert.Equal(2, log.RootElement.EnumerateObject().Count());
+            Assert.False(files.Exists("status.json"));
+            if (stop is null) Assert.False(files.Exists("stop.json"));
+            else Assert.Equal(stop, File.ReadAllBytes(Path.Combine(StateDirectory(pipe), "stop.json")));
+        }
+        finally { DeleteState(pipe); }
+    }
+
     [Fact]
     public async Task Successful_maintenance_persists_the_scoped_stop_and_returns_zero()
     {

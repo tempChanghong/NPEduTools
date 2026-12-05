@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using Microsoft.Win32;
 using NPEduTools.App;
+using NPEduTools.Core;
 
 namespace NPEduTools.Tests;
 
@@ -73,6 +74,66 @@ public sealed class AppStartupTests
         var options = AppLaunchOptions.Parse(["--pipe", "test", "--guard-recovery"], "default");
         Assert.True(options.AtLogin); Assert.True(options.GuardRecovery);
         Assert.False(AppLaunchOptions.Parse(["--startup"], "default").GuardRecovery);
+    }
+
+    [Theory]
+    [InlineData("--startup")]
+    [InlineData("--guard-recovery")]
+    public void Automatic_start_preserves_explicit_maintenance(string argument)
+    {
+        DirectoryInfo folder = Directory.CreateTempSubdirectory("NPEduTools-Startup-");
+        try
+        {
+            string bundle = folder.FullName;
+            var files = new GuardFiles(Path.Combine(bundle, "guard"));
+            var registration = new GuardRegistration(Guid.NewGuid(), GuardProcess.Current(), null, bundle);
+            files.Write("registration.json", registration);
+            var automatic = AppLaunchOptions.Parse([argument], "default");
+            var manual = AppLaunchOptions.Parse([], "default");
+
+            files.Stop(registration.Generation, "WindowsSessionEnding");
+            Assert.False(automatic.IsAutomaticStartBlocked(bundle, files));
+            files.Stop(registration.Generation, "Maintenance");
+            Assert.True(automatic.IsAutomaticStartBlocked(bundle, files));
+            Assert.False(manual.IsAutomaticStartBlocked(bundle, files));
+            Assert.Equal("Maintenance", files.StopReason(registration.Generation));
+
+            files.Stop(Guid.NewGuid(), "Maintenance");
+            Assert.False(automatic.IsAutomaticStartBlocked(bundle, files));
+            string stopPath = Path.Combine(bundle, "guard", "stop.json");
+            File.WriteAllText(stopPath, "{truncated");
+            Assert.True(automatic.IsAutomaticStartBlocked(bundle, files));
+            Assert.False(manual.IsAutomaticStartBlocked(bundle, files));
+            Assert.Equal("{truncated", File.ReadAllText(stopPath));
+            File.Delete(stopPath);
+            File.WriteAllText(Path.Combine(bundle, "guard-maintenance.json"), "{}");
+            Assert.True(automatic.IsAutomaticStartBlocked(bundle, files));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void Recovery_requires_the_current_bundle_and_endpoint_registration()
+    {
+        DirectoryInfo folder = Directory.CreateTempSubdirectory("NPEduTools-Startup-");
+        try
+        {
+            string bundle = folder.FullName;
+            var files = new GuardFiles(Path.Combine(bundle, "guard"));
+            var recovery = AppLaunchOptions.Parse(["--guard-recovery"], "default");
+            var personal = AppLaunchOptions.Parse(["--startup"], "default");
+            Assert.True(recovery.IsAutomaticStartBlocked(bundle, files));
+            Assert.False(personal.IsAutomaticStartBlocked(bundle, files));
+
+            var registration = new GuardRegistration(Guid.NewGuid(), GuardProcess.Current(), null, Path.Combine(bundle, "other"));
+            files.Write("registration.json", registration);
+            Assert.True(recovery.IsAutomaticStartBlocked(bundle, files));
+            files.Write("registration.json", registration with { BundleDirectory = bundle, Upstream = "old-upstream" });
+            Assert.True(recovery.IsAutomaticStartBlocked(bundle, files));
+            files.Write("registration.json", registration with { BundleDirectory = bundle });
+            Assert.False(recovery.IsAutomaticStartBlocked(bundle + Path.DirectorySeparatorChar, files));
+        }
+        finally { folder.Delete(recursive: true); }
     }
 
     [Fact]

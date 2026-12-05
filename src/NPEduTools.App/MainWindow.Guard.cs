@@ -24,9 +24,12 @@ public partial class MainWindow
                 throw new IOException("现有守护来自另一应用目录，请维护人员按 GUARD-MAINTENANCE.md 停止旧守护并撤销登记后切换目录。");
             registration = registration is null ? new(Guid.NewGuid(), GuardProcess.Current(), _upstream, Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))
                 : registration with { App = GuardProcess.Current() };
-            files.Write("registration.json", registration);
+            if (!existing && files.Stopped(registration.Generation))
+                throw new IOException("无法读取守护停机记录，请联系维护人员核对。");
             var tasks = new GuardTasks(AppContext.BaseDirectory, _pipe, _upstream);
+            // A rejected task registration must leave the previous bundle's startup identity intact.
             tasks.Register();
+            files.Write("registration.json", registration);
             if (!existing) tasks.Run("Guard");
             _ = GuardWatchAsync(tasks, files, registration.Generation);
         }

@@ -44,6 +44,9 @@ public partial class App : Application
             return;
         }
         string pipe = options.Pipe;
+        var guardFiles = options.AtLogin ? GuardFiles.ForPipe(pipe) : null;
+        bool AutomaticStartBlocked() => guardFiles is not null && options.IsAutomaticStartBlocked(AppContext.BaseDirectory, guardFiles);
+        if (AutomaticStartBlocked()) { Shutdown(); return; }
         try
         {
             if (AppActivation.TryRestoreExisting(options)) { Shutdown(); return; }
@@ -77,6 +80,7 @@ public partial class App : Application
             MessageBox.Show("协议无法读取或确认，请使用完整程序包并检查配置目录权限。", "NPEduTools · 服务与隐私", MessageBoxButton.OK, MessageBoxImage.Warning);
             Shutdown(4); return;
         }
+        if (AutomaticStartBlocked()) { Shutdown(); return; }
         MainWindow = new MainWindow(pipe, options.Upstream);
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         _activationWait = ThreadPool.RegisterWaitForSingleObject(_activation, (_, _) =>

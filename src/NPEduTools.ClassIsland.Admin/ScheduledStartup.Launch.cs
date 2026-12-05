@@ -11,7 +11,7 @@ public sealed partial class ScheduledStartup
         var status = Status(request);
         if (request.Action == "launch-elevated" && request.ExpectedFingerprint != status.Fingerprint)
             return new("Rejected", "计划任务已变化，请重新点击启动检查；尚未执行启动。", status);
-        switch (ClassIslandLaunchPolicy.Choose(status.ProcessState, status.TaskState))
+        switch (ClassIslandLaunchPolicy.Choose(status.ProcessState, status.CanRequestTaskLaunch ? "Enabled" : status.TaskState))
         {
             case LaunchChoice.Existing:
                 return new("Succeeded", status.ProcessMessage + "，正在核实课程连接。", status);

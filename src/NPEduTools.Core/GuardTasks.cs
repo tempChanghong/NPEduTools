@@ -11,7 +11,8 @@ namespace NPEduTools.Core;
 
 public enum LoginTaskRegistration { Unavailable, Missing, Conflicting, Disabled, Registered }
 
-public sealed record LoginTaskStatus(LoginTaskRegistration Registration, bool Maintenance, DateTime? LastRun = null, int? LastResult = null);
+public sealed record LoginTaskStatus(LoginTaskRegistration Registration, bool Maintenance, DateTime? LastRun = null,
+    int? LastResult = null, string? ProblemRole = null);
 
 /// <summary>The scheduler, rather than the monitored process, owns each launch.
 /// Task names and ownership metadata remain explicitly NPEduTools maintenance records.</summary>
@@ -19,6 +20,7 @@ public sealed record LoginTaskStatus(LoginTaskRegistration Registration, bool Ma
 public sealed class GuardTasks(string bundle, string pipe, string? upstream)
 {
     private static readonly XNamespace Ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+    private static readonly string[] Roles = ["Login", "Guard", "App", "Host"];
     private string Root => Path.TrimEndingDirectorySeparator(Path.GetFullPath(bundle));
     private string Sid
     {
@@ -124,32 +126,62 @@ public sealed class GuardTasks(string bundle, string pipe, string? upstream)
 
     private LoginTaskStatus ReadLoginTask(bool includeRunHistory)
     {
-        dynamic? service = null, folder = null, task = null;
+        dynamic? service = null, folder = null;
         bool maintenance = false;
         try
         {
+            var files = GuardFiles.ForPipe(pipe);
+            var registration = files.Read<GuardRegistration>("registration.json");
+            bool sameBundle = registration is not null &&
+                string.Equals(registration.BundleDirectory, Root, StringComparison.OrdinalIgnoreCase);
+            bool stoppedForMaintenance = sameBundle && files.StopReason(registration!.Generation) == "Maintenance";
             if (includeRunHistory)
-            {
-                var files = GuardFiles.ForPipe(pipe);
-                maintenance = File.Exists(Path.Combine(Root, "guard-maintenance.json")) ||
-                    files.Read<GuardRegistration>("registration.json") is { } registration &&
-                    string.Equals(registration.BundleDirectory, Root, StringComparison.OrdinalIgnoreCase) &&
-                    files.StopReason(registration.Generation) == "Maintenance";
-            }
+                maintenance = File.Exists(Path.Combine(Root, "guard-maintenance.json")) || stoppedForMaintenance;
+
             service = Connect();
             folder = service.GetFolder("\\");
-            task = Find(folder, Name("Login"));
-            if (task is null) return new(LoginTaskRegistration.Missing, maintenance);
-            string xml = task.Xml;
-            var registrationState = CheckLoginDefinition(xml, (bool)task.Enabled);
-            if (!includeRunHistory || registrationState is LoginTaskRegistration.Conflicting)
-                return new(registrationState, maintenance);
-            try { return new(registrationState, maintenance, (DateTime)task.LastRunTime, (int)task.LastTaskResult); }
-            catch (Exception e) when (StartupError(e)) { return new(registrationState, maintenance); }
+            var status = new LoginTaskStatus(LoginTaskRegistration.Registered, maintenance);
+            foreach (string role in Roles)
+            {
+                dynamic? task = Find(folder, Name(role));
+                if (task is null) return status with { Registration = LoginTaskRegistration.Missing, ProblemRole = role };
+                try
+                {
+                    string xml = task.Xml;
+                    bool enabled = task.Enabled;
+                    var state = role == "Login" ? CheckLoginDefinition(xml, enabled) : CheckRecoveryDefinition(role, xml, enabled);
+                    if (role == "Login" && includeRunHistory && state != LoginTaskRegistration.Conflicting)
+                    {
+                        try { status = status with { LastRun = (DateTime)task.LastRunTime, LastResult = (int)task.LastTaskResult }; }
+                        catch (Exception e) when (StartupError(e)) { }
+                    }
+                    if (state != LoginTaskRegistration.Registered)
+                        return status with { Registration = state, ProblemRole = role };
+                }
+                finally { Release(task); }
+            }
+            if (registration is null)
+                return status with
+                {
+                    Registration = files.Exists("registration.json") ? LoginTaskRegistration.Unavailable : LoginTaskRegistration.Missing,
+                    ProblemRole = "Registration"
+                };
+            if (!sameBundle || registration.Upstream != upstream)
+                return status with { Registration = LoginTaskRegistration.Conflicting, ProblemRole = "Registration" };
+            if (!stoppedForMaintenance && files.BlocksAutomaticStart(registration.Generation))
+                return status with { Registration = LoginTaskRegistration.Unavailable, ProblemRole = "Stop" };
+            return status;
         }
         catch (Exception e) when (StartupError(e) || e is System.Xml.XmlException or IdentityNotMappedException)
         { return new(LoginTaskRegistration.Unavailable, maintenance); }
-        finally { Release(task); Release(folder); Release(service); }
+        finally { Release(folder); Release(service); }
+    }
+
+    private LoginTaskRegistration CheckRecoveryDefinition(string role, string xml, bool enabled)
+    {
+        if (!OwnedDefinition(xml, role)) return LoginTaskRegistration.Conflicting;
+        var onDemand = XElement.Parse(xml).Element(Ns + "Settings")?.Element(Ns + "AllowStartOnDemand")?.Value;
+        return enabled && onDemand is not ("false" or "0") ? LoginTaskRegistration.Registered : LoginTaskRegistration.Disabled;
     }
 
     internal LoginTaskRegistration CheckLoginDefinition(string xml, bool enabled)

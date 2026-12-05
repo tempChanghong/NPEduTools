@@ -485,9 +485,9 @@ begin
     LocalUpgradeRestartAttempted := True;
     LocalUpgradeRestartUnconfirmed := not MaintenanceCommand('RestartLocalUpgrade');
     if LocalUpgradeRestartUnconfirmed then begin
-      Log('Installed, but original application restart was not confirmed: ' + MaintenanceFailure);
-      SuppressibleMsgBox('软件文件已更新，但未能确认原会话的 NPEduTools 已重新启动。' + #13#10 +
-        '请在教室账户中打开 NPEduTools。' + #13#10 + MaintenanceFailure, mbError, MB_OK, IDOK);
+      Log('Installed, but the original application session or login registration was not confirmed: ' + MaintenanceFailure);
+      SuppressibleMsgBox('软件文件已更新。原会话启动或下次登录登记尚未通过核对。' + #13#10 +
+        '请在原教室账户核对 NPEduTools 的登录启动状态。' + #13#10 + MaintenanceFailure, mbError, MB_OK, IDOK);
     end;
   end;
 end;
