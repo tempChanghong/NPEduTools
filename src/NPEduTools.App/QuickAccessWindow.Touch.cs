@@ -32,6 +32,8 @@ public partial class QuickAccessWindow
         _foregroundChangedAt = eventTime;
         if (GetForegroundWindow() != window) return;
         RememberExternalForeground(window);
+        if (_sidebarMouse is { } mouse && mouse.Context.Foreground != window)
+            ReleaseMouseHandoff();
         if (_handlePressStart is not null && _handleInputContext.Foreground != window)
             CancelHandlePress(restoreFocus: false);
         if (_navigationPress is { } press && press.Context.Foreground != window)

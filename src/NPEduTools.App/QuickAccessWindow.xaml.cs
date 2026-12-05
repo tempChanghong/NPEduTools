@@ -175,7 +175,7 @@ public partial class QuickAccessWindow : Window
         EdgeHandle.LostTouchCapture += (_, e) => { if (_handleTouch == e.TouchDevice) { _handleTouch = null; CancelHandlePress(); } };
         PreviewTouchDown += (_, e) =>
         {
-            if (SidebarTouchOwner is { } active && active != e.TouchDevice) e.Handled = true;
+            if (_sidebarMouse is not null || SidebarTouchOwner is { } active && active != e.TouchDevice) e.Handled = true;
         };
         PreviewKeyDown += (_, e) =>
         {
@@ -197,6 +197,11 @@ public partial class QuickAccessWindow : Window
 
     private nint WindowHook(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
+        if (HandleMouseHandoff(message, wParam, lParam))
+        {
+            handled = true;
+            return 0;
+        }
         // A rail without an open panel must leave the slide show in the foreground.
         if (!_expanded && message is 0x21 or 0x24B) // WM_MOUSEACTIVATE / WM_POINTERACTIVATE
         {
@@ -460,6 +465,7 @@ public partial class QuickAccessWindow : Window
 
     private void AbortHandleGesture()
     {
+        ReleaseMouseHandoff();
         _handlePressStart = null; _dragging = false; _handleTouch = null;
         _handleInputRevision++;
         EdgeHandle.ClearValue(BorderBrushProperty);

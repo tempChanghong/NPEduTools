@@ -146,7 +146,8 @@ internal static partial class Program
 
     // Opt-in integration check. Only create and close our own unsaved presentation.
     private static void RunQuickSlideShowChecks(bool drawReceipt = false, bool classroomTools = false, bool recordingControls = false,
-        bool layoutSide = false, bool sidebarVisibility = false, bool nativeTouch = false, bool touchAssist = false, bool railCenter = false)
+        bool layoutSide = false, bool sidebarVisibility = false, bool nativeTouch = false, bool touchAssist = false, bool railCenter = false,
+        bool mixedInput = false)
     {
         var existing = Process.GetProcessesByName("POWERPNT");
         bool startedOffice = existing.Length == 0;
@@ -255,6 +256,11 @@ internal static partial class Program
                 VerifyPacedNativeRail(slideHandle,
                     () => TouchPage(2, 3, "the saved drag"),
                     () => TouchPage(3, 4, "the rolled-back drag"));
+                return;
+            }
+            if (mixedInput)
+            {
+                VerifyMixedRailInput(slideHandle, CurrentPage, () => TouchPage(2, 3, "alternating touchscreen and mouse on the sidebar"));
                 return;
             }
 

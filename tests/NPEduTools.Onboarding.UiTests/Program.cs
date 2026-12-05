@@ -45,7 +45,7 @@ internal static partial class Program
             catch (Exception error) { WriteResult("FAILED", error.ToString()); return 1; }
         }
         bool aboutVersionOnly = args.Length == 2 && args[1] == "--about-version";
-        bool quickBoundariesOnly = args.Length == 2 && args[1] is "--quick-boundaries" or "--quick-direct-handle" or
+        bool quickBoundariesOnly = args.Length == 2 && args[1] is "--quick-boundaries" or "--quick-direct-handle" or "--quick-mixed-input" or
             "--quick-powerpoint-native-touch" or "--quick-powerpoint-touch-assist" or "--quick-slideshow" or "--secrandom-sidebar-receipt" or "--quick-classroom-tools" or
             "--quick-recording-controls" or "--quick-recording-state" or "--quick-layout-side" or "--quick-sidebar-visibility" or "--quick-rail-center";
         bool quickWorkspaceOnly = args.Length == 2 && args[1] is "--quick-workspace" or "--quick-motion";
@@ -119,7 +119,7 @@ internal static partial class Program
                     classroomTools: args[1] == "--quick-classroom-tools", recordingControls: args[1] == "--quick-recording-controls",
                     layoutSide: args[1] == "--quick-layout-side", sidebarVisibility: args[1] == "--quick-sidebar-visibility",
                     nativeTouch: args[1] == "--quick-powerpoint-native-touch", touchAssist: args[1] == "--quick-powerpoint-touch-assist",
-                    railCenter: args[1] == "--quick-rail-center");
+                    railCenter: args[1] == "--quick-rail-center", mixedInput: args[1] == "--quick-mixed-input");
                 WriteResult("PASSED", null); return 0;
             }
             if (quickWorkspaceOnly)
