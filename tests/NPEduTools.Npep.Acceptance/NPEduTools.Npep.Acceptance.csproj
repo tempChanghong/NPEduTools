@@ -6,6 +6,7 @@
     <Compile Include="../../src/NPEduTools.Host/NoiseService.cs" Link="NoiseService.cs" />
     <Compile Include="../../src/NPEduTools.Host/DeviceInventory.cs" Link="DeviceInventory.cs" />
     <Compile Include="../../src/NPEduTools.Host/NoiseCaptureDeviceState.cs" Link="NoiseCaptureDeviceState.cs" />
+    <Compile Include="../../src/NPEduTools.Host/StudyCaptureDiagnostics.cs" Link="StudyCaptureDiagnostics.cs" />
     <Compile Include="../../src/NPEduTools.Host/StudyExecutionCompatibility.cs" Link="StudyExecutionCompatibility.cs" />
     <Compile Include="../../src/NPEduTools.Host/NoiseService.*.cs" Link="%(Filename)%(Extension)" />
     <Compile Include="../../src/NPEduTools.Host/SoundMeterService.cs" Link="SoundMeterService.cs" />
