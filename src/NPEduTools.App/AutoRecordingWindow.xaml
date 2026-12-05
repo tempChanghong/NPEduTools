@@ -55,6 +55,17 @@
           <Grid Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="0,0,12,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
             <StackPanel VerticalAlignment="Center">
+              <Border x:Name="AutoRecordingNotice" Padding="8,2"
+                      Background="{DynamicResource TeacherHoverBrush}" BorderBrush="{DynamicResource TeacherShellLineBrush}"
+                      BorderThickness="3,0,0,0" CornerRadius="4" Visibility="Collapsed"
+                      ToolTip="{Binding Text, ElementName=RealStatus}">
+                <StackPanel>
+                  <TextBlock x:Name="AutoRecordingNoticeTitle" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"
+                             AutomationProperties.AutomationId="AutoRecordingNoticeTitle" AutomationProperties.LiveSetting="Polite" />
+                  <TextBlock x:Name="AutoRecordingNoticeDetail" Margin="0,2,0,0" FontSize="13" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TeacherMutedBrush}" />
+                </StackPanel>
+              </Border>
               <TextBlock x:Name="RealStatus" Text="自动录制未启用" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"
                          AutomationProperties.AutomationId="AutoRealStatus" AutomationProperties.LiveSetting="Polite" />
               <TextBlock x:Name="NextPlanOverview" Text="下一项安排待确认" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
@@ -71,17 +82,6 @@
                     AutomationProperties.AutomationId="AutoStopCurrent" Margin="0,0,0,2" />
           </WrapPanel>
         </Grid>
-
-        <Border x:Name="AutoRecordingNotice" Margin="0,8,0,2" Padding="12,8"
-                Background="{DynamicResource TeacherHoverBrush}" BorderBrush="{DynamicResource TeacherShellLineBrush}"
-                BorderThickness="3,1,1,1" CornerRadius="8" Visibility="Collapsed">
-          <StackPanel>
-            <TextBlock x:Name="AutoRecordingNoticeTitle" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"
-                       AutomationProperties.AutomationId="AutoRecordingNoticeTitle" AutomationProperties.LiveSetting="Polite" />
-            <TextBlock x:Name="AutoRecordingNoticeDetail" Margin="0,3,0,0" FontSize="13" TextWrapping="Wrap"
-                       Foreground="{DynamicResource TeacherMutedBrush}" />
-          </StackPanel>
-        </Border>
 
         <!-- 压低视觉层级的次要辅助行 -->
         <WrapPanel Margin="0,4,0,0" VerticalAlignment="Center">

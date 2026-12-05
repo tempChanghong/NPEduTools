@@ -87,10 +87,10 @@ internal static partial class Program
             }
             quick.Collapse(false);
             var handle = quick.PointToScreen(QuickHandleCenter(quick));
-            Invoke("BeginHandlePress", handle); Invoke("CancelHandlePress"); Invoke("FinishHandlePress");
+            Invoke("BeginHandlePress", handle); Invoke("CancelHandlePress", true); Invoke("FinishHandlePress");
             Assert(panel.Visibility == Visibility.Collapsed, "cancelled capture executes click");
             Invoke("BeginHandlePress", handle); Invoke("FinishHandlePress");
-            Invoke("BeginHandlePress", handle); Invoke("CancelHandlePress");
+            Invoke("BeginHandlePress", handle); Invoke("CancelHandlePress", true);
             var settled = System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             PumpUntil(() => settled.Task.IsCompleted, "queued tap cancellation did not settle");
             Assert(panel.Visibility == Visibility.Collapsed, "earlier queued tap survived newer cancelled gesture");
@@ -111,7 +111,7 @@ internal static partial class Program
             PumpUntil(() => Control<Border>("Rail").Opacity == .6, "idle timer did not fade compact handle");
             Assert(Control<Border>("Rail").Opacity == .6, "idle compact handle is not translucent");
             Snapshot(quick, "quick-idle-handle.png");
-            Invoke("BeginHandlePress", quick.PointToScreen(new Point(30, 30))); Assert(Control<Border>("Rail").Opacity == 1, "input starts with faded handle"); Invoke("CancelHandlePress");
+            Invoke("BeginHandlePress", quick.PointToScreen(new Point(30, 30))); Assert(Control<Border>("Rail").Opacity == 1, "input starts with faded handle"); Invoke("CancelHandlePress", true);
             quick.SetAutoHidden(true); quick.UpdateStudy("学校自习进行中", "新鲜状态", "", "查看学校自习", true); quick.UpdateRecording(active);
             Assert(!quick.IsVisible, "background refresh restored rail over fullscreen");
             quick.SetAutoHidden(false); quick.UpdateLayout();

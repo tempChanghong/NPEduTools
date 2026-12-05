@@ -206,8 +206,10 @@ public partial class AutoRecordingWindow
         HomeRecordingPresentation.ShowNotice(AutoRecordingNotice, AutoRecordingNoticeTitle, AutoRecordingNoticeDetail, notice);
         RealStatus.Text = !confirmed ? "录制后台连接中断或尚未确认" : notice is null || state.NextState == "Unknown" ? state.Message :
             state.Enabled ? "自动录课已开启" : "自动录课未开启";
-        if (confirmed && !string.IsNullOrWhiteSpace(state.Error))
+        bool hasBackendError = confirmed && !string.IsNullOrWhiteSpace(state.Error);
+        if (hasBackendError)
             RealStatus.Text += " · " + state.Error;
+        RealStatus.Visibility = notice is null || hasBackendError ? Visibility.Visible : Visibility.Collapsed;
         ToggleReal.Content = state.Enabled ? "关闭自动录课" : "开启自动录课";
         ToggleReal.SetResourceReference(StyleProperty, state.Enabled ? "TeacherButton" : "TeacherPrimary");
         ToggleReal.ToolTip = state.SuspendedByMode ? "课堂模式暂停仍然有效；开启总开关不会解除暂停。" : "使用已保存的录制设置，按计划和学校时间执行。";
