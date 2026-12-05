@@ -162,6 +162,42 @@ public sealed class SchoolActionPolicyDeliveryTests
         Assert.False(ClassroomPolicy.Parse(changedExistingRule).CanFollow(older));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Study_Banjian_policy_receipt_survives_an_independent_equipment_error(bool incompatibleEquipment)
+    {
+        await using var screen = new Screen();
+        var initial = screen.Envelope(StudyBanjianPolicy(7, 3, FirstId, "GRADE", Rule("ALLOW")));
+        initial["equipment"]!["revision"] = 12L;
+        screen.School.ApplySchool(initial);
+        Assert.Equal(12, screen.School.ObserveSchool()["appliedRevision"]!.GetValue<long>());
+
+        var action = StudyBanjianPolicy(7, 4, SecondId, "GRADE", Rule("DENY"));
+        var update = screen.Envelope(action);
+        update["equipment"]!["revision"] = 11L;
+        if (incompatibleEquipment) update["equipment"]!["locked"] = "unsupported-field-shape";
+        screen.School.ApplySchool(update);
+
+        var receipt = screen.School.ObserveSchool();
+        Assert.Equal(12, receipt["appliedRevision"]!.GetValue<long>());
+        Assert.Equal("INVALID_RESPONSE", receipt["error"]!.GetValue<string>());
+        Assert.Equal(7, receipt["actionPolicyReceipt"]!["schemaVersion"]!.GetValue<int>());
+        Assert.Equal(4, receipt["actionPolicyReceipt"]!["revision"]!.GetValue<long>());
+        Assert.Equal(SecondId, receipt["actionPolicyReceipt"]!["policyId"]!.GetValue<string>());
+        Assert.Null(receipt["actionPolicyReceipt"]!["error"]);
+        var latest = screen.Noise.ManagementHandle(new(1, Guid.NewGuid(), "noise.management.status.classroom-policy.v7"));
+        Assert.Equal("deny", latest.NoiseProtection!.ClassroomPolicy!.OpenStudyBanjian);
+
+        var recovered = screen.Envelope(action);
+        recovered["equipment"]!["revision"] = 13L;
+        screen.School.ApplySchool(recovered);
+        var confirmed = screen.School.ObserveSchool();
+        Assert.Equal(13, confirmed["appliedRevision"]!.GetValue<long>());
+        Assert.Null(confirmed["error"]);
+        Assert.Equal(SecondId, confirmed["actionPolicyReceipt"]!["policyId"]!.GetValue<string>());
+    }
+
     [Fact]
     public async Task Managed_background_uses_original_cached_policy_and_never_offers_direct_exit()
     {

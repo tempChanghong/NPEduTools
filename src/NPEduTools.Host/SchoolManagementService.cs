@@ -203,47 +203,62 @@ public sealed partial class SchoolManagementService : INpepSchoolManagement
                     return;
                 }
                 _classroomPolicy.Apply(_saved.Scope, policy);
-                var p=policy["equipment"]!.AsObject();long revision=p["revision"]!.Deserialize<long>();bool locked=p["locked"]!.GetValue<bool>();
-                string? mic=p["microphoneId"]?.GetValue<string>(),cam=p["cameraId"]?.GetValue<string>();
-                bool extended = p.ContainsKey("allowLocalMicrophoneChange");
-                bool allow = extended && p["allowLocalMicrophoneChange"]!.GetValue<bool>();
-                long micRevision = p.ContainsKey("microphonePolicyRevision") ? p["microphonePolicyRevision"]!.Deserialize<long>() : revision;
-                if(revision<0 || revision>NpepProtocol.MaxInteger || revision<_saved.Revision || mic is not null && !NoiseContract.ValidDeviceId(mic) || cam is not null && !NoiseContract.ValidDeviceId(cam))throw new NpepException("INVALID_RESPONSE");
-                if (micRevision < 0 || micRevision > revision) throw new NpepException("INVALID_RESPONSE");
-                _extendedReceipt = extended;
-                bool legacyFallback = !extended && _saved.AllowLocalMicrophoneChange;
-                if (revision == _saved.Revision && revision != 0 && !legacyFallback &&
-                    (locked != _saved.Locked || mic != _saved.Microphone || cam != _saved.Camera || allow != _saved.AllowLocalMicrophoneChange))
-                    throw new NpepException("INVALID_RESPONSE");
-                bool changed = revision != _saved.Revision || legacyFallback ||
-                    revision == 0 && (locked != _saved.Locked || mic != _saved.Microphone || cam != _saved.Camera || allow != _saved.AllowLocalMicrophoneChange);
-                if(changed)
+                try { ApplyEquipment(policy["equipment"]); }
+                catch (Exception e) when (policy.ContainsKey("actionPolicy") &&
+                    e is NpepException { Code: "INVALID_RESPONSE" } or InvalidOperationException or FormatException or NullReferenceException or JsonException)
                 {
-                    // Camera edits can span several offline revisions. Only a microphone
-                    // decision (including reselecting the same school target) supersedes B.
-                    string? retained = locked && allow && mic == _saved.Microphone && micRevision <= _saved.Revision
-                        ? _saved.LocalMicrophoneOverride : null;
-                    _saved=new(_saved.Scope,revision,locked,legacyFallback ? 0 : _saved.Applied,mic,cam,false,allow,retained);
-                    if(!Save()){SetLocks();return;}
-                }
-                // A matching revision does not prove the previous write succeeded.
-                // Retry the durable policy before switching devices or skipping as already applied.
-                if(_savePending && !Save()){SetLocks();return;}
-                SetLocks(changed);
-                string? local = _saved.LocalMicrophoneOverride;
-                if(revision==0 || _saved.Applied==revision && (local is null || _noise.UsesMicrophone(local)))return;
-                if(_noise.CaptureBusy){_error="EQUIPMENT_PENDING";return;}
-                _error=_noise.SelectSchoolMicrophone(local ?? mic)??_cameras.SelectSchoolCamera(cam);
-                if(_error is null)
-                {
-                    var old=_saved;_saved=_saved with{Applied=revision};
-                    if(!Save())_saved=old;
+                    // Equipment errors must not hide the independently applied action policy.
+                    _error = "INVALID_RESPONSE";
                 }
             }
             catch(Exception e)when(e is InvalidOperationException or FormatException or NullReferenceException or JsonException)
             {throw new NpepException("INVALID_RESPONSE");}
         }
     }
+
+    private void ApplyEquipment(JsonNode? payload)
+    {
+        if (payload is not JsonObject policy) throw new NpepException("INVALID_RESPONSE");
+        long revision = policy["revision"]!.Deserialize<long>();
+        bool locked = policy["locked"]!.GetValue<bool>();
+        string? mic = policy["microphoneId"]?.GetValue<string>(), cam = policy["cameraId"]?.GetValue<string>();
+        bool extended = policy.ContainsKey("allowLocalMicrophoneChange");
+        bool allow = extended && policy["allowLocalMicrophoneChange"]!.GetValue<bool>();
+        long micRevision = policy.ContainsKey("microphonePolicyRevision") ? policy["microphonePolicyRevision"]!.Deserialize<long>() : revision;
+        if (revision < 0 || revision > NpepProtocol.MaxInteger || revision < _saved.Revision ||
+            mic is not null && !NoiseContract.ValidDeviceId(mic) || cam is not null && !NoiseContract.ValidDeviceId(cam) ||
+            micRevision < 0 || micRevision > revision)
+            throw new NpepException("INVALID_RESPONSE");
+        bool legacyFallback = !extended && _saved.AllowLocalMicrophoneChange;
+        bool differentTarget = locked != _saved.Locked || mic != _saved.Microphone || cam != _saved.Camera ||
+            allow != _saved.AllowLocalMicrophoneChange;
+        if (revision == _saved.Revision && revision != 0 && !legacyFallback && differentTarget)
+            throw new NpepException("INVALID_RESPONSE");
+        _extendedReceipt = extended;
+        bool changed = revision != _saved.Revision || legacyFallback || revision == 0 && differentTarget;
+        if (changed)
+        {
+            // Camera edits can span several offline revisions. Only a microphone
+            // decision (including reselecting the same school target) supersedes B.
+            string? retained = locked && allow && mic == _saved.Microphone && micRevision <= _saved.Revision
+                ? _saved.LocalMicrophoneOverride : null;
+            _saved = new(_saved.Scope, revision, locked, legacyFallback ? 0 : _saved.Applied, mic, cam, false, allow, retained);
+            if (!Save()) { SetLocks(); return; }
+        }
+        // A matching revision does not prove the previous write succeeded.
+        // Retry the durable policy before switching devices or skipping as already applied.
+        if (_savePending && !Save()) { SetLocks(); return; }
+        SetLocks(changed);
+        string? local = _saved.LocalMicrophoneOverride;
+        if (revision == 0 || _saved.Applied == revision && (local is null || _noise.UsesMicrophone(local))) return;
+        if (_noise.CaptureBusy) { _error = "EQUIPMENT_PENDING"; return; }
+        _error = _noise.SelectSchoolMicrophone(local ?? mic) ?? _cameras.SelectSchoolCamera(cam);
+        if (_error is not null) return;
+        var old = _saved;
+        _saved = _saved with { Applied = revision };
+        if (!Save()) _saved = old;
+    }
+
     private string? ReplaceMicrophone(NoiseManagementCommand change)
     {
         lock(_sync)
