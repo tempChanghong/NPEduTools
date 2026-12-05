@@ -47,6 +47,33 @@ public sealed partial class ManualStudyTests
     }
 
     [Fact]
+    public async Task Manual_banjian_permit_cannot_return_after_a_brief_takeover_denial()
+    {
+        await using var f = new Fixture();
+        Assert.Equal("Succeeded", f.Start().Outcome);
+        await f.Active();
+        var current = f.Manual.Display.Snapshot();
+        var open = new HostRequest(Protocol.Version, Guid.NewGuid(), "manual.study.banjian",
+            StudyBanjian: new(current.Display!.InstanceId, current.Version!, current.Window!, current.Manual!.SessionId, null),
+            StudyBanjianLeased: true);
+        var permit = Assert.IsType<Guid>(f.Manual.Handle(open).StudyBanjianPermit);
+        HostResponse Renew() => f.Manual.Handle(open with { RequestId = Guid.NewGuid(), StudyBanjianPermit = permit });
+        Assert.Equal(permit, Renew().StudyBanjianPermit);
+
+        // The display request observes a brief takeover before the next capture tick.
+        f.Blocked = true;
+        Assert.Equal("STUDY_BANJIAN_UNAVAILABLE", Renew().ErrorCode);
+        f.Blocked = false;
+
+        // A lost rejection leaves the App sending its old permit on the next request.
+        Assert.Equal("CLASSROOM_POLICY_CHANGED", Renew().ErrorCode);
+        var fresh = Assert.IsType<Guid>(f.Manual.Handle(open with { RequestId = Guid.NewGuid() }).StudyBanjianPermit);
+        Assert.NotEqual(permit, fresh);
+        Assert.Equal("Active", f.Manual.Status().State);
+        Assert.False(Assert.Single(f.Captures).Disposed);
+    }
+
+    [Fact]
     public async Task Study_Banjian_password_grant_is_scoped_and_revokes_without_touching_manual_capture()
     {
         await using var f = new Fixture(managed: true);

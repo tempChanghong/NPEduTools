@@ -27,6 +27,11 @@ public sealed partial class StudyDisplayService(Func<(string? Scope, bool Select
     private BanjianLease? _banjianLease;
     internal NoiseService? BanjianAccess { get; init; }
 
+    internal void RevokeBanjianLease()
+    {
+        lock (_sync) _banjianLease = null;
+    }
+
     public void ResumeAfterExitWarning(StudyHostState expected)
     {
         lock(_sync){var current=Snapshot();if(current.PolicyState=="APPLIED" && current.Phase=="Active" && current.ClockReady && current.Version==expected.Version && current.Window==expected.Window){_hiddenReturn.Clear();_hiddenWindow=null;_manualHidden=false;}}
