@@ -225,9 +225,16 @@ await using var manualStudy=new ManualStudyService(noise,studySettings.DisplaySn
 studySettings.ManualHomeworkNow = manualStudy.HomeworkNow;
 var studyDisplay = new StudyDisplayService(studySettings.DisplaySnapshot, thresholds: noise.StudyThresholds, directory: Path.Combine(dataDirectory, "npep"),
     calibratedThresholds: noise.ResolveCalibration, disciplineClaimed: noise.RecordStudyReminder, projection: projecting, inactivity: desktopInactivity.Read);
+await using var studyCaptureJournal = new StudyCaptureJournal(Path.Combine(dataDirectory, "diagnostics"));
+await using var studyReportCheckpoints = new StudyReportCheckpointStore(Path.Combine(dataDirectory, "diagnostics"));
 await using var studyReport = new StudyReportService(studySettings.DisplaySnapshot, noise.StudyReportSnapshot,
     observePolicy: (scope, version, session, policy) => noise.StudyThresholds(session, noise.ResolveCalibration(scope, version, policy)), projection: projecting,
-    finishedStatistics: noise.FinishedStudyReport);
+    finishedStatistics: noise.FinishedStudyReport)
+{
+    CaptureDiagnostics = new(studyCaptureJournal.Record, () => studyCaptureJournal.Recent, noise.ScheduledCaptureSamples),
+    Checkpoints = studyReportCheckpoints,
+    RecoverySnapshot = studySettings.ReportSnapshot
+};
 studySettings.PresentationObservation = studyDisplay.ObservePresentation;
 await using var studyPhotos = new StudyPhotoService(()=>manualStudy.Status().State is "Starting" or "Active"?manualStudy.PhotoSource():studySettings.DisplaySnapshot(), noise, studyDevices, StudyPhotoProcess.CaptureAsync,
     new StudyPhotoJournal(Path.Combine(dataDirectory, "npep", "photos"), NpepPhotoProtection.Protect));

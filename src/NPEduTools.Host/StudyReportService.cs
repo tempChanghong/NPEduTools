@@ -4,7 +4,7 @@ using NPEduTools.Core;
 namespace NPEduTools.Host;
 
 /// <summary>Local end-of-study presentation. Never starts/stops capture or waits for upload.</summary>
-public sealed class StudyReportService : IAsyncDisposable
+public sealed partial class StudyReportService : IAsyncDisposable
 {
     public const int DefaultDurationSeconds = 300;
     private readonly object _sync = new();
@@ -31,6 +31,7 @@ public sealed class StudyReportService : IAsyncDisposable
     private long? _statisticsAt;
     private bool _expired;
     private StudyReportData? _frozen;
+    internal StudyCaptureDiagnostics? CaptureDiagnostics { get; init; }
     public StudyReportService(Func<(string? Scope, bool Selected, StudyHostState State)> sample,
         Func<StudySessionReport?> statistics, TimeProvider? time = null, bool background = true,
         Action<string, string, Guid, StudyNoise>? observePolicy = null, Func<bool>? projection = null,
@@ -46,13 +47,15 @@ public sealed class StudyReportService : IAsyncDisposable
         _settings = null;
         _sessions.Clear(); _archived = null; _archivedReferences.Clear(); _referenceListTruncated = _sessionOverflow = false;
         _deferredSession = null;
+        ClearRecoveryWindow();
         _instance = Guid.NewGuid();
     }
     public StudyReportState Snapshot()
     {
         lock (_sync)
         {
-            var (scope, selected, s) = _sample();
+            var (scope, selected, s, recoveryScope) = RecoverySnapshot is { } source ? source() : WithoutRecoveryScope();
+            CaptureDiagnostics?.Observe(recoveryScope ?? scope, selected, s);
             // A temporary configuration or school-clock failure is not revocation of the
             // witnessed window's collected statistics. Quarantine the collection
             // without displaying it; reuse only after the same context is fresh again.
@@ -63,7 +66,7 @@ public sealed class StudyReportService : IAsyncDisposable
             bool compatibleClockUpdate = s.Version is not null && StudyExecutionCompatibility.SameSchedule(_settings, s.Settings, s.Mode);
             bool clockLost = s.PolicyState == "APPLIED" && !s.ClockReady && s.Reason == "SCHOOL_CLOCK_UNAVAILABLE" &&
                 (s.Version == _version || compatibleClockUpdate);
-            if (selected && scope is not null && scope == _scope && _mode == s.Mode &&
+            if (selected && scope is not null && scope == _scope && _mode == s.Mode && recoveryScope == _recoveryScopeHash &&
                 _version is not null && (s.Version is null || s.Version == _version || clockLost && compatibleClockUpdate) &&
                 _window is not null && s.Phase == "Blocked" && (configurationLost || clockLost))
             {
@@ -78,14 +81,16 @@ public sealed class StudyReportService : IAsyncDisposable
                 _window is { } witnessed && s.SchoolNow is { } schoolNow &&
                 (s.Phase == "Active" && s.Window == witnessed && schoolNow >= witnessed.Start && schoolNow < witnessed.End ||
                  s.Phase is "Outside" or "Ended" && schoolNow >= witnessed.End && StillScheduled(s, witnessed));
-            if (_scope != scope || _mode != s.Mode || _version != s.Version && !sameWindow) Clear();
+            if (_scope != scope || _mode != s.Mode || recoveryScope != _recoveryScopeHash || _version != s.Version && !sameWindow) Clear();
             _scope = scope; _version = s.Version; _mode = s.Mode; _settings = s.Settings;
+            _recoveryScopeHash = recoveryScope;
             if (!selected || scope is null || s.Version is null || s.PolicyState != "APPLIED" || !s.ClockReady || s.SchoolNow is not { } now ||
                 s.Phase is not ("Active" or "Outside" or "Ended"))
             { Clear(); return State(false, "Unavailable", 0); }
             if (s.Phase == "Active" && s.Window is { } active)
             {
                 if (_window != active) { Clear(); _window = active; _settings = s.Settings; }
+                if (now >= active.Start && now < active.End) ObserveRecoveryWindow(s, active);
                 // Threshold statistics must also work with the App closed and photography disabled.
                 if (s.Settings?.Noise is { Enabled: true } noise &&
                     s.Execution is { Owner: "Schedule", State: "Active", SignalFresh: true, SessionId: not null } execution)
@@ -107,11 +112,18 @@ public sealed class StudyReportService : IAsyncDisposable
             double remaining = Math.Max(0, DefaultDurationSeconds + StudyPresentationTiming.StageNoticeSeconds - elapsed);
             if (remaining <= 0) { _expired = true; return State(false, "Expired", 0); }
             // Freeze only after terminal tails have been flushed. Until then show honest provisional statistics.
-            if (_frozen is null && _deferredSession is null && _sessions.Count > 0 && _sessions.Values.All(x => x.Report.Complete)) _frozen = Build();
+            if (_frozen is null && _deferredSession is null && _sessions.Count > 0 && _sessions.Values.All(x => x.Report.Complete) &&
+                (_recoveryKey is null || Checkpoints?.IsLoaded == true)) _frozen = Build();
             bool available = elapsed >= StudyPresentationTiming.StageNoticeSeconds;
             return State(available, available ? "Report" : "EndReminder", available ? remaining : DefaultDurationSeconds);
         }
     }
+    private (string? Scope, bool Selected, StudyHostState State, string? RecoveryScopeHash) WithoutRecoveryScope()
+    {
+        var (scope, selected, state) = _sample();
+        return (scope, selected, state, null);
+    }
+
     private static bool StillScheduled(StudyHostState state, SchoolNoiseWindow window)
     {
         if (state.Settings?.Noise.Enabled != true) return false;
@@ -130,7 +142,10 @@ public sealed class StudyReportService : IAsyncDisposable
         {
             foreach (var (id, cached) in _sessions.ToArray())
                 if (!cached.Report.Complete && _finishedStatistics(id) is { Complete: true } final && final.SessionId == id)
+                {
                     _sessions[id] = (cached.Offset, final);
+                    SaveCheckpoint(cached.Offset, final);
+                }
             // The deferred ID was witnessed in this window before capacity ran out.
             // Its terminal receipt can arrive after capture ends or a manual session starts.
             if (_deferredSession is { } pending && _finishedStatistics(pending.Id) is { Complete: true } tail && tail.SessionId == pending.Id)
@@ -138,16 +153,21 @@ public sealed class StudyReportService : IAsyncDisposable
         }
         if (_statistics() is not { } report) return;
         if (_sessions.TryGetValue(report.SessionId, out var old))
-        { if (!old.Report.Complete) _sessions[report.SessionId] = (old.Offset, report); }
+        {
+            if (!old.Report.Complete) _sessions[report.SessionId] = (old.Offset, report);
+            SaveCheckpoint(old.Offset, _sessions[report.SessionId].Report);
+        }
         else if (_deferredSession is { } pending && pending.Id == report.SessionId)
             AdoptDeferred(report);
         else if (_window is { } window && s.Phase == "Active" &&
-            s.Execution is { Owner: "Schedule", State: "Starting" or "Active", SessionId: not null } execution && execution.SessionId == report.SessionId)
+            s.Execution is { Owner: "Schedule", State: "Starting" or "Active", SessionId: not null } execution &&
+            execution.SessionId == report.SessionId && CanTrackSession(s, window, execution))
         {
             // One still-current session can be adopted later from its cumulative
             // snapshot. A superseded, untracked session is an actual unresolved gap.
             if (_deferredSession is { } deferred && deferred.Id != report.SessionId) _sessionOverflow = true;
             double offset = Math.Max(0, (now - window.Start).TotalSeconds - report.ElapsedSeconds);
+            SaveCheckpoint(offset, report);
             if (_sessions.Count >= 16 && !ArchiveCompleted()) { _deferredSession = (report.SessionId, offset); return; }
             _sessions[report.SessionId] = (offset, report);
             _deferredSession = null;
@@ -155,8 +175,9 @@ public sealed class StudyReportService : IAsyncDisposable
     }
     private void AdoptDeferred(StudySessionReport report)
     {
-        if (_deferredSession is not { } pending || pending.Id != report.SessionId ||
-            (_sessions.Count >= 16 && !ArchiveCompleted())) return;
+        if (_deferredSession is not { } pending || pending.Id != report.SessionId) return;
+        SaveCheckpoint(pending.Offset, report);
+        if (_sessions.Count >= 16 && !ArchiveCompleted()) return;
         _sessions[report.SessionId] = (pending.Offset, report);
         _deferredSession = null;
     }
@@ -177,6 +198,8 @@ public sealed class StudyReportService : IAsyncDisposable
             sources.Any(x => x.Report.Estimated is not null) ? Merge("estimated-dB(A)",
                 sources.Where(x => x.Report.Estimated is not null).Select(x => (x.Offset, x.Report.Estimated!)), expected) : null,
             sources.Select(x => x.Report.EstimateReason).FirstOrDefault(x => x is not null));
+        if (Checkpoints is not null && value.Report.Raw.SampledSeconds > 0)
+            _archivedSpans.Add((id, value.Offset, value.Offset + value.Report.ElapsedSeconds));
         _sessions.Remove(id); return true;
     }
     private StudyReportData Build()
@@ -185,13 +208,19 @@ public sealed class StudyReportService : IAsyncDisposable
         double expected = (window.End - window.Start).TotalSeconds;
         var sessions = _sessions.Values.ToList();
         if (_archived is { } archived) sessions.Add((0, archived));
+        bool liveComplete = sessions.All(x => x.Report.Complete);
+        var notes = new List<string>();
+        RecoverSessions(sessions, notes);
         var raw = Merge("dBFS", sessions.Select(x => (x.Offset, x.Report.Raw)), expected);
         var estimated = sessions.Any(x => x.Report.Estimated is not null)
             ? Merge("estimated-dB(A)", sessions.Where(x => x.Report.Estimated is not null).Select(x => (x.Offset, x.Report.Estimated!)), expected) : null;
-        var notes = new List<string>();
         if (raw.SampledSeconds == 0) notes.Add("未取得有效采样；没有数据不代表安静。");
         if (raw.SampledSeconds > 0 && raw.EnergyMean is null or <= -100) notes.Add("输入为数字静音或接近静音，请检查静音、输入增益与麦克风；不据此判断教室安静。");
-        if (raw.SampledSeconds < expected * .95) notes.Add("采集覆盖不足；空白时段未记作安静。");
+        if (raw.SampledSeconds < expected * .95)
+        {
+            notes.Add("采集覆盖不足；空白时段未记作安静。");
+            if (CaptureDiagnostics is { } diagnostics) notes.AddRange(diagnostics.Describe(_recoveryScopeHash ?? _scope, _mode, window));
+        }
         if (sessions.Any(x => x.Report.EstimateReason is not null)) notes.Add("参考已失效或不可用；估算数据仅包含有效参考期间。");
         notes.AddRange(_archivedReferences.Concat(sessions.Select(x=>x.Report.ReferenceNote).OfType<string>()).Distinct());
         if (_referenceListTruncated) notes.Add("本次校准参考说明较多，仅列出部分；此列表不影响已确认采样的统计。");
@@ -201,7 +230,7 @@ public sealed class StudyReportService : IAsyncDisposable
         return new(window, expected, raw.SampledSeconds, Math.Clamp(raw.SampledSeconds / expected, 0, 1),
             raw.SampledSeconds > 0 ? 100 * sessions.Sum(x => x.Report.ClippedSeconds) / raw.SampledSeconds : 0,
             sessions.Sum(x => x.Report.Frames), sessions.Sum(x => x.Report.DisciplineReminders), raw, estimated,
-            !unresolved && sessions.All(x => x.Report.Complete), notes, _mode, _mode == "Exam" ? "Windows" : "ClassIsland");
+            !unresolved && liveComplete, notes, _mode, _mode == "Exam" ? "Windows" : "ClassIsland");
     }
     private static StudyReportChannel Merge(string unit, IEnumerable<(double Offset, StudyReportChannel Data)> source, double expected)
     {

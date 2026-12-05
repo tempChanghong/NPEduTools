@@ -7,6 +7,12 @@ public sealed partial class NoiseService
 {
     private readonly Dictionary<Guid, StudySessionReport> _finishedStudyReports = [];
     private readonly Queue<Guid> _finishedStudyOrder = new();
+    internal StudyCaptureSample? ScheduledCaptureSamples()
+    {
+        lock (_sync)
+            return _session is { Scheduled: true } session ? new(session.Id, session.Sampled) : null;
+    }
+
     internal StudySessionReport? StudyReportSnapshot()
     {
         lock (_sync)
