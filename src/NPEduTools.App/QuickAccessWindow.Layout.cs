@@ -12,6 +12,7 @@ public partial class QuickAccessWindow
     private TouchDevice? _layoutTouch;
     private bool _layoutTouchExited;
     private int _layoutSideRevision;
+    private SidebarInputContext _layoutInputContext;
 
     private bool IsLayoutOpen => LayoutOptions.Visibility == Visibility.Visible;
 
@@ -22,11 +23,15 @@ public partial class QuickAccessWindow
             button.PreviewTouchDown += (_, e) =>
             {
                 e.Handled = true;
-                if (_layoutTouch is not null || _handleTouch is not null || _drawTouch is not null ||
-                    _pptTouch is not null || RecordingTouch is not null || !CanInvokeLayoutControl(button)) return;
+                if (SidebarTouchOwner is not null || _handlePressStart is not null || !CanInvokeLayoutControl(button)) return;
+                var context = CaptureSidebarInputContext();
+                if (context.Foreground != _handle) return;
+                CancelNavigationPress();
+                _handleInputRevision++;
                 _layoutSideRevision++;
                 _pressedLayoutSide = button;
                 _layoutTouch = e.TouchDevice;
+                _layoutInputContext = context;
                 _layoutTouchExited = false;
                 button.Opacity = .72;
                 if (!button.CaptureTouch(e.TouchDevice)) CancelLayoutSidePress();
@@ -42,14 +47,15 @@ public partial class QuickAccessWindow
             {
                 e.Handled = true;
                 if (e.TouchDevice != _layoutTouch || button != _pressedLayoutSide) return;
-                bool invoke = !_layoutTouchExited && ButtonContainsTouchPoint(button, e);
+                var context = _layoutInputContext;
+                bool invoke = !_layoutTouchExited && ButtonContainsTouchPoint(button, e) && IsSidebarInputContextCurrent(context);
                 CancelLayoutSidePress();
                 if (!invoke) return;
                 // Finish dispatching the original contact before repositioning its HWND.
                 int revision = _layoutSideRevision;
                 Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
                 {
-                    if (revision != _layoutSideRevision || GetForegroundWindow() != _handle || !CanInvokeLayoutControl(button)) return;
+                    if (revision != _layoutSideRevision || !IsSidebarInputContextCurrent(context) || !CanInvokeLayoutControl(button)) return;
                     if (button == HideSidebarHeader || button == HideSidebarLayout) HideFromSidebar(button);
                     else SelectLayoutSide(button);
                 });
@@ -105,6 +111,7 @@ public partial class QuickAccessWindow
     private void LayoutClicked(object sender, RoutedEventArgs e)
     {
         if (!_expanded || _autoHidden || IsLayoutOpen) return;
+        CancelNavigationPress();
         ClearPlacementFailure();
         InvalidatePptPress();
         CancelRecordingPress();
@@ -129,6 +136,7 @@ public partial class QuickAccessWindow
     {
         CancelLayoutSidePress();
         if (!IsLayoutOpen) return;
+        CancelNavigationPress();
         LayoutOptions.Visibility = Visibility.Collapsed;
         QuickPanelContent.Visibility = Visibility.Visible;
         if (refocus) LayoutButton.Focus();

@@ -140,8 +140,9 @@
     <Grid x:Name="SidebarContent" Margin="6">
     <Grid.ColumnDefinitions><ColumnDefinition x:Name="LeftColumn" Width="0" /><ColumnDefinition x:Name="RightColumn" Width="68" /></Grid.ColumnDefinitions>
     <Border x:Name="Rail" Grid.Column="1" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1" CornerRadius="14" Padding="6,8" VerticalAlignment="Bottom">
-      <StackPanel>
+      <DockPanel>
         <Button x:Name="EdgeHandle" Style="{StaticResource RailButton}" Background="{DynamicResource TeacherPageBrush}"
+                DockPanel.Dock="Top"
                 Cursor="SizeNS" Click="HandleClicked" ToolTip="轻点展开快捷面板 · 上下拖动调整位置"
                 AutomationProperties.AutomationId="EdgeHandle" AutomationProperties.Name="展开快捷面板">
           <Grid Width="50" Height="50">
@@ -161,6 +162,9 @@
                        TextTrimming="CharacterEllipsis" IsHitTestVisible="False" AutomationProperties.AutomationId="RailClassroomMode" />
           </Grid>
         </Button>
+        <ScrollViewer x:Name="RailToolsViewport" Focusable="False" HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Hidden" Background="Transparent">
+          <StackPanel x:Name="RailToolStack">
         <Button x:Name="RailTools" Style="{StaticResource RailButton}" Click="RailToolsClicked" ToolTip="课堂工具" AutomationProperties.AutomationId="RailTools" AutomationProperties.Name="打开课堂工具">
           <StackPanel>
             <Path Style="{StaticResource RailIcon}" Data="M2,3.5 H16 V12.5 H2 Z M6,15.5 H12 M9,12.5 V15.5" />
@@ -195,7 +199,9 @@
             <TextBlock Text="把手" Style="{StaticResource RailCaption}" />
           </StackPanel>
         </Button>
-      </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
     </Border>
     <Border x:Name="PanelSurface" Visibility="Collapsed" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,8,0">
       <Grid><Grid x:Name="QuickPanelContent">

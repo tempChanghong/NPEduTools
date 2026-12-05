@@ -167,6 +167,11 @@ internal static partial class Program
             void Tap(Button target, Button? releaseAt = null, bool staysOnSlide = true)
             {
                 quick.UpdateLayout();
+                if (WindowFromPoint(ScreenCenter(target)) != rail)
+                    Assert(ResizeQuickTestWindow(rail, new nint(-1), 0, 0, 0, 0, 0x13), "could not raise the isolated receipt fixture");
+                PumpUntil(() => target.IsVisible && target.ActualHeight > 0 &&
+                    WindowFromPoint(ScreenCenter(target)) == rail && QuickForeground() == slideHandle,
+                    "receipt fixture did not settle on the foreground slide: " + target.Name);
                 var start = ScreenCenter(target);
                 Assert(WindowFromPoint(start) == rail && QuickForeground() == slideHandle, "touch target is covered or the show is not foreground: " + target.Name);
                 const uint down = 0x10006, move = 0x20006, up = 0x40000;

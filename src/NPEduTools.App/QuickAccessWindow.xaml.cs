@@ -50,13 +50,17 @@ public partial class QuickAccessWindow : Window
     private readonly ForegroundCallback _foregroundChanged;
     private bool _autoHidden;
     private bool _expanded, _dragging, _closing, _positioning, _shortcutsSelected;
+    private bool _transientRailExpanded;
+    private bool FullRailVisible => !_placement.Compact || _transientRailExpanded || _expanded;
     internal long ShortcutViewRevision { get; private set; }
     private bool _tapCancelled, _dragCancelled, _directMove, _onboardingPending;
     private string? _handleStatus;
     private Placement? _moveOrigin;
     private nint _moveReturnFocus;
     private Point? _handlePressStart;
+    private SidebarInputContext _handleInputContext;
     private TouchDevice? _handleTouch;
+    private TouchDevice? SidebarTouchOwner => _handleTouch ?? _navigationPress?.Finger ?? _drawTouch ?? _pptTouch ?? RecordingTouch ?? _layoutTouch;
     private int _handleInputRevision;
     private double _dragOffsetY;
     private double _gestureScale = 1;
@@ -96,11 +100,12 @@ public partial class QuickAccessWindow : Window
         InitializePptStrip();
         InitializeRecordingControls();
         InitializeLayoutOptions();
+        InitializeNavigationTouch();
         HideSidebarHeader.IsEnabled = HideSidebarLayout.IsEnabled = CanHideManually;
         const string hideHint = "没有可用的找回入口，已保留屏边快捷入口。";
         if (!CanHideManually) HideSidebarHeader.ToolTip = HideSidebarLayout.ToolTip = hideHint;
         SelectShortcutPage(false); RefreshCompact();
-        _foregroundChanged = (_, _, window, _, _, _, _) => RememberExternalForeground(window);
+        _foregroundChanged = (_, _, window, _, _, _, eventTime) => ObserveForeground(window, eventTime);
         _idleTimer.Tick += (_, _) =>
         {
             if (_placementFailureAt is { } failureAt && Stopwatch.GetElapsedTime(failureAt).TotalSeconds >= 4)
@@ -117,7 +122,8 @@ public partial class QuickAccessWindow : Window
         {
             _handle = new WindowInteropHelper(this).Handle;
             HwndSource.FromHwnd(_handle)?.AddHook(WindowHook);
-            RememberExternalForeground(GetForegroundWindow());
+            _observedForeground = GetForegroundWindow();
+            RememberExternalForeground(_observedForeground);
             const uint foregroundEvent = 3; // EVENT_SYSTEM_FOREGROUND, delivered on this UI thread.
             _foregroundHook = SetWinEventHook(foregroundEvent, foregroundEvent, 0, _foregroundChanged, 0, 0, 0);
             Position();
@@ -130,7 +136,13 @@ public partial class QuickAccessWindow : Window
                 Collapse(false);
         });
         Closing += (_, e) => { if (!_closing) { e.Cancel = true; Collapse(); } };
-        DpiChanged += (_, _) => Dispatcher.BeginInvoke(() => { CancelLayoutSidePress(); Position(); });
+        DpiChanged += (_, _) =>
+        {
+            // Invalidate inputs at the DPI notification. Deferring this with the
+            // new bounds would also cancel a fresh press begun during that delay.
+            CancelSidebarGeometryGestures(reposition: false);
+            Dispatcher.BeginInvoke(Position);
+        };
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplayChanged;
         Closed += (_, _) =>
         {
@@ -142,7 +154,7 @@ public partial class QuickAccessWindow : Window
         };
         EdgeHandle.PreviewMouseLeftButtonDown += (_, e) =>
         {
-            if (CanShowEntry && !IsPromotedTouch(e) && _handleTouch is null && _handlePressStart is null)
+            if (CanShowEntry && !IsPromotedTouch(e) && SidebarTouchOwner is null && _handlePressStart is null)
             { BeginHandlePress(PointToScreen(e.GetPosition(this))); if (!EdgeHandle.CaptureMouse()) CancelHandlePress(); }
             e.Handled = true;
         };
@@ -152,7 +164,7 @@ public partial class QuickAccessWindow : Window
         { if (!IsPromotedTouch(e) && _handleTouch is null) ReleaseHandle(PointToScreen(e.GetPosition(this))); e.Handled = true; };
         EdgeHandle.PreviewTouchDown += (_, e) =>
         {
-            if (CanShowEntry && _handleTouch is null && _handlePressStart is null)
+            if (CanShowEntry && SidebarTouchOwner is null && _handlePressStart is null)
             { _handleTouch = e.TouchDevice; BeginHandlePress(PointToScreen(e.GetTouchPoint(this).Position)); if (!EdgeHandle.CaptureTouch(e.TouchDevice)) { _handleTouch = null; CancelHandlePress(); } }
             e.Handled = true;
         };
@@ -163,11 +175,12 @@ public partial class QuickAccessWindow : Window
         EdgeHandle.LostTouchCapture += (_, e) => { if (_handleTouch == e.TouchDevice) { _handleTouch = null; CancelHandlePress(); } };
         PreviewTouchDown += (_, e) =>
         {
-            if ((_handleTouch ?? _drawTouch ?? _pptTouch ?? RecordingTouch ?? _layoutTouch) is { } active && active != e.TouchDevice) e.Handled = true;
+            if (SidebarTouchOwner is { } active && active != e.TouchDevice) e.Handled = true;
         };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape) return;
+            CancelNavigationPress();
             if (IsLayoutOpen)
             {
                 AbortHandleGesture();
@@ -184,7 +197,7 @@ public partial class QuickAccessWindow : Window
 
     private nint WindowHook(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
-        // A collapsed handle must not take keyboard focus away from the slide show.
+        // A rail without an open panel must leave the slide show in the foreground.
         if (!_expanded && message is 0x21 or 0x24B) // WM_MOUSEACTIVATE / WM_POINTERACTIVATE
         {
             RememberExternalForeground(GetForegroundWindow());
@@ -205,14 +218,21 @@ public partial class QuickAccessWindow : Window
 
     private void DisplayChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
     {
-        CancelLayoutSidePress();
         if (_moveOrigin is not null) Collapse();
         else
         {
-            AbortHandleGesture();
+            CancelSidebarGeometryGestures();
             Position();
         }
     });
+
+    private void CancelSidebarGeometryGestures(bool reposition = true)
+    {
+        CancelNavigationPress();
+        CancelLayoutSidePress();
+        AbortHandleGesture();
+        EndMove(save: false, restoreFocus: true, reposition);
+    }
     private Forms.Screen Screen => Forms.Screen.AllScreens.FirstOrDefault(screen => screen.DeviceName == _placement.Display)
         ?? Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
 
@@ -223,7 +243,12 @@ public partial class QuickAccessWindow : Window
     }
     private double _densityPreference;
     private System.Drawing.Rectangle _desktopSurface;
-    public void SetDensity(double preference) { _densityPreference = preference; Position(); }
+    public void SetDensity(double preference)
+    {
+        if (_densityPreference != preference) CancelSidebarGeometryGestures();
+        _densityPreference = preference;
+        Position();
+    }
     private double AnchorHeight => _placement.Compact ? CompactHeight : RailHeight;
     private double Density(Forms.Screen screen, double dpi) =>
         DesktopDensity.Resolve(_densityPreference, screen.WorkingArea.Width / dpi, screen.WorkingArea.Height / dpi);
@@ -268,18 +293,43 @@ public partial class QuickAccessWindow : Window
             if (DrawReceiptCard.LayoutTransform is not ScaleTransform receiptTransform || receiptTransform.ScaleX != railRatio)
                 DrawReceiptCard.LayoutTransform = new ScaleTransform(railRatio, railRatio);
             double scale = dpi * density;
-            int railPixels = (int)Math.Round((RailWidth - 12) * railRatio * scale);
+            double railScale = railRatio * scale;
+            int railPixels = (int)Math.Round((RailWidth - 12) * railScale);
             int gutterPixels = (int)Math.Round(6 * scale);
-            double anchorHeight = AnchorHeight * railRatio * scale;
+            double anchorHeight = AnchorHeight * railScale;
             double insideWidth = _expanded ? PanelWidth - RailWidth :
                 MoveHint.Visibility == Visibility.Visible ? MoveHintWidth * railRatio :
                 DrawReceiptCard.Visibility == Visibility.Visible ? DrawReceiptWidth * railRatio : 0;
             // Round the fixed rail separately from the inside panel so a new card
             // cannot move the rail by a physical pixel when it changes the window width.
             int width = Math.Min(railPixels + 2 * gutterPixels + (int)Math.Round(insideWidth * scale), area.Width);
-            int height = Math.Min((int)Math.Round(Math.Max(anchorHeight, _expanded ? PanelHeight * scale : 0)), area.Height);
             double anchor = area.Top + Math.Max(0, area.Height - anchorHeight) * _placement.RelativeY;
-            int y = (int)Math.Clamp(anchor + anchorHeight - height, area.Top, area.Bottom - height);
+            double anchorEnd = anchor + anchorHeight;
+            int panelHeight = Math.Min((int)Math.Round(Math.Max(anchorHeight, _expanded ? PanelHeight * scale : 0)), area.Height);
+            int panelY = (int)Math.Clamp(anchorEnd - panelHeight, area.Top, area.Bottom - panelHeight);
+            double padding = 6 * scale;
+            bool temporaryRail = _placement.Compact && FullRailVisible;
+            double railBottom = anchorEnd - padding;
+            double railHeight = RailControlHeight(EdgeHandle) + Rail.Padding.Top + Rail.Padding.Bottom +
+                Rail.BorderThickness.Top + Rail.BorderThickness.Bottom;
+            double toolsHeight = FullRailVisible
+                ? RailControlHeight(RailTools) + RailControlHeight(RailShortcuts) + RailControlHeight(RailSecRandom) +
+                    RailControlHeight(RailSeparator) + RailControlHeight(RailSettings) +
+                    (_placement.Compact ? 0 : RailControlHeight(RailFold))
+                : 0;
+            double above = Math.Max(0, railBottom - railHeight * railScale - (area.Top + padding));
+            double below = Math.Max(0, area.Bottom - padding - railBottom);
+            double requested = toolsHeight * railScale;
+            // Keep the compact handle at the same screen coordinate. Arrange the
+            // whole tool group on one side, with a small tie band around the middle.
+            bool opensUp = temporaryRail && (below < requested ? above > below : above >= requested && above - below > 16 * railScale);
+            double toolSpace = temporaryRail && !opensUp ? below : above;
+            double extension = Math.Min(requested, toolSpace);
+            if (temporaryRail && !opensUp) railBottom += extension;
+            double railTop = railBottom - (railHeight * railScale + extension);
+            int y = Math.Max(area.Top, Math.Min(panelY, (int)Math.Floor(railTop - padding)));
+            int bottom = Math.Min(area.Bottom, Math.Max(panelY + panelHeight, (int)Math.Ceiling(railBottom + padding)));
+            int height = bottom - y;
             // WISP projects queued touch packets through the HWND's current position.
             // Move the visible frame inside a stationary transparent window instead.
             int surfaceWidth = Math.Min(railPixels + 2 * gutterPixels + (int)Math.Round((PanelWidth - RailWidth) * scale), area.Width);
@@ -298,11 +348,16 @@ public partial class QuickAccessWindow : Window
             Grid.SetColumn(PanelSurface, _placement.LeftSide ? 1 : 0);
             Grid.SetColumn(MoveHint, _placement.LeftSide ? 1 : 0);
             Grid.SetColumn(DrawReceiptCard, _placement.LeftSide ? 1 : 0);
-            // The panel can reach the top of the working area without moving the handle.
-            Rail.Margin = new Thickness(0, 0, 0, Math.Max(0, (y + height - anchor - anchorHeight) / scale));
-            PanelSurface.Margin = _placement.LeftSide ? new Thickness(8, 0, 0, 0) : new Thickness(0, 0, 8, 0);
-            MoveHint.Margin = PanelSurface.Margin;
-            DrawReceiptCard.Margin = new Thickness(PanelSurface.Margin.Left, 0, PanelSurface.Margin.Right, 42 * railRatio);
+            Rail.Height = Math.Min(railHeight + extension / railScale, Math.Max(0, (railBottom - (area.Top + padding)) / railScale));
+            Rail.Margin = new Thickness(0, 0, 0, Math.Max(0, (bottom - padding - railBottom) / scale));
+            if (DockPanel.GetDock(EdgeHandle) != (opensUp ? Dock.Bottom : Dock.Top))
+                DockPanel.SetDock(EdgeHandle, opensUp ? Dock.Bottom : Dock.Top);
+            UpdateTransientRailEntrance(temporaryRail);
+            double panelLeft = _placement.LeftSide ? 8 : 0;
+            double panelRight = _placement.LeftSide ? 0 : 8;
+            PanelSurface.Margin = new Thickness(panelLeft, (panelY - y) / scale, panelRight, (bottom - panelY - panelHeight) / scale);
+            MoveHint.Margin = new Thickness(panelLeft, 0, panelRight, 0);
+            DrawReceiptCard.Margin = new Thickness(panelLeft, 0, panelRight, 42 * railRatio + Math.Max(0, (bottom - anchorEnd) / scale));
             // A touch on a passive rail must leave the actual foreground application in place.
             // The full panel intentionally takes focus once explicitly opened.
             const int extendedStyle = -20, noActivate = 0x08000000;
@@ -316,9 +371,12 @@ public partial class QuickAccessWindow : Window
         finally { _positioning = false; }
     }
 
+    private static double RailControlHeight(FrameworkElement control) => control.Height + control.Margin.Top + control.Margin.Bottom;
+
     public void OpenPanel()
     {
         if (!CanShowEntry) return;
+        CancelNavigationPress();
         if (_moveOrigin is not null) Collapse();
         ClearPlacementFailure();
         DismissDrawReceipt();
@@ -336,23 +394,27 @@ public partial class QuickAccessWindow : Window
         Position(); Activate();
     }
 
-    public void Collapse(bool restoreFocus = true)
+    public void Collapse(bool restoreFocus = true) => CollapseSidebar(restoreFocus, keepTransientRail: false);
+
+    private void CollapseSidebar(bool restoreFocus, bool keepTransientRail)
     {
         if (_closing) return;
         AbortHandleGesture();
         EndMove(save: false, restoreFocus);
         ClearPlacementFailure(reposition: false);
-        CollapsePanel(restoreFocus);
+        CollapsePanel(restoreFocus, keepTransientRail);
     }
 
-    private void CollapsePanel(bool restoreFocus)
+    private void CollapsePanel(bool restoreFocus, bool keepTransientRail = false)
     {
+        CancelNavigationPress();
         DismissDrawReceipt();
         InvalidatePptPress();
         CancelRecordingPress();
         DismissRecordingConfirmation(refocus: false);
         bool wasExpanded = _expanded;
         if (wasExpanded) ShortcutViewRevision++;
+        _transientRailExpanded = keepTransientRail && _placement.Compact;
         _expanded = false; RefreshCompact(); RefreshTaskOrder(); RefreshRecordingControlSlot(); RefreshStudyNextSlot();
         CloseLayoutOptions();
         PanelSurface.Visibility = Visibility.Collapsed;
@@ -406,10 +468,13 @@ public partial class QuickAccessWindow : Window
 
     private void BeginHandlePress(Point point)
     {
+        CancelNavigationPress();
+        CancelLayoutSidePress();
         HandleActivity();
         ClearPlacementFailure();
         _handleInputRevision++; // A second gesture supersedes an earlier queued click.
         _handlePressStart = point; _dragging = false; _tapCancelled = false; _dragCancelled = false;
+        _handleInputContext = CaptureSidebarInputContext();
         _gestureScale = Scale();
         var screen = Screen;
         // The top of an expanded window is not the handle's anchor.
@@ -417,18 +482,19 @@ public partial class QuickAccessWindow : Window
         EdgeHandle.SetResourceReference(BorderBrushProperty, "TeacherAccentBrush");
     }
 
-    private void CancelHandlePress()
+    private void CancelHandlePress(bool restoreFocus = true)
     {
         // Normal release clears the press before giving up capture.
         if (_handlePressStart is null) return;
         AbortHandleGesture();
-        EndMove(save: false, restoreFocus: true);
+        EndMove(save: false, restoreFocus);
         HandleActivity();
     }
 
     private void TrackHandlePress(Point point)
     {
         if (_handlePressStart is not { } start) return;
+        if (!IsSidebarInputContextCurrent(_handleInputContext)) { CancelHandlePress(restoreFocus: false); return; }
         Vector delta = point - start;
         double threshold = HandleDragThreshold * _gestureScale;
         if (_moveOrigin is null)
@@ -459,6 +525,7 @@ public partial class QuickAccessWindow : Window
     private void ReleaseHandle(Point point)
     {
         if (_handlePressStart is null) return;
+        if (!IsSidebarInputContextCurrent(_handleInputContext)) { CancelHandlePress(restoreFocus: false); return; }
         // WPF can report a stale touch-up point after the captured HWND moves.
         // A tracked touch drag commits its last visible position. A release-only
         // gesture and mouse/pen can still supply a final coalesced move.
@@ -475,6 +542,7 @@ public partial class QuickAccessWindow : Window
         if (_handlePressStart is null) return;
         bool dragged = _dragging;
         bool tap = !_tapCancelled;
+        var context = _handleInputContext;
         HandleActivity();
         // Release capture BEFORE resizing/activating the window. Otherwise WPF/Windows can
         // cancel the same touch during expansion and immediately deactivate/collapse it.
@@ -486,8 +554,11 @@ public partial class QuickAccessWindow : Window
         else if (tap)
         {
             int revision = ++_handleInputRevision;
-            Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
-            { if (revision == _handleInputRevision && !_closing && !_autoHidden) ToggleHandle(); });
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (revision == _handleInputRevision && CanShowEntry && IsSidebarInputContextCurrent(context))
+                    ToggleHandle();
+            });
         }
     }
 
@@ -517,8 +588,21 @@ public partial class QuickAccessWindow : Window
     private void ToggleHandle()
     {
         if (!CanShowEntry) return;
-        if (_moveOrigin is not null || _expanded) Collapse();
-        else OpenPanel();
+        if (_moveOrigin is not null || _expanded || _transientRailExpanded)
+        {
+            Collapse();
+            return;
+        }
+        if (!_placement.Compact)
+        {
+            OpenPanel();
+            return;
+        }
+        ClearPlacementFailure(reposition: false);
+        _transientRailExpanded = true;
+        HandleActivity();
+        RefreshCompact();
+        Position();
     }
 
     private void LayoutShapeClicked(object sender, RoutedEventArgs e) => SetCompact(!_placement.Compact);
@@ -529,7 +613,7 @@ public partial class QuickAccessWindow : Window
         _moveOrigin = _placement;
         _moveReturnFocus = _expanded ? _previous : _lastExternalForeground;
         ShowMoveHint("上下拖动 · 松手保存", _expanded ? "Esc 取消" : null);
-        if (_expanded)
+        if (_expanded || _transientRailExpanded)
             CollapsePanel(restoreFocus: false); // The same handle retains mouse or touch capture.
         else
             DismissDrawReceipt();
@@ -549,7 +633,7 @@ public partial class QuickAccessWindow : Window
         EdgeHandle.Focus();
     }
 
-    private void EndMove(bool save, bool restoreFocus)
+    private void EndMove(bool save, bool restoreFocus, bool reposition = true)
     {
         if (_moveOrigin is not { } origin) return;
         _moveOrigin = null;
@@ -562,7 +646,7 @@ public partial class QuickAccessWindow : Window
         else MoveHint.Visibility = Visibility.Collapsed;
         HandleActivity();
         RefreshHandleLabel();
-        Position();
+        if (reposition) Position();
         if (restoreFocus && GetForegroundWindow() == _handle && returnFocus != 0 && IsWindow(returnFocus))
             SetForegroundWindow(returnFocus);
     }
@@ -617,21 +701,22 @@ public partial class QuickAccessWindow : Window
         Collapse();
     }
 
-    private void FoldClicked(object sender, RoutedEventArgs e) => SetCompact(!_placement.Compact);
+    private void FoldClicked(object sender, RoutedEventArgs e) => SetCompact(true);
     private void RefreshCompact()
     {
-        bool compact = _placement.Compact;
-        RailTools.Visibility = RailShortcuts.Visibility = RailSecRandom.Visibility = RailSettings.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        RailFold.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        RailSeparator.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        LayoutShape.Content = compact ? "常驻完整栏" : "缩成把手";
+        var toolVisibility = FullRailVisible ? Visibility.Visible : Visibility.Collapsed;
+        RailToolsViewport.Visibility = toolVisibility;
+        RailTools.Visibility = RailShortcuts.Visibility = RailSecRandom.Visibility = RailSettings.Visibility = toolVisibility;
+        RailSeparator.Visibility = toolVisibility;
+        RailFold.Visibility = _placement.Compact ? Visibility.Collapsed : Visibility.Visible;
+        LayoutShape.Content = _placement.Compact ? "常驻完整栏" : "缩成把手";
         RefreshHandleLabel();
         RefreshHandleOpacity();
     }
     private void HandleActivity() { _handleActivity = Stopwatch.GetTimestamp(); SetRailDimmed(false); }
     private void RefreshHandleOpacity()
     {
-        SetRailDimmed(_placement.Compact && !_expanded && !_autoHidden && _moveOrigin is null && _handlePressStart is null && _placementFailureAt is null &&
+        SetRailDimmed(!FullRailVisible && !_autoHidden && _moveOrigin is null && _handlePressStart is null && _placementFailureAt is null &&
             !EdgeHandle.IsMouseOver && !EdgeHandle.IsKeyboardFocusWithin && Stopwatch.GetElapsedTime(_handleActivity).TotalSeconds >= 3);
     }
     private void RefreshShortcutColumns()
@@ -750,6 +835,7 @@ public partial class QuickAccessWindow : Window
     private void ShortcutsTabClicked(object sender, RoutedEventArgs e) => SelectShortcutPage(true);
     private void SelectShortcutPage(bool shortcuts)
     {
+        CancelNavigationPress();
         CloseLayoutOptions();
         if (_shortcutsSelected != shortcuts)
         {
@@ -775,8 +861,11 @@ public partial class QuickAccessWindow : Window
 
     private void RefreshHandleLabel()
     {
-        string action = _moveOrigin is not null ? "拖动调整位置" : _expanded ? "收起快捷面板" : "展开快捷面板";
-        HandleDirection.Text = _moveOrigin is not null ? "↕" : _placement.LeftSide == _expanded ? "‹" : "›";
+        bool closingPopup = _expanded || _transientRailExpanded;
+        string action = _moveOrigin is not null ? "拖动调整位置"
+            : _placement.Compact ? (closingPopup ? "收起侧边栏" : "展开侧边栏")
+            : (closingPopup ? "收起快捷面板" : "展开快捷面板");
+        HandleDirection.Text = _moveOrigin is not null ? "↕" : _placement.LeftSide == closingPopup ? "‹" : "›";
         HandleDirection.HorizontalAlignment = _placement.LeftSide ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         HandleDirection.Margin = _placement.LeftSide ? new Thickness(0, 0, 5, 0) : new Thickness(5, 0, 0, 0);
         string? status = _onboardingPending ? "初始设置待完成" : _handleStatus;

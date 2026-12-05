@@ -31,9 +31,7 @@ internal static partial class Program
         return NPEduTools.PowerPoint.Diagnostics.PowerPointTouchAssist.RunProbeWorker();
     }
 
-    private static void VerifyRailAndPowerPointTouchAssist(nint slide, uint processId, Func<int> currentPage)
-    {
-        var assist = new TouchAssistService(() =>
+    private static TouchAssistService CreateFixtureTouchAssist() => new(() =>
         {
             var start = new ProcessStartInfo(Environment.ProcessPath!)
             {
@@ -44,15 +42,34 @@ internal static partial class Program
             start.ArgumentList.Add(Path.Combine(_output, "powerpoint-probe.jsonl"));
             return start;
         });
+
+    private static Task<HostResponse> EnableFixtureTouchAssist(TouchAssistService assist) =>
+        assist.HandleAsync(new(Protocol.Version, Guid.NewGuid(), "presentation.touch.enable"), CancellationToken.None);
+
+    private static bool FixtureTouchAssistEnabled(TouchAssistService assist) =>
+        assist.State is { Running: true, Paused: false, AllowUnmarkedMouse: false, Error: null };
+
+    private static bool FixtureTouchAssistReady(TouchAssistService assist) =>
+        FixtureTouchAssistEnabled(assist) && assist.State.State == "轻点翻页已开启";
+
+    private static void StopFixtureTouchAssist(TouchAssistService assist)
+    {
+        var stop = assist.DisposeAsync().AsTask();
+        PumpUntil(() => stop.IsCompleted, "the owned touch assist did not stop");
+        stop.GetAwaiter().GetResult();
+    }
+
+    private static void VerifyRailAndPowerPointTouchAssist(nint slide, uint processId, Func<int> currentPage)
+    {
+        var assist = CreateFixtureTouchAssist();
         Task<HostResponse>? enable = null;
         int enableRequests = 0;
         void Enable()
         {
             enableRequests++;
-            enable = assist.HandleAsync(new(Protocol.Version, Guid.NewGuid(), "presentation.touch.enable"), CancellationToken.None);
+            enable = EnableFixtureTouchAssist(assist);
         }
-        bool Enabled() => assist.State is { Running: true, Paused: false, AllowUnmarkedMouse: false, Error: null };
-        bool Ready() => Enabled() && assist.State.State == "轻点翻页已开启";
+        bool Enabled() => FixtureTouchAssistEnabled(assist);
         CursorPoint ShowCenter()
         {
             var screen = System.Windows.Forms.Screen.FromHandle(slide).Bounds;
@@ -107,20 +124,16 @@ internal static partial class Program
                     Checks.Add($"The real sidebar button enabled Host touch assist once: {assist.State}; foreground={QuickForeground():X}.");
                 }, () =>
                 {
-                    try { PumpUntil(Ready, "PowerPoint did not become ready with strict touch assist enabled", 8); }
+                    try { PumpUntil(() => FixtureTouchAssistReady(assist), "PowerPoint did not become ready with strict touch assist enabled", 8); }
                     catch (InvalidOperationException)
                     {
                         Checks.Add($"Assist did not see the reopened foreground show: {assist.State}; foreground={QuickForeground():X}; show={slide:X}.");
                         throw;
                     }
                     Checks.Add($"Touch assist ready on the original show: {assist.State.State}; unmarked mouse compatibility off.");
-                });
+                },
+                turnPageWithTemporaryRail: () => TouchPage(3, 4, "expanding the passive full toolbar"));
         }
-        finally
-        {
-            var stop = assist.DisposeAsync().AsTask();
-            PumpUntil(() => stop.IsCompleted, "the owned touch assist did not stop");
-            stop.GetAwaiter().GetResult();
-        }
+        finally { StopFixtureTouchAssist(assist); }
     }
 }

@@ -1,10 +1,10 @@
 using System.IO;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using NPEduTools.App;
@@ -12,7 +12,8 @@ using NPEduTools.Contracts;
 
 internal static partial class Program
 {
-    private static void RunQuickLayoutSideChecks(nint slide, Func<int> slideNumber, bool visibilityOnly = false)
+    private static void RunQuickLayoutSideChecks(nint slide, Func<int> slideNumber, Action<int, int, string> touchPage,
+        bool visibilityOnly = false, bool centerOnly = false)
     {
         const BindingFlags fields = BindingFlags.NonPublic | BindingFlags.Instance;
         const uint down = 0x10006, move = 0x20006, up = 0x40000;
@@ -23,7 +24,7 @@ internal static partial class Program
         var quick = MakeRail();
         var area = System.Windows.Forms.Screen.FromHandle(slide);
         string display = area.DeviceName;
-        const double initialHeight = .69;
+        const double initialHeight = .39;
         nint hwnd = 0;
         try
         {
@@ -37,8 +38,9 @@ internal static partial class Program
                 .Select(index => new ShortcutEntry(Guid.NewGuid(), $"课件 {index}", "file", Path.Combine(_output, $"{index}.pptx"))).ToArray());
             quick.ShowEntry();
             hwnd = new WindowInteropHelper(quick).Handle;
-            Assert(InitializeTouchInjection(1, 3), "native touch injection unavailable: " + Marshal.GetLastWin32Error());
             quick.UpdateLayout();
+            if (centerOnly) { CheckTemporaryGeometry(); return; }
+            TraceRailTouch(quick, Button(quick, "EdgeHandle"), hwnd);
             if (visibilityOnly) { CheckSidebarVisibility(); return; }
             Snapshot(quick, "00-compact-right.png");
             OpenFromSlide();
@@ -48,9 +50,8 @@ internal static partial class Program
             Click(quick, "LayoutBack");
 
             quick.SetDensity(.8);
-            CapHeight();
-            Assert(ReadQuickTestRect(hwnd, out var shortBounds), "the short layout has no native rect");
-            Checks.Add($"Short layout {shortBounds.Right - shortBounds.Left}×{shortBounds.Bottom - shortBounds.Top} px, {VisualTreeHelper.GetDpi(quick).PixelsPerInchX} DPI.");
+            var shortBounds = CapPanelHeight();
+            Checks.Add($"Short layout {shortBounds.Width:F0}×{shortBounds.Height:F0} px, {VisualTreeHelper.GetDpi(quick).PixelsPerInchX} DPI.");
             var ppt = Button(quick, "PauseButton");
             var pptPosition = ppt.PointToScreen(new Point());
             Click(quick, "LayoutButton");
@@ -94,21 +95,21 @@ internal static partial class Program
             try
             {
                 var outside = ScreenCenter(right);
-                SendTouch(move, outside);
+                SendPacedTouchFrame(move, outside);
                 contact = outside;
                 Pause(28);
                 var inside = ScreenCenter(left);
-                SendTouch(move, inside);
+                SendPacedTouchFrame(move, inside);
                 contact = inside;
                 Pause(28);
             }
-            finally { SendTouch(up, contact); }
+            finally { SendPacedTouchFrame(up, contact); }
             Pause(90);
             Assert(!quick.LeftSide && layout.IsVisible && File.ReadAllText(path) == before && File.GetLastWriteTimeUtc(path) == lastWrite,
                 "a finger that left the left button changed placement, even after returning");
             contact = Hold(left);
             try { left.ReleaseAllTouchCaptures(); Pause(30); }
-            finally { SendTouch(up, contact); }
+            finally { SendPacedTouchFrame(up, contact); }
             Pause(90);
             Tap(right);
             Assert(!quick.LeftSide && layout.IsVisible && File.ReadAllText(path) == before && File.GetLastWriteTimeUtc(path) == lastWrite,
@@ -124,14 +125,12 @@ internal static partial class Program
             Tap(left);
             PumpUntil(() => quick.LeftSide && !panel.IsVisible && QuickForeground() == slide, "tap did not snap left, collapse and restore PowerPoint");
             var turned = ReadPlacement();
-            Assert(turned.Left && turned.Compact && turned.Display == display && turned.Height == initialHeight && slideNumber() == 1,
+            Assert(turned.Left && turned.Compact && turned.Display == display && turned.Height == initialHeight && slideNumber() == 2,
                 "tap changed the monitor, height, shape or original slide");
-            Assert(PostSlideKey(slide, 0x100, 0x27, 0x014D0001) && PostSlideKey(slide, 0x101, 0x27, unchecked((nint)0xC14D0001)),
-                "could not send the verified original slideshow a Right key");
-            PumpUntil(() => slideNumber() == 2 && QuickForeground() == slide, "the restored PowerPoint did not advance");
+            touchPage(2, 3, "switching the rail left");
             OpenFromSlide();
             Click(quick, "LayoutButton");
-            CapHeight();
+            CapPanelHeight();
             Assert(AutomationProperties.GetItemStatus(left) == "当前侧", "reopening did not mark the saved side");
             Snapshot(quick, "03-left-after-reopen.png");
             Checks.Add("A write failure left the old rail in place; a fresh touch rolled the rail left, kept display/height/compact shape, and returned focus to the real PowerPoint for the next slide.");
@@ -145,12 +144,12 @@ internal static partial class Program
             try
             {
                 var destination = new CursorPoint { X = contact.X, Y = contact.Y - 54 };
-                SendTouch(move, destination);
+                SendPacedTouchFrame(move, destination);
                 contact = destination;
                 Pause(34);
                 Assert(File.ReadAllText(path) == before && hint.IsVisible, "fine drag wrote before release");
             }
-            finally { SendTouch(up, contact); }
+            finally { SendPacedTouchFrame(up, contact); }
             PumpUntil(() => !hint.IsVisible && QuickForeground() == slide && File.ReadAllText(path) != before,
                 "fine drag did not persist on release and return focus");
             var moved = ReadPlacement();
@@ -173,13 +172,17 @@ internal static partial class Program
             hwnd = new WindowInteropHelper(quick).Handle;
             quick.UpdateLayout();
             var reopenedEdge = Button(quick, "EdgeHandle");
+            TraceRailTouch(quick, reopenedEdge, hwnd);
             Assert(QuickForeground() == slide && quick.LeftSide && !Button(quick, "RailTools").IsVisible &&
                 (reopenedEdge.PointToScreen(new Point()) - savedPoint).Length <= 2 && ReadPlacement() == moved,
                 "a fresh window did not read the already saved side, height and shape");
             Pause(170);
             Tap(reopenedEdge);
+            PumpUntil(() => Button(quick, "RailTools").IsVisible && !Control<FrameworkElement>("PanelSurface").IsVisible &&
+                QuickForeground() == slide, "native touch did not reveal the saved left rail without taking focus");
+            Tap(Button(quick, "RailTools"));
             PumpUntil(() => HasForeground(quick) && Control<FrameworkElement>("PanelSurface").IsVisible,
-                "native touch on the recreated left handle did not reopen the saved layout");
+                "native touch on the recreated left rail did not open the classroom panel");
             Click(quick, "LayoutButton");
             quick.UpdateLayout();
             Tap(Button(quick, "LayoutRight"));
@@ -200,10 +203,10 @@ internal static partial class Program
             Snapshot(quick, "04-full-right-wide.png");
 
             quick.SetDensity(.8);
-            CapHeight();
+            CapPanelHeight();
             Tap(Button(quick, "RailShortcuts"));
             PumpUntil(() => Control<ScrollViewer>("ShortcutsPage").IsVisible, "the compact visual style blocked switching to shortcuts");
-            CapHeight();
+            CapPanelHeight();
             CheckFullRail();
             Snapshot(quick, "05-full-right-short.png");
 
@@ -213,7 +216,7 @@ internal static partial class Program
             Tap(Button(quick, "EdgeHandle"));
             PumpUntil(() => Control<FrameworkElement>("PanelSurface").IsVisible && HasForeground(quick),
                 "the moved rail did not open from its new left-side handle");
-            CapHeight();
+            CapPanelHeight();
             CheckFullRail();
             Snapshot(quick, "06-full-left-short.png");
 
@@ -223,23 +226,98 @@ internal static partial class Program
             CheckHandle();
             Snapshot(quick, "07-compact-left.png");
             Tap(Button(quick, "EdgeHandle"));
-            PumpUntil(() => Control<FrameworkElement>("PanelSurface").IsVisible && HasForeground(quick), "the compact handle no longer opens on a single tap");
+            PumpUntil(() => Button(quick, "RailTools").IsVisible && !Control<FrameworkElement>("PanelSurface").IsVisible &&
+                QuickForeground() == slide, "one native tap did not reveal the compact toolbar without taking focus");
+            Tap(Button(quick, "RailShortcuts"));
+            PumpUntil(() => Control<ScrollViewer>("ShortcutsPage").IsVisible && Button(quick, "RailTools").IsVisible &&
+                HasForeground(quick), "the visible shortcut entry did not open its panel beside the rail");
             quick.Collapse();
             PumpUntil(() => QuickForeground() == slide, "closing the compact panel did not return to the original slide");
             Checks.Add("Full and compact rails mirror their handle. All six full-rail buttons fit 44 effective DIP targets; the bottom handle control folds in one tap.");
 
+            void CheckTemporaryGeometry()
+            {
+                foreach (bool isLeft in new[] { false, true })
+                {
+                    foreach (double height in new[] { 0d, .5, 1d })
+                    {
+                        quick.Shutdown();
+                        File.WriteAllText(path, JsonSerializer.Serialize(new
+                        {
+                            LeftSide = isLeft, RelativeY = height, Display = display, Compact = true
+                        }));
+                        quick = MakeRail();
+                        quick.SetDensity(.9);
+                        quick.ShowEntry();
+                        hwnd = new WindowInteropHelper(quick).Handle;
+                        quick.UpdateLayout();
+                        var handle = Button(quick, "EdgeHandle");
+                        var handleBounds = ScreenBounds(handle);
+                        var saved = File.ReadAllText(path);
+                        Assert(ReadQuickTestRect(hwnd, out var surface), "the compact toolbar has no native bounds");
+
+                        Point Center() => quick.PointToScreen(QuickHandleCenter(quick));
+                        Point center = Center();
+                        CheckHit(handle);
+                        ClickFixturePoint(hwnd, center, slide, () => PumpUntil(() =>
+                            Button(quick, "RailTools").IsVisible, "one real mouse click did not expand the toolbar"));
+                        Pause(200);
+                        quick.UpdateLayout();
+                        var work = area.WorkingArea;
+                        var workspace = new Rect(work.Left - 1, work.Top - 1, work.Width + 2, work.Height + 2);
+                        var dpi = VisualTreeHelper.GetDpi(quick);
+                        var viewport = Control<ScrollViewer>("RailToolsViewport");
+                        var viewportBounds = ScreenBounds(viewport);
+                        var names = new[] { "RailTools", "RailShortcuts", "RailSecRandom", "RailSettings" };
+                        Assert((Center() - center).Length <= 2 && QuickForeground() == slide &&
+                            !Control<FrameworkElement>("PanelSurface").IsVisible && !Button(quick, "RailFold").IsVisible &&
+                            ReadQuickTestRect(hwnd, out var openSurface) && openSurface.Equals(surface),
+                            "temporary expansion moved the physical handle or capture window, took focus, or opened details");
+                        Assert(workspace.Contains(viewportBounds), "expanded tool viewport did not fit its monitor");
+                        foreach (string name in names)
+                        {
+                            var button = Button(quick, name);
+                            if (viewport.ScrollableHeight > 0)
+                            {
+                                button.BringIntoView();
+                                quick.UpdateLayout();
+                            }
+                            var bounds = ScreenBounds(button);
+                            Assert(button.IsVisible && workspace.Contains(bounds) && WindowFromPoint(ScreenCenter(button)) == hwnd &&
+                                bounds.Width >= 43.5 * dpi.DpiScaleX && bounds.Height >= 43.5 * dpi.DpiScaleY,
+                                "expanded tool could not be reached at its minimum touch target: " + name);
+                        }
+                        bool above = viewportBounds.Bottom <= handleBounds.Top + 1;
+                        bool below = viewportBounds.Top >= handleBounds.Bottom - 1;
+                        Assert((above || below) && (height != 0 || below) && (height != 1 || above),
+                            "tools split across the handle, or failed to grow away from the nearest work-area edge");
+                        string edgePosition = height == 0 ? "top" : height == 1 ? "bottom" : "middle";
+                        Snapshot(quick, $"compact-expanded-{(isLeft ? "left" : "right")}-{edgePosition}.png");
+
+                        ClickFixturePoint(hwnd, center, slide, () => PumpUntil(() =>
+                            !Button(quick, "RailTools").IsVisible, "one mouse click did not fold the toolbar"));
+                        quick.UpdateLayout();
+                        Assert(!Control<FrameworkElement>("PanelSurface").IsVisible && !Button(quick, "RailTools").IsVisible &&
+                            (Center() - center).Length <= 2 && QuickForeground() == slide &&
+                            File.ReadAllText(path) == saved,
+                            "folding did not keep the same center and the saved compact style");
+                        Checks.Add($"Temporary rail at {edgePosition} on the {(isLeft ? "left" : "right")}: " +
+                            $"{(above ? "above" : "below")} centered handle, fixed HWND, all four touch targets inside the work area.");
+                    }
+                }
+            }
+
+            static Rect ScreenBounds(FrameworkElement item) =>
+                new(item.PointToScreen(new Point()), item.PointToScreen(new Point(item.ActualWidth, item.ActualHeight)));
+
             void CheckSidebarVisibility()
             {
                 quick.SetDensity(.8);
-                Pause(190);
-                Tap(Button(quick, "EdgeHandle"));
-                PumpUntil(() => Control<FrameworkElement>("PanelSurface").IsVisible && HasForeground(quick),
-                    "native touch did not reopen the compact panel for the visibility check");
+                OpenFromSlide();
                 Snapshot(quick, "07-hide-action-wide.png");
-                CapHeight();
-                Assert(ReadQuickTestRect(hwnd, out var visibilityBounds), "the narrow sidebar has no native bounds");
+                var visibilityBounds = CapPanelHeight();
                 Checks.Add($"Sidebar visibility at {VisualTreeHelper.GetDpi(quick).PixelsPerInchX} DPI, " +
-                    $"{visibilityBounds.Right - visibilityBounds.Left}×{visibilityBounds.Bottom - visibilityBounds.Top} px.");
+                    $"{visibilityBounds.Width:F0}×{visibilityBounds.Height:F0} px.");
                 var hide = Button(quick, "HideSidebarHeader");
                 var collapse = Button(quick, "CollapseButton");
                 var hideBounds = RelativeBounds(hide, quick);
@@ -252,13 +330,13 @@ internal static partial class Program
                 try
                 {
                     hideContact = ScreenCenter(collapse);
-                    SendTouch(move, hideContact);
+                    SendPacedTouchFrame(move, hideContact);
                     Pause(30);
                     hideContact = ScreenCenter(hide);
-                    SendTouch(move, hideContact);
+                    SendPacedTouchFrame(move, hideContact);
                     Pause(30);
                 }
-                finally { SendTouch(up, hideContact); }
+                finally { SendPacedTouchFrame(up, hideContact); }
                 Pause(120);
                 Assert(quick.IsVisible && !quick.ManuallyHidden && File.ReadAllText(path) == visibilityBefore,
                     "a finger leaving Hide then returning still hid the entry");
@@ -273,10 +351,8 @@ internal static partial class Program
                 Tap(hide);
                 PumpUntil(() => !quick.IsVisible && quick.ManuallyHidden && QuickForeground() == slide,
                     "the native hide action left the handle or did not restore PowerPoint focus");
-                Assert(ReadPlacement() == visiblePlacement && PostSlideKey(slide, 0x100, 0x27, 0x014D0001) &&
-                    PostSlideKey(slide, 0x101, 0x27, unchecked((nint)0xC14D0001)), "hiding changed placement or interrupted the slideshow");
-                PumpUntil(() => slideNumber() == 2 && QuickForeground() == slide,
-                    "the original slideshow could not advance while the desktop sidebar was hidden");
+                Assert(ReadPlacement() == visiblePlacement, "hiding changed the saved placement");
+                touchPage(2, 3, "hiding the rail");
 
                 quick.SetAutoHidden(true);
                 quick.SetAutoHidden(false);
@@ -328,6 +404,7 @@ internal static partial class Program
                         "the tray did not restore the entry at the saved placement");
                     quick.OpenPanel();
                     hwnd = new WindowInteropHelper(quick).Handle;
+                    TraceRailTouch(quick, Button(quick, "EdgeHandle"), hwnd);
                     Click(quick, "LayoutButton");
                     var hideFromLayout = Button(quick, "HideSidebarLayout");
                     quick.UpdateLayout();
@@ -389,10 +466,27 @@ internal static partial class Program
             T Control<T>(string name) where T : FrameworkElement => (T)quick.FindName(name);
             void OpenFromSlide()
             {
-                quick.UpdateLayout();
-                ClickFixturePoint(hwnd, quick.PointToScreen(QuickHandleCenter(quick)), slide,
-                    () => PumpUntil(() => HasForeground(quick) && Control<FrameworkElement>("PanelSurface").IsVisible, "the physical handle did not open over PowerPoint"));
-                Pause(170);
+                // Exercise the same touch device when opening and when changing layout.
+                var open = Button(quick, "EdgeHandle");
+                if (ReadPlacement().Compact)
+                {
+                    var tools = Button(quick, "RailTools");
+                    TapFromSlide(open);
+                    PumpUntil(() => tools.IsVisible && QuickForeground() == slide,
+                        "the test toolbar did not open over the foreground slide");
+                    open = tools;
+                }
+                TapFromSlide(open);
+                PumpUntil(() => HasForeground(quick) && Control<FrameworkElement>("PanelSurface").IsVisible,
+                    "the classroom panel did not settle over PowerPoint");
+                if (!Control<FrameworkElement>("ToolsPage").IsVisible) Tap(Button(quick, "ToolsTab"));
+                PumpUntil(() => Control<FrameworkElement>("ToolsPage").IsVisible, "the classroom tab did not settle");
+
+                void TapFromSlide(Button button)
+                {
+                    Assert(QuickForeground() == slide, "the original PowerPoint was not in the foreground before opening the rail");
+                    Tap(button);
+                }
             }
 
             (bool Left, double Height, string? Display, bool Compact) ReadPlacement()
@@ -403,48 +497,76 @@ internal static partial class Program
                     root.GetProperty("Display").GetString(), root.GetProperty("Compact").GetBoolean());
             }
 
-            void CapHeight()
+            Rect CapPanelHeight()
             {
-                Pause(170);
+                var panel = Control<FrameworkElement>("PanelSurface");
+                quick.UpdateLayout();
                 Assert(ReadQuickTestRect(hwnd, out var bounds), "the rail has no native bounds");
-                int height = Math.Min(600, area.WorkingArea.Height);
-                int y = Math.Clamp(bounds.Top, area.WorkingArea.Top, area.WorkingArea.Bottom - height);
-                Assert(ResizeQuickTestWindow(hwnd, 0, bounds.Left, y, bounds.Right - bounds.Left, height, 0x14), "could not set the short panel bounds");
-                PumpUntil(() => ReadQuickTestRect(hwnd, out var sized) && sized.Bottom - sized.Top == height &&
-                    Math.Abs(quick.ActualHeight * VisualTreeHelper.GetDpi(quick).DpiScaleY - height) <= 1,
-                    "the WPF layout did not settle at the native test height");
+                double screenHeight = ScreenBounds(panel).Height;
+                Assert(panel.ActualHeight > 0 && screenHeight > 0, "the panel is not arranged");
+                double height = Math.Min(600, screenHeight);
+                // The native input receiver spans the work area. Only the panel
+                // should be constrained, so WISP keeps the same coordinate origin.
+                panel.VerticalAlignment = VerticalAlignment.Top;
+                panel.MaxHeight = height * panel.ActualHeight / screenHeight;
+                quick.UpdateLayout();
+                var shortBounds = ScreenBounds(panel);
+                Assert(Math.Abs(shortBounds.Height - height) <= 2 &&
+                    ReadQuickTestRect(hwnd, out var native) && native.Equals(bounds),
+                    "short panel relayout changed the touch receiver or failed to fit the fixture height");
+                return shortBounds;
             }
 
             CursorPoint Hold(Button button)
             {
                 var point = CheckHit(button);
-                SendTouch(down, point);
+                SendPacedTouchFrame(down, point);
                 try
                 {
                     for (int count = 0; count < 8 && !button.TouchesCaptured.Any(); count++)
                     {
                         Pause(24);
                         var nextPoint = new CursorPoint { X = point.X + (count % 2 == 0 ? 5 : -5), Y = point.Y };
-                        SendTouch(move, nextPoint);
+                        SendPacedTouchFrame(move, nextPoint);
                         point = nextPoint;
                     }
                     PumpUntil(() => button.TouchesCaptured.Any(), "native touch did not capture " + button.Name);
                     return point;
                 }
-                catch { SendTouch(up, point); throw; }
+                catch { SendPacedTouchFrame(up, point); throw; }
             }
 
             void Tap(Button button)
             {
                 var point = CheckHit(button);
-                SendTouch(down, point);
-                try { Pause(48); }
-                finally { SendTouch(up, point); }
-                Pause(95);
+                int presses = 0, releases = 0;
+                EventHandler<TouchEventArgs> pressed = (_, _) => presses++;
+                EventHandler<TouchEventArgs> released = (_, _) => releases++;
+                button.AddHandler(UIElement.PreviewTouchDownEvent, pressed, handledEventsToo: true);
+                button.AddHandler(UIElement.PreviewTouchUpEvent, released, handledEventsToo: true);
+                try
+                {
+                    SendPacedTouchStroke(point, 0, 4);
+                    PumpUntil(() => presses != 0 && releases != 0, "Windows did not deliver the native press and release to " + button.Name);
+                    Pause(95);
+                    Assert(presses == 1 && releases == 1, "the fixture delivered more than one touch to " + button.Name);
+                }
+                finally
+                {
+                    button.RemoveHandler(UIElement.PreviewTouchDownEvent, pressed);
+                    button.RemoveHandler(UIElement.PreviewTouchUpEvent, released);
+                }
             }
 
             CursorPoint CheckHit(Button button)
             {
+                quick.UpdateLayout();
+                // The comparison VM can have the installed rail running too. Raise
+                // only this fixture at its current bounds without activating it.
+                if (button.IsVisible && WindowFromPoint(ScreenCenter(button)) != hwnd)
+                    Assert(ResizeQuickTestWindow(hwnd, new nint(-1), 0, 0, 0, 0, 0x13), "could not raise the isolated rail");
+                PumpUntil(() => button.IsVisible && button.ActualHeight > 0 && WindowFromPoint(ScreenCenter(button)) == hwnd,
+                    "native touch target did not settle: " + button.Name);
                 var point = ScreenCenter(button);
                 Assert(button.IsVisible && WindowFromPoint(point) == hwnd, "native touch would leave the isolated rail: " + button.Name);
                 return point;
