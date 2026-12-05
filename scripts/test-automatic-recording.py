@@ -72,11 +72,11 @@ def status():
     auto('lease')
     return rpc('recording.status')
 
-def wait(predicate, seconds=30):
+def wait(predicate, seconds=30, read_status=status):
     end = time.monotonic() + seconds
     last = None
     while time.monotonic() < end:
-        last = status()
+        last = read_status()
         if predicate(last): return last
         time.sleep(.2)
     raise AssertionError('Timed out: ' + json.dumps(last, ensure_ascii=False))
@@ -186,22 +186,25 @@ try:
         time.sleep(.2)
     else: raise AssertionError('Recorder failed to finalize after Host loss')
     verify(result['state']['outputFile'])
-    host = start_host(); idle(2)
-    recovered = status()['automatic']
-    assert not recovered['enabled'] and recovered['recent'][0]['phase'] == 'Interrupted'
+    host = start_host()
+    recovered = wait(lambda s: s['automatic']['recent'][0]['phase'] == 'Recorded')['automatic']
+    assert not recovered['enabled'] and recovered['recent'][0]['sessionId'] == session_id
+    assert recovered['recent'][0]['outputFile'] == result['state']['outputFile']
     assert auto('enable', options=options)['outcome'] == 'Succeeded'
     idle(2)
     assert not status()['recording']['active']
-    passed('Fixed window works without timetable; killed Host triggers worker finalization; restart marks Interrupted and never replays')
+    passed('Fixed window works without timetable; killed Host triggers worker finalization; restart reconciles the saved result and never replays')
     auto('disable'); fixed_book(duration=30, delay=1)
     assert auto('enable', options=options)['outcome'] == 'Succeeded'
     wait(lambda s: s['recording']['phase'] == 'Recording' and s['recording']['control']['owner'] == 'Automatic')
     time.sleep(15)  # Host stays alive; simulate a dead/frozen App by withholding its lease.
-    lost_app = rpc('recording.status')
-    assert not lost_app['automatic']['enabled']
-    ended = wait(lambda s: not s['recording']['active'])
+    read_without_lease = lambda: rpc('recording.status')
+    ended = wait(lambda s: not s['recording']['active'], seconds=10, read_status=read_without_lease)
+    assert ended['automatic']['enabled'] and ended['automatic']['nextState'] == 'Recovering', ended
     verify(ended['recording']['outputFile'])
-    passed('Missing App heartbeat disables future scheduling and ends the active session while Host remains alive')
+    expired = wait(lambda s: not s['automatic']['enabled'], seconds=35, read_status=read_without_lease)
+    assert expired['automatic']['nextState'] == 'ReviewRequired' and not expired['recording']['active'], expired
+    passed('Missing App heartbeat finalizes the active recording and requires review after the recovery window')
     # The durable Starting intent must precede capture, including when the ledger cannot be replaced.
     fixed_book(duration=20, delay=1)
     before_files = len(list(OUTPUT.glob('*.mp4')))

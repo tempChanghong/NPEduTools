@@ -10,18 +10,24 @@ public sealed record RecordingEnvironment(bool Ready, string? Error, RecordingDi
     RecordingDevice[] Microphones, RecordingDevice[] Speakers);
 public sealed record RecordingOptions(string Display, string OutputDirectory, int FramesPerSecond = 8,
     int MaximumHeight = 1080, bool SystemAudio = true, bool Microphone = true,
-    string SpeakerId = "default", string MicrophoneId = "default");
+    string SpeakerId = "default", string MicrophoneId = "default",
+    int MaximumMegabytesPerHour = RecordingContract.DefaultMaximumMegabytesPerHour);
 public sealed record RecorderControl(string Owner, Guid SessionId, string OccurrenceId, long HardDeadline, long LeaseDeadline)
 {
     public bool Matches(RecorderControl? other) => other is not null && Owner == other.Owner && SessionId == other.SessionId && OccurrenceId == other.OccurrenceId;
 }
 public sealed record RecorderCommand(string Action, RecordingOptions? Options = null, RecorderControl? Control = null, Guid? ClientId = null);
 public sealed record AutomaticRecordingCommand(string Action, Guid ClientId, RecordingOptions? Options = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExpectedOccurrence = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExpectedOccurrence = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MaximumMegabytesPerHour = null);
 public sealed record RecordingSkipReceipt(string Occurrence, Guid ProfileId);
 public sealed record RecordingExecution(string Key, Guid ProfileId, DateOnly Date, bool Fixed, DateTimeOffset Start,
     DateTimeOffset End, string Subject, Guid SessionId, string Phase, string Reason, string? OutputFile = null, string? RecoveryDirectory = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecordingSkipReceipt? SkipReceipt = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecordingSkipReceipt? SkipReceipt = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasRecoverableParts { get; init; }
+}
 public sealed record UpcomingRecording(string Subject, DateTimeOffset Start, DateTimeOffset End, string ClockSource = "ClassIsland",
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SkipTarget = null);
 public sealed record AutomaticRecordingState(bool Enabled, Guid ClientId, string Message, DateOnly? SkipDate,
@@ -36,14 +42,20 @@ public sealed record RecordingState(string Phase, string Message, double Seconds
 
 public static class RecordingContract
 {
+    public const int DefaultMaximumMegabytesPerHour = 1000;
+    public const string SetBitrateBudgetAction = "set-bitrate-budget";
     public const string SkipPlannedUpcoming = "skip-planned-upcoming";
+    public const int RecorderBusyExitCode = 3;
+    public static RecordingState RecorderBusyStartupState { get; } =
+        new("Failed", "已有微课录制进程", Error: "请先停止已有录制。");
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    public static bool IsRecordingBudget(int maximumMegabytesPerHour) => maximumMegabytesPerHour is 500 or 1000 or 1500 or 2000;
     public static bool IsUpcomingTarget(string? target) => target is { Length: 64 } && target.All(char.IsAsciiHexDigit);
     public static void ValidateState(RecordingState state)
     {
         // This is transport validation, not a recording-duration policy. Keep
         // empty messages and unowned idle/error snapshots compatible.
-        if (state.Phase is not ("Idle" or "Starting" or "Recording" or "Pausing" or "Paused" or "Saving" or "Saved" or "Failed") ||
+        if (state.Phase is not ("Idle" or "Starting" or "Recording" or "Pausing" or "Paused" or "Saving" or "Saved" or "Failed" or "Unconfirmed") ||
             state.Message is null || !double.IsFinite(state.Seconds) || state.Seconds < 0 ||
             state.Seconds >= TimeSpan.MaxValue.TotalSeconds || state.Frames < 0 || state.Bytes < 0 ||
             state.DroppedFrames < 0 || state.AudioOverruns < 0)
@@ -54,6 +66,7 @@ public static class RecordingContract
         if (string.IsNullOrWhiteSpace(options.Display) || options.Display.Length > 256) return "请选择要录制的屏幕。";
         if (options.FramesPerSecond is not (8 or 15)) return "帧率请选择 8 或 15。";
         if (options.MaximumHeight is not (720 or 1080)) return "画质请选择 720p 或 1080p。";
+        if (!IsRecordingBudget(options.MaximumMegabytesPerHour)) return "每小时录制体积请选择 0.5、1、1.5 或 2 GB。";
         if (string.IsNullOrWhiteSpace(options.OutputDirectory) || options.OutputDirectory.Length > 1024 ||
             !Path.IsPathFullyQualified(options.OutputDirectory) || options.OutputDirectory.Any(char.IsControl)) return "请选择完整的保存目录。";
         if (string.IsNullOrWhiteSpace(options.SpeakerId) || options.SpeakerId.Length > 1024 ||

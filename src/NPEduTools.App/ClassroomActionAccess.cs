@@ -8,6 +8,7 @@ internal static class ClassroomActionAccess
     internal const string SwitchStatusCapability = StatusCapability + ".v2";
     internal const string ManualStudyStatusCapability = StatusCapability + ".v4";
     internal const string ManualRecordingStatusCapability = StatusCapability + ".v5";
+    internal const string StudyBanjianStatusCapability = StatusCapability + ".v7";
 
     internal static async Task<HostResponse> ReadAsync(string pipe, CancellationToken token, bool includeClassroomSwitch = false)
     {
@@ -29,6 +30,7 @@ internal static class ClassroomActionAccess
         {
             "start-manual-study" => policy.StartManualStudy,
             "start-manual-recording" => policy.StartManualRecording,
+            "open-study-banjian" => policy.OpenStudyBanjian,
             "switch-classroom-mode" => policy.SwitchClassroomMode,
             "maintenance" => policy.ExitHost,
             "stop" when state.Protected => policy.StopScheduled,
@@ -74,7 +76,8 @@ internal static class ClassroomActionAccess
             InstanceId: state.InstanceId, SessionId: state.SessionId,
             ClassroomPolicyVersion: mode == "default" ? null : state.ClassroomPolicy?.Version,
             ManualStudyTarget: purpose == "start-manual-study" ? target.ManualStudy : null,
-            RecordingTarget: purpose == "start-manual-recording" ? target.Recording : null);
+            RecordingTarget: purpose == "start-manual-recording" ? target.Recording : null,
+            StudyBanjianTarget: purpose == "open-study-banjian" ? target.StudyBanjian : null);
     }
 
     internal static Guid? Ticket(HostResponse reply, NoiseProtectionState state)

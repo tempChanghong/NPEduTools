@@ -209,9 +209,11 @@ public partial class MainWindow
                 ShowStartupPreferences();
             }
             if (changed) RefreshLoginStartup();
-            if (state.ManagedBackground && IsVisible && SettingsPage.IsVisible && GeneralSettingsPanel.IsVisible)
+            bool reconcile = !_personalStartupReconciled && CanRegisterLogin && _startupPreferencesReadable;
+            if (state.ManagedBackground && (reconcile || IsVisible && SettingsPage.IsVisible && GeneralSettingsPanel.IsVisible))
                 await RefreshManagedLoginTaskAsync(token);
-            if (!_personalStartupReconciled && CanRegisterLogin && _startupPreferencesReadable)
+            if (!token.IsCancellationRequested && reconcile && (!state.ManagedBackground ||
+                _managedLoginTask is { Registration: LoginTaskRegistration.Registered, Maintenance: false }))
                 _personalStartupReconciled = ReconcilePersonalLogin(state.ManagedBackground);
         }
         catch (Exception error) when (IsManagementError(error))
@@ -245,9 +247,19 @@ public partial class MainWindow
         bool visible = _managedStartupReachable == true && _managedStartup is { Managed: true };
         ManagedLoginTaskDetails.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         if (!visible) return;
-        ManagedLoginTaskRegistration.Text = "Windows 任务 · " + (_managedLoginTask?.Registration switch
+        string component = _managedLoginTask?.ProblemRole switch
         {
-            LoginTaskRegistration.Registered => "已登记，匹配当前安装和账号",
+            "Login" => "登录任务",
+            "Guard" => "守护任务",
+            "App" => "应用任务",
+            "Host" => "后台任务",
+            "Registration" => "守护登记",
+            "Stop" => "停机记录",
+            _ => ""
+        };
+        ManagedLoginTaskRegistration.Text = "Windows 任务 · " + component + (_managedLoginTask?.Registration switch
+        {
+            LoginTaskRegistration.Registered => "已登记，登录和恢复任务匹配当前安装和账号",
             LoginTaskRegistration.Missing => "缺失，请联系维护人员",
             LoginTaskRegistration.Disabled => "已禁用，请联系维护人员",
             LoginTaskRegistration.Conflicting => "与当前安装或账号不匹配，请联系维护人员",
@@ -264,7 +276,7 @@ public partial class MainWindow
         if (status is not { LastRun: { Year: >= 2000 } time, LastResult: int result }) return "暂无可核对的记录";
         string outcome = result switch
         {
-            0 => "任务运行成功",
+            0 => "登录任务已执行，请核对守护和后台",
             0x41301 => "任务正在运行",
             0x41306 => "任务已停止",
             0x41325 => "任务正在排队",
@@ -280,8 +292,6 @@ public partial class MainWindow
     {
         try
         {
-            if (managed && !new NPEduTools.Core.GuardTasks(AppContext.BaseDirectory, _pipe, _upstream).ManagedStartupRegistered())
-                return false;
             using var key = Registry.CurrentUser.OpenSubKey(LoginStartup.RunKey, writable: true);
             string state = key is null ? "Missing" : new LoginStartup(key, Environment.ProcessPath!).ReadState();
             if (managed && state == "Registered")

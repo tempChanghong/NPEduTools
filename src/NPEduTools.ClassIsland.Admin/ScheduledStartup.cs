@@ -40,11 +40,12 @@ public sealed partial class ScheduledStartup : IDisposable
     public AdminStatus Status(AdminRequest request)
     {
         var (xml, enabled) = Read();
-        bool compatible = xml is null || TaskDefinitionPolicy.IsCompatible(xml, request.Executable, request.UserSid, ResolveSid);
-        string taskState = xml is null ? "Missing" : !compatible ? "Conflict" : enabled ? "Enabled" : "Disabled";
+        var (taskState, logonEnabled) = TaskDefinitionPolicy.ReadStartupState(xml, enabled, request.Executable, request.UserSid, ResolveSid);
         string taskMessage = taskState switch
         {
-            "Missing" => "尚未创建管理员自启动任务", "Enabled" => "管理员自启动已启用", "Disabled" => "任务已存在，但已禁用",
+            "Missing" => "尚未创建管理员自启动任务", "Enabled" => "管理员自启动已启用",
+            "Disabled" when logonEnabled == false => "登录触发器已禁用，可在管理员自启动设置中选择‘更新并启用’恢复",
+            "Disabled" => "任务已存在，但已禁用",
             _ => "同名任务指向其他程序、用户或使用不同定义，不能直接修改"
         };
         string processState, processMessage;
@@ -57,7 +58,8 @@ public sealed partial class ScheduledStartup : IDisposable
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         { processState = "Unknown"; processMessage = "暂时无法核实 ClassIsland 权限或实例，请使用“管理员启动／重启”进一步检查。"; }
         return new(taskState, taskMessage, TaskDefinitionPolicy.Fingerprint(xml), processState, processMessage,
-            File.Exists(Path.Combine(Path.GetDirectoryName(request.Executable)!, "Plugins", "classisland.startUpAsAdmin", "manifest.yml")));
+            File.Exists(Path.Combine(Path.GetDirectoryName(request.Executable)!, "Plugins", "classisland.startUpAsAdmin", "manifest.yml")),
+            SchedulerTaskEnabled: logonEnabled.HasValue && enabled);
     }
 
     public AdminResult Execute(AdminRequest request)
@@ -86,7 +88,8 @@ public sealed partial class ScheduledStartup : IDisposable
             }
             var (before, _) = Read();
             if (request.ExpectedFingerprint != TaskDefinitionPolicy.Fingerprint(before)) return new("Rejected", "计划任务已被其他程序更改，请刷新后再操作。", Status(request));
-            if (before is not null && !TaskDefinitionPolicy.IsCompatible(before, executable, request.UserSid, ResolveSid))
+            bool? logonEnabled = before is null ? null : TaskDefinitionPolicy.ReadLogonTriggerEnabled(before, executable, request.UserSid, ResolveSid);
+            if (before is not null && logonEnabled is null)
                 return new("Rejected", "同名任务不属于当前用户和所选程序，已保留原任务。", Status(request));
             if (request.Action is "close" or "launch-mode")
             {
@@ -94,7 +97,7 @@ public sealed partial class ScheduledStartup : IDisposable
                 var status = Status(request);
                 if (request.Action == "launch-mode")
                 {
-                    if (status.TaskState != "Enabled") return new("Rejected", "管理员任务未启用，未执行即时启动。", status);
+                    if (!status.CanRequestTaskLaunch) return new("Rejected", "管理员任务未启用，未执行即时启动。", status);
                     if (status.ProcessState == "Administrator") return new("Succeeded", "ClassIsland 已以管理员身份运行。", status);
                 }
                 ClassIslandProcess.EnsureStoppedAsync(executable, request.UserSid, request.SessionId).GetAwaiter().GetResult();
@@ -105,15 +108,18 @@ public sealed partial class ScheduledStartup : IDisposable
             if (request.Action is "enable" or "disable")
             {
                 if (before is null) return new("Rejected", "请先创建管理员自启动任务。", Status(request));
+                bool enable = request.Action == "enable";
+                if (enable && logonEnabled == false)
+                    return new("Rejected", "登录触发器已禁用，请在管理员自启动设置中选择‘更新并启用’。", Status(request));
                 object? task = null;
                 try
                 {
                     task = _folder.GetTask(TaskDefinitionPolicy.TaskName);
-                    ((dynamic)task).Enabled = request.Action == "enable";
+                    ((dynamic)task).Enabled = enable;
                 }
                 finally { if (task is not null) Marshal.FinalReleaseComObject(task); }
                 var after = Status(request);
-                bool matched = after.TaskState == (request.Action == "enable" ? "Enabled" : "Disabled");
+                bool matched = enable ? after.TaskState == "Enabled" : after is { TaskState: "Disabled", SchedulerTaskEnabled: false };
                 return new(matched ? "Succeeded" : "Unknown", matched ? after.TaskMessage + "；已保留任务定义。" : "未能核实任务状态，请刷新。", after);
             }
             if (request.Action == "create")

@@ -24,6 +24,8 @@ internal static partial class Program
                     catch (Exception error) { failures.Add(new InvalidOperationException("serialization/manualFirst=" + manualFirst + "/lostFirst=" + lostFirst + ": " + error.Message, error)); }
             try { RunRecordingMutationLeaseCheck(); }
             catch (Exception error) { failures.Add(new InvalidOperationException("serialization/lease: " + error.Message, error)); }
+            try { RunRecordingMutationLeaseCheck(stallStatus: true); }
+            catch (Exception error) { failures.Add(new InvalidOperationException("serialization/stalled-status-lease: " + error.Message, error)); }
             foreach (string action in new[] { "pause", "stop" })
                 foreach (string result in new[] { "confirmed", "replaced", "lost", "closing" })
                     try { RunQueuedManualRecordingCheck(action, result); }
@@ -62,6 +64,19 @@ internal static partial class Program
         Task Reply(NamedPipeServerStream server, HostRequest request, RecordingState state, AutomaticRecordingState automatic)
             => Protocol.WriteAsync(server, new HostResponse(Protocol.Version, request.RequestId,
                 "Succeeded", null, "隔离回执", Recording: state, Automatic: automatic), timeout.Token);
+        async Task<HostRequest> ReadNext(NamedPipeServerStream server, bool status,
+            RecordingState state, AutomaticRecordingState automatic)
+        {
+            while (true)
+            {
+                var request = await Read(server);
+                bool isStatus = request.Capability == "recording.status";
+                if (request.Automatic?.Action != "lease" && isStatus == status) return request;
+                Assert(isStatus || request.Automatic?.Action == "lease", "polling replayed a recording mutation");
+                await Reply(server, request, state, automatic);
+                server.Disconnect();
+            }
+        }
         try
         {
             PumpUntil(() => initial.IsCompleted, "initial recording status query did not arrive");
@@ -69,17 +84,10 @@ internal static partial class Program
             Assert(first.Capability == "recording.status", "unexpected initial query");
             var warmup = Reply(status, first, active, enabled);
             PumpUntil(() => warmup.IsCompleted && Available(), "initial recording state did not render");
-            warmup.GetAwaiter().GetResult(); status.Disconnect();
-            var lease = Read(status);
-            PumpUntil(() => lease.IsCompleted, "initial recording lease did not arrive");
-            var leaseRequest = lease.GetAwaiter().GetResult();
-            Assert(leaseRequest.Automatic?.Action == "lease", "unexpected mutation during warmup");
-            var leaseReply = Reply(status, leaseRequest, active, enabled);
-            PumpUntil(() => leaseReply.IsCompleted, "initial recording lease did not settle");
-            leaseReply.GetAwaiter().GetResult();
+            warmup.GetAwaiter().GetResult();
             // Leave the status server connected so only the command server can accept this request.
             using var mutation = Server();
-            var readCommand = Read(mutation);
+            var readCommand = ReadNext(mutation, status: false, active, enabled);
             var action = command == "pause"
                 ? (Task)type.GetMethod("SendAsync")!.Invoke(client, ["pause", null])!
                 : ((RecordingClient)client).SetAutomaticAsync("disable");
@@ -90,7 +98,7 @@ internal static partial class Program
                 "command lost its session or client fence");
 
             status.Disconnect();
-            var during = Read(status);
+            var during = ReadNext(status, status: true, active, enabled);
             PumpUntil(() => during.IsCompleted, "status query during the pending command did not arrive");
             var old = during.GetAwaiter().GetResult();
             Assert(old.Capability == "recording.status" && !action.IsCompleted, "fixture did not hold a query started during the command");
@@ -101,7 +109,7 @@ internal static partial class Program
             mutation.Dispose();
 
             using var fresh = Server();
-            var next = Read(fresh);
+            var next = ReadNext(fresh, status: true, confirmed, confirmedAuto);
             if (lost) status.Dispose();
             else
             {
@@ -113,19 +121,7 @@ internal static partial class Program
             PumpUntil(() => next.IsCompleted, "polling did not continue after the delayed query");
             Assert(Available() && State() == confirmed && AutomaticConfirmed(),
                 "a query started during the command overwrote its confirmed result or marked it unknown");
-            async Task Recover()
-            {
-                var current = next.GetAwaiter().GetResult();
-                while (true)
-                {
-                    Assert(current.Capability == "recording.status" || current.Automatic?.Action == "lease",
-                        "polling replayed a recording mutation");
-                    await Reply(fresh, current, confirmed with { Message = "隔离最新只读状态" }, confirmedAuto);
-                    if (current.Capability == "recording.status") return;
-                    fresh.Disconnect(); current = await Read(fresh);
-                }
-            }
-            var recovery = Recover();
+            var recovery = Reply(fresh, next.GetAwaiter().GetResult(), confirmed with { Message = "隔离最新只读状态" }, confirmedAuto);
             PumpUntil(() => recovery.IsCompleted && State().Message == "隔离最新只读状态", "new status query failed to restore normal polling");
             recovery.GetAwaiter().GetResult();
             Assert(Available() && State().Phase == confirmed.Phase && AutomaticConfirmed(), "fresh polling lost the confirmed state");

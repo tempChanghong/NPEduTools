@@ -33,6 +33,7 @@ public sealed partial class RuntimeTests
             JsonObject data;
             if (request.Method == HttpMethod.Get)
             {
+                Assert.Equal("1", Assert.Single(request.Headers.GetValues("X-NPEP-Study-Banjian-Policy")));
                 var identity = Identity();
                 if (wrongBinding) identity["bindingRevision"] = identity["bindingRevision"]!.GetValue<long>() + 1;
                 data = new()
@@ -48,6 +49,7 @@ public sealed partial class RuntimeTests
             else
             {
                 Assert.Equal(HttpMethod.Post, request.Method);
+                Assert.False(request.Headers.Contains("X-NPEP-Study-Banjian-Policy"));
                 Assert.EndsWith("/receipt", request.RequestUri.AbsolutePath);
                 var payload = JsonNode.Parse(await request.Content!.ReadAsStringAsync())!.AsObject();
                 Assert.Equal(request.Headers.GetValues("X-Request-Id").Single(), payload["requestId"]!.GetValue<string>());

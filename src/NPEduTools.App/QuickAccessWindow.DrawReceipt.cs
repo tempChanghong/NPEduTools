@@ -22,34 +22,7 @@ public partial class QuickAccessWindow
     {
         foreach (var button in new[] { RailSecRandom, DrawReceiptAction, DrawNext, DrawReceiptDismiss })
         {
-            button.PreviewTouchDown += (_, e) =>
-            {
-                if (_drawTouch is null && button.IsEnabled && CanPressDrawButton(button))
-                {
-                    _drawTouch = e.TouchDevice;
-                    _drawTouchButton = button;
-                    _drawTouchCancelled = false;
-                    if (!button.CaptureTouch(e.TouchDevice)) CancelDrawTouch();
-                }
-                e.Handled = true;
-            };
-            button.PreviewTouchMove += (_, e) =>
-            {
-                if (_drawTouch == e.TouchDevice) _drawTouchCancelled |= !ButtonContainsTouchPoint(button, e);
-                e.Handled = true;
-            };
-            button.PreviewTouchUp += (_, e) =>
-            {
-                e.Handled = true;
-                if (_drawTouch != e.TouchDevice || _drawTouchButton != button) return;
-                bool invoke = !_drawTouchCancelled && ButtonContainsTouchPoint(button, e) && button.IsEnabled && button.IsVisible;
-                CancelDrawTouch();
-                if (invoke) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
-            };
-            button.LostTouchCapture += (_, e) =>
-            {
-                if (_drawTouch == e.TouchDevice) CancelDrawTouch();
-            };
+            if (button != RailSecRandom) WireDrawReceiptContact(button);
             button.PreviewMouseLeftButtonDown += (_, e) =>
             {
                 if (IsPromotedTouch(e) || _drawTouch is not null || !CanPressDrawButton(button)) e.Handled = true;
@@ -61,6 +34,38 @@ public partial class QuickAccessWindow
                     e.Handled = true;
             };
         }
+    }
+
+    private void WireDrawReceiptContact(Button button)
+    {
+        button.PreviewTouchDown += (_, e) =>
+        {
+            if (SidebarTouchOwner is null && _handlePressStart is null && button.IsEnabled && CanPressDrawButton(button))
+            {
+                _drawTouch = e.TouchDevice;
+                _drawTouchButton = button;
+                _drawTouchCancelled = false;
+                if (!button.CaptureTouch(e.TouchDevice)) CancelDrawTouch();
+            }
+            e.Handled = true;
+        };
+        button.PreviewTouchMove += (_, e) =>
+        {
+            if (_drawTouch == e.TouchDevice) _drawTouchCancelled |= !ButtonContainsTouchPoint(button, e);
+            e.Handled = true;
+        };
+        button.PreviewTouchUp += (_, e) =>
+        {
+            e.Handled = true;
+            if (_drawTouch != e.TouchDevice || _drawTouchButton != button) return;
+            bool invoke = !_drawTouchCancelled && ButtonContainsTouchPoint(button, e) && button.IsEnabled && button.IsVisible;
+            CancelDrawTouch();
+            if (invoke) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
+        };
+        button.LostTouchCapture += (_, e) =>
+        {
+            if (_drawTouch == e.TouchDevice) CancelDrawTouch();
+        };
     }
 
     private bool CanPressDrawButton(Button button) =>
@@ -88,11 +93,11 @@ public partial class QuickAccessWindow
 
     private async void RailSecRandomClicked(object sender, RoutedEventArgs e)
     {
-        if (_closing || _autoHidden || _moveOrigin is not null || _placement.Compact || !CanPressDrawButton(RailSecRandom)) return;
+        if (!CanShowEntry || _moveOrigin is not null || !FullRailVisible || !CanPressDrawButton(RailSecRandom)) return;
         if (_drawReceipt is null) await StartSidebarDrawAsync();
         else
         {
-            if (_expanded) Collapse();
+            if (_expanded) CollapseSidebar(restoreFocus: true, keepTransientRail: true);
             _drawReceiptOpen = true;
             RenderDrawReceipt();
         }
@@ -100,9 +105,10 @@ public partial class QuickAccessWindow
 
     private async Task StartSidebarDrawAsync()
     {
-        if (_secRandomQuickDraw is null || _closing || _autoHidden || _placement.Compact || _moveOrigin is not null ||
+        if (_secRandomQuickDraw is null || !CanShowEntry || !FullRailVisible || _moveOrigin is not null ||
             _drawInFlight || _drawReceipt?.State == SidebarDrawState.Pending || Environment.TickCount64 < _nextDrawAllowedTick) return;
-        Collapse();
+        // Failures and uncertain results keep their receipt reachable from a temporarily opened rail.
+        CollapseSidebar(restoreFocus: true, keepTransientRail: true);
         _drawInFlight = true;
         _drawReceipt = null;
         RenderDrawReceipt();
@@ -128,6 +134,7 @@ public partial class QuickAccessWindow
         {
             _drawReceipt = null;
             _nextDrawAllowedTick = Environment.TickCount64 + FlashDrawRepeatDelayMs;
+            if (_transientRailExpanded && _drawReceiptOpen && !_expanded) Collapse(restoreFocus: false);
         }
         else _drawReceipt = receipt;
         RenderDrawReceipt();
@@ -179,7 +186,7 @@ public partial class QuickAccessWindow
         string railLabel = pending ? "闪抽待核实" : "闪抽一人";
         RailSecRandom.ToolTip = railLabel;
         AutomationProperties.SetName(RailSecRandom, railLabel);
-        if (!_drawReceiptOpen || _autoHidden || _expanded || _moveOrigin is not null || _placement.Compact || receipt is null)
+        if (!_drawReceiptOpen || !CanShowEntry || _expanded || _moveOrigin is not null || !FullRailVisible || receipt is null)
         {
             DismissDrawReceipt();
             Position();

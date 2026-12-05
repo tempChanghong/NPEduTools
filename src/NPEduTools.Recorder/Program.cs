@@ -1,29 +1,42 @@
 using System.Text.Json;
 using System.Diagnostics;
 using NPEduTools.Contracts;
+using NPEduTools.Core;
 using NPEduTools.Recorder;
 
 if (!OperatingSystem.IsWindows()) return 1;
-if (args.SequenceEqual(["--probe"]))
+if (args is ["--export-share", var sourceVideo]) return await RecordingShareExport.RunAsync(sourceVideo);
+if (args is ["--probe"] or ["--probe-output", _])
 {
-    Console.WriteLine(JsonSerializer.Serialize(MediaTools.Probe(), RecordingContract.Json));
+    var environment = MediaTools.Probe();
+    if (environment.Ready && args is ["--probe-output", var directory])
+    {
+        try
+        {
+            if (!Path.IsPathFullyQualified(directory)) throw new ArgumentException("请选择完整的保存目录。");
+            RecordingStorage.CheckWritableDirectory(directory);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { environment = environment with { Ready = false, Error = error.Message }; }
+    }
+    Console.WriteLine(JsonSerializer.Serialize(environment, RecordingContract.Json));
     return 0;
 }
 string? fixture = args.Length == 2 && args[0] == "--fixture-window" ? args[1] : null;
-string? recovery = args.Length == 2 && args[0] == "--recover" ? args[1] : null;
+string? recovery = args is ["--recover" or "--recover-partial", var recoveryDirectory] ? recoveryDirectory : null;
 if (args.Length > 0 && fixture is null && recovery is null) return 2;
 using var instance = new Mutex(false, @"Local\NPEduTools.MicroLessonRecorder", out bool first);
 if (!first)
 {
-    Console.WriteLine(JsonSerializer.Serialize(new RecordingState("Failed", "已有微课录制进程", Error: "请先停止已有录制。"), RecordingContract.Json));
-    return 3;
+    Console.WriteLine(JsonSerializer.Serialize(RecordingContract.RecorderBusyStartupState, RecordingContract.Json));
+    return RecordingContract.RecorderBusyExitCode;
 }
 if (recovery is not null)
 {
     try
     {
-        string path = await RecordingRecovery.RecoverAsync(recovery);
-        Console.WriteLine(JsonSerializer.Serialize(new { outputFile = path }, RecordingContract.Json));
+        var result = await RecordingRecovery.RecoverAsync(recovery, onlyUsableParts: args[0] == "--recover-partial");
+        Console.WriteLine(JsonSerializer.Serialize(result, RecordingContract.Json));
         return 0;
     }
     catch (Exception error) when (error is not OutOfMemoryException)
@@ -52,12 +65,17 @@ var guard = Task.Run(async () =>
     {
         while (!guardLifetime.IsCancellationRequested)
         {
-            if (control.Expired(Stopwatch.GetTimestamp()))
+            long now = Stopwatch.GetTimestamp();
+            if (expiredAt == 0 && control.Current is { } current)
             {
-                if (expiredAt == 0) expiredAt = Stopwatch.GetTimestamp();
+                long cutoff = current.HardDeadline == 0 ? current.LeaseDeadline : Math.Min(current.LeaseDeadline, current.HardDeadline);
+                if (now >= cutoff) expiredAt = cutoff;
+            }
+            if (expiredAt != 0)
+            {
+                session.EnforceCaptureDeadline(expiredAt, now);
                 finish ??= Task.Run(() => session.CommandAsync(new("stop")));
-                if (Stopwatch.GetElapsedTime(expiredAt) >= TimeSpan.FromSeconds(2)) session.KillCapture();
-                if (Stopwatch.GetElapsedTime(expiredAt) >= TimeSpan.FromMinutes(3)) Environment.Exit(5);
+                if (Stopwatch.GetElapsedTime(expiredAt, now) >= TimeSpan.FromMinutes(3)) Environment.Exit(5);
             }
             await Task.Delay(100, guardLifetime.Token);
         }

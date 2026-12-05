@@ -41,6 +41,7 @@ internal sealed class NoiseManagementDialog : Window
             "host.stop" when forLocalUpgrade => "更新 NPEduTools · 管理验证",
             "host.stop" => "退出后台 · 管理验证",
             "manual.study.command" => target.ManualStudy?.StartUtc is null ? "开始手动自习 · 管理验证" : "预约手动自习 · 管理验证",
+            "study.banjian" or "manual.study.banjian" => "打开班笺 · 班级口令",
             "recording.command" => "开始手动录课 · 管理验证",
             "classroom.set" or "classroom.retry" => target.ClassroomMode?.Target == "Exam" ? "切换到考试模式 · 管理验证" : "切换到日常模式 · 管理验证",
             "classroom.restore" => "恢复课堂模式配置 · 管理验证",
@@ -194,6 +195,7 @@ internal sealed class NoiseManagementDialog : Window
             var reply = purpose switch
             {
                 "start-manual-recording" => await HostClient.RequestAsync(pipe, ClassroomActionAccess.ManualRecordingStatusCapability, deadline.Token),
+                "open-study-banjian" => await HostClient.RequestAsync(pipe, ClassroomActionAccess.StudyBanjianStatusCapability, deadline.Token),
                 "start-manual-study" => await HostClient.RequestAsync(pipe, ClassroomActionAccess.ManualStudyStatusCapability, deadline.Token),
                 "stop" or "maintenance" or "switch-classroom-mode" => await ClassroomActionAccess.ReadAsync(pipe, deadline.Token, purpose == "switch-classroom-mode"),
                 _ => await HostClient.RequestAsync(pipe, "noise.management.status", deadline.Token)
@@ -208,7 +210,8 @@ internal sealed class NoiseManagementDialog : Window
     {
         var purpose = Protocol.NoisePurpose(target);
         bool manualStart = purpose is "start-manual-study" or "start-manual-recording";
-        if (!manualStart && !Protocol.NoiseInterruption(target)) return target;
+        bool openBanjian = purpose == "open-study-banjian";
+        if (!manualStart && !openBanjian && !Protocol.NoiseInterruption(target)) return target;
         owner = PrepareOwner(owner);
         var reply = await ReadStateAsync(owner, pipe, purpose);
         if (reply is null || stillCurrent?.Invoke() == false) return null;
@@ -226,6 +229,7 @@ internal sealed class NoiseManagementDialog : Window
             return null;
         var mode = ClassroomActionAccess.Mode(state, purpose);
         if (manualStart && mode == "default") return target;
+        if (openBanjian && mode is "default" or "allow") return target;
         if (ClassroomActionAccess.Blocked(state, mode, purpose) is { } blocked)
         {
             if (reportBlocked is null) MessageBox.Show(owner, blocked, "学校管理策略");
@@ -251,7 +255,8 @@ internal sealed class NoiseManagementDialog : Window
             return null;
         }
         var dialog = new NoiseManagementDialog(owner, pipe, state, target, exit, exitRead, recordingSources, forLocalUpgrade);
-        var timer = forLocalUpgrade ? new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) } : null;
+        var timer = forLocalUpgrade || openBanjian
+            ? new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(openBanjian ? 250 : 1000) } : null;
         if (timer is not null)
         {
             timer.Tick += (_, _) => { if (stillCurrent?.Invoke() == false) dialog.Close(); };
@@ -261,7 +266,7 @@ internal sealed class NoiseManagementDialog : Window
         try { succeeded = dialog.ShowDialog() == true; }
         finally { timer?.Stop(); }
         if(dialog.FailedExit is {} denied)failed?.Invoke(denied);
-        return succeeded && dialog.Ticket is { } ticket ? target with { NoiseAuthorization = ticket } : null;
+        return succeeded && stillCurrent?.Invoke() != false && dialog.Ticket is { } ticket ? target with { NoiseAuthorization = ticket } : null;
     }
     internal static async Task ConfigureAsync(Window owner, string pipe)
     {

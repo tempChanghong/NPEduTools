@@ -8,6 +8,7 @@ public partial class QuickAccessWindow
 {
     private const double PanelEntranceOpacity = .56, RailIdleOpacity = .6;
     private bool _railDimmed;
+    private bool _transientRailShown;
 
     private static bool MotionEnabled => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
 
@@ -23,6 +24,20 @@ public partial class QuickAccessWindow
     }
 
     private void ResetPanelEntrance() => SetOpacity(PanelSurface, 1);
+
+    private void UpdateTransientRailEntrance(bool shown)
+    {
+        if (_transientRailShown == shown) return;
+        _transientRailShown = shown;
+        SetOpacity(RailToolStack, 1);
+        if (!shown) return;
+        RailToolsViewport.ScrollToTop();
+        if (!MotionEnabled) return;
+
+        // Visible controls keep their final hit rectangles throughout the fade.
+        RailToolStack.Opacity = .55;
+        FadeOpacity(RailToolStack, 1, 145, EasingMode.EaseOut);
+    }
 
     private void SetRailDimmed(bool idle)
     {
@@ -43,6 +58,7 @@ public partial class QuickAccessWindow
         {
             if (_closing || MotionEnabled) return;
             ResetPanelEntrance();
+            SetOpacity(RailToolStack, 1);
             SetRailDimmed(_railDimmed);
             SetOpacity(Rail, _railDimmed ? RailIdleOpacity : 1);
         });

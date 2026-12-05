@@ -54,7 +54,13 @@ public sealed partial class StudyWindow : Window
         // A pending management hide can settle after shutdown. Do not navigate
         // back into the owning MainWindow once its presentation has been closed.
         _surface = new(HideAsync, () => { if (_shutdown) return; HideDisplay(); manage(); }, muted, time, AuthorizeReminderAsync,manual?EndAsync:null); Content = _surface;
-        _surface.RefreshCompleted += () => { if (IsVisible && !_continuation.CanKeep) HideDisplay(); };
+        _surface.OpenBanjian = OpenBanjianAsync;
+        _surface.StageNotice.IsVisibleChanged += (_, _) => { if (_surface.StageNotice.IsVisible) CloseBanjian(); };
+        _surface.RefreshCompleted += () =>
+        {
+            if (IsVisible && !_continuation.CanKeep) HideDisplay();
+            else CheckBanjian();
+        };
         if (!manual) _surface.SeatingUploadRequested += OpenSeatingUpload;
         Closing += (_, e) => { if (!_shutdown) { e.Cancel = true; _surface.ReturnError("请长按“临时使用电脑”收起展示。"); } };
     }
@@ -83,11 +89,12 @@ public sealed partial class StudyWindow : Window
         NpepState? connection, NoiseCalibrationStatus? calibration)
     {
         if (_state?.Display?.InstanceId != state.Display?.InstanceId || _state?.Window != state.Window || _state?.Version != state.Version)
-        { DismissSeatingUpload(); _hideRequest = null; _surface.ReturnError(null); }
+        { DismissSeatingUpload(); _hideRequest = null; _surface.ReturnError(null); _surface.SetBanjianStatus(null); }
         if (!state.ClockReady || state.PolicyState != "APPLIED" || state.Phase is not ("Preparing" or "Active")) DismissSeatingUpload();
         _state = state; _surface.Apply(state, noise, transportAge, connection, calibration);
         _surface.ApplyPhotos(photos);
         UpdateHomework(state); if(!_manual)UpdateSeating(state);
+        CheckBanjian();
     }
     private void OpenSeatingUpload()
     {
@@ -98,7 +105,7 @@ public sealed partial class StudyWindow : Window
         finally { if (ReferenceEquals(_seatingUpload,dialog)) _seatingUpload=null; dialog.Dismiss(); }
     }
     private void DismissSeatingUpload() { var dialog=_seatingUpload; _seatingUpload=null; dialog?.Dismiss(); }
-    public void HideDisplay() { DismissSeatingUpload(); Hide(); _surface.Suspend(); _homeworkRead?.Cancel(); _seatingRead?.Cancel(); }
+    public void HideDisplay() { CloseBanjian(); DismissSeatingUpload(); Hide(); _surface.Suspend(); _homeworkRead?.Cancel(); _seatingRead?.Cancel(); }
     public void ShowDisplay()
     {
         if (_shutdown) return;
@@ -116,7 +123,7 @@ public sealed partial class StudyWindow : Window
             Show();
         }
     }
-    public void Shutdown() { _shutdown = true; DismissSeatingUpload(); _homeworkRead?.Cancel(); _seatingRead?.Cancel(); _seatingKey = null; _surface.ClearSeating(); _surface.Stop(); Close(); }
+    public void Shutdown() { _shutdown = true; CloseBanjian(); DismissSeatingUpload(); _homeworkRead?.Cancel(); _seatingRead?.Cancel(); _seatingKey = null; _surface.ClearSeating(); _surface.Stop(); Close(); }
     private void UpdateHomework(StudyHostState state)
     {
         if (state.Homework is not { State: "READY", SnapshotId: { } id, Chunks: > 0 and <= 128 } homework)

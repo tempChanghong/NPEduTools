@@ -46,15 +46,26 @@ internal static partial class Program
 
     private static void SendPacedTouchStroke(CursorPoint start, int verticalPixels, int steps)
     {
-        var injector = _touchInjector!;
         TraceTouch($"start paced stroke ({start.X},{start.Y}), vertical={verticalPixels}, steps={steps}");
-        injector.StandardInput.WriteLine(FormattableString.Invariant($"stroke {start.X} {start.Y} {verticalPixels} {steps}"));
-        injector.StandardInput.Flush();
-        var reply = injector.StandardOutput.ReadLineAsync();
-        PumpUntil(() => reply.IsCompleted, "the isolated Windows injector did not finish the stroke");
-        var result = reply.GetAwaiter().GetResult();
+        var result = SendTouchInjectorCommand(FormattableString.Invariant($"stroke {start.X} {start.Y} {verticalPixels} {steps}"));
         TraceTouch($"paced stroke receipt: {result}");
         Assert(result?.StartsWith("OK ", StringComparison.Ordinal) == true, $"Windows rejected a paced touch stroke: {result}");
+    }
+
+    private static void SendPacedTouchFrame(uint flags, CursorPoint point)
+    {
+        var result = SendTouchInjectorCommand(FormattableString.Invariant($"frame {point.X} {point.Y} {flags}"));
+        Assert(result == "OK", $"Windows rejected touch frame {flags:X} at ({point.X},{point.Y}): {result}");
+    }
+
+    private static string? SendTouchInjectorCommand(string command)
+    {
+        var injector = _touchInjector ?? throw new InvalidOperationException("the isolated Windows injector is not running");
+        injector.StandardInput.WriteLine(command);
+        injector.StandardInput.Flush();
+        var reply = injector.StandardOutput.ReadLineAsync();
+        PumpUntil(() => reply.IsCompleted, "the isolated Windows injector did not finish the requested input");
+        return reply.GetAwaiter().GetResult();
     }
 
     private static int RunTouchInjector()
@@ -71,6 +82,18 @@ internal static partial class Program
             while (Console.ReadLine() is { } line)
             {
                 var fields = line.Split(' ');
+                if (fields is ["frame", var x, var y, var state] &&
+                    int.TryParse(x, CultureInfo.InvariantCulture, out int frameX) &&
+                    int.TryParse(y, CultureInfo.InvariantCulture, out int frameY) &&
+                    uint.TryParse(state, CultureInfo.InvariantCulture, out uint flags) && flags is 0x10006 or 0x20006 or 0x40000)
+                {
+                    // Windows requires separate frames to be paced as well as whole strokes.
+                    Thread.Sleep(16);
+                    int error = Inject(device, flags, new CursorPoint { X = frameX, Y = frameY },
+                        System.Windows.Forms.SystemInformation.VirtualScreen.Location);
+                    Console.WriteLine(error == 0 ? "OK" : $"error {error}");
+                    continue;
+                }
                 if (fields is ["stroke", var left, var top, var vertical, var samples] &&
                     int.TryParse(left, CultureInfo.InvariantCulture, out int x0) &&
                     int.TryParse(top, CultureInfo.InvariantCulture, out int y0) &&
@@ -118,7 +141,7 @@ internal static partial class Program
             Contact = new()
             {
                 Pointer = new() { Type = 2, Flags = flags, Pixel = point },
-                Mask = 7, Orientation = 90, Pressure = 32000,
+                Mask = 7, Orientation = 90, Pressure = 512,
                 Left = point.X - 2, Top = point.Y - 2, Right = point.X + 2, Bottom = point.Y + 2
             }
         };

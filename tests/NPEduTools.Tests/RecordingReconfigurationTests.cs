@@ -103,7 +103,8 @@ public sealed class RecordingReconfigurationTests
         var book = RecordingPlanBook.Create() with { Recurring = [], Dated = [new(Guid.NewGuid(), "刚结束的任务", Date, new(12, 0), new(12, 15))] };
         var plan = Assert.Single(CalendarRecordingPlanner.Build(book, Date, null));
         var entry = f.Ledger.Add(Guid.Empty, Date, plan, "Recording", "重叠已处理，下一节优先");
-        var final = new RecordingState(workerPhase, "隔离最终回执", OutputFile: workerPhase == "Saved" ? "fixture.mp4" : null,
+        var final = new RecordingState(workerPhase, "隔离最终回执", Bytes: workerPhase == "Saved" ? 16 : 0,
+            OutputFile: workerPhase == "Saved" ? Path.Combine(Path.GetDirectoryName(f.LedgerPath)!, "fixture.mp4") : null,
             Error: workerPhase == "Failed" ? "隔离失败" : null, Control: new("Automatic", entry.SessionId, entry.Key, 0, 0));
         f.Set("_activePlan", plan); f.Worker(final);
         await f.Retire();
@@ -125,7 +126,8 @@ public sealed class RecordingReconfigurationTests
         var plan = Assert.Single(CalendarRecordingPlanner.Build(book, Date, null));
         var entry = f.Ledger.Add(Guid.Empty, Date, plan, "Recording", "隔离会话");
         f.Set("_activePlan", plan);
-        f.Worker(new("Saved", "隔离完成回执", OutputFile: "fixture.mp4", Control: new("Automatic", entry.SessionId, entry.Key, 0, 0)));
+        string output = Path.Combine(Path.GetDirectoryName(f.LedgerPath)!, "fixture.mp4");
+        f.Worker(new("Saved", "隔离完成回执", Bytes: 16, OutputFile: output, Control: new("Automatic", entry.SessionId, entry.Key, 0, 0)));
         byte[] original = File.ReadAllBytes(f.LedgerPath);
         using (var locked = new FileStream(f.LedgerPath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
@@ -137,7 +139,7 @@ public sealed class RecordingReconfigurationTests
         }
         await f.Retire();
         Assert.Equal("Recorded", Assert.Single(f.Ledger.Document.Entries).Phase);
-        Assert.Equal("fixture.mp4", f.Ledger.Document.Entries[0].OutputFile);
+        Assert.Equal(output, f.Ledger.Document.Entries[0].OutputFile);
         Assert.Null(f.Field<object?>("_worker"));
         Assert.Null(f.Field<object?>("_activePlan"));
     }

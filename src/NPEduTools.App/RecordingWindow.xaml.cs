@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Windows;
@@ -33,6 +34,7 @@ public partial class RecordingWindow : Window
     private string? _preferenceProblem;
     private bool _confirmPreferenceRecovery;
     private bool _preparingStart;
+    private bool _savingSettings;
     private long _startGeneration;
     internal RecordingWindow(RecordingClient client, string endpoint)
         : this(client, endpoint, RecordingClient.ProbeAsync) { }
@@ -76,8 +78,7 @@ public partial class RecordingWindow : Window
         _probing = true;
         // Freeze the selection draft before awaiting enumeration so its result
         // cannot overwrite edits made while the device snapshot is in flight.
-        RecordingSettings.IsEnabled = RecordStart.IsEnabled = SaveSettings.IsEnabled = false;
-        UpdateSound();
+        Apply(_client.State);
         try
         {
             string? display = DisplayChoice.SelectedValue as string ?? _saved?.Display;
@@ -108,8 +109,12 @@ public partial class RecordingWindow : Window
     }
     private int Fps => int.Parse((string)((ComboBoxItem)FpsChoice.SelectedItem).Tag);
     private int MaximumHeight => int.Parse((string)((ComboBoxItem)QualityChoice.SelectedItem).Tag);
+    private int MaximumMegabytesPerHour => BudgetChoice.SelectedItem is ComboBoxItem { Tag: string value } &&
+        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int budget)
+        ? budget : RecordingContract.DefaultMaximumMegabytesPerHour;
     private void UpdateSummary()
     {
+        BudgetHint.Text = $"45 分钟约 {MaximumMegabytesPerHour * 3 / 4:N0} MB";
         if (_environment is null) return;
         if (DisplayChoice.SelectedItem is not RecordingDisplay display || !_environment.Displays.Any(d => d.Id == display.Id))
         { CaptureSummary.Text = "所选屏幕当前不可用，请重新检测或明确选择其他屏幕。"; return; }
@@ -121,8 +126,8 @@ public partial class RecordingWindow : Window
     private void UpdateSound()
     {
         // A settings row's content may not yet have a visual parent on the first layout pass.
-        SpeakerChoice.IsEnabled = RecordingSettings.IsEnabled && SystemSound.IsChecked == true;
-        MicrophoneChoice.IsEnabled = RecordingSettings.IsEnabled && MicrophoneSound.IsChecked == true;
+        SpeakerChoice.IsEnabled = SystemSound.IsEnabled && SystemSound.IsChecked == true;
+        MicrophoneChoice.IsEnabled = MicrophoneSound.IsEnabled && MicrophoneSound.IsChecked == true;
     }
     private async void RefreshClicked(object sender, RoutedEventArgs e) => await ProbeAsync();
     private void BrowseClicked(object sender, RoutedEventArgs e)
@@ -140,6 +145,7 @@ public partial class RecordingWindow : Window
         bool Current() => !_shutdown && generation == _startGeneration && WorkspacePanel.Visible(this) &&
             _client.StateAvailable && !_client.State.Active;
         _preparingStart = true;
+        bool syncBudget = false;
         Apply(_client.State);
         RecordingPreferenceFeedback.Text = "";
         RecordingError.Text = "";
@@ -173,7 +179,9 @@ public partial class RecordingWindow : Window
                     RecordingError.Text = "录制选项已变化，请按当前选项重新开始。";
                     return false;
                 }
-                SavePreferences(options);
+                int priorBudget = _saved?.MaximumMegabytesPerHour ?? RecordingContract.DefaultMaximumMegabytesPerHour;
+                syncBudget = SavePreferences(options) && priorBudget != options.MaximumMegabytesPerHour &&
+                    _client.AutomaticAvailable && _client.Automatic.Enabled && !_savingSettings;
                 return true;
             });
             if (!_shutdown && refusal is not null) RecordingStartRefusal.Text = refusal;
@@ -183,13 +191,15 @@ public partial class RecordingWindow : Window
             if (Current()) RecordingError.Text = "无法核实录制权限。请检查后台连接后重新开始。";
         }
         finally { _preparingStart = false; Apply(_client.State); }
+        if (syncBudget && !_shutdown) await SyncSavedBudgetAsync(options.MaximumMegabytesPerHour);
     }
     private RecordingOptions? OptionsFromForm()
     {
         if (!_client.StateAvailable || _client.State.Active || _probing || _environment?.Ready != true) return null;
         if (DeviceSelectionError() is { } unavailable) { _deviceSelectionError = RecordingError.Text = unavailable; return null; }
         var options = new RecordingOptions(DisplayChoice.SelectedValue as string ?? "", OutputDirectory.Text.Trim(), Fps, MaximumHeight,
-            SystemSound.IsChecked == true, MicrophoneSound.IsChecked == true, SpeakerChoice.SelectedValue as string ?? "default", MicrophoneChoice.SelectedValue as string ?? "default");
+            SystemSound.IsChecked == true, MicrophoneSound.IsChecked == true, SpeakerChoice.SelectedValue as string ?? "default",
+            MicrophoneChoice.SelectedValue as string ?? "default", MaximumMegabytesPerHour);
         if (RecordingContract.Validate(options) is { } error) { RecordingError.Text = error; return null; }
         return options;
     }
@@ -230,10 +240,13 @@ public partial class RecordingWindow : Window
         MicrophoneSound.IsChecked = options?.Microphone ?? true;
         FpsChoice.SelectedIndex = options?.FramesPerSecond == 15 ? 1 : 0;
         QualityChoice.SelectedIndex = options?.MaximumHeight == 720 ? 1 : 0;
+        BudgetChoice.SelectedValue = (options?.MaximumMegabytesPerHour ?? RecordingContract.DefaultMaximumMegabytesPerHour)
+            .ToString(CultureInfo.InvariantCulture);
+        BudgetHint.Text = $"45 分钟约 {MaximumMegabytesPerHour * 3 / 4:N0} MB";
         DisplayChoice.SelectedIndex = SpeakerChoice.SelectedIndex = MicrophoneChoice.SelectedIndex = -1;
     }
     private bool CanSavePreferences => _preferences is { Damage: null };
-    private bool CanCheckPreferences => !_probing && !_preparingStart && !_client.State.Active;
+    private bool CanCheckPreferences => !_probing && !_preparingStart && !_savingSettings && !_client.State.Active;
     private void UpdatePreferenceWarning()
     {
         bool damaged = _preferences?.Damage is not null;
@@ -301,7 +314,7 @@ public partial class RecordingWindow : Window
         Apply(_client.State);
         SaveSettings.Focus();
     }
-    private bool SavePreferences(RecordingOptions options)
+    private bool SavePreferences(RecordingOptions options, bool forStart = true)
     {
         if (!CanSavePreferences) return false;
         try
@@ -317,26 +330,58 @@ public partial class RecordingWindow : Window
             _preferences = new(options);
             _saved = options;
             RecordingError.Text = "";
+            RecordingPreferenceFeedback.SetResourceReference(TextBlock.ForegroundProperty, "TeacherSuccessBrush");
             RecordingPreferenceFeedback.Text = "录制设置已保存。";
             RecordingPreferenceFeedback.ToolTip = null;
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            RecordingError.Text = "录制设置未能保存；本次使用当前选项。";
+            RecordingError.Text = forStart ? "录制设置未能保存；本次使用当前选项。" : "录制设置未能保存到本地。";
             return false;
         }
     }
-    private void SaveSettingsClicked(object sender, RoutedEventArgs e)
+    private async void SaveSettingsClicked(object sender, RoutedEventArgs e)
     {
-        if (!SaveSettings.IsEnabled || OptionsFromForm() is not { } options) return;
-        if (SavePreferences(options) && _returnToPlan is null) _editing = false;
+        if (_savingSettings || !SaveSettings.IsEnabled) return;
+        bool active = _client.State.Active;
+        var options = active && _saved is { } saved
+            ? saved with { MaximumMegabytesPerHour = MaximumMegabytesPerHour }
+            : OptionsFromForm();
+        if (options is null) return;
+        if (!SavePreferences(options, forStart: false))
+        {
+            Apply(_client.State);
+            return;
+        }
+        if (!active && _returnToPlan is null) _editing = false;
+        await SyncSavedBudgetAsync(options.MaximumMegabytesPerHour);
+    }
+    private async Task SyncSavedBudgetAsync(int budget)
+    {
+        if (_client.AutomaticAvailable && !_client.Automatic.Enabled)
+        {
+            RecordingPreferenceFeedback.Text = "录制设置已保存。体积档位从下一场生效。";
+            Apply(_client.State);
+            return;
+        }
+        _savingSettings = true;
+        RecordingPreferenceFeedback.SetResourceReference(TextBlock.ForegroundProperty, "TeacherMutedBrush");
+        RecordingPreferenceFeedback.Text = "设置已保存到本地，正在等待录课后台确认…";
+        Apply(_client.State);
+        string? notice;
+        try { notice = await _client.UpdateAutomaticRecordingBudgetAsync(budget); }
+        finally { _savingSettings = false; }
+        if (_shutdown) return;
+        RecordingPreferenceFeedback.SetResourceReference(TextBlock.ForegroundProperty, notice is null ? "TeacherSuccessBrush" : "TeacherWarningBrush");
+        RecordingPreferenceFeedback.Text = notice is null
+            ? "体积档位已保存，下一场录制生效。"
+            : "设置已保存到本地。" + notice;
         Apply(_client.State);
     }
     internal void ShowSettingsPanel(Action? returnToPlan = null)
     {
         _returnToPlan = returnToPlan;
-        if (returnToPlan is null && _client.State.Active) return;
         RecordingPreferenceFeedback.Text = "";
         _editing = true;
         Apply(_client.State);
@@ -394,18 +439,19 @@ public partial class RecordingWindow : Window
         RecordingHeading.Text = !available ? "录制状态未确认" : state.Active ? state.Control?.Owner == "Automatic" ? "自动录课进行中" : "当前录课" : fromPlan ? "录制设置" : "立即录制";
         LiveRecordingClock.Visibility = state.Active ? Visibility.Visible : Visibility.Collapsed;
         RecordingClock.Visibility = state.Active ? Visibility.Collapsed : Visibility.Visible;
-        RecordingSettings.Visibility = !state.Active && _editing ? Visibility.Visible : Visibility.Collapsed;
+        RecordingSettings.Visibility = _editing ? Visibility.Visible : Visibility.Collapsed;
         IdleRecordingSummary.Visibility = !state.Active && !_editing ? Visibility.Visible : Visibility.Collapsed;
         EditSettings.Content = _editing ? "返回录制" : "修改录制设置";
-        SaveSettings.Visibility = !state.Active && _editing ? Visibility.Visible : Visibility.Collapsed;
-        ReturnRecordingSettings.Visibility = fromPlan || !state.Active && _editing ? Visibility.Visible : Visibility.Collapsed;
+        SaveSettings.Visibility = _editing ? Visibility.Visible : Visibility.Collapsed;
+        ReturnRecordingSettings.Visibility = fromPlan || _editing ? Visibility.Visible : Visibility.Collapsed;
         ReturnRecordingSettings.Content = fromPlan ? "返回自动安排" : "返回录制";
+        EditActiveBudget.Visibility = state.Active && !_editing ? Visibility.Visible : Visibility.Collapsed;
+        BudgetNextSessionHint.Visibility = state.Active ? Visibility.Visible : Visibility.Collapsed;
         UpdateReadySummary();
         RecordingClock.Text = available ? TimeSpan.FromSeconds(Math.Max(0, state.Seconds)).ToString(@"hh\:mm\:ss") : "—";
         var phase = HomeRecordingPresentation.Phase(state.Phase, available);
         RecordingPhase.Text = phase.Text;
         HomeRecordingPresentation.ShowMark(RecordingPhaseMark, phase.Mark, phase.Brush);
-        if (!available || state.Active || state.Error is not null) RecordingPreferenceFeedback.Text = "";
         RecordingMessage.Text = available ? state.Message : "录制后台未确认当前状态，等待重新连接；不能据此判断录制已经停止。";
         if (state.Error is not null) RecordingError.Text = state.Error;
         else if (phaseChanged && (state.Active || state.Phase == "Saved") ||
@@ -414,15 +460,23 @@ public partial class RecordingWindow : Window
         _stateError = state.Error;
         RecordingMetrics.Text = !available ? "旧时长和统计不代表当前状态；恢复连接后重新读取。" : state.Phase == "Idle"
             ? "低帧率适合课件与讲解，快速视频和动画会不够流畅。"
-            : $"{state.Frames:N0} 帧 · {state.Bytes / 1048576.0:F1} MB · 丢帧 {state.DroppedFrames} · 音频缓冲异常 {state.AudioOverruns}";
-        RecordingSettings.IsEnabled = available && !state.Active && !_probing && !_preparingStart;
+            : $"{state.Frames:N0} 帧 · {state.Bytes / 1_000_000d:F1} MB · 丢帧 {state.DroppedFrames} · 音频缓冲异常 {state.AudioOverruns}";
+        bool canEdit = available && !_probing && !_preparingStart && !_savingSettings;
+        bool captureSettings = canEdit && !state.Active;
+        RecordingSettings.IsEnabled = canEdit;
+        DisplayChoice.IsEnabled = QualityChoice.IsEnabled = FpsChoice.IsEnabled = captureSettings;
+        SystemSound.IsEnabled = MicrophoneSound.IsEnabled = captureSettings;
+        OutputDirectory.IsEnabled = BrowseRecordingDirectory.IsEnabled = RefreshDevicesButton.IsEnabled = captureSettings;
+        BudgetChoice.IsEnabled = canEdit && (!state.Active || CanSavePreferences && _saved is not null);
         EditSettings.IsEnabled = !_preparingStart;
+        EditActiveBudget.IsEnabled = canEdit && CanSavePreferences && _saved is not null;
         UpdateSound();
         RecordStart.Visibility = state.Active || fromPlan ? Visibility.Collapsed : Visibility.Visible;
         RecordStart.IsEnabled = available && !state.Active && !_probing && !_preparingStart &&
             !_confirmPreferenceRecovery && _environment?.Ready == true;
         RecordStart.Content = _preparingStart ? "正在核对录制…" : "开始录制";
-        SaveSettings.IsEnabled = RecordStart.IsEnabled && CanSavePreferences;
+        SaveSettings.Content = _savingSettings ? "等待后台确认…" : state.Active ? "保存下一场设置" : "保存录制设置";
+        SaveSettings.IsEnabled = _editing && canEdit && CanSavePreferences && (state.Active ? _saved is not null : RecordStart.IsEnabled);
         UpdatePreferenceWarning();
         RecordPause.Visibility = RecordStop.Visibility = state.Active ? Visibility.Visible : Visibility.Collapsed;
         RecordPause.IsEnabled = RecordStop.IsEnabled = available && !state.Busy;

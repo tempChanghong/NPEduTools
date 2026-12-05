@@ -80,7 +80,7 @@ public partial class MainWindow
     private void ApplyAdminStatus(string path, AdminStatus status)
     {
         _adminPath = path; _adminStatus = status;
-        if (status.ProcessState != "Standard" || status.TaskState != "Enabled")
+        if (status.ProcessState != "Standard" || !status.CanRequestTaskLaunch)
         { _restartOfferedFor = null; StartButton.Content = "启动"; }
         DisplayAdminStatus(status);
     }

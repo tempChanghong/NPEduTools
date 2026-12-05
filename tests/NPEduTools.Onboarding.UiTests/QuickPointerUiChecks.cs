@@ -119,7 +119,7 @@ internal static partial class Program
                 // Move far past the lower edge to exercise clamping consistently across DPI/density.
                 Invoke("TrackHandlePress", new Point(start.X, area.Bottom + 100)); quick.UpdateLayout();
                 Assert(Math.Abs(frame.PointToScreen(new Point(0, frame.ActualHeight)).Y - area.Bottom) <= 2, "density-scaled drag did not reach work-area bottom");
-                Invoke("CancelHandlePress");
+                Invoke("CancelHandlePress", true);
             }
             Checks.Add("Actual HWND mouse and simulated WPF touch: release capture before expansion, own one finger, ignore concurrent mouse input, cancel outside/late up, and clamp explicit movement at each density");
         }

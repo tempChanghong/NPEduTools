@@ -118,7 +118,13 @@
      <Grid Margin="32,23,32,26">
        <Grid.RowDefinitions><RowDefinition Height="73"/><RowDefinition Height="*"/></Grid.RowDefinitions>
        <Grid>
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center"><TextBlock Text="今日作业" FontSize="29" FontWeight="SemiBold"/><TextBlock x:Name="WorkUpdateLabel" FontSize="18" Foreground="{StaticResource Muted}" Margin="22,0,0,0" VerticalAlignment="Center"/></StackPanel>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock Text="今日作业" FontSize="29" FontWeight="SemiBold"/>
+          <TextBlock x:Name="WorkUpdateLabel" FontSize="18" Foreground="{StaticResource Muted}" Margin="22,0,0,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="BanjianStatus" FontSize="18" Foreground="#E7C289" Margin="20,0,0,0"
+           VerticalAlignment="Center" MaxWidth="370" TextTrimming="CharacterEllipsis" Visibility="Collapsed"
+           AutomationProperties.AutomationId="StudyBanjianStatus" AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
         <Canvas>
          <StackPanel Canvas.Right="0" Canvas.Bottom="0" Orientation="Horizontal">
           <TextBlock x:Name="RotationLabel" FontSize="18" Foreground="{StaticResource Muted}" Margin="0,0,22,0" VerticalAlignment="Center"/>
@@ -130,6 +136,16 @@
            <StackPanel Orientation="Horizontal">
             <Path Width="22" Height="22" Stretch="Uniform" Stroke="#D6D9DB" StrokeThickness="2" Data="M7,1 H1 V7 M15,1 H21 V7 M21,15 V21 H15 M7,21 H1 V15" Margin="0,0,12,0"/>
             <TextBlock Text="放大作业" FontSize="24"/>
+           </StackPanel>
+          </Button>
+          <Button x:Name="OpenBanjianButton" MinWidth="202" Padding="18,0" Style="{StaticResource StudyAction}"
+           Margin="16,0,0,0" Background="#10202A" BorderBrush="#6E95A8" Foreground="#F4F7F9" IsEnabled="False"
+           Click="OpenBanjianClicked" AutomationProperties.AutomationId="StudyOpenBanjian"
+           AutomationProperties.Name="打开班笺" AutomationProperties.HelpText="在本场自习查看只读班笺">
+           <StackPanel Orientation="Horizontal">
+            <Path Width="22" Height="22" Stretch="Uniform" Stroke="#F4F7F9" StrokeThickness="2"
+             Data="M3,2 H19 V20 H3 Z M7,7 H15 M7,11 H15 M7,15 H12" Margin="0,0,10,0"/>
+            <TextBlock Text="打开班笺" FontSize="24" FontWeight="Medium"/>
            </StackPanel>
           </Button>
          </StackPanel>

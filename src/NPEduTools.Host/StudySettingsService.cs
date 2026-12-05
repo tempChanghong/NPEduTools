@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using NPEduTools.Contracts;
@@ -23,6 +24,7 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
     private readonly Task _loop;
     private SchoolClockTracker _tracker = new();
     private string? _scope, _version;
+    private string? _reportScopeHash;
     private JsonObject? _configurationScope;
     private string _source = "None", _error = "WAITING_CONFIGURATION";
     private StudySettings? _settings;
@@ -62,6 +64,14 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
     { get { lock (_sync) return (_scope, _scope is not null && _source is "Grade" or "Class" or "Disabled"); } }
     public (string? Scope, bool Selected, StudyHostState State) DisplaySnapshot()
     { lock (_sync) { var state = Snapshot(); var selection = DisplaySelection; return (selection.Scope, selection.Selected, state); } }
+    internal (string? Scope, bool Selected, StudyHostState State, string? RecoveryScopeHash) ReportSnapshot()
+    {
+        lock (_sync)
+        {
+            var (scope, selected, state) = DisplaySnapshot();
+            return (scope, selected, state, _reportScopeHash);
+        }
+    }
     // Auxiliary noise metadata must not run scheduling, probe other software or stop an expired owner.
     internal (string? Scope, StudyHostState State) CachedCalibrationContext
     {
@@ -77,7 +87,8 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
         {
             if (_scope == scope) return;
             _capture?.BindStudyCapture(scope);
-            _scope = scope; _settings = null; _version = null; _confirmedAt = null; _source = "None"; _running = null; _configurationScope = null;
+            _scope = scope; _settings = null; _version = null; _confirmedAt = null; _source = "None"; _running = null;
+            _configurationScope = null; _reportScopeHash = null;
             ClearHomework(); ClearSeating(); _seatingRevisionVersion = null; _highestSeatingRevision = 0;
             _tracker = new(); _error = scope is null ? "NOT_ELIGIBLE" : "WAITING_CONFIGURATION"; _state = Empty(_error);
         }
@@ -100,6 +111,13 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
             if (_version != configuration.Text("version")) ClearHomework();
             if (!sameExecution) _running = null;
             _configurationScope = configuration["scope"]!.DeepClone().AsObject();
+            _reportScopeHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                Binding = _scope,
+                School = _configurationScope.Text("schoolId"),
+                Term = _configurationScope.Text("termId"),
+                Class = _configurationScope.Text("classId")
+            })));
             _seatingClassId = configuration["scope"]!.AsObject().Text("classId");
             _source = nextSource; _settings = nextSettings;
             _version = configuration.Text("version"); _confirmedAt = Elapsed; _error = "";
@@ -171,7 +189,7 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
                 if (_state is { Phase: "Active", Window: { } active } &&
                     (refreshCapture ? _capture?.ObserveStudyExecution() : _capture?.PeekStudyExecution())?.Deserialize<StudyCaptureState>(Protocol.Json) is
                         { Owner: "Schedule", State: "Starting" or "Active", SessionId: not null, Reason: "WINDOW_ACTIVE" or "CAPTURE_STARTING", ClockReady: true } started &&
-                    started.Mode == _mode && started.Window == new StudyExecutionWindow(Stamp(active.Start), Stamp(active.End)))
+                    started.Mode == _mode && started.Window == ExecutionWindow(active))
                     _running = _running?.Window == active ? _running : new(active, elapsed + (active.End - now));
             }
             catch (ArgumentException) { _state = _state with { Phase = "Blocked", Reason = "INVALID_STUDY_CALENDAR" }; }
@@ -215,6 +233,7 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
         }
     }
     private static string Stamp(DateTimeOffset value) => value.ToString("yyyy-MM-dd'T'HH:mm:ss.fff", CultureInfo.InvariantCulture);
+    internal static StudyExecutionWindow ExecutionWindow(SchoolNoiseWindow window) => new(Stamp(window.Start), Stamp(window.End));
     public JsonObject? ObserveStudy()
     {
         lock (_sync)

@@ -62,20 +62,48 @@ public sealed class GuardFiles(string directory)
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
-    public bool Stopped(Guid generation) => Read<GuardStop>("stop.json")?.Generation == generation;
+    public bool Stopped(Guid generation)
+    {
+        try { return ReadStop()?.Generation == generation; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return true; }
+    }
     public string? StopReason(Guid generation) => Read<GuardStop>("stop.json") is { } s && s.Generation == generation ? s.Reason : null;
+
+    public bool BlocksAutomaticStart(Guid? generation)
+    {
+        try { return ReadStop() is { Reason: "Maintenance" } stop && (generation is null || stop.Generation == generation); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return true; }
+    }
+
+    private GuardStop? ReadStop()
+    {
+        try
+        {
+            using var file = new FileStream(Path.Combine(directory, "stop.json"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (file.Length > 32768) throw new IOException("Guard stop record is too large.");
+            var stop = JsonSerializer.Deserialize<GuardStop>(file);
+            if (stop is null || stop.Generation == Guid.Empty || string.IsNullOrWhiteSpace(stop.Reason))
+                throw new IOException("Guard stop record is invalid.");
+            return stop;
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+        catch (JsonException error) { throw new IOException("Guard stop record is invalid.", error); }
+    }
+
     public void ResumeLogin(Guid generation)
     {
         // Only the separate logon-trigger action calls this, never a mutual restart.
         // A storage failure stops recovery for this session. The next logon can retry
         // once the profile is writable again; explicit maintenance stays stopped.
-        string? reason = StopReason(generation);
-        if (reason is "WindowsSessionEnding" or "GuardStorageUnavailable")
+        var stop = ReadStop();
+        bool stopped = stop?.Generation == generation;
+        if (stopped && (stop!.Reason is "WindowsSessionEnding" or "GuardStorageUnavailable"))
         {
             SessionQuery(generation, false);
-            if (StopReason(generation) == reason) File.Delete(Path.Combine(directory, "stop.json"));
+            if (ReadStop() == stop) File.Delete(Path.Combine(directory, "stop.json"));
         }
-        else if (!Stopped(generation)) SessionQuery(generation, false);
+        else if (!stopped) SessionQuery(generation, false);
         // Logout ends the authorized pause. A guardian restart in the same
         // Windows session must leave the original expected-exit record alone.
         if (!Stopped(generation) && Read<GuardExpectedExit>("expected-exit.json")?.Generation == generation)

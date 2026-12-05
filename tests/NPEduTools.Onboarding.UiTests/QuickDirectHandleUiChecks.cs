@@ -105,11 +105,18 @@ internal static partial class Program
                 var top = Top();
                 string before = File.ReadAllText(preference);
                 Gesture(touch, foreground, (_, _) => Assert(!panel.IsVisible, "pointer down opened the panel"));
-                PumpUntil(() => panel.IsVisible && QuickForeground() == rail, device + " tap did not open the panel");
+                if (touch)
+                    PumpUntil(() => Button(quick, "RailTools").IsVisible && !panel.IsVisible && QuickForeground() == foreground,
+                        "touch tap did not reveal the passive toolbar");
+                else
+                    PumpUntil(() => panel.IsVisible && QuickForeground() == rail, "mouse tap did not open the panel");
+                quick.UpdateLayout();
                 AssertPlacement(top, 0);
                 if (touch) Snapshot(quick, "quick-direct-compact-open.png");
-                Gesture(touch, rail, (_, _) => Assert(panel.IsVisible, "pointer down closed the panel"));
-                PumpUntil(() => !panel.IsVisible && QuickForeground() == foreground, device + " tap did not close and restore foreground");
+                Gesture(touch, touch ? foreground : rail, (_, _) =>
+                    Assert(touch ? Button(quick, "RailTools").IsVisible : panel.IsVisible, "pointer down closed the sidebar"));
+                PumpUntil(() => !panel.IsVisible && (!touch || !Button(quick, "RailTools").IsVisible) && QuickForeground() == foreground,
+                    device + " tap did not close and restore foreground");
 
                 Gesture(touch, foreground, (startPoint, move) =>
                 {
@@ -137,6 +144,7 @@ internal static partial class Program
                 top = Top();
                 before = File.ReadAllText(preference);
                 Gesture(touch, foreground, (_, _) => { });
+                if (touch) Click(quick, "RailTools");
                 PumpUntil(() => panel.IsVisible && QuickForeground() == rail, "could not reopen rail for direct movement");
                 int firstDelta = Y(touch ? -31 : 31), finalDelta = Y(touch ? -52 : 52);
                 Gesture(touch, rail, (startPoint, move) =>
@@ -160,6 +168,7 @@ internal static partial class Program
             var saved = Top();
             string original = File.ReadAllText(preference);
             Gesture(true, foreground, (_, _) => { });
+            Click(quick, "RailTools");
             PumpUntil(() => panel.IsVisible && QuickForeground() == rail, "could not reopen before forcing write failure");
             using (File.Open(preference, FileMode.Open, FileAccess.Read, FileShare.Read))
             {

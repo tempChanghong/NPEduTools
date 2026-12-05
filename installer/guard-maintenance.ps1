@@ -229,6 +229,25 @@ function CheckGuardJournalOwnership($Journal) {
         if ($member.Count -eq 0 -or $instance.Data -ine (GuardData $member[0].Sid $member[0].Endpoint)) { throw 'Guardian journal data directory mismatch.' }
     }
 }
+function MissingGuardTasks($Journal,$Folder) {
+    if (@($Journal.Tasks).Count -eq 0) { return }
+    $current=@(CurrentGuardTasks $Folder)
+    foreach($task in $Journal.Tasks) {
+        $found=@($current | Where-Object Name -eq $task.Name)
+        if ($found.Count -eq 0) { $task;continue }
+        $null=GuardTaskInfo $found[0].Name $found[0].Xml $Journal.Root
+        if ($found.Count -ne 1 -or $found[0].Xml -cne $task.Xml) {
+            throw 'Task changed while in maintenance; the current definition was left in place.'
+        }
+    }
+}
+function GuardResidentPresent([string]$Root,$Task) {
+    foreach($process in @(OwnedGuardProcesses $Root)) {
+        $instance=GuardProcessInstance $process
+        if ($instance.Resident -and $instance.Sid -ceq $Task.Sid -and $instance.Endpoint -ceq $Task.Endpoint) { return $true }
+    }
+    return $false
+}
 function RestoreGuardMaintenance($Journal,$Folder,[string]$JournalPath) {
     if (-not $JournalPath) { throw 'Missing rollback journal path.' }
     if ($Journal.Phase -eq 'Restored') {
@@ -237,7 +256,11 @@ function RestoreGuardMaintenance($Journal,$Folder,[string]$JournalPath) {
         if ([IO.File]::Exists($Journal.Marker)) { CheckGuardMarker $Journal;[IO.File]::Delete($Journal.Marker) }
         return
     }
-    CheckGuardMarker $Journal
+    $pendingRestart=$Journal.Phase -eq 'RestartPending'
+    if (-not $pendingRestart -and $Journal.Phase -ne 'Prepared') {
+        throw 'Installation maintenance is not ready for rollback.'
+    }
+    if (-not $pendingRestart -or [IO.File]::Exists($Journal.Marker)) { CheckGuardMarker $Journal }
     CheckGuardJournalOwnership $Journal
     # Do not run the old guardian against an incomplete upgrade or a newer client generation.
     foreach($file in $Journal.Files) {
@@ -246,41 +269,65 @@ function RestoreGuardMaintenance($Journal,$Folder,[string]$JournalPath) {
     $currentFiles=@(Get-ChildItem -LiteralPath (Join-Path $Journal.Root 'app') -File -Recurse -Force | Where-Object FullName -ne $Journal.Marker | ForEach-Object FullName)
     $beforeNames=(@($Journal.Files | ForEach-Object Path | Sort-Object) -join "`n")
     if ($beforeNames -cne (@($currentFiles | Sort-Object) -join "`n")) { throw 'Application file set changed; automatic rollback refused.' }
+    $ownedStops=@()
+    $restarts=@()
     foreach($instance in $Journal.Instances) {
         $r=ReadGuardJson (Join-Path $instance.Data 'registration.json')
-        if ($null -ne $instance.Generation -and ($null -eq $r -or $r.Generation -ne $instance.Generation)) { throw 'Guardian generation changed; automatic rollback refused.' }
-        $stop=ReadGuardJson (Join-Path $instance.Data 'stop.json')
-        if ($instance.Written -and (GuardFileSnapshot (Join-Path $instance.Data 'stop.json')) -cne $instance.PreviousStop -and ($null -eq $stop -or $stop.InstallerTransaction -ne $Journal.Id)) { throw 'Guardian maintenance stop changed; automatic rollback refused.' }
-    }
-    $existing=CurrentGuardTasks $Folder
-    foreach($task in $Journal.Tasks) {
-        $found=@($existing | Where-Object Name -eq $task.Name)
-        if ($found.Count -gt 0) {
-            $null=GuardTaskInfo $found[0].Name $found[0].Xml $Journal.Root
-            if ($found[0].Xml -cne $task.Xml) { throw 'Task changed while in maintenance; automatic rollback refused.' }
+        if (($null -eq $instance.Generation -and $null -ne $r) -or
+            ($null -ne $instance.Generation -and ($null -eq $r -or $r.Generation -ne $instance.Generation -or
+                $r.BundleDirectory -ine (Join-Path $Journal.Root 'app')))) {
+            throw 'Guardian generation changed; automatic rollback refused.'
+        }
+        $stopPath=Join-Path $instance.Data 'stop.json'
+        if ((GuardFileSnapshot $stopPath) -cne $instance.PreviousStop) {
+            $stop=ReadGuardJson $stopPath
+            if ($pendingRestart -or -not $instance.Written -or $null -eq $stop -or
+                $stop.InstallerTransaction -ne $Journal.Id -or $stop.Generation -ne $instance.Generation -or
+                $stop.Reason -ne 'Maintenance') { throw 'Guardian maintenance stop changed; automatic rollback refused.' }
+            $ownedStops+=$instance
+        }
+        if ($instance.WasRunning) {
+            $previous=if ($instance.PreviousStop) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($instance.PreviousStop)) | ConvertFrom-Json } else { $null }
+            if ($null -eq $previous -or $previous.Generation -ne $instance.Generation) {
+                $guard=@($Journal.Tasks | Where-Object { $_.Key -eq $instance.Key -and $_.Role -eq 'Guard' })
+                if ($guard.Count -ne 1) { throw 'Guardian task absent; manual restart required.' }
+                $restarts+=$guard[0]
+            }
         }
     }
-    # Restore XML while the durable stop is still present: no task may wake App/Host yet.
-    foreach($task in $Journal.Tasks) { $null=$Folder.RegisterTask($task.Name,$task.Xml,6,$task.Sid,$null,3,$null) }
-    foreach($instance in $Journal.Instances) {
-        if ($instance.Written) { RestoreGuardFile (Join-Path $instance.Data 'stop.json') $instance.PreviousStop }
+    $missing=@(MissingGuardTasks $Journal $Folder)
+    if (-not $pendingRestart) {
+        # Preserve surviving definitions and verify Task Scheduler's readback before releasing the stop.
+        foreach($task in $missing) { $null=$Folder.RegisterTask($task.Name,$task.Xml,2,$task.Sid,$null,3,$null) }
+        $missing=@(MissingGuardTasks $Journal $Folder)
     }
-    # Restart only guardians that were running before maintenance. Never launch App/Host here.
-    foreach($instance in $Journal.Instances) {
-        $previous=if ($instance.PreviousStop) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($instance.PreviousStop)) | ConvertFrom-Json } else { $null }
-        if ($instance.WasRunning -and ($null -eq $previous -or $previous.Generation -ne $instance.Generation)) {
-            $guard=@($Journal.Tasks | Where-Object { $_.Key -eq $instance.Key -and $_.Role -eq 'Guard' })
-            if ($guard.Count -ne 1) { throw 'Guardian task absent; manual restart required.' }
-            $null=$Folder.GetTask($guard[0].Name).Run($null)
+    if ($missing.Count -gt 0) { throw ('Could not confirm the restored guardian task. Task: '+$missing[0].Name) }
+    if (-not $pendingRestart) {
+        foreach($instance in $ownedStops) { RestoreGuardFile (Join-Path $instance.Data 'stop.json') $instance.PreviousStop }
+        # The existing Guard refuses to start while the marker is present. Record
+        # a durable checkpoint before dropping it so a failed restart stays retryable.
+        $Journal.Phase=if ($restarts.Count -gt 0) { 'RestartPending' } else { 'Restored' }
+        try { WriteGuardJson $JournalPath $Journal }
+        catch { $Journal.Phase='Prepared';throw }
+    }
+    if ([IO.File]::Exists($Journal.Marker)) { CheckGuardMarker $Journal;[IO.File]::Delete($Journal.Marker) }
+    if ($restarts.Count -eq 0) { return }
+    # Never start App/Host here. A resident that survived maintenance or started
+    # before an interrupted checkpoint already satisfies the same rollback request.
+    foreach($task in $restarts) {
+        if ([IO.File]::Exists($Journal.Marker)) { throw 'Installation maintenance ownership changed; manual recovery required.' }
+        if (-not (GuardResidentPresent $Journal.Root $task)) {
+            $null=$Folder.GetTask($task.Name).Run($null)
+            $deadline=[Diagnostics.Stopwatch]::StartNew()
+            while (-not (GuardResidentPresent $Journal.Root $task)) {
+                if ($deadline.Elapsed.TotalSeconds -ge 10) { throw 'Task Scheduler accepted the rollback request, but the resident guardian did not start.' }
+                Start-Sleep -Milliseconds 250
+            }
         }
     }
-    # Keep ownership until launches are accepted AND completion is durable.
-    # Use the caller's transaction path, never a serialized write destination.
-    $previousPhase=$Journal.Phase
     $Journal.Phase='Restored'
     try { WriteGuardJson $JournalPath $Journal }
-    catch { $Journal.Phase=$previousPhase;throw }
-    [IO.File]::Delete($Journal.Marker)
+    catch { $Journal.Phase='RestartPending';throw }
 }
 function CompleteInstalledGuard($Journal,$Folder,[string]$JournalPath) {
     if ($Journal.Phase -eq 'Installed') {
@@ -294,15 +341,7 @@ function CompleteInstalledGuard($Journal,$Folder,[string]$JournalPath) {
         foreach($file in @('app\NPEduTools.App.exe','app\Host\NPEduTools.Host.exe','app\Guard\svchost.exe')) {
             if (-not [IO.File]::Exists((Join-Path $Journal.Root $file))) { throw 'The installed guardian bundle is incomplete.' }
         }
-        $current=@(CurrentGuardTasks $Folder)
-        $missing=@()
-        foreach($task in $Journal.Tasks) {
-            $found=@($current | Where-Object Name -eq $task.Name)
-            if ($found.Count -eq 0) { $missing+=$task }
-            elseif ($found.Count -ne 1 -or $found[0].Xml -cne $task.Xml) {
-                throw 'Task changed while in maintenance; the current definition was left in place.'
-            }
-        }
+        $missing=@(MissingGuardTasks $Journal $Folder)
         $ownedStops=@()
         foreach($instance in $Journal.Instances) {
             $registration=ReadGuardJson (Join-Path $instance.Data 'registration.json')
@@ -323,6 +362,8 @@ function CompleteInstalledGuard($Journal,$Folder,[string]$JournalPath) {
         # Create only missing definitions. Keep the marker until every task and
         # original stop is restored; neither a trigger nor a retry starts App/Host here.
         foreach($task in $missing) { $null=$Folder.RegisterTask($task.Name,$task.Xml,2,$task.Sid,$null,3,$null) }
+        $missing=@(MissingGuardTasks $Journal $Folder)
+        if ($missing.Count -gt 0) { throw ('Could not confirm the restored guardian task. Task: '+$missing[0].Name) }
         foreach($instance in $ownedStops) {
             RestoreGuardFile (Join-Path $instance.Data 'stop.json') $instance.PreviousStop
         }
@@ -529,6 +570,13 @@ function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$S
     }
     $sid=LocalUpgradeOwnerSid $app[0]
     if ((LocalUpgradeOwnerSid $service[0]) -cne $sid) { throw 'The desktop and Host run under different Windows accounts.' }
+    $guardData=GuardData $sid 'default'
+    $registration=ReadGuardJson (Join-Path $guardData 'registration.json')
+    $stop=ReadGuardJson (Join-Path $guardData 'stop.json')
+    if ($null -ne $registration -and $registration.BundleDirectory -ieq (Join-Path $Root 'app') -and
+        $null -ne $stop -and $stop.Generation -eq $registration.Generation -and $stop.Reason -eq 'Maintenance') {
+        throw 'The original account is in guardian maintenance. Use the idle installer path to preserve the pause.'
+    }
     $appTask=@(GuardPlans (CurrentGuardTasks $Folder) $Root |
         Where-Object { $_.Role -eq 'App' -and $_.Endpoint -ceq 'default' -and $_.Sid -ceq $sid })
     if ($appTask.Count -ne 1) { throw 'Cannot verify the original application task. Exit NPEduTools normally before retrying.' }
@@ -543,7 +591,7 @@ function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$S
             Start-Sleep -Milliseconds 150
         }
         if ($Setup.HasExited) { throw 'The owning setup exited before guardian maintenance.' }
-        PrepareGuardMaintenance $Root $JournalPath $Folder
+        PrepareGuardMaintenance $Root $JournalPath $Folder -RestoreTasksOnComplete
         $current=@(OwnedLocalUpgradeRuntime $Root)
         foreach ($original in $runtime) {
             if (-not @($current | Where-Object { $_.ProcessId -eq $original.ProcessId -and $_.CreationDate -eq $original.CreationDate }).Count) {
@@ -574,7 +622,7 @@ function RestartLocalUpgrade([string]$Root,$Journal,[string]$Directory,$Folder) 
     $restart=ReadGuardJson $path
     if ($null -eq $restart) { return }
     $paths=LocalUpgradePaths $Root
-    if ($Journal.Phase -notin @('Completed','Restored') -or [IO.File]::Exists($Journal.Marker) -or [IO.File]::Exists($paths.Request)) {
+    if ($Journal.Phase -notin @('Installed','Completed','Restored') -or [IO.File]::Exists($Journal.Marker) -or [IO.File]::Exists($paths.Request)) {
         throw 'Installation or restoration did not complete. The application was not started.'
     }
     $task=GuardTaskInfo $restart.AppTask.Name $restart.AppTask.Xml $Root
@@ -609,6 +657,10 @@ function RestartLocalUpgrade([string]$Root,$Journal,[string]$Directory,$Folder) 
         if ($deadline.Elapsed.TotalSeconds -ge 15) { throw 'Cannot confirm both installed processes in the original Windows session.' }
         Start-Sleep -Milliseconds 250
     } while ($true)
+    $restored=@(GuardPlans (CurrentGuardTasks $Folder) $Root | Where-Object Key -ceq $task.Key)
+    if ($restored.Count -ne 4) {
+        throw 'App and Host restarted, but the original Windows account still has incomplete guardian login registration.'
+    }
     [IO.File]::Delete($path)
 }
 function WriteGuardResult([string]$Directory,[string]$Operation,[string]$Message) {

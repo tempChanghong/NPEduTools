@@ -8,6 +8,7 @@ public sealed partial class NoiseService
     private string? _classroomCredentialScope;
     private string? _manualStudyScopeVersion;
     private long _manualStudyPolicyEpoch;
+    private long _studyBanjianPolicyEpoch;
     private Func<bool>? _registeredUsbPresent;
     private bool _managedBackground, _managedBackgroundPolicyPending, _managedExitUsbReady;
     private sealed record UsbObservation(ClassroomActionPolicyState Policy, bool Present);
@@ -15,16 +16,19 @@ public sealed partial class NoiseService
     internal void SetClassroomActionPolicy(string? version, string? stopMode, string? exitMode, Func<bool>? usbPresent,
         string? credentialScope = null, string? switchClassroomMode = null, string? startManualStudy = null,
         string? manualStudyScopeVersion = null, string? startManualRecording = null,
-        bool managedBackground = false, bool managedBackgroundPolicyPending = false, bool managedExitUsbReady = false)
+        bool managedBackground = false, bool managedBackgroundPolicyPending = false, bool managedExitUsbReady = false,
+        string? openStudyBanjian = null)
     {
         lock (_sync)
         {
             var policy = version is null ? null : new ClassroomActionPolicyState(version, stopMode ?? "deny", exitMode ?? "deny",
-                switchClassroomMode, startManualStudy, startManualRecording);
+                switchClassroomMode, startManualStudy, startManualRecording, openStudyBanjian);
             if (_manualStudyScopeVersion != manualStudyScopeVersion ||
                 (_classroomPolicy?.StartManualStudy ?? "default") != (policy?.StartManualStudy ?? "default") ||
                 (manualStudyScopeVersion is null && _classroomCredentialScope != credentialScope))
                 _manualStudyPolicyEpoch++;
+            if (StudyBanjianRule(_classroomPolicy) != StudyBanjianRule(policy) || _classroomCredentialScope != credentialScope)
+                _studyBanjianPolicyEpoch++;
             _manualStudyScopeVersion = manualStudyScopeVersion;
             _registeredUsbPresent = usbPresent;
             _managedBackground = managedBackground;
@@ -61,7 +65,8 @@ public sealed partial class NoiseService
                 { ClassroomPolicy = _classroomPolicy with {
                     SwitchClassroomMode = version >= 2 ? _classroomPolicy.SwitchClassroomMode : null,
                     StartManualStudy = version >= 4 ? _classroomPolicy.StartManualStudy : null,
-                    StartManualRecording = version >= 5 ? _classroomPolicy.StartManualRecording : null }, Configured = ClassroomPasswordReady };
+                    StartManualRecording = version >= 5 ? _classroomPolicy.StartManualRecording : null,
+                    OpenStudyBanjian = version >= 7 ? _classroomPolicy.OpenStudyBanjian : null }, Configured = ClassroomPasswordReady };
         }
     }
 
@@ -75,8 +80,42 @@ public sealed partial class NoiseService
         "switch-classroom-mode" => _classroomPolicy?.SwitchClassroomMode,
         "start-manual-study" => _classroomPolicy?.StartManualStudy,
         "start-manual-recording" => _classroomPolicy?.StartManualRecording,
+        "open-study-banjian" => StudyBanjianRule(_classroomPolicy),
         _ => null
     };
+
+    private static string StudyBanjianRule(ClassroomActionPolicyState? policy) => policy?.OpenStudyBanjian switch
+    {
+        null or "default" or "allow" => "allow",
+        "password" => "password",
+        _ => "deny"
+    };
+
+    internal sealed record StudyBanjianPermission(long PolicyEpoch, long? PasswordEpoch);
+
+    internal (string? Error, StudyBanjianPermission? Permission) AuthorizeStudyBanjian(
+        HostRequest request, StudyBanjianPermission? prior)
+    {
+        lock (_sync)
+        {
+            string rule = StudyBanjianRule(_classroomPolicy);
+            if (rule == "deny") return ("CLASSROOM_ACTION_DENIED", null);
+            if (prior is not null)
+            {
+                if (prior.PolicyEpoch != _studyBanjianPolicyEpoch ||
+                    prior.PasswordEpoch is { } epoch && (!ClassroomPasswordReady || epoch != management?.ClassroomPasswordEpoch))
+                    return ("CLASSROOM_POLICY_CHANGED", null);
+                return (null, prior);
+            }
+            if (rule == "allow")
+                return request.NoiseAuthorization is null
+                    ? (null, new(_studyBanjianPolicyEpoch, null))
+                    : ("CLASSROOM_POLICY_CHANGED", null);
+            if (!ClassroomPasswordReady) return ("MANAGEMENT_NOT_CONFIGURED", null);
+            if (CheckClassroomTicket(request, "open-study-banjian", rule, null) is { } error) return (error, null);
+            return (null, new(_studyBanjianPolicyEpoch, management!.ClassroomPasswordEpoch));
+        }
+    }
 
     private static bool NeedsUsb(string rule, string? secret) =>
         rule is "usb" or "both" || rule == "either" && secret is null;
@@ -132,6 +171,8 @@ public sealed partial class NoiseService
         if (management is null) return ManagementReply(request, "MANAGEMENT_UNSUPPORTED");
         if (c.Purpose == "start-manual-recording" && !SourcesAreFixed(c.RecordingTarget))
             return ManagementReply(request, "CLASSROOM_RECORDING_SOURCE_REQUIRED");
+        if (c.Purpose == "open-study-banjian" && rule != "password")
+            return ManagementReply(request, "CLASSROOM_POLICY_CHANGED");
         if (rule is not ("allow" or "usb" or "password" or "either" or "both"))
             return ManagementReply(request, "CLASSROOM_ACTION_DENIED");
 
@@ -146,7 +187,7 @@ public sealed partial class NoiseService
             if (management.VerifyCalibration(c.Secret) is { } error) return ManagementReply(request, error);
         }
         var grant = management.IssueAfterVerification(_instance, _session?.Id, c.Purpose!, c.TargetRequestId!.Value,
-            _classroomPolicy.Version, usbRequired, _revision, passwordRequired, c.ManualStudyTarget, c.RecordingTarget);
+            _classroomPolicy.Version, usbRequired, _revision, passwordRequired, c.ManualStudyTarget, c.RecordingTarget, c.StudyBanjianTarget);
         return ManagementReply(request, grant.Error, grant.Ticket);
     }
 
@@ -159,7 +200,7 @@ public sealed partial class NoiseService
             return "CLASSROOM_USB_REQUIRED";
         return management.CheckTicket(request.NoiseAuthorization, _instance, _session?.Id, purpose, request.RequestId, version, _revision,
             consume: consume && request.Capability != "noise.management.prepare-exit", manualStudyTarget: request.ManualStudy,
-            recordingTarget: request.Recording) ? null : "MANAGEMENT_REQUIRED";
+            recordingTarget: request.Recording, studyBanjianTarget: request.StudyBanjian) ? null : "MANAGEMENT_REQUIRED";
     }
 
     private static bool SourcesAreFixed(RecorderCommand? command) => command?.Options is { } options &&

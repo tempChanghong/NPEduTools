@@ -50,4 +50,18 @@ public sealed class HomeRecordingTests
         Assert.Contains("2031-04-08", HomeRecordingPresentation.Next(state with { Next = state.Next! with { End = start.AddDays(1) } }, true));
     }
 
+    [Fact]
+    public void RecoveryAndReviewGiveTheTeachersReasonAndRespectPause()
+    {
+        var recovering = new AutomaticRecordingState(true, Guid.NewGuid(), "正在重新核对学校时间。", null, [],
+            NextState: "Recovering");
+        var review = recovering with { Enabled = false, NextState = "ReviewRequired", Message = "学校日期发生跳变，请核对课表。" };
+
+        Assert.Equal(recovering.Message, HomeRecordingPresentation.Next(recovering, true));
+        Assert.Equal(review.Message, HomeRecordingPresentation.Next(review, true));
+        Assert.Contains("暂停", HomeRecordingPresentation.Next(review with { SuspendedByMode = true }, true));
+        Assert.Contains("今天已暂停", HomeRecordingPresentation.Next(recovering with { NextState = "SkippedToday" }, true));
+        Assert.Null(HomeRecordingPresentation.ConfirmedNext(recovering));
+    }
+
 }

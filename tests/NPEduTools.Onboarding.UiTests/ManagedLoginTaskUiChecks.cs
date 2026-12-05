@@ -18,7 +18,7 @@ internal static partial class Program
         string pipe = "NPEduTools.Test.managed-login." + Guid.NewGuid().ToString("N");
         string root = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
         var tasks = new GuardTasks(root, pipe, null);
-        string taskName = tasks.Name("Login");
+        var registeredRoles = new HashSet<string>();
         using var identity = WindowsIdentity.GetCurrent();
         var files = GuardFiles.ForPipe(pipe);
         var window = IsolatedMainWindow(pipe);
@@ -26,7 +26,6 @@ internal static partial class Program
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Application.Current.Dispatcher));
         dynamic scheduler = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", throwOnError: true)!)!;
         dynamic? folder = null;
-        bool registered = false;
         try
         {
             scheduler.Connect();
@@ -65,10 +64,10 @@ internal static partial class Program
                     owner.UpdateLayout();
                 }
 
-                void Register(string xml)
+                void Register(string xml, string role = "Login")
                 {
-                    dynamic task = folder!.RegisterTask(taskName, xml, 6, identity.User!.Value, null, 3, null);
-                    registered = true;
+                    dynamic task = folder!.RegisterTask(tasks.Name(role), xml, 6, identity.User!.Value, null, 3, null);
+                    registeredRoles.Add(role);
                     Marshal.FinalReleaseComObject(task);
                 }
 
@@ -82,9 +81,42 @@ internal static partial class Program
                 string definition = tasks.Definition("Login", highest: false);
                 Register(definition);
                 Refresh();
+                Assert(Text("ManagedLoginTaskRegistration").Text.Contains("守护任务缺失") &&
+                    Text("ManagedLoginTaskRun").Text.Contains("从未运行") && !tasks.ManagedStartupRegistered(),
+                    "the login task alone was reported as ready or its real history was lost");
+                Checks.Add("A lone login task exposes its history without claiming background startup is registered");
+
+                var guard = XDocument.Parse(tasks.Definition("Guard", highest: false));
+                var guardNamespace = guard.Root!.Name.Namespace;
+                guard.Descendants(guardNamespace + "StartBoundary").Single().Value =
+                    DateTime.UtcNow.AddDays(7).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+                Register(guard.ToString(), "Guard");
+                Register(tasks.Definition("App", highest: false), "App");
+                var host = XDocument.Parse(tasks.Definition("Host", highest: false));
+                var hostNamespace = host.Root!.Name.Namespace;
+                host.Descendants(hostNamespace + "AllowStartOnDemand").Single().Value = "false";
+                Register(host.ToString(), "Host");
+                Refresh();
+                Assert(Text("ManagedLoginTaskRegistration").Text.Contains("后台任务已禁用") && !tasks.ManagedStartupRegistered(),
+                    "the host could not launch on demand but startup was reported ready");
+                Register(tasks.Definition("Host", highest: false), "Host");
+                Refresh();
+                Assert(Text("ManagedLoginTaskRegistration").Text.Contains("守护登记缺失") && !tasks.ManagedStartupRegistered(),
+                    "missing registration file was reported as ready");
+
+                var registration = new GuardRegistration(Guid.NewGuid(), GuardProcess.Current(), null, root);
+                files.Write("registration.json", registration);
+                Refresh();
                 Assert(Text("ManagedLoginTaskRegistration").Text.Contains("已登记") &&
-                    Text("ManagedLoginTaskRun").Text.Contains("从未运行"), "real matching task or never-run status missing");
-                Checks.Add("Task Scheduler supplies matching registration and a genuine never-run result");
+                    Text("ManagedLoginTaskRun").Text.Contains("从未运行") && tasks.ManagedStartupRegistered(),
+                    "the matching task group, registration file, or never-run status was not read");
+                Checks.Add("Task Scheduler and the guard registration agree before reporting managed login readiness");
+                string stopPath = Path.Combine(GuardFiles.DataDirectory(pipe), "guard", "stop.json");
+                File.WriteAllText(stopPath, "{truncated");
+                Refresh();
+                Assert(Text("ManagedLoginTaskRegistration").Text.Contains("停机记录暂无法读取") && !tasks.ManagedStartupRegistered(),
+                    "an unreadable stop record was treated as ready");
+                File.Delete(stopPath);
 
                 var disabled = XDocument.Parse(definition);
                 var ns = disabled.Root!.Name.Namespace;
@@ -103,8 +135,6 @@ internal static partial class Program
                 Checks.Add("A same-name task with a different action is reported as a conflict without borrowing its history");
 
                 Register(definition);
-                var registration = new GuardRegistration(Guid.NewGuid(), GuardProcess.Current(), null, root);
-                files.Write("registration.json", registration);
                 files.Stop(registration.Generation, "Maintenance");
                 Refresh();
                 Assert(Text("ManagedLoginTaskRegistration").Text.Contains("已登记") && Element("ManagedLoginTaskMaintenance").IsVisible,
@@ -128,7 +158,7 @@ internal static partial class Program
         }
         finally
         {
-            try { if (registered) folder!.DeleteTask(taskName, 0); }
+            try { foreach (string role in registeredRoles) folder!.DeleteTask(tasks.Name(role), 0); }
             finally
             {
                 if (folder is not null) Marshal.FinalReleaseComObject(folder);

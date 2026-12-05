@@ -53,7 +53,7 @@ internal static partial class Program
                     }
                     requests.Enqueue(request);
                     Assert(Protocol.Validate(request) is null, "workspace sent invalid protocol parameters");
-                    if (offline) continue;
+                    if (Volatile.Read(ref offline)) continue;
                     SchoolClockFrame? frame = null;
                     DayForecast? forecast = null;
                     string outcome = "Succeeded", reply = "隔离回执";
@@ -258,11 +258,15 @@ internal static partial class Program
                     "saving daily arrangement enabled recording");
                 Checks.Add("Embedded actual controllers/private pipe: synthetic probe, start/pause/resume, page navigation keeps session and shared client; day save does not enable, skip upcoming does not stop current");
                 Snapshot(main, "recording-workspace-today.png");
-                offline = true;
+                Volatile.Write(ref offline, true);
                 PumpUntil(() => !Available(), "connection loss did not invalidate controls");
-                Assert(!Button(plan, "StopCurrent").IsEnabled && ((TextBlock)plan.FindName("LatestRecording")).Text.Contains("未确认") && ((TextBlock)manual.FindName("RecordingHeading")).Text.Contains("未确认") && ((TextBlock)plan.FindName("RealStatus")).Text.Contains("未知"),
-                    "disconnected workspace retains a confirmed-live claim or active stop command");
-                offline = false;
+                string latest = ((TextBlock)plan.FindName("LatestRecording")).Text;
+                string manualHeading = ((TextBlock)manual.FindName("RecordingHeading")).Text;
+                string automaticStatus = ((TextBlock)plan.FindName("RealStatus")).Text;
+                bool stopEnabled = Button(plan, "StopCurrent").IsEnabled;
+                Assert(!stopEnabled && latest.Contains("未确认") && manualHeading.Contains("未确认") && automaticStatus.Contains("未确认"),
+                    $"disconnected workspace retains a confirmed-live claim or active stop command: stop={stopEnabled}, latest={latest}, manual={manualHeading}, automatic={automaticStatus}");
+                Volatile.Write(ref offline, false);
                 PumpUntil(Available, "fresh polling did not recover controls", 8);
                 Click(main, "RecordingManualTab");
                 Click(manual, "RecordStop");

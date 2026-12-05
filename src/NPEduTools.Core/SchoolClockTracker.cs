@@ -76,6 +76,7 @@ public sealed class SchoolClockTracker
         _received = elapsed; Reset(message);
     }
     public void ConfirmDate() => _dateNeedsReview = false;
+    public void RequireFreshSamples() => Reset("学校时间重新校验中");
     private void Reset(string message) { _healthy = false; _stableSamples = 0; _message = message; }
     public SchoolClockReading Read(TimeSpan elapsed)
     {

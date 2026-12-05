@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 using System.Windows.Controls;
 using NPEduTools.Contracts;
 
@@ -13,35 +14,53 @@ public partial class AutoRecordingWindow
     private bool _displayedUpcoming;
     private RecordingExecution[] _recordRows = [];
     private int _recordFilter;
-    private sealed record ExecutionRow(string Title, string Reason, string? Video, string? Recovery)
+    private CancellationTokenSource? _recovery;
+    private string? _recoveredVideo;
+    private sealed record PartialRecoveryReceipt(string OutputFile, bool IsPartial, string[] SkippedParts);
+    private sealed record ExecutionRow(string TimeAndSubject, string Outcome, string Reason, string? Video,
+        string? Recovery, Guid? RecoverableSession = null, Guid? ExportableSession = null)
     {
         public string Location => Video is not null ? "视频：" + Video : Recovery is not null ? "保留片段：" + Recovery : "";
         public string? Folder => Video is not null ? Path.GetDirectoryName(Video) : Recovery;
         public bool HasVideo => !string.IsNullOrWhiteSpace(Video);
         public bool HasFolder => !string.IsNullOrWhiteSpace(Folder);
-        public string FolderAction => Video is null ? "打开保留片段" : "打开文件夹";
-        public override string ToString() => string.Join("\n", Title, Reason, Location);
+        public bool HasLocation => Location.Length > 0;
+        public bool CanRecover => RecoverableSession.HasValue && Recovery is not null;
+        public bool CanExportShare => ExportableSession.HasValue;
+        public string ShareActionName => $"导出分享副本，{TimeAndSubject}";
+        public string FolderAction => Video is not null ? "打开文件夹" : Outcome is "录课中断" or "结果待核对" ? "检查保留片段" : "打开保留片段";
+        public override string ToString() => string.Join("\n", TimeAndSubject, Outcome, Reason, Location);
     }
     private void RecordFilterChanged(object sender, SelectionChangedEventArgs e)
     { _recordFilter = RecordFilter.SelectedIndex; RefreshRecordRows(); }
     private void RefreshRecordRows()
     {
         if (RealEvents is null || RealEventsEmpty is null) return;
-        var rows = _recordRows.Where(e => _recordFilter == 0 || _recordFilter == 1 && (e.Phase is "Failed" or "Interrupted" or "Conflict" or "Missed") || _recordFilter == 2 && e.Phase == "Recorded").ToArray();
+        var rows = _recordRows.Where(e => _recordFilter switch
+        {
+            1 => e.Phase is "Failed" or "Interrupted" or "Unconfirmed" or "Conflict" or "Missed" || e.Phase == "Skipped" && !HasTeacherSkip(e),
+            2 => e.Phase == "Recorded",
+            3 => HasTeacherSkip(e),
+            _ => true
+        }).ToArray();
         RealEventsEmpty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         RealEventsEmpty.Text = _recordFilter == 0 ? "暂无自动录课记录；到达已启用的计划时间后才会执行。" : "此筛选下暂无自动录课记录。";
         RealEvents.ItemsSource = rows.Select(e => new ExecutionRow(
-            $"{e.Date:yyyy-MM-dd} {e.Start:HH:mm} · {e.Subject} · {PhaseLabel(e.Phase)}", e.Reason,
+            $"{e.Date:yyyy-MM-dd} {e.Start:HH:mm} · {e.Subject}", PhaseLabel(e), e.Reason,
             e.Phase == "Recorded" && !string.IsNullOrWhiteSpace(e.OutputFile) ? e.OutputFile : null,
-            string.IsNullOrWhiteSpace(e.RecoveryDirectory) ? null : e.RecoveryDirectory)).ToArray();
+            string.IsNullOrWhiteSpace(e.RecoveryDirectory) ? null : e.RecoveryDirectory,
+            CanOfferRecovery(e) ? e.SessionId : null,
+            CanOfferShareExport(e) ? e.SessionId : null)).ToArray();
     }
-    private static ExecutionRow LatestResult(RecordingState state) => new("", state.Message,
+    private static ExecutionRow LatestResult(RecordingState state) => new("", "", state.Message,
         state.Phase == "Saved" && !string.IsNullOrWhiteSpace(state.OutputFile) ? state.OutputFile : null,
         state.Phase == "Failed" && !string.IsNullOrWhiteSpace(state.RecoveryDirectory) ? state.RecoveryDirectory : null);
     private void RecordingChanged(RecordingState state)
     {
         var result = LatestResult(state);
         LatestRecording.Text = _realRecording.StateAvailable ? state.Message : "当前录制状态未确认；下列位置是最后收到的结果，不代表新任务已经完成。";
+        if (_realRecording.StateAvailable && state.Phase == "Unconfirmed")
+            LatestRecording.Text = "本次录课结果待核对，请查看下方记录。";
         if (_realRecording.StateAvailable && state.Phase == "Failed" && !string.IsNullOrWhiteSpace(state.Error) && state.Error != state.Message)
             LatestRecording.Text += " · " + state.Error;
         LatestRecordingPath.Text = result.Video ?? result.Recovery ?? "后台尚未返回视频或保留片段位置。";
@@ -50,6 +69,8 @@ public partial class AutoRecordingWindow
         OpenLatestFolder.Content = result.Recovery is not null ? "打开保留片段" : "打开文件夹";
         StopCurrent.Visibility = state.Active ? Visibility.Visible : Visibility.Collapsed;
         StopCurrent.IsEnabled = _realRecording.StateAvailable && state.Active && !state.Busy;
+        if (_realRecording.StateAvailable && state.Active) CancelShareExport(nextRecording: true);
+        UpdateMediaActionAvailability();
         RefreshAutomaticControls();
     }
     private void OpenLatestVideoClicked(object sender, RoutedEventArgs e) => OpenLatestPath(LatestResult(_realRecording.State).Video);
@@ -62,6 +83,114 @@ public partial class AutoRecordingWindow
     {
         if (sender is FrameworkElement { DataContext: ExecutionRow row }) OpenLatestPath(row.Folder);
     }
+    private void OpenRecoveredVideoClicked(object sender, RoutedEventArgs e) => OpenLatestPath(_recoveredVideo);
+    private void CancelRecoveryClicked(object sender, RoutedEventArgs e) => _recovery?.Cancel();
+    private async void RecoverAvailableClicked(object sender, RoutedEventArgs e)
+    {
+        if (_recovery is not null || _shareExport is not null || sender is not FrameworkElement { DataContext: ExecutionRow { CanRecover: true } row } ||
+            row.Recovery is not { } directory) return;
+        if (_realRecording.StateAvailable && _realRecording.State.Active)
+        {
+            RecoveryFeedback.Text = "当前录课尚未结束，请保存后恢复片段。";
+            return;
+        }
+        if (MessageBox.Show(WorkspacePanel.DialogOwner(this),
+            $"{row.TimeAndSubject}\n\n将可读片段另存为新视频。缺失或损坏的片段会从恢复视频中略过。",
+            "仅恢复可用片段", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+        if (_shutdown || _recovery is not null || _shareExport is not null || _realRecording.StateAvailable && _realRecording.State.Active) return;
+        if (!_recordRows.Any(entry => entry.SessionId == row.RecoverableSession &&
+            entry.RecoveryDirectory == directory && CanOfferRecovery(entry)))
+        {
+            RecoveryFeedback.Text = "这次录课的记录已更新，请查看最新结果。";
+            return;
+        }
+
+        using var recovery = new CancellationTokenSource();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(recovery.Token, _lifetime.Token);
+        // The worker can verify input and output for ten minutes each, with two minutes for remuxing.
+        deadline.CancelAfter(TimeSpan.FromMinutes(23));
+        _recovery = recovery;
+        UpdateMediaActionAvailability();
+        _recoveredVideo = null;
+        OpenRecoveredVideo.Visibility = Visibility.Collapsed;
+        CancelRecovery.Visibility = Visibility.Visible;
+        RecoveryFeedback.ToolTip = null;
+        RecoveryFeedback.Text = "正在检查并恢复片段…";
+        try
+        {
+            var receipt = await RecoverAvailableAsync(directory, deadline.Token);
+            if (_shutdown) return;
+            _recoveredVideo = receipt.OutputFile;
+            string skipped = string.Join("、", receipt.SkippedParts.Take(4));
+            string more = receipt.SkippedParts.Length > 4 ? "等" : "";
+            RecoveryFeedback.Text = receipt.IsPartial
+                ? $"已部分恢复，跳过 {receipt.SkippedParts.Length} 段（{skipped}{more}）。"
+                : "已恢复清单中的全部片段。";
+            RecoveryFeedback.ToolTip = receipt.IsPartial
+                ? string.Join("、", receipt.SkippedParts) : receipt.OutputFile;
+            OpenRecoveredVideo.Visibility = Visibility.Visible;
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            if (!_shutdown) RecoveryFeedback.Text = recovery.IsCancellationRequested ? "恢复已取消。" : "恢复超时，请检查保留片段和保存位置。";
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+            System.ComponentModel.Win32Exception or InvalidOperationException or JsonException or ArgumentException or NotSupportedException)
+        { if (!_shutdown) RecoveryFeedback.Text = error.Message; }
+        finally
+        {
+            _recovery = null;
+            if (!_shutdown)
+            {
+                CancelRecovery.Visibility = Visibility.Collapsed;
+                UpdateMediaActionAvailability();
+            }
+        }
+    }
+    private static bool CanOfferRecovery(RecordingExecution entry) => entry.HasRecoverableParts &&
+        entry.Phase is ("Failed" or "Interrupted" or "Unconfirmed") &&
+        !string.IsNullOrWhiteSpace(entry.RecoveryDirectory) && Path.IsPathFullyQualified(entry.RecoveryDirectory);
+    private static async Task<PartialRecoveryReceipt> RecoverAvailableAsync(string directory, CancellationToken cancellationToken)
+    {
+        if (!Path.IsPathFullyQualified(directory)) throw new InvalidDataException("无法确认保留片段的位置。");
+        cancellationToken.ThrowIfCancellationRequested();
+        string executable = Path.Combine(AppContext.BaseDirectory, "Recorder", "NPEduTools.Recorder.exe");
+        var info = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden, RedirectStandardOutput = true, RedirectStandardError = true };
+        info.ArgumentList.Add("--recover-partial");
+        info.ArgumentList.Add(directory);
+        using var process = Process.Start(info) ?? throw new IOException("无法启动录制恢复组件。");
+        var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var errors = process.StandardError.ReadToEndAsync(cancellationToken);
+        try { await process.WaitForExitAsync(cancellationToken); }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                if (!process.HasExited) process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            }
+            catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException) { }
+            throw;
+        }
+        string details = (await errors).Trim();
+        if (process.ExitCode == RecordingContract.RecorderBusyExitCode)
+            throw new IOException("录制组件正忙，请等当前录制或恢复结束后重试。");
+        if (process.ExitCode != 0)
+            throw new IOException(string.IsNullOrWhiteSpace(details) ? "恢复失败，请检查保留片段。" : details[..Math.Min(details.Length, 300)]);
+        return ReadRecoveryReceipt(directory, await output);
+    }
+    private static PartialRecoveryReceipt ReadRecoveryReceipt(string directory, string json)
+    {
+        var receipt = JsonSerializer.Deserialize<PartialRecoveryReceipt>(json, RecordingContract.Json);
+        if (receipt is null || string.IsNullOrWhiteSpace(receipt.OutputFile) || !Path.IsPathFullyQualified(receipt.OutputFile) ||
+            !string.Equals(Path.GetExtension(receipt.OutputFile), ".mp4", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(Path.GetDirectoryName(Path.GetFullPath(receipt.OutputFile)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)), StringComparison.OrdinalIgnoreCase) ||
+            receipt.SkippedParts is null || receipt.IsPartial != (receipt.SkippedParts.Length > 0))
+            throw new InvalidDataException("恢复组件未返回可确认的视频位置。");
+        return receipt;
+    }
     private void OpenLatestPath(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return;
@@ -72,7 +201,15 @@ public partial class AutoRecordingWindow
     private async void StopCurrentClicked(object sender, RoutedEventArgs e) => await _realRecording.SendAsync("stop");
     private void AutomaticChanged(AutomaticRecordingState state)
     {
-        RealStatus.Text = (_realRecording.AutomaticAvailable ? state.Message : "录制后台连接中断或尚未确认；自动录课状态未知。") + (state.Error is null ? "" : " · " + state.Error);
+        bool confirmed = _realRecording.AutomaticAvailable;
+        var notice = HomeRecordingPresentation.AutomaticNotice(state, confirmed, _realRecording.AutomaticRestartNeedsEnable);
+        HomeRecordingPresentation.ShowNotice(AutoRecordingNotice, AutoRecordingNoticeTitle, AutoRecordingNoticeDetail, notice);
+        RealStatus.Text = !confirmed ? "录制后台连接中断或尚未确认" : notice is null || state.NextState == "Unknown" ? state.Message :
+            state.Enabled ? "自动录课已开启" : "自动录课未开启";
+        bool hasBackendError = confirmed && !string.IsNullOrWhiteSpace(state.Error);
+        if (hasBackendError)
+            RealStatus.Text += " · " + state.Error;
+        RealStatus.Visibility = notice is null || hasBackendError ? Visibility.Visible : Visibility.Collapsed;
         ToggleReal.Content = state.Enabled ? "关闭自动录课" : "开启自动录课";
         ToggleReal.SetResourceReference(StyleProperty, state.Enabled ? "TeacherButton" : "TeacherPrimary");
         ToggleReal.ToolTip = state.SuspendedByMode ? "课堂模式暂停仍然有效；开启总开关不会解除暂停。" : "使用已保存的录制设置，按计划和学校时间执行。";
@@ -80,12 +217,12 @@ public partial class AutoRecordingWindow
         RealSkipDay.Content = skippedToday ? "恢复今日自动录制" : "今天不再录制";
         RealSkipDay.ToolTip = skippedToday ? "恢复今天余下的自动录课安排。" : "今天不再自动录制，并结束正在进行的自动录课。";
         if (!_recordRows.SequenceEqual(state.Recent)) { _recordRows = state.Recent; RefreshRecordRows(); }
-        bool confirmed = _realRecording.AutomaticAvailable;
         var next = confirmed ? HomeRecordingPresentation.ConfirmedNext(state) : null;
         _displayedUpcoming = next is not null;
         _displayedSkipTarget = RecordingContract.IsUpcomingTarget(next?.SkipTarget) ? next!.SkipTarget : null;
-        NextPlanOverview.Text = confirmed && !state.Enabled ? "保存安排后可手动开启自动录课" :
-            (_displayedUpcoming ? "下一节  " : "") + HomeRecordingPresentation.Next(state, confirmed);
+        NextPlanOverview.Visibility = notice is null ? Visibility.Visible : Visibility.Collapsed;
+        NextPlanOverview.Text = notice is null
+            ? (_displayedUpcoming ? "下一节  " : "") + HomeRecordingPresentation.Next(state, confirmed) : "";
         if (_displayedUpcoming && _displayedSkipTarget is null)
             NextPlanOverview.Text += " · 旧服务不支持定点跳过";
         RefreshAutomaticControls();
@@ -97,14 +234,17 @@ public partial class AutoRecordingWindow
         RealSkip.Visibility = _realRecording.AutomaticAvailable && _displayedUpcoming ? Visibility.Visible : Visibility.Collapsed;
         RealSkip.IsEnabled = available && _displayedSkipTarget is not null;
     }
-    private static string PhaseLabel(string phase) => phase switch
+    private static bool HasTeacherSkip(RecordingExecution entry) => entry is { Phase: "Skipped", SkipReceipt: { } receipt } &&
+        RecordingContract.IsUpcomingTarget(receipt.Occurrence) && (entry.Fixed || receipt.ProfileId == entry.ProfileId);
+    private static string PhaseLabel(RecordingExecution entry) => entry.Phase switch
     {
         "Starting" => "准备录制", "Recording" => "录制中", "Paused" => "已暂停", "Finalizing" => "正在保存",
-        "Recorded" => "已保存", "Skipped" => "已跳过", "Missed" => "已错过", "Conflict" => "计划冲突", "Interrupted" => "中断待检查", _ => "未完成"
+        "Recorded" => "已保存", "Skipped" => HasTeacherSkip(entry) ? "老师跳过" : "未执行", "Missed" => "错过录制",
+        "Conflict" => "计划冲突", "Interrupted" => "录课中断", "Unconfirmed" => "结果待核对", _ => "未完成"
     };
     private void SetAutomaticFeedback(string? message, bool pending = false, bool succeeded = false)
     {
-        AutomaticFeedbackText.Text = message is null ? "" : (pending || succeeded ? "本次操作：" : "上次操作提示：") + message;
+        AutomaticFeedbackText.Text = message is null ? "" : (pending ? "本次操作：" : "上次操作：") + message;
         AutomaticFeedbackText.SetResourceReference(TextBlock.ForegroundProperty, succeeded ? "TeacherSuccessBrush" :
             pending ? "TeacherMutedBrush" : "TeacherErrorBrush");
         AutomaticFeedbackText.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
@@ -112,11 +252,16 @@ public partial class AutoRecordingWindow
     private async Task AutomaticActionAsync(string action, RecordingOptions? options = null, string? expectedOccurrence = null)
     {
         if (_automaticChanging || !_realRecording.StateAvailable || !_realRecording.AutomaticAvailable) return;
+        var upcoming = HomeRecordingPresentation.ConfirmedNext(_realRecording.Automatic);
+        string? skippedSubject = action == RecordingContract.SkipPlannedUpcoming && upcoming?.SkipTarget == expectedOccurrence
+            ? upcoming?.Subject : null;
         _automaticChanging = true; SetAutomaticFeedback("正在等待后台确认…", pending: true); RefreshAutomaticControls();
         try
         {
             await _realRecording.SetAutomaticAsync(action, options, expectedOccurrence);
-            SetAutomaticFeedback(action == RecordingContract.SkipPlannedUpcoming ? "已跳过" : null, succeeded: true);
+            SetAutomaticFeedback(action == RecordingContract.SkipPlannedUpcoming
+                ? string.IsNullOrWhiteSpace(skippedSubject) ? "已跳过" : $"已跳过 {skippedSubject}"
+                : null, succeeded: true);
         }
         catch (Exception error) when (error is not OutOfMemoryException) { SetAutomaticFeedback(error.Message); }
         finally { _automaticChanging = false; RefreshAutomaticControls(); }

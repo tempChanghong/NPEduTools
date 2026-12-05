@@ -38,6 +38,31 @@ public class AdminStartupTests
     }
 
     [Theory]
+    [InlineData("false", true, "Disabled", false)]
+    [InlineData("0", true, "Disabled", false)]
+    [InlineData("true", false, "Disabled", true)]
+    [InlineData(null, true, "Enabled", true)]
+    public void Startup_status_checks_both_the_logon_trigger_and_task(string? triggerEnabled, bool taskEnabled,
+        string expectedState, bool expectedTrigger)
+    {
+        var doc = XDocument.Parse(TaskDefinitionPolicy.Create(Exe, Sid));
+        var trigger = doc.Descendants(TaskDefinitionPolicy.Ns + "LogonTrigger").Single();
+        trigger.SetElementValue(TaskDefinitionPolicy.Ns + "Enabled", triggerEnabled);
+        Assert.True(Compatible(doc.ToString()));
+        Assert.Equal((expectedState, (bool?)expectedTrigger),
+            TaskDefinitionPolicy.ReadStartupState(doc.ToString(), taskEnabled, Exe, Sid, Resolve));
+    }
+
+    [Fact]
+    public void Disabled_logon_does_not_change_on_demand_launch_eligibility()
+    {
+        var status = new AdminStatus("Disabled", "", null, "Stopped", "", false, SchedulerTaskEnabled: true);
+        Assert.True(status.CanRequestTaskLaunch);
+        Assert.False((status with { SchedulerTaskEnabled = null }).CanRequestTaskLaunch);
+        Assert.True((status with { TaskState = "Enabled", SchedulerTaskEnabled = null }).CanRequestTaskLaunch);
+    }
+
+    [Theory]
     [InlineData("Command", @"C:\Other\ClassIsland.exe")]
     [InlineData("WorkingDirectory", @"C:\Other")]
     [InlineData("UserId", "S-1-5-18")]

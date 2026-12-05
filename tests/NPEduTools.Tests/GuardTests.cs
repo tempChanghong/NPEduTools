@@ -155,6 +155,22 @@ public sealed class GuardTests : IDisposable
         Assert.True(error is IOException or UnauthorizedAccessException);
         Assert.Equal("GuardStorageUnavailable", _files.StopReason(_registration.Generation));
     }
+    [Theory]
+    [InlineData("{invalid")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    public void Unreadable_stop_record_blocks_automatic_recovery_and_stays_intact(string content)
+    {
+        Directory.CreateDirectory(_directory);
+        string path = Path.Combine(_directory, "stop.json");
+        File.WriteAllText(path, content);
+
+        Assert.Throws<IOException>(() => _files.ResumeLogin(_registration.Generation));
+        Assert.True(_files.Stopped(_registration.Generation));
+        Assert.True(_files.BlocksAutomaticStart(_registration.Generation));
+        Assert.Equal(content, File.ReadAllText(path));
+        Assert.False(File.Exists(Path.Combine(_directory, "session-query.json")));
+    }
     [Fact]
     public void App_session_query_pauses_launch_and_cancel_keeps_guard_available()
     {

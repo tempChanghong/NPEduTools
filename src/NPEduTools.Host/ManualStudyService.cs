@@ -39,7 +39,10 @@ public sealed class ManualStudyService : IAsyncDisposable
     {
         _lead = displayLeadSeconds ?? (() => 120);
         _noise=noise;_school=school;_blocked=blocked;_directory=directory;_time=time??TimeProvider.System;
-        Display=new(Source,_time,noise.StudyThresholds,Path.Combine(directory,"reminders"),(scope,v,p)=>noise.ResolveCalibration(_school().Scope,_school().State.Version,p),noise.RecordStudyReminder,projection,inactivity);
+        Display=new(Source,_time,noise.StudyThresholds,Path.Combine(directory,"reminders"),(scope,v,p)=>noise.ResolveCalibration(_school().Scope,_school().State.Version,p),noise.RecordStudyReminder,projection,inactivity)
+        {
+            BanjianAccess = noise
+        };
         noise.Completed+=Completed;
         _loop=background?Task.Run(async()=>{try{while(!_stop.IsCancellationRequested){Tick();await Task.Delay(TimeSpan.FromMilliseconds(200),_time,_stop.Token);}}catch(OperationCanceledException)when(_stop.IsCancellationRequested){} }):Task.CompletedTask;
     }
@@ -65,6 +68,12 @@ public sealed class ManualStudyService : IAsyncDisposable
     public HostResponse Handle(HostRequest r)
     {
         if(r.Capability=="manual.study.status"){Tick();return Reply(r) with {Study=Display.Snapshot()};}
+        if (r.Capability == "manual.study.banjian")
+        {
+            if (!_blocked()) return Display.Handle(r);
+            Display.RevokeBanjianLease();
+            return Reply(r, "Rejected", "STUDY_BANJIAN_UNAVAILABLE", "当前自习正在切换，暂不能打开班笺。");
+        }
         lock(_sync)
         {
             Tick();

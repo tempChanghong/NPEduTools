@@ -10,7 +10,8 @@ using NPEduTools.App;
 internal static partial class Program
 {
     private static void VerifyPacedNativeRail(nint slide, Action turnPageAfterSave, Action turnPageAfterRollback,
-        Action? power = null, Action<QuickAccessWindow>? onOpen = null, Action? afterFirstClose = null)
+        Action? power = null, Action<QuickAccessWindow>? onOpen = null, Action? afterFirstClose = null,
+        Action? turnPageWithTemporaryRail = null)
     {
         string pipe = "NPEduTools.Test.paced-rail." + Guid.NewGuid().ToString("N");
         string placement = Path.Combine(_output, pipe + ".json");
@@ -28,6 +29,7 @@ internal static partial class Program
             quick.UpdateLayout();
             var hwnd = new WindowInteropHelper(quick).Handle;
             var edge = Button(quick, "EdgeHandle");
+            var tools = Button(quick, "RailTools");
             var panel = (FrameworkElement)quick.FindName("PanelSurface");
             var hint = (FrameworkElement)quick.FindName("MoveHint");
             var dpi = VisualTreeHelper.GetDpi(quick);
@@ -83,12 +85,36 @@ internal static partial class Program
                 }
                 Assert(QuickForeground() == hwnd || QuickForeground() == slide, "opening moved foreground to an unrelated window");
             }
+            void RevealRail()
+            {
+                SendPacedTouchStroke(Target(), 0, 4);
+                PumpUntil(() => tools.IsVisible, "one paced native touch did not reveal the complete compact rail");
+                quick.UpdateLayout();
+                Assert(!panel.IsVisible && QuickForeground() == slide && !quick.IsActive, "the temporary rail opened details or took slide focus");
+                CheckCaptureSurface();
+            }
+            void OpenTools()
+            {
+                TapControl(tools, slide);
+            }
+            void TapControl(Button button, nint foreground)
+            {
+                quick.UpdateLayout();
+                PumpUntil(() => button.IsVisible && button.IsEnabled && button.ActualHeight > 0 &&
+                    WindowFromPoint(ScreenCenter(button)) == hwnd && QuickForeground() == foreground,
+                    "the native touch target did not settle: " + button.Name);
+                SendPacedTouchStroke(ScreenCenter(button), 0, 4);
+            }
+
             Point anchor = Top();
+            RevealRail();
+            Assert((Top() - anchor).Length <= 2, "opening the temporary rail moved the handle");
+            Snapshot(quick, "native-touch-temporary-rail.png");
             CompositionTarget.Rendering += RecordFrame;
             try
             {
-                SendPacedTouchStroke(Target(), 0, 4);
-                WaitForOpen("a paced native touch did not open and settle the sidebar");
+                OpenTools();
+                WaitForOpen("a paced native touch on Classroom did not open and settle the sidebar");
             }
             finally { CompositionTarget.Rendering -= RecordFrame; }
             Assert((Top() - anchor).Length <= 2, "opening moved the handle");
@@ -100,12 +126,27 @@ internal static partial class Program
             Snapshot(quick, "native-touch-panel-open.png");
             onOpen?.Invoke(quick);
 
-            SendPacedTouchStroke(Target(), 0, 4);
-            PumpUntil(() => !panel.IsVisible && QuickForeground() == slide, "native touch close did not restore the original slide show");
+            var shortcutsPage = (FrameworkElement)quick.FindName("ShortcutsPage");
+            var toolsPage = (FrameworkElement)quick.FindName("ToolsPage");
+            var layout = (FrameworkElement)quick.FindName("LayoutOptions");
+            TapControl(Button(quick, "ShortcutsTab"), hwnd);
+            PumpUntil(() => shortcutsPage.IsVisible && !toolsPage.IsVisible, "one native touch did not select Shortcuts");
+            TapControl(Button(quick, "ToolsTab"), hwnd);
+            PumpUntil(() => toolsPage.IsVisible && !shortcutsPage.IsVisible, "one native touch did not return to Classroom");
+            TapControl(Button(quick, "LayoutButton"), hwnd);
+            PumpUntil(() => layout.IsVisible && !toolsPage.IsVisible, "one native touch did not open Layout");
+            TapControl(Button(quick, "LayoutBack"), hwnd);
+            PumpUntil(() => !layout.IsVisible && toolsPage.IsVisible, "one native touch did not return from Layout");
+            TapControl(Button(quick, "CollapseButton"), hwnd);
+            PumpUntil(() => !panel.IsVisible && !tools.IsVisible && QuickForeground() == slide,
+                "native touch close did not restore the collapsed handle and original slide show");
+            quick.UpdateLayout();
             Assert(panel.Opacity == 1 && (Top() - anchor).Length <= 2, "native close left an animation or moved the anchor");
+            Checks.Add("Native touch selected both tabs, entered and exited Layout, and closed the panel with one touch per action. PowerPoint regained focus.");
             afterFirstClose?.Invoke();
 
-            SendPacedTouchStroke(Target(), 0, 4);
+            RevealRail();
+            OpenTools();
             WaitForOpen("could not reopen before expanded native drag");
             string before = File.ReadAllText(placement);
             samples.Clear();
@@ -139,6 +180,22 @@ internal static partial class Program
                 Snapshot(quick, "native-touch-save-failed.png");
             }
             Checks.Add("Native touch save failure restored the previous on-screen position, settings bytes, and foreground slide show.");
+            if (turnPageWithTemporaryRail is not null)
+            {
+                RevealRail();
+                turnPageWithTemporaryRail();
+                Assert(tools.IsVisible && !panel.IsVisible, "a touch on a slide changed the passive toolbar");
+                SendPacedTouchStroke(Target(), 0, 4);
+                PumpUntil(() => !tools.IsVisible && QuickForeground() == slide, "the handle no longer folds the temporary rail");
+                RevealRail();
+                TapControl(Button(quick, "RailShortcuts"), slide);
+                PumpUntil(() => shortcutsPage.IsVisible && tools.IsVisible && QuickForeground() == hwnd,
+                    "one native touch on the expanded rail did not open Shortcuts");
+                TapControl(Button(quick, "CollapseButton"), hwnd);
+                PumpUntil(() => !panel.IsVisible && !tools.IsVisible && QuickForeground() == slide,
+                    "closing Shortcuts did not restore the original slide");
+                Checks.Add("The passive rail opened Shortcuts on its first touch. Closing the detail restored the original slide.");
+            }
         }
         finally
         {

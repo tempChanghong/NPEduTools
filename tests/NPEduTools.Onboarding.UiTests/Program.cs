@@ -22,6 +22,20 @@ internal static partial class Program
         if (args is ["--quick-touch-injector"]) return RunTouchInjector();
         if (args is ["--quick-powerpoint-probe-worker", var receipt]) return RunQuickPowerPointProbe(receipt);
         if (args is ["--quick-direct-handle-focus-fixture"]) return RunQuickDirectHandleFocusFixture();
+        if (args is [_, "--study-banjian"] or [_, "--study-banjian-policy"] or [_, "--study-banjian-policy", _]
+            or [_, "--study-banjian-live", _, _])
+        {
+            _output = Path.GetFullPath(args[0]);
+            Directory.CreateDirectory(_output);
+            LoadUiResources();
+            try
+            {
+                StudyBanjianLiveRun? live = args.Length == 4 ? StudyBanjianLiveRun.Load(args[2], args[3]) : null;
+                RunStudyBanjianAcceptance(args[1] == "--study-banjian-policy", args.Length == 3 ? args[2] : null, live);
+                WriteResult("PASSED", null); return 0;
+            }
+            catch (Exception error) { WriteResult("FAILED", error.ToString()); return 1; }
+        }
         if (args is [var photoOutput, "--live-school-study-photo", var photoFixture])
         {
             _output = Path.GetFullPath(photoOutput);
@@ -29,7 +43,7 @@ internal static partial class Program
             try { RunSchoolStudyPhotoAcceptance(photoFixture).GetAwaiter().GetResult(); WriteResult("PASSED", null); return 0; }
             catch (Exception error) { WriteResult("FAILED", error.ToString()); return 1; }
         }
-        if (args is [var focusedOutput, "--managed-login-startup" or "--study-photo-storage-status" or "--secrandom-page-receipt"])
+        if (args is [var focusedOutput, "--managed-login-startup" or "--study-photo-storage-status" or "--secrandom-page-receipt" or "--recording-bitrate-settings"])
         {
             _output = Path.GetFullPath(focusedOutput);
             Directory.CreateDirectory(_output);
@@ -38,15 +52,16 @@ internal static partial class Program
             {
                 if (args[1] == "--managed-login-startup") RunManagedLoginTaskChecks();
                 else if (args[1] == "--study-photo-storage-status") RunStudyPhotoStorageStatusChecks();
+                else if (args[1] == "--recording-bitrate-settings") RunRecordingBitrateSettingsChecks();
                 else RunSecRandomPageReceiptChecks();
                 WriteResult("PASSED", null); return 0;
             }
             catch (Exception error) { WriteResult("FAILED", error.ToString()); return 1; }
         }
         bool aboutVersionOnly = args.Length == 2 && args[1] == "--about-version";
-        bool quickBoundariesOnly = args.Length == 2 && args[1] is "--quick-boundaries" or "--quick-direct-handle" or
+        bool quickBoundariesOnly = args.Length == 2 && args[1] is "--quick-boundaries" or "--quick-direct-handle" or "--quick-mixed-input" or
             "--quick-powerpoint-native-touch" or "--quick-powerpoint-touch-assist" or "--quick-slideshow" or "--secrandom-sidebar-receipt" or "--quick-classroom-tools" or
-            "--quick-recording-controls" or "--quick-recording-state" or "--quick-layout-side" or "--quick-sidebar-visibility";
+            "--quick-recording-controls" or "--quick-recording-state" or "--quick-layout-side" or "--quick-sidebar-visibility" or "--quick-rail-center";
         bool quickWorkspaceOnly = args.Length == 2 && args[1] is "--quick-workspace" or "--quick-motion";
         bool homeWorkspaceOnly = args.Length == 2 && args[1] == "--home-workspace";
         bool connectionWorkspaceOnly = args.Length == 2 && args[1] == "--connection-workspace";
@@ -85,10 +100,12 @@ internal static partial class Program
         bool launchOnly = args.Length == 2 && args[1] == "--classisland-launch";
         bool planSaveOnly = args.Length == 2 && args[1] == "--recording-plan-save";
         bool automaticRecoveryOnly = args.Length == 2 && args[1] == "--automatic-recovery";
+        bool automaticRecordingNoticeOnly = args.Length == 2 && args[1] == "--automatic-recording-notice";
+        bool recordingHistoryDiagnosticsOnly = args.Length == 2 && args[1] == "--recording-history-diagnostics";
         bool inboxOnly = args.Length == 2 && args[1] is "--notification-inbox" or "--notification-workspace";
         bool shortcutsOnly = args.Length == 2 && args[1] is "--shortcut-recovery" or "--quick-shortcuts";
         bool desktopRailRepairOnly = args.Length == 2 && args[1] is "--quick-avoidance-feedback" or "--quick-shape-save" or "--quick-shape-save-window" or "--shortcut-concurrency";
-        if (args.Length != 1 && !desktopRailRepairOnly && !schoolStudySeating && !aboutVersionOnly && !quickBoundariesOnly && !quickWorkspaceOnly && !connectionWorkspaceOnly && !homeWorkspaceOnly && !recordingWorkspaceOnly && !workspaceRacesOnly && !workspaceOnly && !manualStudyOnly && !readingLayoutOnly && !inputsOnly && !studyReportOnly && !studyExitOnly && !meterOnly && !calibrationOnly && !examOnly && !connectionOnly && !noiseOnly && !recordingOnly && !manualOnly && !secRandomOnly && !examAwareOnly && !classroomOnly && !scheduledDisplayOnly && !studyDisplayOnly && !studyReliabilityOnly && !studyDevicesOnly && !studyMemoryOnly && !studySoakOnly && !preparationOnly && !touchOnly && !adminOnly && !launchConfigOnly && !launchOnly && !planSaveOnly && !automaticRecoveryOnly && !inboxOnly && !shortcutsOnly) throw new ArgumentException("Usage: UiTests <output-directory> [--about-version|--quick-boundaries|--quick-direct-handle|--quick-slideshow|--quick-sidebar-visibility|--quick-workspace|--connection-workspace|--home-workspace|--recording-workspace|--study-workspace|--sound-meter-beta|--noise-calibration|--remote-exam|--school-connection|--noise-status|--automatic-recording|--manual-recording|--secrandom-status|--examaware-status|--examaware-plan-recovery|--classroom-status|--scheduled-display|--study-display|--homework-reading-layout|--study-reliability|--study-devices|--study-display-memory|--study-display-soak|--study-display-soak-probe|--onboarding-preparation|--touch-status|--admin-status|--launch-configuration|--classisland-launch|--recording-plan-save|--automatic-recovery|--notification-inbox|--notification-workspace|--shortcut-recovery|--quick-avoidance-feedback|--quick-shape-save|--quick-shape-save-window|--shortcut-concurrency]");
+        if (args.Length != 1 && !desktopRailRepairOnly && !schoolStudySeating && !aboutVersionOnly && !quickBoundariesOnly && !quickWorkspaceOnly && !connectionWorkspaceOnly && !homeWorkspaceOnly && !recordingWorkspaceOnly && !workspaceRacesOnly && !workspaceOnly && !manualStudyOnly && !readingLayoutOnly && !inputsOnly && !studyReportOnly && !studyExitOnly && !meterOnly && !calibrationOnly && !examOnly && !connectionOnly && !noiseOnly && !recordingOnly && !manualOnly && !secRandomOnly && !examAwareOnly && !classroomOnly && !scheduledDisplayOnly && !studyDisplayOnly && !studyReliabilityOnly && !studyDevicesOnly && !studyMemoryOnly && !studySoakOnly && !preparationOnly && !touchOnly && !adminOnly && !launchConfigOnly && !launchOnly && !planSaveOnly && !automaticRecoveryOnly && !automaticRecordingNoticeOnly && !recordingHistoryDiagnosticsOnly && !inboxOnly && !shortcutsOnly) throw new ArgumentException("Usage: UiTests <output-directory> [--about-version|--quick-boundaries|--quick-direct-handle|--quick-slideshow|--quick-sidebar-visibility|--quick-workspace|--connection-workspace|--home-workspace|--recording-workspace|--study-workspace|--sound-meter-beta|--noise-calibration|--remote-exam|--school-connection|--noise-status|--automatic-recording|--manual-recording|--secrandom-status|--examaware-status|--examaware-plan-recovery|--classroom-status|--scheduled-display|--study-display|--homework-reading-layout|--study-reliability|--study-devices|--study-display-memory|--study-display-soak|--study-display-soak-probe|--onboarding-preparation|--touch-status|--admin-status|--launch-configuration|--classisland-launch|--recording-plan-save|--automatic-recovery|--automatic-recording-notice|--recording-history-diagnostics|--notification-inbox|--notification-workspace|--shortcut-recovery|--quick-avoidance-feedback|--quick-shape-save|--quick-shape-save-window|--shortcut-concurrency]");
         _output = Path.GetFullPath(args[0]); Directory.CreateDirectory(_output);
         var application = LoadUiResources();
         string pipe = "NPEduTools.Test.legal-ui." + Guid.NewGuid().ToString("N");
@@ -115,7 +132,8 @@ internal static partial class Program
                 else RunQuickSlideShowChecks(drawReceipt: args[1] == "--secrandom-sidebar-receipt",
                     classroomTools: args[1] == "--quick-classroom-tools", recordingControls: args[1] == "--quick-recording-controls",
                     layoutSide: args[1] == "--quick-layout-side", sidebarVisibility: args[1] == "--quick-sidebar-visibility",
-                    nativeTouch: args[1] == "--quick-powerpoint-native-touch", touchAssist: args[1] == "--quick-powerpoint-touch-assist");
+                    nativeTouch: args[1] == "--quick-powerpoint-native-touch", touchAssist: args[1] == "--quick-powerpoint-touch-assist",
+                    railCenter: args[1] == "--quick-rail-center", mixedInput: args[1] == "--quick-mixed-input");
                 WriteResult("PASSED", null); return 0;
             }
             if (quickWorkspaceOnly)
@@ -173,6 +191,16 @@ internal static partial class Program
             {
                 if (args[1] == "--notification-workspace") RunNotificationWorkspaceChecks();
                 else RunNotificationInboxChecks();
+                WriteResult("PASSED", null); return 0;
+            }
+            if (recordingHistoryDiagnosticsOnly)
+            {
+                RunRecordingHistoryDiagnosticsChecks();
+                WriteResult("PASSED", null); return 0;
+            }
+            if (automaticRecordingNoticeOnly)
+            {
+                RunAutomaticRecordingNoticeChecks();
                 WriteResult("PASSED", null); return 0;
             }
             if (automaticRecoveryOnly)

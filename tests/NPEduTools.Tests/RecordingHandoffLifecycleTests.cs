@@ -58,17 +58,27 @@ public sealed partial class RecordingHandoffLifecycleTests
     }
 
     [Fact]
-    public async Task AppLeaseExpirationStillDisablesStartsWhileOldWorkerCleanupIsPending()
+    public async Task AppLeaseExpirationBlocksStartsWhileOldWorkerCleanupIsPending()
     {
         await using var f = await Fixture.Open();
         var plans = f.Plans(new(12, 45));
         await f.FinishedWorker(plans[0]);
         f.Enable(); f.Set("_appLease", RecorderDeadline.After(TimeSpan.FromSeconds(1))); f.Fresh(Now);
         await f.Tick();
-        Assert.False(f.Field<bool>("_enabled"));
+        Assert.True(f.Service.Automatic.Enabled);
+        Assert.Equal("Recovering", f.Service.Automatic.NextState);
+        Assert.Null(f.Service.Automatic.Next);
         Assert.Single(f.Ledger.Document.Entries);
         await f.ReleaseWorker();
         f.Fresh(Now.AddSeconds(2)); await f.Tick();
+        Assert.Single(f.Ledger.Document.Entries);
+        Assert.Null(f.Worker);
+        Assert.Equal("Recovering", f.Service.Automatic.NextState);
+
+        f.Set("_automaticRecoveryUntil", Stopwatch.GetTimestamp() - Stopwatch.Frequency);
+        await f.Tick();
+        Assert.False(f.Service.Automatic.Enabled);
+        Assert.Equal("ReviewRequired", f.Service.Automatic.NextState);
         Assert.Single(f.Ledger.Document.Entries);
         Assert.Null(f.Worker);
     }
@@ -190,6 +200,7 @@ public sealed partial class RecordingHandoffLifecycleTests
     {
         private const BindingFlags Flags = BindingFlags.Instance | BindingFlags.NonPublic;
         private SchoolClockFrame _frame = SchoolClockFrame.Unavailable("隔离时钟");
+        private Stopwatch? _advancingClock;
         public string DirectoryPath { get; } = Directory.CreateTempSubdirectory("NPEduTools-handoff-").FullName;
         public string ReleasePath => Path.Combine(DirectoryPath, "release-worker");
         public RecordingService Service { get; }
@@ -202,7 +213,7 @@ public sealed partial class RecordingHandoffLifecycleTests
         {
             Actions = new(_ => throw new InvalidOperationException("No physical capture in fixture"), () => [],
                 management: new NoiseManagementStore(DirectoryPath));
-            Service = new("NPEduTools.Test.handoff." + Guid.NewGuid().ToString("N"), DirectoryPath, () => _frame,
+            Service = new("NPEduTools.Test.handoff." + Guid.NewGuid().ToString("N"), DirectoryPath, Snapshot,
                 classroomActions: Actions);
         }
         public T Field<T>(string name) => (T)typeof(RecordingService).GetField(name, Flags)!.GetValue(Service)!;
@@ -247,6 +258,7 @@ public sealed partial class RecordingHandoffLifecycleTests
         { File.WriteAllText(ReleasePath, "done"); await Wait(() => Worker?.Alive != true); }
         public void Fresh(DateTimeOffset now, DaySchedule? source = null)
         {
+            _advancingClock = null;
             var clock = Field<SchoolClockTracker>("_clock");
             Guid connection = Guid.NewGuid(), bridge = Guid.NewGuid(); var at = Stopwatch.GetElapsedTime(0);
             for (int i = 0; i < 3; i++)
@@ -255,6 +267,20 @@ public sealed partial class RecordingHandoffLifecycleTests
                 clock.Accept(_frame, at - TimeSpan.FromSeconds(1 - i * .5), 0);
             }
             Assert.True(clock.Read(Stopwatch.GetElapsedTime(0)).CanStart);
+        }
+        public void ContinueClock() => _advancingClock = Stopwatch.StartNew();
+        private SchoolClockFrame Snapshot()
+        {
+            if (_advancingClock is null) return _frame;
+            var elapsed = _advancingClock.Elapsed;
+            long steps = elapsed.Ticks / TimeSpan.FromMilliseconds(100).Ticks;
+            var advanced = TimeSpan.FromMilliseconds(100 * steps);
+            return _frame with
+            {
+                Sequence = _frame.Sequence + steps,
+                SchoolNow = _frame.SchoolNow + advanced,
+                AgeMs = (elapsed - advanced).TotalMilliseconds
+            };
         }
         public Task Tick() => (Task)typeof(RecordingService).GetMethod("TickAsync", Flags)!.Invoke(Service, null)!;
         private static async Task Wait(Func<bool> ready)

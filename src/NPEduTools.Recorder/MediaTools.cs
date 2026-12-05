@@ -55,33 +55,93 @@ internal static class MediaTools
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         return info;
     }
-    public static async Task<string> RunAsync(string tool, IEnumerable<string> arguments, string directory, TimeSpan timeout)
+    public static async Task<string> RunAsync(string tool, IEnumerable<string> arguments, string directory, TimeSpan timeout,
+        CancellationToken cancellation = default, Action<string>? onOutputLine = null, bool background = false)
     {
+        cancellation.ThrowIfCancellationRequested();
         using var process = Process.Start(StartInfo(tool, arguments, directory)) ?? throw new IOException("无法启动媒体处理进程。");
         using var job = new ProcessJob();
         job.Add(process);
-        var output = process.StandardOutput.ReadToEndAsync();
+        if (background) PreferBackgroundPriority(process);
+        var output = onOutputLine is null ? process.StandardOutput.ReadToEndAsync() : ReadLinesAsync(process.StandardOutput, onOutputLine);
         var errors = process.StandardError.ReadToEndAsync();
-        try { await process.WaitForExitAsync().WaitAsync(timeout); }
-        catch { if (!process.HasExited) process.Kill(true); await process.WaitForExitAsync(); throw; }
-        string error = await errors;
-        if (process.ExitCode != 0) throw new IOException($"媒体处理失败（{process.ExitCode}）：{error[..Math.Min(error.Length, 700)]}");
+        try { await process.WaitForExitAsync().WaitAsync(timeout, cancellation); }
+        catch
+        {
+            if (!process.HasExited)
+            {
+                try { process.Kill(true); }
+                catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            }
+            job.Dispose();
+            try { await Task.WhenAll(process.WaitForExitAsync(), output, errors).WaitAsync(TimeSpan.FromSeconds(2)); }
+            catch (Exception error) when (error is TimeoutException or InvalidOperationException or IOException) { }
+            throw;
+        }
+        string stderr = await errors;
+        if (process.ExitCode != 0) throw new IOException($"媒体处理失败（{process.ExitCode}）：{stderr[..Math.Min(stderr.Length, 700)]}");
         return await output;
+    }
+
+    public static void PreferBackgroundPriority(Process process)
+    {
+        try { process.PriorityClass = ProcessPriorityClass.BelowNormal; }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+    }
+
+    private static async Task<string> ReadLinesAsync(StreamReader reader, Action<string> onLine)
+    {
+        while (await reader.ReadLineAsync() is { } line) onLine(line);
+        return "";
     }
     public static async Task<double> VerifyAsync(string path, bool audio, int width, int height)
     {
-        string result = await RunAsync("ffprobe", ["-v", "error", "-show_entries", "format=duration:stream=codec_type,codec_name,width,height", "-of", "json", path],
-            Path.GetDirectoryName(path)!, TimeSpan.FromSeconds(15));
-        using var json = JsonDocument.Parse(result);
-        var streams = json.RootElement.GetProperty("streams").EnumerateArray().ToArray();
-        bool video = streams.Any(s => s.GetProperty("codec_type").GetString() == "video" &&
-            s.GetProperty("codec_name").GetString() == "h264" && s.GetProperty("width").GetInt32() == width && s.GetProperty("height").GetInt32() == height);
-        bool sound = streams.Any(s => s.GetProperty("codec_type").GetString() == "audio" && s.GetProperty("codec_name").GetString() == "aac");
-        if (!video || (audio && !sound) ||
-            !double.TryParse(json.RootElement.GetProperty("format").GetProperty("duration").GetString(), CultureInfo.InvariantCulture, out double duration) ||
+        using var json = await InspectMediaAsync(path, fragment: false);
+        VerifyStreams(json, audio, width, height);
+        if (!double.TryParse(json.RootElement.GetProperty("format").GetProperty("duration").GetString(), CultureInfo.InvariantCulture, out double duration) ||
             !double.IsFinite(duration) || duration <= 0) throw new InvalidDataException("成片检查未通过，原始片段已保留。");
         return duration;
     }
+
+    public static async Task VerifyRecoveryFragmentAsync(string path, bool audio, int width, int height, TimeSpan timeout)
+    {
+        // An interrupted MKV can have decodable clusters even when its duration was never written.
+        using var json = await InspectMediaAsync(path, fragment: true);
+        VerifyStreams(json, audio, width, height);
+        await DecodeRecoveryMediaAsync(path, audio, fragment: true, timeout);
+    }
+
+    public static Task<string> DecodeRecoveryMediaAsync(string path, bool audio, bool fragment, TimeSpan timeout)
+    {
+        List<string> arguments = ["-v", "error", "-xerror", "-abort_on", "empty_output_stream"];
+        if (fragment) arguments.AddRange(["-f", "matroska"]);
+        arguments.AddRange(["-i", path, "-map", "0:v", "-map", audio ? "0:a" : "0:a?"]);
+        arguments.AddRange(["-f", "null", "-"]);
+        return RunAsync("ffmpeg", arguments, Path.GetDirectoryName(path)!, timeout);
+    }
+
+    private static async Task<JsonDocument> InspectMediaAsync(string path, bool fragment)
+    {
+        List<string> arguments = ["-v", "error"];
+        if (fragment) arguments.AddRange(["-f", "matroska"]);
+        arguments.AddRange(["-show_entries", "format=duration:stream=codec_type,codec_name,width,height", "-of", "json", path]);
+        return JsonDocument.Parse(await RunAsync("ffprobe", arguments, Path.GetDirectoryName(path)!, TimeSpan.FromSeconds(15)));
+    }
+
+    private static void VerifyStreams(JsonDocument json, bool audio, int width, int height)
+    {
+        if (!json.RootElement.TryGetProperty("streams", out var streams) || streams.ValueKind != JsonValueKind.Array ||
+            !streams.EnumerateArray().Any(stream => HasText(stream, "codec_type", "video") && HasText(stream, "codec_name", "h264") &&
+                HasNumber(stream, "width", width) && HasNumber(stream, "height", height)) ||
+            audio && !streams.EnumerateArray().Any(stream => HasText(stream, "codec_type", "audio") && HasText(stream, "codec_name", "aac")))
+            throw new InvalidDataException("媒体格式检查未通过，原始片段已保留。");
+    }
+
+    private static bool HasText(JsonElement element, string name, string expected) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.ValueEquals(expected);
+
+    private static bool HasNumber(JsonElement element, string name, int expected) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int number) && number == expected;
     public static long FreeSpace(string directory, bool queryNetwork = false)
     {
         // During capture, do not add a remote volume request to the per-second health check.

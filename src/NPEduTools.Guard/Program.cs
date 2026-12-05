@@ -8,6 +8,12 @@ namespace NPEduTools.Guard;
 
 internal static class Program
 {
+    private enum LoginReason
+    {
+        RegistrationUnavailable, BundleMismatch, InstallerMaintenance, Stopped, StorageUnavailable,
+        SchedulerRequestFailed, SchedulerRequestAccepted
+    }
+
     [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
     [DllImport("user32.dll")] private static extern bool CloseDesktop(IntPtr desktop);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool GetUserObjectInformation(IntPtr handle, int index, StringBuilder information, uint length, out uint needed);
@@ -31,11 +37,20 @@ internal static class Program
         if (args.Length is not (2 or 3) || args[0] != "--pipe" || args[1].Length is 0 or > 200 || args[1].IndexOfAny(['/', '\\', ':', '"', '\r', '\n']) >= 0 ||
             args[1].StartsWith("--", StringComparison.Ordinal) || args.Length == 3 && args[2] is not ("--at-login" or "--maintenance")) return;
         string pipe = args[1];
+        bool atLogin = args.Length == 3 && args[2] == "--at-login";
         var files = GuardFiles.ForPipe(pipe);
         var registration = files.Read<GuardRegistration>("registration.json");
-        if (registration is null || registration.Generation == Guid.Empty) return;
+        if (registration is null || registration.Generation == Guid.Empty)
+        {
+            if (atLogin) ReportLoginStatus(files, LoginReason.RegistrationUnavailable);
+            return;
+        }
         string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
-        if (!string.Equals(registration.BundleDirectory, Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase)) return;
+        if (!string.Equals(registration.BundleDirectory, Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase))
+        {
+            if (atLogin) ReportLoginStatus(files, LoginReason.BundleMismatch);
+            return;
+        }
         if (args.Length == 3 && args[2] == "--maintenance")
         {
             // An explicit maintenance command, never exposed by the client. Stop is persisted first,
@@ -50,11 +65,14 @@ internal static class Program
             return;
         }
         // Triggers may run as the installer restores their task definitions.
-        if (File.Exists(Path.Combine(root, "guard-maintenance.json"))) return;
-        if (args.Length == 3 && args[2] == "--at-login")
+        if (File.Exists(Path.Combine(root, "guard-maintenance.json")))
         {
-            files.ResumeLogin(registration.Generation);
-            if (!files.Stopped(registration.Generation)) new GuardTasks(root, pipe, registration.Upstream).Run("Guard");
+            if (atLogin) ReportLoginStatus(files, LoginReason.InstallerMaintenance);
+            return;
+        }
+        if (atLogin)
+        {
+            RunLogin(files, registration, new GuardTasks(root, pipe, registration.Upstream));
             return; // One owning task for the resident process; logon is a short bootstrap only.
         }
         using var singleton = new Mutex(false, $@"Local\{pipe}.Guard", out bool created);
@@ -81,6 +99,35 @@ internal static class Program
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Stop("GuardStorageUnavailable"); }
         };
         timer.Start(); Application.Run(context);
+    }
+
+    private static void RunLogin(GuardFiles files, GuardRegistration registration, GuardTasks tasks)
+    {
+        try { files.ResumeLogin(registration.Generation); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ReportLoginStatus(files, LoginReason.StorageUnavailable);
+            throw;
+        }
+        if (files.Stopped(registration.Generation))
+        {
+            ReportLoginStatus(files, LoginReason.Stopped);
+            return;
+        }
+        try { tasks.Run("Guard"); }
+        catch (Exception error) when (GuardTasks.StartupError(error))
+        {
+            ReportLoginStatus(files, LoginReason.SchedulerRequestFailed);
+            throw;
+        }
+        ReportLoginStatus(files, LoginReason.SchedulerRequestAccepted);
+    }
+
+    private static void ReportLoginStatus(GuardFiles files, LoginReason reason)
+    {
+        // A single account-scoped diagnostic. Recording it must never change the startup result.
+        try { files.Write("login-status.json", new { Reason = reason.ToString(), ObservedAtUtc = DateTimeOffset.UtcNow }); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
     // Invisible top-level window receives shutdown/power broadcasts on the same thread as the timer.

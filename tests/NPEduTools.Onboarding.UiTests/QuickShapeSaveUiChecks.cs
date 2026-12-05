@@ -27,6 +27,7 @@ internal static partial class Program
                 {
                     // Exercise the real layout and shape handlers without creating a desktop HWND.
                     typeof(QuickAccessWindow).GetField("_expanded", WorkspaceFlags)!.SetValue(rail, true);
+                    typeof(QuickAccessWindow).GetMethod("RefreshCompact", WorkspaceFlags)!.Invoke(rail, []);
                     Control("PanelSurface").Visibility = Visibility.Visible;
                 }
             }
@@ -42,9 +43,9 @@ internal static partial class Program
                 rail.UpdateLayout();
                 Snapshot(rail, name);
             }
-            void AssertShape(bool compact)
+            void AssertShape(bool compact, bool panelOpen = false)
             {
-                Assert(Control("RailTools").Visibility == (compact ? Visibility.Collapsed : Visibility.Visible) &&
+                Assert(Control("RailTools").Visibility == (compact && !panelOpen ? Visibility.Collapsed : Visibility.Visible) &&
                     Control("RailFold").Visibility == (compact ? Visibility.Collapsed : Visibility.Visible) &&
                     Equals(((Button)Control("LayoutShape")).Content, compact ? "常驻完整栏" : "缩成把手"),
                     "rail buttons and shape action did not agree with the saved shape");
@@ -91,7 +92,7 @@ internal static partial class Program
             using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 ClickRail("LayoutShape");
-                AssertShape(compact: true);
+                AssertShape(compact: true, panelOpen: true);
                 AssertInlineError("the blocked compact-to-full change was not reported");
                 Assert(File.ReadAllText(path) == previous, "failed unfolding replaced the saved compact rail");
             }

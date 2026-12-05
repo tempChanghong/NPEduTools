@@ -13,19 +13,31 @@ public static class TaskDefinitionPolicy
 
     // Accept only the plugin's single interactive logon / executable task for this user and installation.
     // A familiar name alone is insufficient authority to overwrite or remove a task.
-    public static bool IsCompatible(string xml, string executable, string sid, Func<string, string?> resolveSid)
+    public static bool IsCompatible(string xml, string executable, string sid, Func<string, string?> resolveSid) =>
+        ReadLogonTriggerEnabled(xml, executable, sid, resolveSid).HasValue;
+
+    public static (string State, bool? LogonEnabled) ReadStartupState(string? xml, bool taskEnabled,
+        string executable, string sid, Func<string, string?> resolveSid)
+    {
+        if (xml is null) return ("Missing", null);
+        bool? logonEnabled = ReadLogonTriggerEnabled(xml, executable, sid, resolveSid);
+        if (logonEnabled is null) return ("Conflict", null);
+        return (taskEnabled && logonEnabled.Value ? "Enabled" : "Disabled", logonEnabled);
+    }
+
+    public static bool? ReadLogonTriggerEnabled(string xml, string executable, string sid, Func<string, string?> resolveSid)
     {
         try
         {
             using var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, MaxCharactersInDocument = 65536 });
             var root = XDocument.Load(reader).Root;
-            if (root?.Name != Ns + "Task") return false;
+            if (root?.Name != Ns + "Task") return null;
             var principals = root.Element(Ns + "Principals")?.Elements().ToArray();
             var triggers = root.Element(Ns + "Triggers")?.Elements().ToArray();
             var actions = root.Element(Ns + "Actions")?.Elements().ToArray();
-            if (principals is not { Length: 1 } || triggers is not { Length: 1 } || actions is not { Length: 1 }) return false;
+            if (principals is not { Length: 1 } || triggers is not { Length: 1 } || actions is not { Length: 1 }) return null;
             var principal = principals[0]; var trigger = triggers[0]; var action = actions[0];
-            return principal.Name == Ns + "Principal" && principal.Element(Ns + "GroupId") is null &&
+            bool compatible = principal.Name == Ns + "Principal" && principal.Element(Ns + "GroupId") is null &&
                 resolveSid((string?)principal.Element(Ns + "UserId") ?? "") == sid &&
                 (string?)principal.Element(Ns + "LogonType") == "InteractiveToken" &&
                 (string?)principal.Element(Ns + "RunLevel") == "HighestAvailable" &&
@@ -33,8 +45,15 @@ public static class TaskDefinitionPolicy
                 action.Name == Ns + "Exec" && SamePath((string?)action.Element(Ns + "Command"), executable) &&
                 string.IsNullOrWhiteSpace((string?)action.Element(Ns + "Arguments")) &&
                 SamePath((string?)action.Element(Ns + "WorkingDirectory"), Path.GetDirectoryName(executable)!);
+            if (!compatible) return null;
+            return ((string?)trigger.Element(Ns + "Enabled"))?.Trim() switch
+            {
+                null or "true" or "1" => true,
+                "false" or "0" => false,
+                _ => null
+            };
         }
-        catch (Exception ex) when (ex is XmlException or ArgumentException or NotSupportedException or IOException) { return false; }
+        catch (Exception ex) when (ex is XmlException or ArgumentException or NotSupportedException or IOException) { return null; }
     }
 
     private static bool SamePath(string? a, string b) => !string.IsNullOrWhiteSpace(a) && Path.IsPathFullyQualified(a) &&

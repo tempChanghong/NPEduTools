@@ -8,10 +8,14 @@ using NPEduTools.Core;
 namespace NPEduTools.Host;
 
 /// <summary>One owner for manual/automatic sessions. All mutations and start intents are serialized.</summary>
-public sealed class RecordingService : IAsyncDisposable
+public sealed partial class RecordingService : IAsyncDisposable
 {
+    private static readonly long AutomaticLeaseTicks = Stopwatch.Frequency * 12L;
+    private static readonly long AutomaticRecoveryTicks = Stopwatch.Frequency * 30L;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _leaseGate = new();
     private readonly CancellationTokenSource _lifetime = new();
+    private readonly CancellationTokenSource _preflightLifetime = new();
     private readonly Func<SchoolClockFrame> _snapshot;
     private readonly Func<bool> _modePaused;
     private readonly Func<bool> _remoteExamPaused;
@@ -31,6 +35,14 @@ public sealed class RecordingService : IAsyncDisposable
     private Guid _client;
     private long _appLease;
     private long _enabledAt;
+    private long _automaticRecoveryUntil;
+    private long _recoveryLeaseSince;
+    private long _pendingAutomaticLease;
+    private long _nextRecoveryProbe;
+    private Task<string?>? _recoveryProbe;
+    private long _nextBusyRetryAt, _enableVersion;
+    private int _enablePreparing;
+    private bool _recoveryProbed, _leaseStopRequested, _automaticNeedsReview;
     private Guid _manualClient;
     private (Guid RequestId, RecorderCommand Command)? _acceptedManual;
     private long _manualLease;
@@ -42,6 +54,11 @@ public sealed class RecordingService : IAsyncDisposable
     private static TimeSpan Elapsed => Stopwatch.GetElapsedTime(0);
     public RecordingService(string pipe, string directory, Func<SchoolClockFrame> snapshot, Func<bool>? modePaused = null,
         Func<bool>? remoteExamPaused = null, RuntimeOperationGate? runtimeGate = null, NoiseService? classroomActions = null)
+        : this(RecordingSessionEvidence.Inspect, pipe, directory, snapshot, modePaused, remoteExamPaused, runtimeGate, classroomActions)
+    { }
+
+    internal RecordingService(Func<RecordingExecution, RecordingSessionFinding> inspect, string pipe, string directory, Func<SchoolClockFrame> snapshot,
+        Func<bool>? modePaused = null, Func<bool>? remoteExamPaused = null, RuntimeOperationGate? runtimeGate = null, NoiseService? classroomActions = null)
     {
         _snapshot = snapshot;
         _modePaused = modePaused ?? (() => false);
@@ -54,6 +71,7 @@ public sealed class RecordingService : IAsyncDisposable
         _fixture = pipe.StartsWith("NPEduTools.Test.", StringComparison.Ordinal) ? Environment.GetEnvironmentVariable("NPEEDUTOOLS_RECORDING_FIXTURE") : null;
         _ledger = new(Path.Combine(directory, "recording-executions.json"));
         try { _ledger.Load(); } catch (Exception error) when (error is not OutOfMemoryException) { _valid = false; _error = error.Message; }
+        _reconciliation = _valid ? ReconcileRecordingsAsync(inspect, _lifetime.Token) : Task.CompletedTask;
         _loop = RunAsync();
     }
     public RecordingState State => _worker?.State ?? _last;
@@ -63,9 +81,12 @@ public sealed class RecordingService : IAsyncDisposable
         {
             bool localPause = _modePaused(), remotePause = _remoteExamPaused();
             var upcoming = ReadUpcoming(localPause || remotePause);
+            string message = upcoming.State == "ReviewRequired" ? _message :
+                remotePause ? "远程考试状态已暂停自动录制；原计划保留。" :
+                localPause ? "课堂模式已暂停自动录制；原计划保留。" : _message;
             var value = new AutomaticRecordingState(_enabled, _client,
-                remotePause ? "远程考试状态已暂停自动录制；原计划保留。" : localPause ? "课堂模式已暂停自动录制；原计划保留。" : _message, _ledger.Document.SkipDate,
-                _ledger.Document.Entries.TakeLast(20).Reverse().ToArray(), string.IsNullOrEmpty(_error) ? null : _error, localPause || remotePause, upcoming.Next, upcoming.State);
+                message, _ledger.Document.SkipDate,
+                RecentExecutions(), string.IsNullOrEmpty(_error) ? null : _error, localPause || remotePause, upcoming.Next, upcoming.State);
             // Long Unicode paths/reasons must not make the entire status endpoint exceed its frame limit.
             while (value.Recent.Length > 0 && JsonSerializer.SerializeToUtf8Bytes(value, Protocol.Json).Length > 32000)
                 value = value with { Recent = value.Recent[..^1] };
@@ -74,13 +95,15 @@ public sealed class RecordingService : IAsyncDisposable
     }
     private (UpcomingRecording? Next, string State) ReadUpcoming(bool suspended)
     {
-        if (!_enabled) return (null, "Disabled");
+        if (!_enabled) return (null, _automaticNeedsReview ? "ReviewRequired" : "Disabled");
         if (suspended) return (null, "Suspended");
-        if (Stopwatch.GetTimestamp() >= _appLease || Volatile.Read(ref _runtimeReserved) != 0 || _runtimeGate.ExamRequested)
-            return (null, "Pending");
         var clock = _clock.Read(Elapsed);
+        if (clock is { Fresh: true, Now: { } knownNow } &&
+            _ledger.Document.SkipDate == DateOnly.FromDateTime(knownNow.Date)) return (null, "SkippedToday");
+        if (_automaticRecoveryUntil != 0) return (null, "Recovering");
+        if (Stopwatch.GetTimestamp() >= Volatile.Read(ref _appLease) || Volatile.Read(ref _runtimeReserved) != 0 || _runtimeGate.ExamRequested)
+            return (null, "Pending");
         if (!clock.CanStart || clock.Now is not { } now) return (null, "ClockPending");
-        if (_ledger.Document.SkipDate == DateOnly.FromDateTime(now.Date)) return (null, "SkippedToday");
         var snapshot = _upcoming;
         if (snapshot.Plan is not { } next) return (null, snapshot.State);
         if (next.Start <= now.AddMilliseconds(clock.AgeMs) || _ledger.Contains(snapshot.Profile, next, snapshot.Plans)) return (null, "Pending");
@@ -110,17 +133,78 @@ public sealed class RecordingService : IAsyncDisposable
     }
     public async Task<HostResponse> HandleAsync(HostRequest request)
     {
-        if (request.Capability == "recording.status" || request.Capability == "recording.automatic" && request.Automatic?.Action == "lease")
-            return await HandleCoreAsync(request);
+        if (request.Capability == "recording.status") return Reply(request);
+        if (request.Capability == "recording.automatic" && request.Automatic is { } automatic)
+        {
+            if (automatic.Action == "lease") return ReceiveLease(request, automatic.ClientId);
+            if (automatic.Action == "enable") return await PrepareEnableAsync(request, automatic);
+        }
         using var reservation = _runtimeGate.TryEnterMutation();
-        if (reservation is null) return new(Protocol.Version, request.RequestId, "Rejected", "RuntimeOperationBusy",
-            "正在切换运行环境，请等待操作结束。", Recording: State, Automatic: Automatic);
+        if (reservation is null) return RuntimeBusy(request);
         return await HandleCoreAsync(request);
     }
 
-    private async Task<HostResponse> HandleCoreAsync(HostRequest request)
+    private HostResponse ReceiveLease(HostRequest request, Guid client)
     {
-        if (request.Capability == "recording.status") return Reply(request);
+        bool stopping;
+        lock (_leaseGate)
+        {
+            stopping = _stopping;
+            if (!stopping)
+            {
+                long now = Stopwatch.GetTimestamp();
+                if (_enabled && _client == client) ReceiveAutomaticLease(now);
+                if (_manualClient != Guid.Empty && _manualClient == client)
+                    Volatile.Write(ref _manualLease, now + AutomaticLeaseTicks);
+            }
+        }
+        return stopping
+            ? new(Protocol.Version, request.RequestId, "Rejected", "RecordingOperationFailed", "后台正在停止。")
+            : new(Protocol.Version, request.RequestId, "Succeeded", null, "续租已处理。");
+    }
+
+    private async Task<HostResponse> PrepareEnableAsync(HostRequest request, AutomaticRecordingCommand command)
+    {
+        if (Interlocked.CompareExchange(ref _enablePreparing, 1, 0) != 0)
+            return OperationFailed(request, "正在检查录制设备与保存位置，请等待检查结束。");
+        try
+        {
+            long version;
+            using (var admission = _runtimeGate.TryEnterMutation())
+            {
+                if (admission is null) return RuntimeBusy(request);
+                await _gate.WaitAsync();
+                try
+                {
+                    RequireEnableOwner(command.ClientId);
+                    _ = ReadBook();
+                    _clock.ConfirmDate();
+                    if (!_clock.Read(Elapsed).CanStart) throw new InvalidOperationException("请等待学校时间校验完成，核对日期后再启用。");
+                    version = _enableVersion;
+                }
+                finally { _gate.Release(); }
+            }
+
+            // The child checks the output folder. No scheduling or runtime gate
+            // is held while the device or the share responds.
+            await PreflightAsync(command.Options!);
+            using var reservation = _runtimeGate.TryEnterMutation();
+            return reservation is null ? RuntimeBusy(request) : await HandleCoreAsync(request, version);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        { return OperationFailed(request, error.Message); }
+        finally { Volatile.Write(ref _enablePreparing, 0); }
+    }
+
+    private void RequireEnableOwner(Guid client)
+    {
+        if (_stopping) throw new InvalidOperationException("后台正在停止。");
+        if (!_valid) throw new InvalidDataException(_error);
+        if (_enabled && _client != client) throw new InvalidOperationException("自动录制已由另一窗口管理。");
+    }
+
+    private async Task<HostResponse> HandleCoreAsync(HostRequest request, long? enableVersion = null)
+    {
         await _gate.WaitAsync();
         try
         {
@@ -151,8 +235,12 @@ public sealed class RecordingService : IAsyncDisposable
                         RequireManualStart(request, consume: true);
                         // Record admission before sending anything to the worker. A lost response may still have started capture.
                         _acceptedManual = (request.RequestId, command);
-                        _manualClient = command.ClientId!.Value;
-                        _manualLease = RecorderDeadline.After(TimeSpan.FromSeconds(12));
+                        lock (_leaseGate)
+                        {
+                            _manualClient = command.ClientId!.Value;
+                            Volatile.Write(ref _manualLease, RecorderDeadline.After(TimeSpan.FromSeconds(12)));
+                        }
+                        return Task.CompletedTask;
                     });
                 }
                 else
@@ -167,27 +255,34 @@ public sealed class RecordingService : IAsyncDisposable
             else
             {
                 var command = request.Automatic!;
-                if (_enabled && command.Action is not ("enable" or "lease") && command.ClientId != _client)
+                if (_enabled && command.Action != "enable" && command.ClientId != _client)
                     throw new InvalidOperationException("自动录制的管理会话已变化，请重新连接。");
                 switch (command.Action)
                 {
                     case "enable":
-                        if (!_valid) throw new InvalidDataException(_error);
-                        if (_enabled && _client != command.ClientId) throw new InvalidOperationException("自动录制已由另一窗口管理。");
+                        RequireEnableOwner(command.ClientId);
+                        if (enableVersion != _enableVersion) throw new InvalidOperationException("录制状态在检查期间发生变化，请重新启用。");
                         _ = ReadBook();
-                        _clock.ConfirmDate();
+                        _clock.Accept(_snapshot(), Elapsed, 0);
                         if (!_clock.Read(Elapsed).CanStart) throw new InvalidOperationException("请等待学校时间校验完成，核对日期后再启用。");
-                        await PreflightAsync(command.Options!);
-                        _options = command.Options; _client = command.ClientId; _enabled = true; _error = "";
-                        _enabledAt = Stopwatch.GetTimestamp();
-                        _appLease = RecorderDeadline.After(TimeSpan.FromSeconds(12)); _message = "自动录制已启用，按学校时间等待计划";
-                        break;
-                    case "lease":
-                        if (_enabled && _client == command.ClientId) _appLease = RecorderDeadline.After(TimeSpan.FromSeconds(12));
-                        if (_manualClient == command.ClientId) _manualLease = RecorderDeadline.After(TimeSpan.FromSeconds(12));
+                        _options = command.Options; _error = "";
+                        lock (_leaseGate)
+                        {
+                            ClearAutomaticRecovery();
+                            _client = command.ClientId;
+                            _enabled = true;
+                            _enabledAt = Stopwatch.GetTimestamp();
+                            RenewAutomaticLease(_enabledAt);
+                        }
+                        _automaticNeedsReview = false;
+                        _message = "自动录制已启用，按学校时间等待计划";
                         break;
                     case "disable":
-                        _enabled = false; _message = "自动录制已停用"; await StopAutomaticAsync("用户关闭自动录制"); break;
+                        DisableAutomatic("自动录制已停用");
+                        await StopAutomaticAsync("用户关闭自动录制"); break;
+                    case RecordingContract.SetBitrateBudgetAction:
+                        SetNextRecordingBudget(command.MaximumMegabytesPerHour);
+                        break;
                     case "skip-day":
                     case "resume-day":
                         var reading = _clock.Read(Elapsed);
@@ -210,10 +305,36 @@ public sealed class RecordingService : IAsyncDisposable
         catch (ManualRecordingDenied error)
         { return new(Protocol.Version, request.RequestId, "Rejected", error.Code, error.Message, Recording: State, Automatic: Automatic); }
         catch (Exception error) when (error is not OutOfMemoryException)
-        { return new(Protocol.Version, request.RequestId, "Rejected", "RecordingOperationFailed", error.Message, Recording: State, Automatic: Automatic); }
+        { return OperationFailed(request, error.Message); }
         finally { _gate.Release(); }
     }
+
+    private void SetNextRecordingBudget(int? maximumMegabytesPerHour)
+    {
+        if (maximumMegabytesPerHour is not int budget || !RecordingContract.IsRecordingBudget(budget))
+            throw new InvalidDataException("请选择有效的每小时录制体积。");
+        if (Volatile.Read(ref _enablePreparing) != 0)
+            throw new InvalidOperationException("正在启用自动录课，请稍后再更新下一场设置。");
+        if (!_enabled) return;
+
+        lock (_leaseGate)
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (now >= _appLease || _automaticRecoveryUntil != 0 &&
+                (now >= _automaticRecoveryUntil || !HasFreshRecoveryLease(now)))
+                throw new InvalidOperationException("自动录课连接尚未确认，请恢复连接后重试。");
+            if (_options is not { } options)
+                throw new InvalidOperationException("自动录课设置尚未就绪，请稍后重试。");
+            // An already-started Recorder owns its options, including pause and resume.
+            _options = options with { MaximumMegabytesPerHour = budget };
+        }
+    }
+
     private HostResponse Reply(HostRequest request) => new(Protocol.Version, request.RequestId, "Succeeded", null, "录制状态", Recording: State, Automatic: Automatic);
+    private HostResponse OperationFailed(HostRequest request, string message) => new(Protocol.Version, request.RequestId, "Rejected",
+        "RecordingOperationFailed", message, Recording: State, Automatic: Automatic);
+    private HostResponse RuntimeBusy(HostRequest request) => new(Protocol.Version, request.RequestId, "Rejected", "RuntimeOperationBusy",
+        "正在切换运行环境，请等待操作结束。", Recording: State, Automatic: Automatic);
     private HostResponse UnboundSkip(HostRequest request) => new(Protocol.Version, request.RequestId, "Rejected", "RECORDING_UPCOMING_TARGET_REQUIRED",
         "请更新界面，重新核对要跳过的课次。", Recording: State, Automatic: Automatic);
 
@@ -223,7 +344,8 @@ public sealed class RecordingService : IAsyncDisposable
             string message = "课表已变，本次未跳过。请核对更新后的课次。") =>
             new(Protocol.Version, request.RequestId, "Rejected", code, message, Recording: State, Automatic: Automatic);
 
-        if (!RecordingContract.IsUpcomingTarget(target) || !_enabled || Stopwatch.GetTimestamp() >= _appLease || _modePaused() || _remoteExamPaused() ||
+        if (!RecordingContract.IsUpcomingTarget(target) || !_enabled || _automaticRecoveryUntil != 0 ||
+            Stopwatch.GetTimestamp() >= Volatile.Read(ref _appLease) || _modePaused() || _remoteExamPaused() ||
             _runtimeGate.ExamRequested || Volatile.Read(ref _runtimeReserved) != 0)
             return Refuse();
 
@@ -240,7 +362,7 @@ public sealed class RecordingService : IAsyncDisposable
         // The plan read can take time. A task that has already reached its recording window
         // must not turn a delayed "skip upcoming" into a command against a current task.
         clock = _clock.Read(Elapsed);
-        if (!clock.CanStart || Stopwatch.GetTimestamp() >= _appLease) return Refuse();
+        if (!clock.CanStart || Stopwatch.GetTimestamp() >= Volatile.Read(ref _appLease)) return Refuse();
         var effectiveNow = now.AddMilliseconds(clock.AgeMs);
         var next = SetUpcoming(plans, source, effectiveNow);
         var profile = source?.ProfileId ?? Guid.Empty;
@@ -282,25 +404,28 @@ public sealed class RecordingService : IAsyncDisposable
     {
         if (RecordingContract.Validate(options) is { } error) throw new InvalidDataException(error);
         await using var probe = new RecorderProcess(_executable);
-        var environment = await probe.ProbeAsync();
+        RecordingEnvironment environment;
+        try { environment = await probe.ProbeAsync(options.OutputDirectory, _preflightLifetime.Token); }
+        catch (TimeoutException timeout) { throw new IOException("检查录制设备或保存位置超时，请确认设备和共享盘连接。", timeout); }
         if (!environment.Ready || !environment.Displays.Any(d => d.Id == options.Display)) throw new InvalidOperationException(environment.Error ?? "录制屏幕已断开。");
         if (options.Microphone && !environment.Microphones.Any(d => options.MicrophoneId == "default" || d.Id == options.MicrophoneId) ||
             options.SystemAudio && !environment.Speakers.Any(d => options.SpeakerId == "default" || d.Id == options.SpeakerId)) throw new InvalidOperationException("所选音源不可用，请重新配置录制设置。");
-        RecordingStorage.CheckWritableDirectory(options.OutputDirectory);
     }
-    private async Task StartAsync(RecordingOptions options, RecorderControl control, Action? confirmStart = null)
+    private async Task StartAsync(RecordingOptions options, RecorderControl control, Func<Task>? confirmStart = null)
     {
         _worker = new(_executable, _fixture);
         try { await _worker.StartAsync(options, control, confirmStart); }
-        catch (ManualRecordingDenied denied)
+        catch (Exception error) when (!_worker.StartMayHaveBeenSent &&
+            error is (ManualRecordingDenied or AutomaticRecordingStartDeferred or AutomaticRecordingWindowEnded or RecorderBusyException))
         {
             // This worker only completed its idle handshake; no capture command was sent.
-            _worker.Fail(denied.Message);
+            if (error is ManualRecordingDenied) _worker.Fail(error.Message);
+            else _worker.EndUnsentPreparation();
             await _worker.DisposeAsync();
             if (!_worker.Alive) _worker = null;
             throw;
         }
-        catch (Exception error) when (error is not OutOfMemoryException) { _worker.Fail(error.Message); throw; }
+        catch (Exception error) when (error is not OutOfMemoryException) { _worker.LoseReceipt(error.Message); throw; }
     }
     private async Task<bool> RetireAsync()
     {
@@ -318,12 +443,28 @@ public sealed class RecordingService : IAsyncDisposable
     private void ObserveAutomaticState(RecordingState state)
     {
         if (_activePlan is not { } active || state.Control is not { Owner: "Automatic" } control || control.OccurrenceId != active.Key) return;
-        string phase = state.Phase switch { "Starting" => "Starting", "Recording" => "Recording", "Paused" or "Pausing" => "Paused",
-            "Saving" => "Finalizing", "Saved" => "Recorded", _ => "Failed" };
         var prior = _ledger.Document.Entries.Single(e => e.SessionId == control.SessionId);
-        string? reason = phase == "Recorded" && prior.Phase != "Recorded" ? prior.Reason + "；会话已结束，MP4 已保存并校验" : state.Phase == "Failed" ? state.Error :
-            prior.Phase == "Starting" && phase == "Recording" ? prior.Reason + "；录制器已确认开始" : null;
+        var expectedDirectory = _ledger.RecoveryHint(prior);
+        bool confirmed = state.Phase == "Saved" && state.Bytes > 0 && state.OutputFile is { } output && Path.IsPathFullyQualified(output) &&
+            (expectedDirectory is null || string.Equals(output,
+                RecordingSessionEvidence.GetExpectedOutput(expectedDirectory, control.SessionId), StringComparison.OrdinalIgnoreCase));
+        string phase = state.Phase switch { "Starting" => "Starting", "Recording" => "Recording", "Paused" or "Pausing" => "Paused",
+            "Saving" => "Finalizing", "Saved" when confirmed => "Recorded", "Saved" or "Unconfirmed" => "Unconfirmed", _ => "Failed" };
+        string? reason = phase == "Recorded" && prior.Phase != "Recorded"
+            ? RecordingExecutionLedger.AppendDiagnostic(prior.Reason, "会话已结束，MP4 已保存并校验。")
+            : phase == "Unconfirmed" ? RecordingExecutionLedger.AppendDiagnostic(prior.Reason, state.Error ?? "保存凭据不完整，结果待核对。") :
+                phase == "Failed" ? state.Error :
+                prior.Phase == "Starting" && phase == "Recording"
+                    ? RecordingExecutionLedger.AppendDiagnostic(prior.Reason, "录制器已确认开始。") : null;
+        if (phase != "Recorded") state = state with { OutputFile = null, RecoveryDirectory = expectedDirectory ?? state.RecoveryDirectory };
         _ledger.Update(control.SessionId, phase, reason, state);
+        if (state.Phase == "Saved" && !confirmed)
+        {
+            const string explanation = "保存凭据不完整，结果待核对。";
+            _worker?.RequireOutputVerification(control.SessionId, explanation);
+            if (_last.Control?.Matches(control) == true)
+                _last = state with { Phase = "Unconfirmed", Message = explanation, Error = explanation };
+        }
         if (!state.Active) _activePlan = null;
     }
     private async Task RunAsync()
@@ -340,16 +481,12 @@ public sealed class RecordingService : IAsyncDisposable
                 await _gate.WaitAsync(_lifetime.Token);
                 try
                 {
-                    if (_enabled && _enabledAt < previous && Stopwatch.GetElapsedTime(previous, observedTick) > TimeSpan.FromSeconds(5))
-                    {
-                        _enabled = false; _message = "后台经历暂停或长时间停顿，请核对学校时间后重新启用";
-                        await StopAutomaticAsync(_message);
-                    }
-                    await TickAsync();
+                    await RunTickAsync(previous, observedTick);
                 }
                 catch (Exception error) when (error is not OutOfMemoryException)
                 {
-                    _enabled = false; _error = error.Message; _message = "自动录制已停止，请核对记录后重新启用";
+                    _error = error.Message;
+                    DisableAutomatic("自动录制已停止，请核对记录后重新启用", needsReview: true);
                     try { await StopAutomaticAsync("调度或持久化失败"); } catch (Exception e) when (e is not OutOfMemoryException) { }
                 }
                 finally { previous = Stopwatch.GetTimestamp(); _gate.Release(); }
@@ -357,6 +494,147 @@ public sealed class RecordingService : IAsyncDisposable
         }
         catch (OperationCanceledException) { }
     }
+
+    private Task RunTickAsync(long previous, long observedTick)
+    {
+        if (_enabled && _enabledAt < previous && Stopwatch.GetElapsedTime(previous, observedTick) > TimeSpan.FromSeconds(5))
+            BeginAutomaticRecovery(observedTick, observedTick);
+        return TickAsync();
+    }
+
+    private void ReceiveAutomaticLease(long now)
+    {
+        if (_automaticRecoveryUntil != 0 && now >= _automaticRecoveryUntil) return;
+        if (now < _appLease || _automaticRecoveryUntil != 0) RenewAutomaticLease(now);
+        // The App may wake before the scheduler. Hold this same-client receipt until the next tick
+        // decides whether the expired lease is eligible for bounded recovery.
+        else _pendingAutomaticLease = now;
+    }
+
+    private void RenewAutomaticLease(long now)
+    {
+        Volatile.Write(ref _appLease, now + AutomaticLeaseTicks);
+        _pendingAutomaticLease = 0;
+        _leaseStopRequested = false;
+    }
+
+    private void BeginAutomaticRecovery(long started, long leaseSince)
+    {
+        lock (_leaseGate)
+        {
+            if (_automaticRecoveryUntil == 0)
+            {
+                _automaticRecoveryUntil = started + AutomaticRecoveryTicks;
+                _message = "后台曾短暂停顿，正在重新确认连接和学校时间。";
+            }
+            _recoveryLeaseSince = Math.Max(_recoveryLeaseSince, leaseSince);
+        }
+        _clock.RequireFreshSamples();
+    }
+
+    private void ClearAutomaticRecovery()
+    {
+        lock (_leaseGate)
+        {
+            _automaticRecoveryUntil = _recoveryLeaseSince = _pendingAutomaticLease = _nextRecoveryProbe = 0;
+            _recoveryProbed = _leaseStopRequested = false;
+            _recoveryProbe = null;
+        }
+    }
+
+    private void DisableAutomatic(string message, bool needsReview = false)
+    {
+        lock (_leaseGate)
+        {
+            _enabled = false;
+            _enableVersion++;
+            _nextBusyRetryAt = 0;
+            ClearAutomaticRecovery();
+        }
+        _message = message;
+        _automaticNeedsReview = needsReview;
+    }
+
+    private async Task UpdateAutomaticRecoveryAsync(SchoolClockReading reading)
+    {
+        if (!_enabled) return;
+        string? stop = null;
+        lock (_leaseGate)
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (_automaticRecoveryUntil == 0 && now >= _appLease) BeginAutomaticRecovery(_appLease, _appLease);
+            if (reading.DateNeedsReview || _automaticRecoveryUntil != 0 && now >= _automaticRecoveryUntil)
+            {
+                stop = reading.DateNeedsReview ? "学校日期发生跳变，请核对课表后重新启用自动录课。" :
+                    "自动录课恢复等待超时，请核对学校时间和录制状态后重新启用。";
+                DisableAutomatic(stop, needsReview: true);
+            }
+            else
+            {
+                if (now >= _appLease && !_leaseStopRequested)
+                {
+                    _leaseStopRequested = true;
+                    if (State.Phase != "Saving") stop = "管理租约到期，保存已有录制";
+                }
+                if (_pendingAutomaticLease > 0 && _pendingAutomaticLease < _automaticRecoveryUntil &&
+                    _pendingAutomaticLease + AutomaticLeaseTicks > now)
+                    RenewAutomaticLease(_pendingAutomaticLease);
+            }
+        }
+        if (stop is not null) await StopAutomaticAsync(stop);
+    }
+
+    private bool CompleteAutomaticRecovery()
+    {
+        if (!_recoveryProbed && State is not { Active: true, Control.Owner: "Automatic" } && _options is { } options)
+        {
+            if (Stopwatch.GetTimestamp() < _nextRecoveryProbe) return false;
+            _message = "自动录课已开启，正在检查录制设备和保存位置。";
+            _recoveryProbe ??= GetPreflightErrorAsync(options);
+            if (!_recoveryProbe.IsCompleted) return false;
+            string? error = _recoveryProbe.GetAwaiter().GetResult();
+            _recoveryProbe = null;
+            if (error is not null)
+            {
+                _nextRecoveryProbe = Stopwatch.GetTimestamp() + 3L * Stopwatch.Frequency;
+                _message = "自动录课已开启，正在等待录制设备恢复。";
+                _error = error;
+                return false;
+            }
+            _recoveryProbed = true;
+            _error = "";
+            _clock.Accept(_snapshot(), Elapsed, 0);
+        }
+        return AutomaticModeAllowsStarting() && TryCompleteAutomaticRecovery();
+    }
+
+    private async Task<string?> GetPreflightErrorAsync(RecordingOptions options)
+    {
+        try { await PreflightAsync(options); return null; }
+        catch (Exception error) when (error is not OutOfMemoryException) { return error.Message; }
+    }
+
+    private bool TryCompleteAutomaticRecovery()
+    {
+        lock (_leaseGate)
+        {
+            long now = Stopwatch.GetTimestamp();
+            if (now >= _automaticRecoveryUntil || !HasFreshRecoveryLease(now) || !_clock.Read(Elapsed).CanStart)
+                return false;
+            ClearAutomaticRecovery();
+            return true;
+        }
+    }
+
+    private bool AutomaticModeAllowsStarting() =>
+        !_modePaused() && !_remoteExamPaused() && !_runtimeGate.ExamRequested && Volatile.Read(ref _runtimeReserved) == 0;
+
+    private bool HasFreshRecoveryLease(long now)
+    {
+        long deadline = Volatile.Read(ref _appLease);
+        return now < deadline && deadline - AutomaticLeaseTicks >= _recoveryLeaseSince;
+    }
+
     private async Task TickAsync()
     {
         _upcoming = new(null, Guid.Empty, "Pending");
@@ -368,10 +646,11 @@ public sealed class RecordingService : IAsyncDisposable
         // Cleanup may wait for the old process to exit. Charge that wait to
         // school-clock freshness and remaining course time, not a new duration.
         reading = _clock.Read(Elapsed); now = reading.Now;
-        if (_worker is not null && State is { Active: true, Control: { Owner: "Manual" } manual } && Stopwatch.GetTimestamp() >= _manualLease)
+        if (_worker is not null && State is { Active: true, Control: { Owner: "Manual" } manual } &&
+            Stopwatch.GetTimestamp() >= Volatile.Read(ref _manualLease))
             await _worker.CommandAsync("stop", manual);
-        if (_enabled && (Stopwatch.GetTimestamp() >= _appLease || reading.DateNeedsReview))
-        { _enabled = false; _message = reading.DateNeedsReview ? reading.Message : "管理窗口失联，自动录制已停用"; await StopAutomaticAsync(_message); }
+        await UpdateAutomaticRecoveryAsync(reading);
+        reading = _clock.Read(Elapsed); now = reading.Now;
         if (cleanupPending)
         {
             // A final receipt can precede process cleanup. Wait without
@@ -389,16 +668,43 @@ public sealed class RecordingService : IAsyncDisposable
                 else await _worker.CommandAsync("shorten", currentControl with { HardDeadline = deadline });
             }
         }
-        if (_modePaused()) { await StopAutomaticAsync("课堂模式暂停自动录制"); return; }
-        // N3 reserves an idle recorder before setting this pause. It only blocks new starts;
-        // it never sends a stop command and never clears the user's enabled/plan configuration.
-        if (_remoteExamPaused() || _runtimeGate.ExamRequested || Volatile.Read(ref _runtimeReserved) != 0) return;
+        if (!AutomaticModeAllowsStarting())
+        {
+            // Revalidate the owner and clock while the deliberate pause continues.
+            TryCompleteAutomaticRecovery();
+            // The remote exam path reserves an idle recorder and only blocks new starts.
+            if (_modePaused()) await StopAutomaticAsync("课堂模式暂停自动录制");
+            return;
+        }
+        if (_enabled && _automaticRecoveryUntil != 0)
+        {
+            if (!HasFreshRecoveryLease(Stopwatch.GetTimestamp()))
+            { _message = "自动录课已开启，正在等待原管理窗口重新连接。"; return; }
+            if (!reading.CanStart)
+            { _message = "自动录课已开启，正在重新核对学校时间。"; return; }
+        }
         if (!_enabled || !reading.CanStart || now is null) { if (_enabled) _message = reading.Message; return; }
         DateOnly date = DateOnly.FromDateTime(now.Value.Date);
+        if (_ledger.Document.SkipDate == date)
+        {
+            TryCompleteAutomaticRecovery();
+            _message = "学校今天不再自动录制";
+            await StopAutomaticAsync(_message);
+            return;
+        }
+        bool recovered = _automaticRecoveryUntil != 0;
+        if (recovered)
+        {
+            if (!CompleteAutomaticRecovery()) return;
+            reading = _clock.Read(Elapsed);
+            now = reading.Now!.Value;
+            date = DateOnly.FromDateTime(now.Value.Date);
+            if (_ledger.Document.SkipDate == date)
+            { _message = "学校今天不再自动录制"; await StopAutomaticAsync(_message); return; }
+        }
         var source = _clock.Schedule; if (source?.Date != date) source = null;
         var book = ReadBook();
         var plans = CalendarRecordingPlanner.Build(book, date, source);
-        if (_ledger.Document.SkipDate == date) { _message = "学校今天不再自动录制"; await StopAutomaticAsync(_message); return; }
         if (_activePlan is { } ongoing)
         {
             var replacement = RecordingPlanner.FindReplacement(plans, ongoing, source?.ProfileId == _activeProfile);
@@ -412,40 +718,119 @@ public sealed class RecordingService : IAsyncDisposable
             }
             else if (replacement.End < ongoing.End) _activePlan = ongoing with { End = replacement.End };
         }
-        foreach (var plan in plans.Where(p => p.Selected && now >= p.Start && !_ledger.Contains(source?.ProfileId ?? Guid.Empty, p, plans)))
+        var dueAt = now.Value.AddMilliseconds(reading.AgeMs);
+        foreach (var plan in plans.Where(p => p.Selected && dueAt >= p.Start && !_ledger.Contains(source?.ProfileId ?? Guid.Empty, p, plans)))
         {
             reading = _clock.Read(Elapsed);
             if (!reading.CanStart) break;
             if (!plan.Fixed && (source is null || !source.Enabled || !source.ClockVerified)) continue;
-            if (now.Value.AddMilliseconds(reading.AgeMs) >= plan.Lesson.End || now.Value.AddMilliseconds(reading.AgeMs) >= plan.End)
+            if (RecordingWindowEnded(plan, now.Value.AddMilliseconds(reading.AgeMs)))
             { _ledger.Add(source?.ProfileId ?? Guid.Empty, date, plan, plan.Conflict ? "Conflict" : "Missed", plan.Conflict ? plan.Reason : "有效录制时段已结束，不补录", plans); continue; }
             if (plan.Conflict) continue;
-            if (State.Active || _worker is { Alive: true })
+            var occupied = State;
+            bool workerAlive = _worker is { Alive: true };
+            if (occupied.Active || workerAlive)
             {
-                // A just-ended automatic lesson may still be saving its file.
-                // Do not permanently skip the adjoining lesson during this handoff.
-                if (CanWaitForAutomaticHandoff(State, _activePlan, plan, now.Value,
-                    _activeProfile, source?.ProfileId ?? Guid.Empty)) continue;
+                if (!occupied.Active || CanWaitForAutomaticHandoff(occupied, _activePlan, plan, now.Value.AddMilliseconds(reading.AgeMs),
+                    _activeProfile, source?.ProfileId ?? Guid.Empty))
+                { _message = "上一场录制正在收尾，后续任务等待交接。"; return; }
                 _ledger.Add(source?.ProfileId ?? Guid.Empty, date, plan, "Skipped", "录制器被手动或上一会话占用，本次不再补开", plans); continue;
             }
+            if (Stopwatch.GetTimestamp() < _nextBusyRetryAt)
+            { _message = "另一录制组件正在收尾，后续任务等待交接。"; return; }
             if (!await RetireAsync()) break;
             reading = _clock.Read(Elapsed);
-            if (!reading.CanStart) break;
-            var limit = TimeSpan.FromMilliseconds(Math.Max(0, (plan.End - now.Value).TotalMilliseconds - reading.AgeMs));
+            if (!reading.CanStart || reading.Now is not { } checkedNow || !AutomaticModeAllowsStarting() ||
+                Stopwatch.GetTimestamp() >= Volatile.Read(ref _appLease)) break;
+            var effectiveNow = checkedNow.AddMilliseconds(reading.AgeMs);
+            if (DateOnly.FromDateTime(effectiveNow.Date) != date) break;
+            if (RecordingWindowEnded(plan, effectiveNow))
+            {
+                _ledger.Add(source?.ProfileId ?? Guid.Empty, date, plan, "Missed", "正式课时或有效录制时段已结束，不补录", plans);
+                continue;
+            }
+            var limit = plan.End - effectiveNow;
             var hardDeadline = RecorderDeadline.After(limit);
-            var entry = _ledger.Add(source?.ProfileId ?? Guid.Empty, date, plan, "Starting", string.IsNullOrEmpty(plan.OverlapNotice)
-                ? "启动意图已保存，等待录制器确认" : "启动意图已保存，等待录制器确认；" + plan.OverlapNotice, plans);
+            string startReason = recovered && effectiveNow > plan.Lesson.Start
+                ? $"恢复后于学校时间 {effectiveNow:HH:mm:ss} 开始录制剩余课时，等待录制器确认"
+                : "启动意图已保存，等待录制器确认";
+            if (!string.IsNullOrEmpty(plan.OverlapNotice)) startReason += "；" + plan.OverlapNotice;
+            var entry = _ledger.Add(source?.ProfileId ?? Guid.Empty, date, plan, "Starting", startReason, plans, recordingRoot: _options!.OutputDirectory);
             _activePlan = plan; _activeProfile = source?.ProfileId ?? Guid.Empty;
             var owner = new RecorderControl("Automatic", entry.SessionId, entry.Key, hardDeadline, RecorderDeadline.After(TimeSpan.FromSeconds(8)));
-            try { await StartAsync(_options!, owner); }
+            try
+            {
+                await StartAsync(_options!, owner, () => ConfirmAutomaticStartAsync(plan, source?.ProfileId, date, hardDeadline));
+                _nextBusyRetryAt = 0;
+            }
+            catch (AutomaticRecordingWindowEnded error)
+            { _ledger.Update(entry.SessionId, "Missed", error.Message); _activePlan = null; }
+            catch (Exception error) when (_worker?.StartMayHaveBeenSent != true &&
+                error is (AutomaticRecordingStartDeferred or RecorderBusyException))
+            {
+                // The callback runs before writing the start command. Replan the still-unstarted lesson on the next tick.
+                _ledger.WithdrawUnsentStart(entry.SessionId);
+                _activePlan = null;
+                if (error is RecorderBusyException)
+                {
+                    _nextBusyRetryAt = RecorderDeadline.After(TimeSpan.FromSeconds(1));
+                    _message = "另一录制组件正在收尾，后续任务等待交接。";
+                }
+                else _message = "启动期间状态发生变化，正在重新核对录课安排。";
+                return;
+            }
             catch (Exception error) when (error is not OutOfMemoryException)
-            { _ledger.Update(entry.SessionId, "Failed", error.Message, State); _activePlan = null; }
+            { ObserveAutomaticState(State); }
             break;
         }
         var next = SetUpcoming(plans, source, now.Value.AddMilliseconds(_clock.Read(Elapsed).AgeMs));
         _message = State is { Active: true, Control.Owner: "Automatic" } ? AutomaticRecordingMessage(State) :
             next is null ? "自动录制已启用，本日暂无待开始任务" : $"下次自动录制：{next.Lesson.Subject} · 学校时间 {next.Start:HH:mm:ss}，可跳过下一项";
     }
+
+    private async Task ConfirmAutomaticStartAsync(PlannedRecording plan, Guid? profile, DateOnly date, long hardDeadline)
+    {
+        // Keep the same unstarted worker while confirming fresh school time.
+        // A slow hello can age the old sample out without changing the lesson.
+        long confirmUntil = RecorderDeadline.After(TimeSpan.FromSeconds(2));
+        while (true)
+        {
+            _clock.Accept(_snapshot(), Elapsed, 0);
+            var reading = _clock.Read(Elapsed);
+            DateTimeOffset? now = reading.Fresh ? reading.Now?.AddMilliseconds(reading.AgeMs) : null;
+            if (Stopwatch.GetTimestamp() >= hardDeadline || now is { } current && RecordingWindowEnded(plan, current))
+                throw new AutomaticRecordingWindowEnded();
+            if (reading.DateNeedsReview || now is { } known && DateOnly.FromDateTime(known.Date) != date ||
+                _ledger.Document.SkipDate == date || !AutomaticModeAllowsStarting() ||
+                Stopwatch.GetTimestamp() >= Volatile.Read(ref _appLease))
+                throw new AutomaticRecordingStartDeferred();
+            if (reading.CanStart)
+            {
+                if (now is not { } admitted || admitted < plan.Start ||
+                    !MatchesLatestAutomaticPlan(plan, profile, date) || !_clock.Read(Elapsed).CanStart ||
+                    !AutomaticModeAllowsStarting() || Stopwatch.GetTimestamp() >= Volatile.Read(ref _appLease))
+                    throw new AutomaticRecordingStartDeferred();
+                return;
+            }
+            if (Stopwatch.GetTimestamp() >= confirmUntil) throw new AutomaticRecordingStartDeferred();
+            await Task.Delay(200);
+        }
+    }
+    private bool MatchesLatestAutomaticPlan(PlannedRecording plan, Guid? profile, DateOnly date)
+    {
+        var source = _clock.Schedule;
+        if (source?.Date != date) source = null;
+        if (!plan.Fixed && source?.ProfileId != profile) return false;
+        return CalendarRecordingPlanner.Build(ReadBook(), date, source).Any(current => CanRecordPlan(current, source) &&
+            current.Key == plan.Key && current.Start == plan.Start && current.End == plan.End);
+    }
+
+    private static bool RecordingWindowEnded(PlannedRecording plan, DateTimeOffset now) =>
+        now >= plan.Lesson.End || now >= plan.End;
+
+    private sealed class AutomaticRecordingWindowEnded() : InvalidOperationException("录制器准备期间已超过正式课时或有效录制时段，本次没有开录。");
+    private sealed class AutomaticRecordingStartDeferred() : InvalidOperationException("启动期间学校时间、录制授权或课堂模式已变化，本次没有开录。");
+
     internal static string AutomaticRecordingMessage(RecordingState state)
     {
         const string prefix = "正在录制；";
@@ -467,16 +852,21 @@ public sealed class RecordingService : IAsyncDisposable
     {
         var prior = _ledger.Document.Entries.Single(e => e.SessionId == control.SessionId);
         string combined = prior.Reason.Contains(reason, StringComparison.Ordinal) ? prior.Reason :
-            string.IsNullOrEmpty(prior.Reason) ? reason : prior.Reason + "；" + reason;
+            RecordingExecutionLedger.AppendDiagnostic(prior.Reason, reason);
         _ledger.Update(control.SessionId, "Finalizing", combined, State);
     }
     // A withdrawn task is already stopping: its old ordering/profile no longer
     // defines which new plan may wait. Continuing tasks retain those guards.
     internal static bool CanWaitForAutomaticHandoff(RecordingState state, PlannedRecording? previous,
-        PlannedRecording next, DateTimeOffset now, Guid previousProfile, Guid nextProfile) =>
-        state.Control is { Owner: "Automatic" } && previous is not null &&
-        state.Control.OccurrenceId == previous.Key && previous.Key != next.Key && previous.End <= now && now < next.Lesson.End &&
-        (!previous.Selected || (previous.Fixed || next.Fixed || previousProfile == nextProfile) && previous.Lesson.Start < next.Lesson.Start);
+        PlannedRecording next, DateTimeOffset now, Guid previousProfile, Guid nextProfile)
+    {
+        if (now < next.Start || RecordingWindowEnded(next, now)) return false;
+        if (state.Control is { Owner: "Manual" }) return state.Phase == "Saving";
+        return state.Control is { Owner: "Automatic" } && previous is not null &&
+            state.Control.OccurrenceId == previous.Key && previous.Key != next.Key &&
+            (previous.End <= now || state.Phase == "Saving") &&
+            (!previous.Selected || (previous.Fixed || next.Fixed || previousProfile == nextProfile) && previous.Lesson.Start < next.Lesson.Start);
+    }
     public async Task PauseForClassroomModeAsync()
     {
         await _gate.WaitAsync();
@@ -497,7 +887,7 @@ public sealed class RecordingService : IAsyncDisposable
         finally { _gate.Release(); }
     }
     public static bool CanReserveForRuntime(RecordingState state, bool workerAlive) =>
-        !workerAlive && state.Phase is "Idle" or "Saved" or "Failed";
+        !workerAlive && state.Phase is "Idle" or "Saved" or "Failed" or "Unconfirmed";
 
     public async Task<IDisposable> FinishAndReserveForExamAsync(CancellationToken token)
     {
@@ -525,7 +915,7 @@ public sealed class RecordingService : IAsyncDisposable
             while (watch.Elapsed < TimeSpan.FromSeconds(60))
             {
                 token.ThrowIfCancellationRequested();
-                if (saving && State.Phase == "Failed") throw new RemoteExamException("RECORDING_SAVE_FAILED");
+                if (saving && State.Phase is "Failed" or "Unconfirmed") throw new RemoteExamException("RECORDING_SAVE_FAILED");
                 if (CanReserveForRuntime(State, _worker is { Alive: true }))
                     return new RuntimeOperationGate.Lease(() => Interlocked.Exchange(ref _runtimeReserved, 0));
                 await Task.Delay(100, token);
@@ -539,7 +929,9 @@ public sealed class RecordingService : IAsyncDisposable
         await _gate.WaitAsync();
         try
         {
-            _stopping = true; _enabled = false;
+            lock (_leaseGate) _stopping = true;
+            DisableAutomatic("后台正在停止。");
+            _preflightLifetime.Cancel();
             if (_worker is not null && State.Active && State.Control is { } c)
             {
                 try { await _worker.CommandAsync("stop", c); }
@@ -555,12 +947,20 @@ public sealed class RecordingService : IAsyncDisposable
         // Keep observing finalization to persist Recorded only after the worker confirms verified output.
         var wait = Stopwatch.StartNew();
         while (State.Active && wait.Elapsed < TimeSpan.FromMinutes(3)) await Task.Delay(100);
-        _lifetime.Cancel(); await _loop;
+        _lifetime.Cancel();
+        await _loop;
+        await _reconciliation;
         if (_activePlan is not null && State.Control is { Owner: "Automatic" } c)
         {
-            try { _ledger.Update(c.SessionId, State.Phase == "Saved" ? "Recorded" : "Interrupted", state: State); } catch (IOException) { }
+            try
+            {
+                if (!State.Active) ObserveAutomaticState(State);
+                else _ledger.Update(c.SessionId, "Interrupted", state: State);
+            }
+            catch (IOException) { }
         }
         if (_worker is not null) await _worker.DisposeAsync();
+        _preflightLifetime.Dispose();
         _lifetime.Dispose();
     }
 }
