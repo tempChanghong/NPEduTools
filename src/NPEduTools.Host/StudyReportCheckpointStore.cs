@@ -10,11 +10,15 @@ internal sealed class StudyReportCheckpointStore : IAsyncDisposable
     internal const string FileName = "study-report-checkpoints.json";
     internal const int MaximumCheckpoints = 64;
     internal const int MaximumFileBytes = 4 * 1024 * 1024;
+    private const int HeaderInspectBytes = 65536;
     private const double MaximumSeconds = 4 * 60 * 60;
     private const double Tolerance = 0.01;
     private const double CaptureTailSeconds = 2;
     private static readonly TimeSpan Retention = TimeSpan.FromDays(14);
     private static readonly TimeSpan RetryAfter = TimeSpan.FromSeconds(2);
+
+    private enum ReadStatus { Missing, TransientError, ValidV1, Unusable }
+    private sealed record ReadAttempt(ReadStatus Status, Document? Document = null, string? Label = null);
 
     private sealed record Document(int Version, StudyReportCheckpoint[] Checkpoints);
 
@@ -117,24 +121,25 @@ internal sealed class StudyReportCheckpointStore : IAsyncDisposable
 
     private async Task<bool> LoadAsync()
     {
-        Document document;
-        try
+        var attempt = await ClassifyFileAsync(_path);
+        switch (attempt.Status)
         {
-            using var input = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-                bufferSize: 4096, options: FileOptions.Asynchronous | FileOptions.SequentialScan);
-            if (input.Length > MaximumFileBytes) return false;
-            if (await JsonSerializer.DeserializeAsync<Document>(input, Protocol.Json)
-                is not { Version: 1, Checkpoints: { } entries } stored || entries.Any(item => !Valid(item))) return false;
-            document = stored;
+            case ReadStatus.Missing:
+                Volatile.Write(ref _loaded, true);
+                return true;
+            case ReadStatus.TransientError:
+                return false;
+            case ReadStatus.ValidV1 when attempt.Document is { } document:
+                MergeLoadedDocument(document);
+                Volatile.Write(ref _loaded, true);
+                return true;
+            default:
+                return await QuarantineUnusableFileAsync();
         }
-        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
-        {
-            Volatile.Write(ref _loaded, true);
-            return true;
-        }
-        // Preserve a malformed or temporarily unreadable file. RAM observations remain available.
-        catch (Exception error) when (StorageError(error)) { return false; }
+    }
 
+    private void MergeLoadedDocument(Document document)
+    {
         lock (_sync)
         {
             var pending = _checkpoints.ToArray();
@@ -147,8 +152,212 @@ internal sealed class StudyReportCheckpointStore : IAsyncDisposable
                     item.Report.EstimateReason is not (null or "ESTIMATE_UNAVAILABLE")))
                 _version++;
         }
+    }
+
+    private static async Task<ReadAttempt> ClassifyFileAsync(string path)
+    {
+        try
+        {
+            using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+                bufferSize: 4096, options: FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (input.Length > MaximumFileBytes)
+            {
+                int cap = (int)Math.Min(input.Length, HeaderInspectBytes);
+                byte[] prefix = new byte[cap];
+                int prefixRead = await ReadUpToAsync(input, prefix);
+                string label = TryInspectVersionHeader(prefix.AsSpan(0, prefixRead), out long version) && version > 1
+                    ? $"v{version}"
+                    : "corrupt";
+                return new ReadAttempt(ReadStatus.Unusable, Label: label);
+            }
+            byte[] rawBytes = new byte[(int)input.Length];
+            int totalRead = await ReadUpToAsync(input, rawBytes);
+            if (totalRead != rawBytes.Length) rawBytes = rawBytes[..totalRead];
+            if (ClassifyAndParse(rawBytes, out var document, out string? quarantineLabel) && document is not null)
+                return new ReadAttempt(ReadStatus.ValidV1, Document: document);
+            return new ReadAttempt(ReadStatus.Unusable, Label: quarantineLabel ?? "corrupt");
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new ReadAttempt(ReadStatus.Missing);
+        }
+        // Transient I/O, lock, or permission failure: preserve original file and retry later.
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return new ReadAttempt(ReadStatus.TransientError);
+        }
+    }
+
+    private static async Task<int> ReadUpToAsync(Stream input, byte[] buffer)
+    {
+        int offset = 0;
+        while (offset < buffer.Length)
+        {
+            int read = await input.ReadAsync(buffer.AsMemory(offset));
+            if (read == 0) break;
+            offset += read;
+        }
+        return offset;
+    }
+
+    private static ReadOnlyMemory<byte> StripUtf8Bom(byte[] rawBytes) =>
+        rawBytes.Length >= 3 && rawBytes[0] == 0xEF && rawBytes[1] == 0xBB && rawBytes[2] == 0xBF
+            ? rawBytes.AsMemory(3)
+            : rawBytes.AsMemory();
+
+    private static bool TryInspectVersionHeader(ReadOnlySpan<byte> prefix, out long version)
+    {
+        version = 0;
+        if (prefix.Length >= 3 && prefix[0] == 0xEF && prefix[1] == 0xBB && prefix[2] == 0xBF)
+            prefix = prefix[3..];
+        if (prefix.IsEmpty) return false;
+        try
+        {
+            var reader = new Utf8JsonReader(prefix, isFinalBlock: false, state: default);
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
+            while (reader.Read())
+            {
+                if (reader.TokenType == JsonTokenType.EndObject) return false;
+                if (reader.TokenType != JsonTokenType.PropertyName || reader.CurrentDepth != 1) continue;
+                bool isVersion = reader.ValueTextEquals("version"u8) ||
+                    string.Equals(reader.GetString(), "version", StringComparison.OrdinalIgnoreCase);
+                if (!reader.Read()) return false;
+                if (isVersion)
+                    return reader.TokenType == JsonTokenType.Number && reader.TryGetInt64(out version);
+                if (!reader.TrySkip()) return false;
+            }
+        }
+        catch (JsonException) { }
+        return false;
+    }
+
+    private static bool ClassifyAndParse(byte[] rawBytes, out Document? document, out string? quarantineLabel)
+    {
+        document = null;
+        quarantineLabel = "corrupt";
+        var payload = StripUtf8Bom(rawBytes);
+        if (payload.IsEmpty) return false;
+        try
+        {
+            using var parsed = JsonDocument.Parse(payload);
+            if (parsed.RootElement.ValueKind != JsonValueKind.Object) return false;
+            long? version = null;
+            foreach (var property in parsed.RootElement.EnumerateObject())
+            {
+                if (string.Equals(property.Name, "version", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetInt64(out long value))
+                        return false;
+                    version = value;
+                    break;
+                }
+            }
+            if (version is null) return false;
+            if (version > 1)
+            {
+                quarantineLabel = $"v{version}";
+                return false;
+            }
+            if (version != 1) return false;
+
+            if (JsonSerializer.Deserialize<Document>(payload.Span, Protocol.Json)
+                is not { Version: 1, Checkpoints: { } entries } stored || entries.Any(item => !Valid(item)))
+                return false;
+
+            document = stored;
+            quarantineLabel = null;
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private async Task<bool> QuarantineUnusableFileAsync()
+    {
+        // Isolate the suspect file under a private temp name first so we can re-verify its bytes
+        // after moving and avoid mislabeling a valid checkpoint written right before the move.
+        string stagingPath = Path.Combine(_directory, $"study-report-checkpoints.quarantine-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.Move(_path, stagingPath, overwrite: false);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            lock (_sync)
+            {
+                if (_checkpoints.Count > 0) _version++;
+            }
+            Volatile.Write(ref _loaded, true);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return false;
+        }
+
+        var staged = await ClassifyFileAsync(stagingPath);
+        if (staged.Status == ReadStatus.Missing)
+        {
+            lock (_sync)
+            {
+                if (_checkpoints.Count > 0) _version++;
+            }
+            Volatile.Write(ref _loaded, true);
+            return true;
+        }
+        if (staged.Status == ReadStatus.TransientError)
+        {
+            TryRestoreStagedFile(stagingPath);
+            return false;
+        }
+        if (staged.Status == ReadStatus.ValidV1 && staged.Document is { } validDoc)
+        {
+            MergeLoadedDocument(validDoc);
+            try
+            {
+                File.Move(stagingPath, _path, overwrite: false);
+                Volatile.Write(ref _loaded, true);
+                return true;
+            }
+            catch (Exception error) when (StorageError(error))
+            {
+                try { File.Delete(stagingPath); }
+                catch (Exception cleanupError) when (StorageError(cleanupError)) { }
+                return false;
+            }
+        }
+
+        string label = staged.Label ?? "corrupt";
+        string timestamp = _time.GetUtcNow().ToString("yyyyMMddHHmmss");
+        string archivePath = Path.Combine(_directory, $"study-report-checkpoints.{label}.{timestamp}-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.Move(stagingPath, archivePath, overwrite: false);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Already moved concurrently.
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            TryRestoreStagedFile(stagingPath);
+            return false;
+        }
+
+        lock (_sync)
+        {
+            if (_checkpoints.Count > 0) _version++;
+        }
         Volatile.Write(ref _loaded, true);
         return true;
+    }
+
+    private void TryRestoreStagedFile(string stagingPath)
+    {
+        try { File.Move(stagingPath, _path, overwrite: false); }
+        catch (Exception error) when (StorageError(error)) { }
     }
 
     private async Task<bool> SaveAsync()

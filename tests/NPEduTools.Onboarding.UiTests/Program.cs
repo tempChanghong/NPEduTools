@@ -43,7 +43,7 @@ internal static partial class Program
             try { RunSchoolStudyPhotoAcceptance(photoFixture).GetAwaiter().GetResult(); WriteResult("PASSED", null); return 0; }
             catch (Exception error) { WriteResult("FAILED", error.ToString()); return 1; }
         }
-        if (args is [var focusedOutput, "--managed-login-startup" or "--study-photo-storage-status" or "--secrandom-page-receipt" or "--recording-bitrate-settings"])
+        if (args is [var focusedOutput, "--managed-login-startup" or "--study-photo-storage-status" or "--secrandom-page-receipt" or "--recording-bitrate-settings" or "--study-preemption"])
         {
             _output = Path.GetFullPath(focusedOutput);
             Directory.CreateDirectory(_output);
@@ -53,6 +53,7 @@ internal static partial class Program
                 if (args[1] == "--managed-login-startup") RunManagedLoginTaskChecks();
                 else if (args[1] == "--study-photo-storage-status") RunStudyPhotoStorageStatusChecks();
                 else if (args[1] == "--recording-bitrate-settings") RunRecordingBitrateSettingsChecks();
+                else if (args[1] == "--study-preemption") RunStudyPreemptionChecks();
                 else RunSecRandomPageReceiptChecks();
                 WriteResult("PASSED", null); return 0;
             }

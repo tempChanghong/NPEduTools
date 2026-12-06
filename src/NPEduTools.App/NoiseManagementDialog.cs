@@ -23,6 +23,7 @@ internal sealed class NoiseManagementDialog : Window
     private readonly string _pipe;
     private readonly NoiseProtectionState _state;
     private readonly HostRequest? _target;
+    private readonly string? _purpose;
     private readonly StudyExitState? _exit;
     private readonly Func<Task<StudyExitState?>>? _exitRead;
     private readonly long _opened=Stopwatch.GetTimestamp();
@@ -30,11 +31,14 @@ internal sealed class NoiseManagementDialog : Window
     private bool _completed,_reading,_submitting;
     public StudyExitState? FailedExit {get;private set;}
     public Guid? Ticket { get; private set; }
+    internal bool IsStudyBanjianAuthorizationFor(Window? studyWindow) =>
+        studyWindow is not null && _purpose == "open-study-banjian" && ReferenceEquals(Owner, studyWindow);
     internal NoiseManagementDialog(Window owner, string pipe, NoiseProtectionState state, HostRequest? target,StudyExitState? exit=null,Func<Task<StudyExitState?>>? exitRead=null, RecordingSources? recordingSources = null, bool forLocalUpgrade = false)
     {
         Owner = PrepareOwner(owner); _pipe = pipe; _state = state; _target = target;
         _exit=exit;_exitRead=exitRead;
-        _mode = target is null ? "default" : ClassroomActionAccess.Mode(state, Protocol.NoisePurpose(target));
+        _purpose = target is null ? null : Protocol.NoisePurpose(target);
+        _mode = _purpose is null ? "default" : ClassroomActionAccess.Mode(state, _purpose);
         Title = target?.Capability switch
         {
             null => "本机管理口令",
