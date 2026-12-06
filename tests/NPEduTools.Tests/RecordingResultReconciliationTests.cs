@@ -136,6 +136,101 @@ public sealed class RecordingResultReconciliationTests
         finally { File.WriteAllText(release, "finish"); }
     }
 
+    [Fact]
+    public async Task TailProbeKeepsCheckingLateRecoveryAfterFastRetriesAreExhausted()
+    {
+        using var fixture = new EvidenceFixture();
+        var entry = fixture.Seed(0, "Unconfirmed");
+        int calls = 0;
+        await using var service = fixture.Open(candidate =>
+        {
+            Interlocked.Increment(ref calls);
+            return RecordingSessionEvidence.Inspect(candidate);
+        }, retryDelays: [0], tailInterval: TimeSpan.FromMilliseconds(250));
+        // The initial probe and at least one post-retry tail probe must run before the
+        // storage recovers; otherwise this would only exercise the fast retry.
+        await WaitUntil(() => Volatile.Read(ref calls) >= 2);
+        Assert.Equal("Unconfirmed", service.Automatic.Recent.Single().Phase);
+        string output = fixture.WriteSaved(entry);
+        await WaitUntil(() => service.Automatic.Recent.Single().Phase == "Recorded");
+        Assert.Equal(output, service.Automatic.Recent.Single().OutputFile);
+    }
+
+    [Fact]
+    public async Task ManualRecheckWakesAVolumeDuringALongTailCooldown()
+    {
+        using var fixture = new EvidenceFixture();
+        var target = fixture.Seed(0, "Unconfirmed");
+        var other = fixture.Seed(1, "Unconfirmed");
+        int calls = 0;
+        var firstProbeFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var service = fixture.Open(candidate =>
+        {
+            var finding = RecordingSessionEvidence.Inspect(candidate);
+            if (candidate.SessionId == target.SessionId && Interlocked.Increment(ref calls) == 1)
+                firstProbeFinished.TrySetResult();
+            return finding;
+        }, retryDelays: [0], tailInterval: TimeSpan.FromMinutes(10));
+        await firstProbeFinished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("Unconfirmed", service.Automatic.Recent.Single(entry => entry.SessionId == target.SessionId).Phase);
+        fixture.WriteSaved(target);
+        var request = new HostRequest(Protocol.Version, Guid.NewGuid(), "recording.automatic",
+            Automatic: new("recheck", Guid.NewGuid(), SessionId: target.SessionId));
+        Assert.Null(Protocol.Validate(request));
+        Assert.NotNull(Protocol.Validate(request with
+            { Automatic = request.Automatic! with { SessionId = Guid.Empty } }));
+        var response = await service.HandleAsync(request);
+        Assert.Equal("Succeeded", response.Outcome);
+        await WaitUntil(() => service.Automatic.Recent.Single(entry => entry.SessionId == target.SessionId).Phase == "Recorded");
+        Assert.Equal("Unconfirmed", service.Automatic.Recent.Single(entry => entry.SessionId == other.SessionId).Phase);
+    }
+
+    [Fact]
+    public async Task RepeatedManualRechecksNeverRunParallelProbesOnAStalledVolume()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var fixture = new EvidenceFixture();
+        var local = fixture.Seed(0, "Interrupted");
+        var stalled = fixture.Seed(1, "Unconfirmed", root: @"\\npedutools-fixture.invalid\recordings");
+        fixture.WriteSaved(local);
+        using var release = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        var service = fixture.Open(candidate =>
+        {
+            if (candidate.SessionId != stalled.SessionId) return RecordingSessionEvidence.Inspect(candidate);
+            Interlocked.Increment(ref calls);
+            entered.TrySetResult();
+            try { release.Wait(TimeSpan.FromSeconds(12)); return default; }
+            finally { finished.TrySetResult(); }
+        }, retryDelays: [0], tailInterval: TimeSpan.FromMinutes(10));
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            for (int index = 0; index < 5; index++)
+            {
+                var response = await service.HandleAsync(new HostRequest(Protocol.Version, Guid.NewGuid(), "recording.automatic",
+                    Automatic: new("recheck", Guid.NewGuid(), SessionId: stalled.SessionId)));
+                Assert.Equal("Succeeded", response.Outcome);
+            }
+            // A healthy volume reconciles on its own while the stalled probe is running.
+            await WaitUntil(() => service.Automatic.Recent.Single(entry => entry.SessionId == local.SessionId).Phase == "Recorded");
+            Assert.Equal("Unconfirmed", service.Automatic.Recent.Single(entry => entry.SessionId == stalled.SessionId).Phase);
+            Assert.False(finished.Task.IsCompleted);
+            Assert.Equal(1, Volatile.Read(ref calls));
+        }
+        finally
+        {
+            try { await service.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(4)); }
+            finally
+            {
+                release.Set();
+                if (entered.Task.IsCompleted) await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+        }
+    }
+
     private static T Field<T>(RecordingService service, string field) =>
         (T)typeof(RecordingService).GetField(field, Private)!.GetValue(service)!;
 
@@ -182,9 +277,11 @@ public sealed class RecordingResultReconciliationTests
             return output;
         }
 
-        public RecordingService Open(Func<RecordingExecution, RecordingSessionFinding>? inspect = null) => new(
+        public RecordingService Open(Func<RecordingExecution, RecordingSessionFinding>? inspect = null,
+            int[]? retryDelays = null, TimeSpan? tailInterval = null) => new(
             inspect ?? RecordingSessionEvidence.Inspect, "NPEduTools.Test.result-recovery." + Guid.NewGuid().ToString("N"), Directory,
-            () => SchoolClockFrame.Unavailable("隔离测试无需上课时钟"));
+            () => SchoolClockFrame.Unavailable("隔离测试无需上课时钟"),
+            evidenceRetryDelays: retryDelays, evidenceTailInterval: tailInterval);
 
         public void Dispose() => System.IO.Directory.Delete(Directory, recursive: true);
     }

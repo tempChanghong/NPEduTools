@@ -15,10 +15,11 @@ public partial class AutoRecordingWindow
     private RecordingExecution[] _recordRows = [];
     private int _recordFilter;
     private CancellationTokenSource? _recovery;
+    private Guid? _recheckSession;
     private string? _recoveredVideo;
     private sealed record PartialRecoveryReceipt(string OutputFile, bool IsPartial, string[] SkippedParts);
     private sealed record ExecutionRow(string TimeAndSubject, string Outcome, string Reason, string? Video,
-        string? Recovery, Guid? RecoverableSession = null, Guid? ExportableSession = null)
+        string? Recovery, Guid? RecoverableSession = null, Guid? ExportableSession = null, Guid? RecheckSession = null)
     {
         public string Location => Video is not null ? "视频：" + Video : Recovery is not null ? "保留片段：" + Recovery : "";
         public string? Folder => Video is not null ? Path.GetDirectoryName(Video) : Recovery;
@@ -27,7 +28,9 @@ public partial class AutoRecordingWindow
         public bool HasLocation => Location.Length > 0;
         public bool CanRecover => RecoverableSession.HasValue && Recovery is not null;
         public bool CanExportShare => ExportableSession.HasValue;
+        public bool CanRecheck => RecheckSession.HasValue;
         public string ShareActionName => $"导出分享副本，{TimeAndSubject}";
+        public string RecheckActionName => $"重新核对，{TimeAndSubject}";
         public string FolderAction => Video is not null ? "打开文件夹" : Outcome is "录课中断" or "结果待核对" ? "检查保留片段" : "打开保留片段";
         public override string ToString() => string.Join("\n", TimeAndSubject, Outcome, Reason, Location);
     }
@@ -50,7 +53,9 @@ public partial class AutoRecordingWindow
             e.Phase == "Recorded" && !string.IsNullOrWhiteSpace(e.OutputFile) ? e.OutputFile : null,
             string.IsNullOrWhiteSpace(e.RecoveryDirectory) ? null : e.RecoveryDirectory,
             CanOfferRecovery(e) ? e.SessionId : null,
-            CanOfferShareExport(e) ? e.SessionId : null)).ToArray();
+            CanOfferShareExport(e) ? e.SessionId : null,
+            CanOfferRecheck(e) ? e.SessionId : null)).ToArray();
+        UpdateMediaActionAvailability();
     }
     private static ExecutionRow LatestResult(RecordingState state) => new("", "", state.Message,
         state.Phase == "Saved" && !string.IsNullOrWhiteSpace(state.OutputFile) ? state.OutputFile : null,
@@ -150,6 +155,38 @@ public partial class AutoRecordingWindow
     private static bool CanOfferRecovery(RecordingExecution entry) => entry.HasRecoverableParts &&
         entry.Phase is ("Failed" or "Interrupted" or "Unconfirmed") &&
         !string.IsNullOrWhiteSpace(entry.RecoveryDirectory) && Path.IsPathFullyQualified(entry.RecoveryDirectory);
+    // The Host may not have found the recovery directory yet. Rechecking must stay
+    // available for every pending result so a late volume can be probed again.
+    private static bool CanOfferRecheck(RecordingExecution entry) => entry.Phase is "Unconfirmed" or "Interrupted";
+    private async void RecheckExecutionClicked(object sender, RoutedEventArgs e)
+    {
+        if (_shutdown || _recheckSession is not null || !_realRecording.StateAvailable ||
+            sender is not FrameworkElement { DataContext: ExecutionRow row } ||
+            row.RecheckSession is not { } sessionId) return;
+        if (!_recordRows.Any(entry => entry.SessionId == sessionId && CanOfferRecheck(entry)))
+        {
+            RecoveryFeedback.Text = "这次录课的记录已更新，请查看最新结果。";
+            return;
+        }
+        _recheckSession = sessionId;
+        UpdateMediaActionAvailability();
+        RecoveryFeedback.ToolTip = null;
+        RecoveryFeedback.Text = "正在请求后台重新核对…";
+        try
+        {
+            if (await _realRecording.RecheckExecutionAsync(sessionId) && !_shutdown)
+                RecoveryFeedback.Text = "已请求重新核对；正在检查保存位置，请稍候查看最新结果。";
+        }
+        catch (OperationCanceledException) { if (!_shutdown) RecoveryFeedback.Text = "重新核对已取消。"; }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
+            System.ComponentModel.Win32Exception or InvalidOperationException or JsonException or ArgumentException or NotSupportedException)
+        { if (!_shutdown) RecoveryFeedback.Text = error.Message; }
+        finally
+        {
+            _recheckSession = null;
+            if (!_shutdown) UpdateMediaActionAvailability();
+        }
+    }
     private static async Task<PartialRecoveryReceipt> RecoverAvailableAsync(string directory, CancellationToken cancellationToken)
     {
         if (!Path.IsPathFullyQualified(directory)) throw new InvalidDataException("无法确认保留片段的位置。");

@@ -121,10 +121,14 @@ internal static partial class Program
                 !((Button)plan.FindName("OpenLatestVideo")).IsEnabled && !((Button)plan.FindName("OpenLatestFolder")).IsEnabled,
                 "unconfirmed live result advertised a saved video or recovery folder");
             AssertRow(0, saved, "已保存", video, ["打开视频", "导出分享副本", "打开文件夹"]);
-            AssertRow(1, interrupted, "录课中断", fragments, ["检查保留片段", "仅恢复可用片段"]);
-            AssertRow(2, unknown, "结果待核对");
-            AssertRow(3, unknownWithParts, "结果待核对", pendingFragments, ["检查保留片段", "仅恢复可用片段"]);
+            AssertRow(1, interrupted, "录课中断", fragments, ["检查保留片段", "重新核对", "仅恢复可用片段"]);
+            AssertRow(2, unknown, "结果待核对", actions: ["重新核对"]);
+            AssertRow(3, unknownWithParts, "结果待核对", pendingFragments, ["检查保留片段", "重新核对", "仅恢复可用片段"]);
             AssertRow(4, failedWithParts, "未完成", fragments, ["打开保留片段", "仅恢复可用片段"]);
+            Assert(FlowElements<Button>(Row(2)).Any(button => button.IsVisible && button.Content?.ToString() == "重新核对"),
+                "an unconfirmed row without a recovery directory did not offer 重新核对");
+            Assert(!FlowElements<Button>(Row(0)).Any(button => button.IsVisible && Equals(button.Content, "重新核对")),
+                "a recorded row still offered 重新核对");
             AssertRow(5, skipped, "老师跳过");
             AssertRow(6, occupied, "未执行");
             AssertRow(7, missed, "错过录制");
@@ -144,7 +148,7 @@ internal static partial class Program
             filter.SelectedIndex = 1;
             main.UpdateLayout();
             Assert(list.Items.Count == 6, "attention filter lost the unconfirmed rows");
-            AssertRow(2, unknownWithParts, "结果待核对", pendingFragments, ["检查保留片段", "仅恢复可用片段"]);
+            AssertRow(2, unknownWithParts, "结果待核对", pendingFragments, ["检查保留片段", "重新核对", "仅恢复可用片段"]);
             var parseReceipt = typeof(AutoRecordingWindow).GetMethod("ReadRecoveryReceipt", BindingFlags.Static | BindingFlags.NonPublic)!;
             string ValidReceipt(string outputFile) => JsonSerializer.Serialize(new
             { outputFile, isPartial = true, skippedParts = new[] { "part-0002.mkv" } }, RecordingContract.Json);
@@ -175,7 +179,7 @@ internal static partial class Program
             Assert(list.Items.Count == 2 && !empty.IsVisible, "returning to all records did not show the fresh snapshot");
             AssertRow(0, occupied, "未执行");
             AssertRow(1, missed, "错过录制");
-            Checks.Add("Real WPF history distinguishes teacher receipts, non-execution, interruption, missed lessons and verified saved video; row actions follow location evidence and the teacher-skip filter survives refresh.");
+            Checks.Add("Real WPF history distinguishes teacher receipts, non-execution, interruption, missed lessons and verified saved video; row actions follow location evidence, 重新核对 is offered for every unconfirmed/interrupted row even without a recovery directory and not for recorded rows, and the teacher-skip filter survives refresh.");
         }
         finally
         {

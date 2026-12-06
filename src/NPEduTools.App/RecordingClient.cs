@@ -321,6 +321,38 @@ internal sealed class RecordingClient : IAsyncDisposable
         }
         finally { _generation++; _sending = false; _commands.Release(); }
     }
+    /// <summary>Ask the Host to re-verify one recent execution's evidence immediately.</summary>
+    public async Task<bool> RecheckExecutionAsync(Guid sessionId)
+    {
+        if (_closing || sessionId == Guid.Empty) return false;
+        try
+        {
+            await _commands.WaitAsync(_lifetime.Token);
+            try
+            {
+                if (_closing) return false;
+                _generation++; _sending = true;
+                var response = await RequestAsync("recording.automatic",
+                    new("recheck", _client, SessionId: sessionId));
+                if (_closing) return false;
+                if (response.ErrorCode == "InvalidAutomaticCommand")
+                    throw new InvalidOperationException("当前后台不支持重新核对，请更新后台后重试。");
+                if (response.Automatic is null)
+                    throw new InvalidDataException("后台未返回自动录课状态；" + response.Message);
+                Apply(response);
+                if (response.Outcome != "Succeeded") throw new InvalidOperationException(response.Message);
+                return true;
+            }
+            finally { _generation++; _sending = false; _commands.Release(); }
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or OperationCanceledException or TimeoutException or JsonException or UnauthorizedAccessException or ObjectDisposedException)
+        {
+            if (_closing) return false;
+            string message = "重新核对未确认；" + error.Message;
+            MarkUnavailable(error: message);
+            throw new IOException(message, error);
+        }
+    }
     internal async Task<string?> UpdateAutomaticRecordingBudgetAsync(int maximumMegabytesPerHour)
     {
         const string unconfirmed = "自动录课尚未确认新档位，请重新连接后再保存一次。";
