@@ -7,7 +7,12 @@ namespace NPEduTools.Host;
 public sealed partial class RecordingService
 {
     private const int RecentExecutionCount = 20;
-    private static readonly int[] EvidenceRetryDelays = [0, 2, 6, 12, 30, 60, 80];
+    private static readonly int[] DefaultEvidenceRetryDelays = [0, 2, 6, 12, 30, 60, 80];
+    private static readonly TimeSpan DefaultEvidenceTailInterval = TimeSpan.FromMinutes(5);
+    private readonly int[] _evidenceRetryDelays;
+    private readonly TimeSpan _evidenceTailInterval;
+    private readonly object _recheckGate = new();
+    private readonly HashSet<string> _recheckVolumes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Task _reconciliation;
     private HashSet<Guid> _withRecoverableParts = [];
 
@@ -19,6 +24,7 @@ public sealed partial class RecordingService
         public Task<EvidenceResult[]>? Probe { get; set; }
         public int Attempts { get; set; }
         public long NextProbeAt { get; set; }
+        public bool PendingRecheck { get; set; }
     }
 
     private static bool IsResultPending(string phase) => phase is "Interrupted" or "Unconfirmed";
@@ -83,10 +89,27 @@ public sealed partial class RecordingService
                         scan.Probe = null;
                         if (finished.IsCompletedSuccessfully) await ApplyEvidenceAsync(finished.Result, token);
                         else _ = finished.Exception;
-                        if (scan.Attempts < EvidenceRetryDelays.Length)
-                            scan.NextProbeAt = RecorderDeadline.After(TimeSpan.FromSeconds(EvidenceRetryDelays[scan.Attempts]));
+                        if (!candidates.ContainsKey(volume)) scan.PendingRecheck = false;
+                        else if (scan.PendingRecheck)
+                        {
+                            // A recheck arrived while this probe ran. Run exactly one
+                            // follow-up probe now instead of waiting for the tail interval.
+                            scan.PendingRecheck = false;
+                            scan.NextProbeAt = 0;
+                        }
+                        else scan.NextProbeAt = NextEvidenceProbeAt(scan);
                     }
                     if (!candidates.ContainsKey(volume) && scan.Probe is null) volumes.Remove(volume);
+                }
+
+                // Rechecks are coalesced per volume and handled only by this loop, so
+                // repeated requests can never run a second concurrent probe on a stalled volume.
+                foreach (var volume in DrainEvidenceRechecks())
+                {
+                    if (!candidates.ContainsKey(volume)) continue;
+                    if (!volumes.TryGetValue(volume, out var scan)) volumes[volume] = scan = new();
+                    if (scan.Probe is not null) scan.PendingRecheck = true;
+                    else scan.NextProbeAt = 0;
                 }
 
                 foreach (var (volume, entries) in candidates)
@@ -100,7 +123,7 @@ public sealed partial class RecordingService
                         scan.Attempts = 0;
                         scan.NextProbeAt = 0;
                     }
-                    if (scan.Attempts >= EvidenceRetryDelays.Length || Stopwatch.GetTimestamp() < scan.NextProbeAt) continue;
+                    if (Stopwatch.GetTimestamp() < scan.NextProbeAt) continue;
                     scan.Attempts++;
                     scan.Probe = Task.Run(() => entries.TakeWhile(_ => !token.IsCancellationRequested)
                         .Select(candidate => new EvidenceResult(candidate, inspect(candidate.Entry with { RecoveryDirectory = candidate.Directory })))
@@ -109,6 +132,32 @@ public sealed partial class RecordingService
             } while (await timer.WaitForNextTickAsync(token));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private long NextEvidenceProbeAt(VolumeScan scan)
+    {
+        // Keep the short retries for a volume that just appeared, then settle into
+        // a low-frequency tail so storage that recovers late is still reconciled.
+        TimeSpan delay = scan.Attempts < _evidenceRetryDelays.Length
+            ? TimeSpan.FromSeconds(_evidenceRetryDelays[scan.Attempts])
+            : _evidenceTailInterval;
+        return RecorderDeadline.After(delay);
+    }
+
+    private void RequestEvidenceRecheck(string volume)
+    {
+        lock (_recheckGate) _recheckVolumes.Add(volume);
+    }
+
+    private string[] DrainEvidenceRechecks()
+    {
+        lock (_recheckGate)
+        {
+            if (_recheckVolumes.Count == 0) return [];
+            var volumes = _recheckVolumes.ToArray();
+            _recheckVolumes.Clear();
+            return volumes;
+        }
     }
 
     private async Task ApplyEvidenceAsync(EvidenceResult[] evidence, CancellationToken token)

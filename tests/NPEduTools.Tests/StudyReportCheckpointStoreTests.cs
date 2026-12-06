@@ -63,15 +63,14 @@ public sealed class StudyReportCheckpointStoreTests
                 writer.Record(otherClass);
                 writer.Record(laterWindow);
             }
-            byte[] previous = await File.ReadAllBytesAsync(path);
-            await File.WriteAllTextAsync(path, "{\"version\":1,\"checkpoints\":[null]");
+            await using (var lockHolder = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             await using (var reader = new StudyReportCheckpointStore(directory.FullName, clock))
             {
                 reader.Record(Checkpoint(session, 900, Now.AddMinutes(5)));
                 await clock.RetryScheduled.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 Assert.False(reader.IsLoaded);
                 Assert.Equal(900, Assert.Single(reader.Read(Key)).Report.Raw.SampledSeconds);
-                await File.WriteAllBytesAsync(path, previous);
+                lockHolder.Dispose();
                 await UntilAsync(() => reader.IsLoaded);
                 Assert.Equal(960, Assert.Single(reader.Read(Key)).Report.Raw.SampledSeconds);
                 Assert.Single(reader.Read(exam.Key));
@@ -84,23 +83,92 @@ public sealed class StudyReportCheckpointStoreTests
     }
 
     [Fact]
-    public async Task UnreadableCheckpointDoesNotEraseOriginalOrReportLoaded()
+    public async Task CorruptAndNewerFormatCheckpointsAreArchivedAndRecoverWritableStorageAcrossRestarts()
     {
         var directory = Directory.CreateTempSubdirectory("np-study-checkpoints-");
         string path = Path.Combine(directory.FullName, StudyReportCheckpointStore.FileName);
-        const string invalid = "{\"version\":2,\"checkpoints\":[]}";
-        await File.WriteAllTextAsync(path, invalid);
+        const string newerFormat = "{\"version\":2,\"checkpoints\":[]}";
+        await File.WriteAllTextAsync(path, newerFormat);
         var clock = new Clock(Now);
+        var sessionA = Guid.NewGuid();
+        var sessionB = Guid.NewGuid();
         try
         {
             await using (var store = new StudyReportCheckpointStore(directory.FullName, clock))
             {
-                store.Record(Checkpoint(Guid.NewGuid(), 60, Now));
-                await clock.RetryScheduled.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                Assert.False(store.IsLoaded);
+                store.Record(Checkpoint(sessionA, 60, Now));
+                await UntilAsync(() => store.IsLoaded && File.Exists(path));
                 Assert.Single(store.Read(Key));
             }
-            Assert.Equal(invalid, await File.ReadAllTextAsync(path));
+            string v2Archive = Assert.Single(Directory.GetFiles(directory.FullName, "study-report-checkpoints.v2.*.json"));
+            Assert.Equal(newerFormat, await File.ReadAllTextAsync(v2Archive));
+
+            // Restart 1: confirmed V1 checkpoint survives and newer sample persists.
+            await using (var restart1 = new StudyReportCheckpointStore(directory.FullName, clock))
+            {
+                await UntilAsync(() => restart1.IsLoaded);
+                Assert.Equal(60, Assert.Single(restart1.Read(Key)).Report.Raw.SampledSeconds);
+                restart1.Record(Checkpoint(sessionA, 120, Now.AddMinutes(1)));
+                restart1.Record(Checkpoint(sessionB, 90, Now.AddMinutes(3)));
+            }
+
+            // Restart 2: dedupe (sessionA=120) and gap between sessionA and sessionB both survive.
+            await using (var restart2 = new StudyReportCheckpointStore(directory.FullName, clock))
+            {
+                await UntilAsync(() => restart2.IsLoaded);
+                var restored = restart2.Read(Key);
+                Assert.Equal(2, restored.Count);
+                Assert.Equal(120, restored.Single(item => item.Report.SessionId == sessionA).Report.Raw.SampledSeconds);
+                Assert.Equal(90, restored.Single(item => item.Report.SessionId == sessionB).Report.Raw.SampledSeconds);
+            }
+
+            // Now truncate/corrupt the V1 file and verify original corrupt bytes are preserved while new samples persist.
+            const string corruptBytes = "{\"version\":1,\"checkpoints\":[null";
+            await File.WriteAllTextAsync(path, corruptBytes);
+            var sessionC = Guid.NewGuid();
+            await using (var recovered = new StudyReportCheckpointStore(directory.FullName, clock))
+            {
+                await UntilAsync(() => recovered.IsLoaded);
+                recovered.Record(Checkpoint(sessionC, 180, Now.AddMinutes(5)));
+            }
+            string corruptArchive = Assert.Single(Directory.GetFiles(directory.FullName, "study-report-checkpoints.corrupt.*.json"));
+            Assert.Equal(corruptBytes, await File.ReadAllTextAsync(corruptArchive));
+
+            await using (var restart3 = new StudyReportCheckpointStore(directory.FullName, clock))
+            {
+                await UntilAsync(() => restart3.IsLoaded);
+                var restored = Assert.Single(restart3.Read(Key));
+                Assert.Equal(sessionC, restored.Report.SessionId);
+                Assert.Equal(180, restored.Report.Raw.SampledSeconds);
+            }
+
+            // UTF-8 BOM-prefixed valid V1 checkpoint must load without quarantine.
+            byte[] validJson = await File.ReadAllBytesAsync(path);
+            byte[] withBom = [0xEF, 0xBB, 0xBF, .. validJson];
+            await File.WriteAllBytesAsync(path, withBom);
+            await using (var bomReader = new StudyReportCheckpointStore(directory.FullName, clock))
+            {
+                await UntilAsync(() => bomReader.IsLoaded);
+                var restored = Assert.Single(bomReader.Read(Key));
+                Assert.Equal(sessionC, restored.Report.SessionId);
+                Assert.Single(Directory.GetFiles(directory.FullName, "study-report-checkpoints.corrupt.*.json"));
+                Assert.Single(Directory.GetFiles(directory.FullName, "study-report-checkpoints.v2.*.json"));
+            }
+
+            // Oversized newer-format V2 checkpoint (> MaximumFileBytes) must still carry the v2 archive label.
+            string oversizedPrefix = "{\"version\":2,\"padding\":\"";
+            string oversizedPayload = oversizedPrefix + new string('x', StudyReportCheckpointStore.MaximumFileBytes + 128) + "\"}";
+            await File.WriteAllTextAsync(path, oversizedPayload);
+            var sessionD = Guid.NewGuid();
+            await using (var oversizedStore = new StudyReportCheckpointStore(directory.FullName, clock))
+            {
+                await UntilAsync(() => oversizedStore.IsLoaded);
+                oversizedStore.Record(Checkpoint(sessionD, 240, Now.AddMinutes(7)));
+            }
+            var v2Archives = Directory.GetFiles(directory.FullName, "study-report-checkpoints.v2.*.json");
+            Assert.Equal(2, v2Archives.Length);
+            Assert.Contains(v2Archives, archive => new FileInfo(archive).Length == oversizedPayload.Length);
+            Assert.Single(Directory.GetFiles(directory.FullName, "study-report-checkpoints.corrupt.*.json"));
         }
         finally { Clean(directory); }
     }
@@ -192,7 +260,8 @@ public sealed class StudyReportCheckpointStoreTests
 
     private static void Clean(DirectoryInfo directory)
     {
-        File.Delete(Path.Combine(directory.FullName, StudyReportCheckpointStore.FileName));
+        foreach (string file in Directory.EnumerateFiles(directory.FullName, "study-report-checkpoints*"))
+            File.Delete(file);
         directory.Delete();
     }
 }

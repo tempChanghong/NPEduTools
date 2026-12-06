@@ -9,7 +9,7 @@ namespace NPEduTools.App;
 
 public partial class AutoRecordingWindow
 {
-    private sealed record MediaActionAvailability(bool CanRecover, bool CanExport, double ActionWidth);
+    private sealed record MediaActionAvailability(bool CanRecover, bool CanExport, bool CanRecheck, double ActionWidth);
     private sealed class ShareDispatcherProgress(Dispatcher dispatcher, Action<RecordingShareProgress> report) : IProgress<RecordingShareProgress>
     {
         public void Report(RecordingShareProgress value) => dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => report(value)));
@@ -31,7 +31,9 @@ public partial class AutoRecordingWindow
         if (RealEvents is null) return;
         double actionWidth = Math.Clamp(RealEvents.ActualWidth * .46, 140, 344);
         RealEvents.Tag = new MediaActionAvailability(MediaActionIdle && (!_realRecording.StateAvailable || !_realRecording.State.Active),
-            CanStartShareExport, actionWidth);
+            CanStartShareExport,
+            !_shutdown && _recheckSession is null && _realRecording.StateAvailable && _realRecording.AutomaticAvailable,
+            actionWidth);
     }
 
     private void HistorySizeChanged(object sender, SizeChangedEventArgs e) => UpdateMediaActionAvailability();

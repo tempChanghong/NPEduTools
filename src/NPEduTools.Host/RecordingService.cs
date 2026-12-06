@@ -58,8 +58,15 @@ public sealed partial class RecordingService : IAsyncDisposable
     { }
 
     internal RecordingService(Func<RecordingExecution, RecordingSessionFinding> inspect, string pipe, string directory, Func<SchoolClockFrame> snapshot,
-        Func<bool>? modePaused = null, Func<bool>? remoteExamPaused = null, RuntimeOperationGate? runtimeGate = null, NoiseService? classroomActions = null)
+        Func<bool>? modePaused = null, Func<bool>? remoteExamPaused = null, RuntimeOperationGate? runtimeGate = null, NoiseService? classroomActions = null,
+        int[]? evidenceRetryDelays = null, TimeSpan? evidenceTailInterval = null)
     {
+        _evidenceRetryDelays = evidenceRetryDelays ?? DefaultEvidenceRetryDelays;
+        if (_evidenceRetryDelays.Any(delay => delay < 0))
+            throw new ArgumentOutOfRangeException(nameof(evidenceRetryDelays), "证据重试延迟不能为负数。");
+        _evidenceTailInterval = evidenceTailInterval ?? DefaultEvidenceTailInterval;
+        if (_evidenceTailInterval < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(evidenceTailInterval), "证据尾随探测间隔不能为负数。");
         _snapshot = snapshot;
         _modePaused = modePaused ?? (() => false);
         _remoteExamPaused = remoteExamPaused ?? (() => false);
@@ -138,6 +145,9 @@ public sealed partial class RecordingService : IAsyncDisposable
         {
             if (automatic.Action == "lease") return ReceiveLease(request, automatic.ClientId);
             if (automatic.Action == "enable") return await PrepareEnableAsync(request, automatic);
+            // Read-only evidence re-verification must not wait for the runtime mutation
+            // gate or a long recording mutation; it only queues a wake-up for its volume.
+            if (automatic.Action == "recheck") return RecheckEvidence(request, automatic);
         }
         using var reservation = _runtimeGate.TryEnterMutation();
         if (reservation is null) return RuntimeBusy(request);
@@ -162,6 +172,50 @@ public sealed partial class RecordingService : IAsyncDisposable
             ? new(Protocol.Version, request.RequestId, "Rejected", "RecordingOperationFailed", "后台正在停止。")
             : new(Protocol.Version, request.RequestId, "Succeeded", null, "续租已处理。");
     }
+
+    private HostResponse RecheckEvidence(HostRequest request, AutomaticRecordingCommand command)
+    {
+        try
+        {
+            bool stopping, enabled;
+            Guid client;
+            lock (_leaseGate)
+            {
+                stopping = _stopping;
+                enabled = _enabled;
+                client = _client;
+            }
+            if (stopping) throw new InvalidOperationException("后台正在停止。");
+            if (!_valid) throw new InvalidDataException(_error);
+            if (enabled && command.ClientId != client)
+                throw new InvalidOperationException("自动录制的管理会话已变化，请重新连接。");
+            if (command.ClientId == Guid.Empty)
+                return RecheckRejected(request, "RECORDING_RECHECK_CLIENT_REQUIRED", "请重新连接录制后台后再核对。");
+            if (command.SessionId is not { } sessionId || sessionId == Guid.Empty)
+                return RecheckRejected(request, "RECORDING_RECHECK_SESSION_REQUIRED", "请更新界面后重新核对录课记录。");
+            // The ledger publishes immutable snapshots, so this read-only lookup must
+            // not wait for a recording mutation that holds the serialization gate.
+            var entry = _ledger.Document.Entries.TakeLast(RecentExecutionCount)
+                .FirstOrDefault(item => item.SessionId == sessionId);
+            if (entry is null)
+                return RecheckRejected(request, "RECORDING_RECHECK_SESSION_NOT_FOUND", "这段录课已不在最近记录中，无法重新核对。");
+            if (entry.Phase == "Recorded")
+                return RecheckRejected(request, "RECORDING_RECHECK_ALREADY_RECORDED", "这段录课已确认保存，无需重新核对。");
+            if (!CanCheckEvidence(entry.Phase))
+                return RecheckRejected(request, "RECORDING_RECHECK_NOT_CHECKABLE", "这段录课当前不需要核对结果。");
+            var directory = _ledger.RecoveryHint(entry);
+            if (directory is null || EvidenceVolume(directory) is not { } volume)
+                return RecheckRejected(request, "RECORDING_RECHECK_LOCATION_UNAVAILABLE", "这段录课没有可核对的保存位置。");
+            RequestEvidenceRecheck(volume);
+            return new(Protocol.Version, request.RequestId, "Succeeded", null,
+                "已请求重新核对这段录课，后台将立即检查保存位置。", Recording: State, Automatic: Automatic);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        { return OperationFailed(request, error.Message); }
+    }
+
+    private HostResponse RecheckRejected(HostRequest request, string code, string message) =>
+        new(Protocol.Version, request.RequestId, "Rejected", code, message, Recording: State, Automatic: Automatic);
 
     private async Task<HostResponse> PrepareEnableAsync(HostRequest request, AutomaticRecordingCommand command)
     {
