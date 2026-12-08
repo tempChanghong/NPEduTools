@@ -47,6 +47,32 @@ public sealed partial class ManualStudyTests
     }
 
     [Fact]
+    public async Task Manual_banjian_edit_requires_the_live_session_and_no_snapshot()
+    {
+        await using var f = new Fixture();
+        Assert.Equal("Succeeded", f.Start().Outcome);
+        await f.Active();
+        var shown = f.Manual.Display.Snapshot();
+        var edit = new HostRequest(Protocol.Version, Guid.NewGuid(), "manual.study.banjian.edit",
+            StudyBanjian: new(shown.Display!.InstanceId, shown.Version!, shown.Window!, shown.Manual!.SessionId, null),
+            StudyBanjianLeased: true);
+        Assert.Null(Protocol.Validate(edit));
+        Assert.Equal("open-study-banjian", Protocol.NoisePurpose(edit));
+        Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(edit with
+            { StudyBanjian = edit.StudyBanjian! with { SnapshotId = new string('a', 64) } }));
+        Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(edit with
+            { StudyBanjian = edit.StudyBanjian! with { ManualSessionId = null } }));
+        Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(edit with
+            { StudyBanjian = edit.StudyBanjian! with { ManualSessionId = Guid.Empty } }));
+        Assert.Equal("UnexpectedParameters", Protocol.Validate(edit with { ObserveMs = 100 }));
+        Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(edit with { Capability = "study.banjian.edit" }));
+
+        var grant = f.Manual.Handle(edit);
+        Assert.Equal("Succeeded", grant.Outcome);
+        Assert.Equal("允许在自习中使用班笺编辑作业。", grant.Message);
+    }
+
+    [Fact]
     public async Task Manual_banjian_permit_cannot_return_after_a_brief_takeover_denial()
     {
         await using var f = new Fixture();

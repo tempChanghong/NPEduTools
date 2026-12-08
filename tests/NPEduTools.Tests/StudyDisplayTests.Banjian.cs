@@ -115,6 +115,110 @@ public sealed partial class StudyDisplayTests
     }
 
     [Fact]
+    public void Banjian_edit_grant_ignores_pending_homework_and_keeps_its_lease_across_snapshot_changes()
+    {
+        var clock = new Clock();
+        var state = State() with { Homework = new("WAITING", null, 0, "2026-10-12", new string('a', 64)) };
+        var service = new StudyDisplayService(() => ("class-A", true, state), clock);
+        var shown = service.Snapshot();
+        var open = new HostRequest(Protocol.Version, Guid.NewGuid(), "study.banjian.edit",
+            StudyBanjian: new(shown.Display!.InstanceId, shown.Version!, shown.Window!, null, null),
+            StudyBanjianLeased: true);
+        Assert.Null(Protocol.Validate(open));
+        var grant = service.Handle(open);
+        Assert.Equal("Succeeded", grant.Outcome);
+        Assert.Equal("允许在自习中使用班笺编辑作业。", grant.Message);
+        var permit = Assert.IsType<Guid>(grant.StudyBanjianPermit);
+
+        // A refreshed READY snapshot must neither replace the edit lease nor require one.
+        state = state with { Homework = new("READY", new string('c', 64), 1, "2026-10-12", state.Version) };
+        service.Snapshot();
+        clock.Ms = 500;
+        var renewal = open with { RequestId = Guid.NewGuid(), StudyBanjianPermit = permit };
+        Assert.Equal(permit, service.Handle(renewal).StudyBanjianPermit);
+
+        // Homework becoming unavailable also must not clear an edit lease.
+        state = state with { Homework = new("UNAVAILABLE", null, 0, "2026-10-12", state.Version) };
+        service.Snapshot();
+        clock.Ms = 1000;
+        Assert.Equal(permit, service.Handle(renewal with { RequestId = Guid.NewGuid() }).StudyBanjianPermit);
+        clock.Ms = 7100;
+        Assert.Equal("CLASSROOM_POLICY_CHANGED", service.Handle(renewal with { RequestId = Guid.NewGuid() }).ErrorCode);
+    }
+
+    [Fact]
+    public void Banjian_edit_protocol_requires_no_snapshot_and_the_matching_session()
+    {
+        var service = new StudyDisplayService(() => ("class-A", true, State()));
+        var shown = service.Snapshot();
+        var edit = new HostRequest(Protocol.Version, Guid.NewGuid(), "study.banjian.edit",
+            StudyBanjian: new(shown.Display!.InstanceId, shown.Version!, shown.Window!, null, null),
+            StudyBanjianLeased: true);
+        Assert.Null(Protocol.Validate(edit));
+        Assert.Null(Protocol.Validate(edit with { NoiseAuthorization = Guid.NewGuid() }));
+        Assert.Equal("open-study-banjian", Protocol.NoisePurpose(edit));
+        Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(edit with
+            { StudyBanjian = edit.StudyBanjian! with { SnapshotId = new string('a', 64) } }));
+        Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(edit with
+            { StudyBanjian = edit.StudyBanjian! with { ManualSessionId = Guid.NewGuid() } }));
+        Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(edit with { StudyBanjianLeased = false }));
+        Assert.Equal("UnexpectedParameters", Protocol.Validate(edit with { ObserveMs = 100 }));
+
+        var manual = edit with { Capability = "manual.study.banjian.edit" };
+        Assert.Equal("InvalidStudyBanjianOpen", Protocol.Validate(manual));
+        Assert.Null(Protocol.Validate(manual with
+            { StudyBanjian = edit.StudyBanjian! with { ManualSessionId = Guid.NewGuid() } }));
+    }
+
+    [Fact]
+    public async Task Banjian_edit_stays_under_open_study_banjian_policy_and_six_second_lease()
+    {
+        var clock = new Clock();
+        var state = State() with { Homework = new("WAITING", null, 0, "2026-10-12", new string('a', 64)) };
+        string directory = Path.Combine(Path.GetTempPath(), "study-banjian-edit-" + Guid.NewGuid());
+        try
+        {
+            await using var noise = new NoiseService(_ => throw new InvalidOperationException("No capture required."), () => [], clock,
+                management: new NoiseManagementStore(directory, clock));
+            Assert.Null(noise.BindSchoolManagement("class-A"));
+            Assert.Null(noise.ApplySchoolManagement("class-A", SchoolManagementTests.Credential()));
+            var service = new StudyDisplayService(() => ("class-A", true, state), clock) { BanjianAccess = noise };
+            var shown = service.Snapshot();
+            var open = new HostRequest(Protocol.Version, Guid.NewGuid(), "study.banjian.edit",
+                StudyBanjian: new(shown.Display!.InstanceId, shown.Version!, shown.Window!, null, null),
+                StudyBanjianLeased: true);
+
+            noise.SetClassroomActionPolicy(new('a', 64), "allow", "allow", null, "class-A", openStudyBanjian: "deny");
+            Assert.Equal("CLASSROOM_ACTION_DENIED", service.Handle(open).ErrorCode);
+
+            noise.SetClassroomActionPolicy(new('b', 64), "allow", "allow", null, "class-A", openStudyBanjian: "password");
+            Assert.Equal("MANAGEMENT_REQUIRED", service.Handle(open).ErrorCode);
+
+            var status = noise.ManagementHandle(new(1, Guid.NewGuid(), "noise.management.status.classroom-policy.v7")).NoiseProtection!;
+            var authorize = new NoiseManagementCommand("authorize", "school-password", Purpose: Protocol.NoisePurpose(open),
+                InstanceId: status.InstanceId, SessionId: status.SessionId, TargetRequestId: open.RequestId,
+                ClassroomPolicyVersion: status.ClassroomPolicy!.Version, StudyBanjianTarget: open.StudyBanjian);
+            var ticket = Assert.IsType<Guid>(noise.ManagementHandle(new(1, Guid.NewGuid(),
+                "noise.management.command", NoiseManagement: authorize)).NoiseProtection?.Ticket);
+            var accepted = open with { NoiseAuthorization = ticket };
+            Assert.Null(Protocol.Validate(accepted));
+            var grant = service.Handle(accepted);
+            Assert.Equal("Succeeded", grant.Outcome);
+            var permit = Assert.IsType<Guid>(grant.StudyBanjianPermit);
+
+            clock.Ms = 500;
+            var renewal = open with { RequestId = Guid.NewGuid(), StudyBanjianPermit = permit };
+            Assert.Equal(permit, service.Handle(renewal).StudyBanjianPermit);
+            clock.Ms = 6500;
+            Assert.Equal("CLASSROOM_POLICY_CHANGED", service.Handle(renewal with { RequestId = Guid.NewGuid() }).ErrorCode);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, true);
+        }
+    }
+
+    [Fact]
     public async Task Banjian_lease_uses_monotonic_expiry_and_checks_live_scheduled_policy()
     {
         var clock = new Clock();

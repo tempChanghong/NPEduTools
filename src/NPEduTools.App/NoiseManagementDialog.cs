@@ -45,6 +45,7 @@ internal sealed class NoiseManagementDialog : Window
             "host.stop" when forLocalUpgrade => "更新 NPEduTools · 管理验证",
             "host.stop" => "退出后台 · 管理验证",
             "manual.study.command" => target.ManualStudy?.StartUtc is null ? "开始手动自习 · 管理验证" : "预约手动自习 · 管理验证",
+            "study.banjian.edit" or "manual.study.banjian.edit" => "编辑作业 · 班级口令",
             "study.banjian" or "manual.study.banjian" => "打开班笺 · 班级口令",
             "recording.command" => "开始手动录课 · 管理验证",
             "classroom.set" or "classroom.retry" => target.ClassroomMode?.Target == "Exam" ? "切换到考试模式 · 管理验证" : "切换到日常模式 · 管理验证",

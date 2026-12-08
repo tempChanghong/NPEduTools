@@ -55,13 +55,32 @@ public sealed partial class StudyWindow : Window
         // back into the owning MainWindow once its presentation has been closed.
         _surface = new(HideAsync, () => { if (_shutdown) return; HideDisplay(); manage(); }, muted, time, AuthorizeReminderAsync,manual?EndAsync:null); Content = _surface;
         _surface.OpenBanjian = OpenBanjianAsync;
-        _surface.StageNotice.IsVisibleChanged += (_, _) => { if (_surface.StageNotice.IsVisible) CloseBanjian(); };
+        if (FindBanjianCompanion() is { } companion) _surface.SetBanjianEditMode(companion.SupportsEdit);
+        _surface.StageNotice.IsVisibleChanged += (_, _) =>
+        {
+            if (_surface.StageNotice.IsVisible && CloseBanjian())
+                _surface.SetBanjianStatus("已收起班笺，草稿已保存在本机。");
+        };
         _surface.RefreshCompleted += () =>
         {
             if (IsVisible && !_continuation.CanKeep) HideDisplay();
             else CheckBanjian();
         };
         if (!manual) _surface.SeatingUploadRequested += OpenSeatingUpload;
+        Activated += (_, _) =>
+        {
+            if (_shutdown || _banjianProcess is null && _borrowedBanjianWindow == 0) return;
+            if (OwnedWindows.OfType<NoiseManagementDialog>().Any(dialog => dialog.IsVisible)) return;
+            if (_borrowedBanjianWindow != 0)
+            {
+                if (BorrowedBanjianAvailable()) BringBorrowedBanjianToFront();
+            }
+            else if (_banjianProcess is { } process)
+            {
+                nint handle = BanjianWindow(process);
+                if (handle != 0) SetBanjianForeground(handle);
+            }
+        };
         Closing += (_, e) => { if (!_shutdown) { e.Cancel = true; _surface.ReturnError("请长按“临时使用电脑”收起展示。"); } };
     }
     public void Apply(StudyHostState state, NoiseState? noise, TimeSpan transportAge = default, StudyPhotoState? photos = null, NpepState? connection = null,

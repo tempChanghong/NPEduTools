@@ -68,7 +68,7 @@ public sealed class ManualStudyService : IAsyncDisposable
     public HostResponse Handle(HostRequest r)
     {
         if(r.Capability=="manual.study.status"){Tick();return Reply(r) with {Study=Display.Snapshot()};}
-        if (r.Capability == "manual.study.banjian")
+        if (r.Capability is "manual.study.banjian" or "manual.study.banjian.edit")
         {
             if (!_blocked()) return Display.Handle(r);
             Display.RevokeBanjianLease();

@@ -141,11 +141,11 @@
           <Button x:Name="OpenBanjianButton" MinWidth="202" Padding="18,0" Style="{StaticResource StudyAction}"
            Margin="16,0,0,0" Background="#10202A" BorderBrush="#6E95A8" Foreground="#F4F7F9" IsEnabled="False"
            Click="OpenBanjianClicked" AutomationProperties.AutomationId="StudyOpenBanjian"
-           AutomationProperties.Name="打开班笺" AutomationProperties.HelpText="在本场自习查看只读班笺">
+           AutomationProperties.Name="编辑作业" AutomationProperties.HelpText="在班笺中录入或修改本场作业">
            <StackPanel Orientation="Horizontal">
             <Path Width="22" Height="22" Stretch="Uniform" Stroke="#F4F7F9" StrokeThickness="2"
              Data="M3,2 H19 V20 H3 Z M7,7 H15 M7,11 H15 M7,15 H12" Margin="0,0,10,0"/>
-            <TextBlock Text="打开班笺" FontSize="24" FontWeight="Medium"/>
+            <TextBlock x:Name="OpenBanjianText" Text="编辑作业" FontSize="24" FontWeight="Medium"/>
            </StackPanel>
           </Button>
          </StackPanel>
