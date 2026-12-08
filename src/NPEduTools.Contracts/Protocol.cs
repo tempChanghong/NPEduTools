@@ -231,7 +231,18 @@ public static class Protocol
         if (request.Capability == "study.homework" ? request.StudyHomework is not { SnapshotId.Length: 64, Index: >= 0 and < 128 } read ||
             !read.SnapshotId.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') : request.StudyHomework is not null)
             return "InvalidStudyHomeworkRead";
-        if (request.Capability is "study.banjian" or "manual.study.banjian" ?
+        if (request.Capability is "study.banjian.edit" or "manual.study.banjian.edit")
+        {
+            // Edit mode never depends on a homework snapshot; the board may be empty or
+            // still syncing and the teacher can start a new assignment from Banjian.
+            if (!request.StudyBanjianLeased || !ValidStudyBanjianTarget(request.StudyBanjian) ||
+                request.StudyBanjian!.SnapshotId is not null ||
+                (request.Capability == "manual.study.banjian.edit") != request.StudyBanjian!.ManualSessionId.HasValue ||
+                request.StudyBanjianPermit == Guid.Empty ||
+                request.StudyBanjianPermit.HasValue && request.NoiseAuthorization.HasValue)
+                return "InvalidStudyBanjianOpen";
+        }
+        else if (request.Capability is "study.banjian" or "manual.study.banjian" ?
             !request.StudyBanjianLeased || !ValidStudyBanjianTarget(request.StudyBanjian) ||
             (request.Capability == "manual.study.banjian") != request.StudyBanjian!.ManualSessionId.HasValue ||
             request.StudyBanjianPermit == Guid.Empty ||
@@ -239,6 +250,7 @@ public static class Protocol
             : request.StudyBanjian is not null || request.StudyBanjianLeased || request.StudyBanjianPermit.HasValue)
             return "InvalidStudyBanjianOpen";
         if (request.Capability == "manual.study.banjian" && request.ObserveMs != 0) return "UnexpectedParameters";
+        if (request.Capability is ("study.banjian.edit" or "manual.study.banjian.edit") && request.ObserveMs != 0) return "UnexpectedParameters";
         if (request.Capability.StartsWith("study.", StringComparison.Ordinal) && request.ObserveMs != 0) return "UnexpectedParameters";
         if (request.Capability == "study.reminder" ? request.StudyReminder is not { Phase: "Preparing" or "Active" or "Ended" or "Discipline" } reminder ||
             !ValidStudyDisplayIdentity(reminder.InstanceId, reminder.Version, reminder.Window) ||
@@ -255,7 +267,7 @@ public static class Protocol
         if (request.NoiseAuthorization is { } grant && (grant == Guid.Empty || !NoiseInterruption(request) &&
             !(request.Capability == "manual.study.command" && request.ManualStudy?.Action == "start") &&
             !(request.Capability == "recording.command" && request.Recording?.Action == "start") &&
-            request.Capability is not ("study.banjian" or "manual.study.banjian"))) return "UnexpectedParameters";
+            request.Capability is not ("study.banjian" or "manual.study.banjian" or "study.banjian.edit" or "manual.study.banjian.edit"))) return "UnexpectedParameters";
         if (request.Capability == "secrandom.command" ? request.SecRandom is null || !SecRandomContract.Valid(request.SecRandom) : request.SecRandom is not null)
             return "InvalidSecRandomCommand";
         if (request.Capability.StartsWith("secrandom.", StringComparison.Ordinal) && request.ObserveMs != 0) return "UnexpectedParameters";
@@ -266,7 +278,7 @@ public static class Protocol
         if (request.Capability == "npep.notifications" ? request.Notification is null || !NpepNotificationContract.Valid(request.Notification) : request.Notification is not null) return "InvalidNotificationCommand";
         if (request.RequestId == Guid.Empty) return "InvalidRequestId";
         if (request.Capability is not ("remoteexam.preflight" or "remoteexam.inspect" or "remoteexam.status" or "remoteexam.command" or "npep.status" or "npep.diagnostics" or "npep.command" or "npep.notifications" or "host.ping" or "host.stop" or "host.cached-status" or "classroom.status" or "classroom.refresh" or "classroom.set" or "classroom.restore" or "classroom.retry" or "classisland.status" or "classisland.watch" or
-            "study.devices.refresh-microphone-policy" or "study.banjian" or "manual.study.banjian" or
+            "study.devices.refresh-microphone-policy" or "study.banjian" or "study.banjian.edit" or "manual.study.banjian" or "manual.study.banjian.edit" or
             "manual.study.command" or "manual.study.status" or "manual.study.report.status" or "study.recovery.status" or "study.report.status" or "study.exit.begin" or "study.exit.status" or "study.photos.exit-intent" or "study.photos.flush" or "study.status.photos" or "study.devices.microphone" or "study.devices.status" or "study.devices.refresh" or "study.devices.select" or "study.status.seating" or "study.seating" or "study.seating.upload.status" or "study.seating.upload" or "study.seating.upload.status.scoped" or "study.seating.upload.scoped" or "study.seating.presentation" or "study.status" or "study.hide" or "study.show" or "study.reminder" or "study.homework" or "study.presentation" or "study.presentation.epoch" or "secrandom.status" or "secrandom.receipt" or "secrandom.config.set" or "secrandom.command" or
             "examaware.status" or "examaware.config.set" or "examaware.start" or "examaware.settings" or "examaware.plugins" or "examaware.pairing.get" or "examaware.pairing.reset" or "examaware.quit" or "examaware.autostart.set" or "examaware.plan" or
             "noise.meter.command" or "noise.reference.status" or "noise.reference.command" or "noise.calibration.status" or "noise.calibration.command" or "noise.status" or "noise.devices" or "noise.command" or "noise.display.status" or "noise.display.return" or "noise.management.status" or "noise.management.status.classroom-policy" or "noise.management.status.classroom-policy.v2" or "noise.management.status.classroom-policy.v4" or "noise.management.status.classroom-policy.v5" or "noise.management.status.classroom-policy.v7" or "noise.management.command" or "noise.management.prepare-exit" or "recording.status" or "recording.command" or "recording.automatic" or
@@ -351,7 +363,7 @@ public static class Protocol
         ValidStudyDisplayIdentity(board.InstanceId, board.Version, board.Window) && board.ManualSessionId != Guid.Empty &&
         (board.SnapshotId is null || board.SnapshotId.Length == 64 && board.SnapshotId.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'));
 
-    public static string NoisePurpose(HostRequest r) => r.Capability is "study.banjian" or "manual.study.banjian" ? "open-study-banjian" :
+    public static string NoisePurpose(HostRequest r) => r.Capability is "study.banjian" or "study.banjian.edit" or "manual.study.banjian" or "manual.study.banjian.edit" ? "open-study-banjian" :
         r.Capability == "manual.study.command" && r.ManualStudy?.Action == "start" ? "start-manual-study" :
         r.Capability == "recording.command" && r.Recording?.Action == "start" ? "start-manual-recording" :
         r.Capability is "host.stop" or "noise.management.prepare-exit" ? "maintenance" :

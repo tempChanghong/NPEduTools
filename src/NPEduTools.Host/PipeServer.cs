@@ -175,7 +175,7 @@ public sealed partial class PipeServer(string pipeName, ILessonStatusReader read
                 {
                     if(manualStudy is null)response=new(1,request.RequestId,"Rejected","MANUAL_STUDY_UNSUPPORTED","请更新后台。");
                     else if(request.Capability=="manual.study.report.status")response=new(1,request.RequestId,"Succeeded",null,"手动自习报告。",StudyReport:manualStudy.Report());
-                    else if(request.Capability is "manual.study.status" or "manual.study.command" or "manual.study.banjian")response=manualStudy.Handle(request);
+                    else if(request.Capability is "manual.study.status" or "manual.study.command" or "manual.study.banjian" or "manual.study.banjian.edit")response=manualStudy.Handle(request);
                     else response=manualStudy.Display.Handle(request with {Capability=request.Capability[7..]}) with {Noise=noise?.Snapshot(),ManualStudy=manualStudy.Status()};
                 }
                 else if(request.Capability=="study.recovery.status")response=new(1,request.RequestId,"Succeeded",null,"定时自习异常恢复状态。",StudyExit:studyRecovery?.Snapshot());
@@ -200,7 +200,7 @@ public sealed partial class PipeServer(string pipeName, ILessonStatusReader read
                         : new(1, request.RequestId, "Succeeded", null, "学校自习状态。", Study: study.Snapshot());
                     if (request.Capability == "study.status.photos") response = response with { StudyPhotos = studyPhotos?.Snapshot() };
                 }
-                else if (request.Capability is "study.status" or "study.hide" or "study.show" or "study.reminder" or "study.presentation" or "study.presentation.epoch" or "study.banjian")
+                else if (request.Capability is "study.status" or "study.hide" or "study.show" or "study.reminder" or "study.presentation" or "study.presentation.epoch" or "study.banjian" or "study.banjian.edit")
                 {
                     response = study is null ? new(Protocol.Version, request.RequestId, "Rejected", "STUDY_UNSUPPORTED", "请更新后台以读取自习配置。")
                         : studyDisplay is not null ? studyDisplay.Handle(request) with { Noise = noise?.Snapshot() }
