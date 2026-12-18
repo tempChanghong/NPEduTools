@@ -61,7 +61,8 @@ public partial class ClassroomModeWindow : Window
 
     private void ModeBackClicked(object sender, RoutedEventArgs e)
     {
-        if (_review is not null) DismissReview(restoreFocus: true);
+        if (ModeVerification.IsVisible) ModeVerification.Cancel();
+        else if (_review is not null) DismissReview(restoreFocus: true);
         else _returnToWorkspace?.Invoke();
     }
 
@@ -90,6 +91,7 @@ public partial class ClassroomModeWindow : Window
         _workspaceVisit++;
         _generation++;
         _workspaceSetupPending = visible;
+        if (!visible) ModeVerification.Cancel();
         if (visible && !_sending) Disconnected("正在重新核实后台状态…");
     }
 
@@ -104,13 +106,39 @@ public partial class ClassroomModeWindow : Window
         string reason = "本次课堂模式操作尚未授权。";
         long visit = _workspaceVisit;
         bool mutation = Protocol.NoiseInterruption(request);
+        var original = _state;
+        bool verifiedInPage = false;
         bool StillCurrent() => !_closing && WorkspacePanel.Visible(this) && visit == _workspaceVisit;
         var authorized = await NoiseManagementDialog.AuthorizeAsync(WorkspacePanel.DialogOwner(this), _pipe, request,
-            reportBlocked: message => reason = message, stillCurrent: mutation ? StillCurrent : null);
+            reportBlocked: message => reason = message, stillCurrent: mutation ? StillCurrent : null,
+            verifyInWorkspace: async (prepared, state, mode) =>
+            {
+                if (!StillCurrent() || !ModeReview.IsVisible) return null;
+                ModeScroll.ScrollToTop();
+                var ticket = await ModeVerification.VerifyAsync(ModeReview, _pipe, prepared, state, mode,
+                    ReviewTitle.Text, ReviewChanges.Text, ReviewRuntime.Text);
+                if (!StillCurrent()) return null;
+                verifiedInPage = ticket.HasValue;
+                _verificationCancelled = !verifiedInPage;
+                return ticket;
+            });
         if (authorized is null || mutation && !StillCurrent())
             return new(Protocol.Version, request.RequestId, "Rejected", "MANAGEMENT_CANCELLED", reason);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        if (verifiedInPage)
+        {
+            // Polling pauses during authorization. Recheck the reviewed state before using its ticket.
+            ReviewProgress.Text = "正在核对最新课堂状态…";
+            var latest = await HostClient.RequestAsync(_pipe, "classroom.status", deadline.Token);
+            if (!StillCurrent() || latest.Outcome != "Succeeded" || original is null ||
+                !SameOperationState(latest.ClassroomMode, original) ||
+                capability == "classroom.set" && running != (SwitchRunning.IsChecked == true))
+                return new(Protocol.Version, request.RequestId, "Rejected", "CLASSROOM_REVIEW_STALE",
+                    "课堂状态已变化或无法核实，本次未提交。请重新核对。", ClassroomMode: latest.Outcome == "Succeeded" ? latest.ClassroomMode : null);
+            deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        }
+        if (mutation) ReviewProgress.Text = "正在等待后台确认…";
         beforeSend?.Invoke();
         return await HostClient.RequestAsync(_pipe, authorized, deadline.Token);
     }
@@ -207,6 +235,7 @@ public partial class ClassroomModeWindow : Window
         long revision = confirmedRevision ?? _state.Revision;
         var checkedBefore = _state.CheckedAt ?? DateTimeOffset.MinValue;
         bool sendingCommand = false;
+        long visit = _workspaceVisit;
         _generation++;
         _pendingSwitch = null;
         if (!_awaitingVerification)
@@ -223,6 +252,18 @@ public partial class ClassroomModeWindow : Window
             var response = await RequestAsync(capability, target, refresh ? null : revision, running, () => sendingCommand = true);
             _sending = false;
             if (_closing) return;
+            if (!sendingCommand && visit != _workspaceVisit)
+            {
+                OperationFeedbackText.Visibility = Visibility.Collapsed;
+                Disconnected("正在重新核实后台状态…");
+                return;
+            }
+            if (!refresh && _verificationCancelled && response.ErrorCode == "MANAGEMENT_CANCELLED")
+            {
+                OperationFeedbackText.Visibility = Visibility.Collapsed;
+                if (_state is not null) Render(_state);
+                return;
+            }
             if (refresh && _awaitingVerification && response is { Outcome: "Accepted" or "Succeeded", ClassroomMode: not null })
                 _verificationAfter = checkedBefore;
             if (!refresh && response is { Outcome: "Accepted" or "Succeeded", ClassroomMode: null })

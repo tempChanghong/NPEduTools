@@ -14,10 +14,20 @@ internal static partial class Program
         using var stop = new CancellationTokenSource();
         var state = new ClassroomModeState(6, "Daily", Message: "已核实日常模式。",
             Actual: ClassroomExam().Recovery!.Startup, CheckedAt: DateTimeOffset.UtcNow, MatchesMode: true);
-        int permissionDenied = 1, switches = 0, verifications = 0, setupReads = 0;
+        int switches = 0, verifications = 0, setupReads = 0;
+        string mode = "deny";
+        var instance = Guid.NewGuid();
+        var session = Guid.NewGuid();
+        var version = new string('a', 64);
+        var grants = new System.Collections.Concurrent.ConcurrentQueue<(Guid Request, Guid Ticket)>();
+        var delayed = new TaskCompletionSource<HostResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        HostResponse? waiting = null;
         var server = Task.Run(() => WorkspaceProxy(pipe, request =>
         {
             var current = Volatile.Read(ref state);
+            string rule = Volatile.Read(ref mode);
+            var access = new NoiseProtectionState(rule == "default", true, instance, rule == "default" ? session : null,
+                ManagementSource: "School", ClassroomPolicy: new(version, "default", "default", rule));
             switch (request.Capability)
             {
                 case "classroom.status":
@@ -27,20 +37,29 @@ internal static partial class Program
                     Volatile.Write(ref state, current with { CheckedAt = DateTimeOffset.UtcNow, Message = "已重新核实实际设置，ClassIsland 仍在运行。" });
                     return Task.FromResult(new HostResponse(1, request.RequestId, "Accepted", null, "正在核实实际设置",
                         ClassroomMode: current with { Phase = "Checking" }));
+                case "noise.management.command":
+                    var command = request.NoiseManagement!;
+                    Assert(command.Purpose == "switch-classroom-mode" && command.ClassroomPolicyVersion == version &&
+                        command.InstanceId == instance && command.Secret == "synthetic-classroom-secret",
+                        "mode grant lost its policy, credential or instance");
+                    var ticket = Guid.NewGuid();
+                    grants.Enqueue((command.TargetRequestId!.Value, ticket));
+                    var grant = new HostResponse(1, request.RequestId, "Succeeded", null, "", NoiseProtection: access with { Ticket = ticket });
+                    if (grants.Count == 1) { Volatile.Write(ref waiting, grant); return delayed.Task; }
+                    return Task.FromResult(grant);
                 case "classroom.set":
-                    Assert(Volatile.Read(ref permissionDenied) == 0 && request.ExpectedRevision == 7 && request.ClassroomMode is { Target: "Exam", SwitchRunning: true },
+                    Assert(rule == "both" && grants.Last() == (request.RequestId, request.NoiseAuthorization) &&
+                        request.ExpectedRevision == 8 && request.ClassroomMode is { Target: "Exam", SwitchRunning: true },
                         "the original confirmation or classroom policy was bypassed");
                     Interlocked.Increment(ref switches);
                     var incomplete = ClassroomExam();
-                    Volatile.Write(ref state, incomplete with { Revision = 8, Message = "ExamAware2 已准备，ClassIsland 的弹窗阻止退出。",
+                    Volatile.Write(ref state, incomplete with { Revision = 9, Message = "ExamAware2 已准备，ClassIsland 的弹窗阻止退出。",
                         RecentRequests = [request.RequestId], Runtime = new("Exam", incomplete.Actual!, DateTimeOffset.UtcNow) });
                     throw new System.IO.IOException("drop precisely the first switch response");
             }
             if (request.Capability.StartsWith("noise.management.status", StringComparison.Ordinal))
             {
-                var policy = Volatile.Read(ref permissionDenied) == 1 ? new ClassroomActionPolicyState(new string('a', 64), "default", "default", "deny") : null;
-                return Task.FromResult(new HostResponse(1, request.RequestId, "Succeeded", null, "隔离权限",
-                    NoiseProtection: new(false, false, Guid.NewGuid(), null, ManagementSource: "School", ClassroomPolicy: policy)));
+                return Task.FromResult(new HostResponse(1, request.RequestId, "Succeeded", null, "隔离权限", NoiseProtection: access));
             }
             var setup = ClassroomSetupResponse(request.Capability) with { RequestId = request.RequestId };
             return Task.FromResult(setup);
@@ -95,11 +114,73 @@ internal static partial class Program
             Assert(Volatile.Read(ref switches) == 0, "a denied classroom command reached the Host");
             Capture(840, 600, "denied", exam);
 
-            Volatile.Write(ref permissionDenied, 0);
+            var verify = page.ModeVerification;
+            void OpenVerification()
+            {
+                ConfirmExam();
+                PumpUntil(() => verify.IsVisible, "mode switch did not present inline authorization");
+                main.UpdateLayout();
+                Assert(Window.GetWindow(verify) == main && new WindowInteropHelper(page).Handle == 0 &&
+                    !page.ModeOverview.IsVisible && !confirm.IsVisible && verify.ManagementHeading.Text.Contains("即时切换到考试模式") &&
+                    verify.TargetDetail.Text.Contains("正常退出") && Equals(verify.SubmitManagement.Content, "验证并即时切换"),
+                    "the original runtime scope or main window was lost during authorization");
+                CheckButtonCenters(main, verify.CancelManagement, verify.SubmitManagement);
+            }
+            void SubmitVerification()
+            {
+                verify.ManagementPassword.Password = "synthetic-classroom-secret";
+                for (int i = 0; i < 2; i++)
+                    verify.SubmitManagement.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Assert(verify.ManagementPassword.Password.Length == 0, "submitted credential remained in the editor");
+            }
+            Volatile.Write(ref mode, "password");
+            immediate.IsChecked = false;
             ConfirmExam();
+            PumpUntil(() => verify.IsVisible && verify.ManagementPassword.IsKeyboardFocused, "settings verification did not focus the password");
+            Assert(verify.TargetDetail.Text.Contains("不会自动退出") && Equals(verify.SubmitManagement.Content, "验证并应用设置"),
+                "settings-only verification implied a runtime switch");
+            verify.SubmitManagement.Focus();
+            Assert(verify.SubmitManagement.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
+                verify.ManagementPassword.IsKeyboardFocused, "Tab escaped verification to the page header");
+            verify.ManagementPassword.Password = "discard-on-escape";
+            verify.ManagementPassword.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(verify)!,
+                Environment.TickCount, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            PumpUntil(() => exam.IsKeyboardFocused && !verify.IsVisible, "Escape did not restore the settings action");
+            Assert(verify.ManagementPassword.Password.Length == 0 && grants.IsEmpty, "Escape retained credentials or sent a grant");
+            Checks.Add("Settings-only verification keeps Tab inside and returns focus to the initiating action on Escape.");
+            immediate.IsChecked = true;
+            Volatile.Write(ref mode, "default");
+            OpenVerification();
+            Assert(!verify.UsbHint.IsVisible && verify.PolicyHint.Text.Contains("定时监测"), "inherited interruption lost its scope");
+            verify.ManagementPassword.Password = "discard-on-back";
+            Click(main, "ClassroomModeBack", true);
+            PumpUntil(() => exam.IsKeyboardFocused && !verify.IsVisible, "back did not return to the original action");
+            Assert(verify.ManagementPassword.Password.Length == 0 && grants.IsEmpty && switches == 0,
+                "back submitted an authorization or retained a password");
+
+            Volatile.Write(ref mode, "both");
+            OpenVerification();
+            Assert(verify.UsbHint.IsVisible && verify.ManagementPassword.IsVisible, "both-factor verification lost one factor");
+            Snapshot(main, "classroom-main-verification-840-600.png");
+            SubmitVerification();
+            PumpUntil(() => Volatile.Read(ref waiting) is not null, "missing authorization request");
+            Click(main, "HomeNav");
+            delayed.SetResult(waiting!);
+            Click(main, "HomeClassroomMode", true);
+            PumpUntil(() => exam.IsVisible && exam.IsEnabled && !verify.IsVisible, "navigation left the mode workspace locked");
+            Assert(grants.Count == 1 && switches == 0, "leaving replayed the grant or switched classroom mode");
+            Checks.Add("Mode verification retains the chosen action in the main window. Back clears the secret and leaving ignores a delayed ticket.");
+
+            OpenVerification();
+            Volatile.Write(ref state, state with { Revision = 8 });
+            SubmitVerification();
+            PumpUntil(() => feedback.Text.Contains("课堂状态已变化") && exam.IsEnabled, "stale grant did not require a fresh review");
+            Assert(grants.Count == 2 && switches == 0, "stale authorization changed classroom mode");
+            OpenVerification();
+            SubmitVerification();
             PumpUntil(() => Volatile.Read(ref switches) == 1 && refresh.IsEnabled && feedback.Text.Contains("未收到后台结果"),
                 "the lost response did not leave a read-only way to verify the original switch");
-            Assert(!exam.IsEnabled && !retry.IsEnabled && !restore.IsEnabled, "an unverified switch still allowed a write");
+            Assert(grants.Count == 3 && !exam.IsEnabled && !retry.IsEnabled && !restore.IsEnabled, "an unverified switch still allowed a write");
             Capture(840, 600, "unconfirmed", refresh, feedback);
 
             int beforeSetup = Volatile.Read(ref setupReads);
@@ -127,6 +208,28 @@ internal static partial class Program
             cancel.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(cancel)!,
                 Environment.TickCount, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
             Assert(retry.IsKeyboardFocused && !confirm.IsVisible, "Escape did not cancel retry and return focus");
+            Volatile.Write(ref mode, "usb");
+            Click(main, "ClassroomRestore", true);
+            Click(main, "ClassroomConfirmReview", true);
+            PumpUntil(() => verify.IsVisible && verify.CancelManagement.IsKeyboardFocused, "USB recovery lost safe initial focus");
+            Assert(!verify.ManagementPassword.IsVisible && verify.UsbHint.IsVisible &&
+                verify.ManagementTarget.Text.Contains("日常模式") && Equals(verify.SubmitManagement.Content, "验证并恢复"),
+                "recovery verification lost the original target or showed a password");
+            verify.CancelManagement.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            PumpUntil(() => restore.IsKeyboardFocused && !verify.IsVisible, "verification cancellation did not restore recovery focus");
+            Volatile.Write(ref mode, "either");
+            Click(main, "ClassroomRetry", true);
+            Click(main, "ClassroomConfirmReview", true);
+            PumpUntil(() => verify.IsVisible && verify.ManagementPassword.IsVisible, "retry did not offer a choice of factors");
+            verify.ManagementPassword.Password = "discard-on-switch";
+            verify.UsbChoice.IsChecked = true;
+            Assert(verify.ManagementPassword.Password.Length == 0 && verify.UsbHint.IsVisible &&
+                verify.ManagementHeading.Text.Contains("重试切换到考试模式") && Equals(verify.SubmitManagement.Content, "验证并重试"),
+                "retry retained a password after switching to USB or lost the original intent");
+            Click(main, "ClassroomModeBack", true);
+            PumpUntil(() => retry.IsKeyboardFocused && !verify.IsVisible, "back did not restore retry focus");
+            Assert(grants.Count == 3, "cancelling retry or restore issued a grant");
+            Checks.Add("Recovery and retry show separate targets and actions. USB-only and either-factor cancellation send no grants.");
             CheckCaptionStateChanges(main, hwnd);
             Assert(Volatile.Read(ref switches) == 1 && Volatile.Read(ref verifications) == 1 && new WindowInteropHelper(page).Handle == 0,
                 "an extra mode write or second native work window appeared");
@@ -204,6 +307,7 @@ internal static partial class Program
         finally
         {
             if (main.IsVisible) main.Close();
+            delayed.TrySetCanceled();
             stop.Cancel();
             try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
         }

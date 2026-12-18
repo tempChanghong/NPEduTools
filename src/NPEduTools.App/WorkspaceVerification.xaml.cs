@@ -33,6 +33,10 @@ public partial class WorkspaceVerification : UserControl
         ManagementLabel.Text = mode == "default" ? CalibrationAccess.Label(state) : "本班管理口令";
         SubmitManagement.Content = target switch
         {
+            { Capability: "classroom.restore" } => "验证并恢复",
+            { Capability: "classroom.retry" } => "验证并重试",
+            { ClassroomMode.SwitchRunning: true } => "验证并即时切换",
+            { Capability: "classroom.set" } => "验证并应用设置",
             { Recording.Action: "start" } => "验证并开始录制",
             { Noise.Action: "stop" } => "验证并停止本场",
             { ManualStudy.StartUtc: not null } => "验证并保存预约",
@@ -41,6 +45,8 @@ public partial class WorkspaceVerification : UserControl
         };
         UsbInstructions.Text = target switch
         {
+            { Capability: "classroom.set" or "classroom.retry" or "classroom.restore" } =>
+                "请保持教师 U 盘连接，等课堂模式操作完成后再拔出。",
             { Recording.Action: "start" } => "开始录制后即可拔出教师 U 盘，无需等到录制结束。",
             { ManualStudy.StartUtc: not null } => "预约受理后即可拔出教师 U 盘，无需等到自习开始。",
             _ => "请插入本班已登记的教师 U 盘，操作完成后再拔出。"

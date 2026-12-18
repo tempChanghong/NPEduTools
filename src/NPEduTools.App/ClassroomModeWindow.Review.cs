@@ -8,16 +8,20 @@ public partial class ClassroomModeWindow
 {
     private sealed record ModeReviewRequest(string Capability, string? Target, bool Running, ClassroomModeState State, Button Source);
     private ModeReviewRequest? _review;
+    private bool _verificationCancelled;
 
     // Polling continues during review. A refreshed timestamp alone does not change the proposed operation.
     private bool ReviewCurrent(ModeReviewRequest review) =>
         !_closing && !_sending && !_setupBusy && !_awaitingVerification && review.Source.IsEnabled &&
-        _state is { Busy: false } current && current.Revision == review.State.Revision &&
-        current.Mode == review.State.Mode && current.Phase == review.State.Phase &&
-        current.AutomaticPaused == review.State.AutomaticPaused && current.Actual == review.State.Actual &&
-        current.MatchesMode == review.State.MatchesMode &&
-        current.Recovery == review.State.Recovery && current.Runtime == review.State.Runtime &&
+        SameOperationState(_state, review.State) &&
         (review.Capability != "classroom.set" || review.Running == (SwitchRunning.IsChecked == true));
+
+    private static bool SameOperationState(ClassroomModeState? current, ClassroomModeState original) =>
+        current is { Busy: false } && current.Revision == original.Revision &&
+        current.Mode == original.Mode && current.Phase == original.Phase &&
+        current.AutomaticPaused == original.AutomaticPaused && current.Actual == original.Actual &&
+        current.MatchesMode == original.MatchesMode &&
+        current.Recovery == original.Recovery && current.Runtime == original.Runtime;
 
     private void BeginReview(ModeReviewRequest review)
     {
@@ -88,8 +92,30 @@ public partial class ClassroomModeWindow
     {
         if (_review is not { } review || !ModeReview.IsVisible) return;
         if (!ReviewCurrent(review)) { InvalidateReview(); return; }
-        DismissReview();
+        long visit = _workspaceVisit;
+        _review = null;
+        _verificationCancelled = false;
+        ReviewActions.Visibility = Visibility.Collapsed;
+        ReviewProgress.Text = "正在核对管理权限…";
+        ReviewProgress.Visibility = Visibility.Visible;
         ModeScroll.ScrollToTop();
-        await SendAsync(review.Capability, review.Target, review.State.Revision, review.Running);
+        try
+        {
+            await SendAsync(review.Capability, review.Target, review.State.Revision, review.Running);
+        }
+        finally
+        {
+            ModeReview.Visibility = ReviewProgress.Visibility = Visibility.Collapsed;
+            ModeOverview.Visibility = ReviewActions.Visibility = Visibility.Visible;
+            if (!_closing && visit == _workspaceVisit && WorkspacePanel.Visible(this))
+            {
+                ModeScroll.ScrollToTop();
+                if (_verificationCancelled && review.Source.IsEnabled)
+                {
+                    review.Source.Focus();
+                    review.Source.BringIntoView();
+                }
+            }
+        }
     }
 }

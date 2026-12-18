@@ -28,11 +28,28 @@ internal static partial class Program
         Recovery: new("Daily", false, new("fixture-ci.exe", 1, true, "fixture-ea.exe", 7, false)));
     private static bool ClassroomUnknown(ClassroomModeWindow window) =>
         typeof(ClassroomModeWindow).GetField("_state", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window) is null;
-    private static void RunClassroomStatusChecks()
+    private static void RunClassroomStatusChecks(bool workspaceOnly = false)
     {
         var previous = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Application.Current.Dispatcher));
-        try { RunClassroomAccessChecks(); RunClassroomProtocolChecks(); RunClassroomHomePollChecks(); RunClassroomOrderingCheck(); RunClassroomOrderingCheck(true); RunClassroomLateSetupCheck(); RunClassroomDisconnectedCheck(); RunClassroomMissingSnapshotCheck(); RunClassroomSetupSupersededCheck(); RunClassroomRejectedFeedbackCheck(); RunClassroomAcceptedFeedbackChecks(); RunEmbeddedClassroomModeCheck(); }
+        try
+        {
+            if (!workspaceOnly)
+            {
+                RunClassroomAccessChecks();
+                RunClassroomProtocolChecks();
+                RunClassroomHomePollChecks();
+                RunClassroomOrderingCheck();
+                RunClassroomOrderingCheck(true);
+                RunClassroomLateSetupCheck();
+                RunClassroomDisconnectedCheck();
+                RunClassroomMissingSnapshotCheck();
+                RunClassroomSetupSupersededCheck();
+                RunClassroomRejectedFeedbackCheck();
+                RunClassroomAcceptedFeedbackChecks();
+            }
+            RunEmbeddedClassroomModeCheck();
+        }
         finally { SynchronizationContext.SetSynchronizationContext(previous); }
     }
     private static void RunClassroomDisconnectedCheck()
