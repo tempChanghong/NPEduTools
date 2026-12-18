@@ -8,6 +8,8 @@
 - 统一“自习”入口：手动自习、学校定时自习、报告。原快捷侧栏、全屏展示的管理回调也进入对应页签。
 - 手动默认立即开始、主动结束；选择指定日期后才展开时间输入。预约或执行期间收起新建表单，底部按钮分别为取消预约或结束自习。关闭设置或切页不停止监测；学校定时优先与会话标识校验仍在 Host 执行。
 - “设备与校准”展开共享设备设置；快速校准、手动输入参考、自习座位表入口保留。联机校准 (Beta) 在主窗口连续进入连接验证、同期采样、复核结果，使用现有真实管理权限和参考接口。
+- 快速校准和外部参考在原页确认替换草稿、恢复学校阈值或重采。页面列出涉及的样本、阈值或仪表，默认聚焦「取消」。按 Esc 返回保留未提交的读数。首次建空草稿和 USB 续采第二段沿用原流程。
+- 确认时继续刷新状态。后台实例、草稿版本、设备或管理权限变化后撤下旧确认，断线时不发送命令。`--quick-calibration-workspace`、`--manual-reference-workspace` 和 `--usb-calibration-workspace` 使用隔离设备检查主窗口内的操作与返回。
 - 口令验证成功后收起口令区；采样和保存仍由 Host 再次核对。Host 实例、权限来源或口令版本变化后，恢复输入并清除旧口令，不把 UI 验证标记当成权限。
 - 离开联机校准页沿用参考控制器的关闭流程，只取消本页已确认拥有的草稿/采样版本。设备占用的 Host 硬时限与定时优先保护保留，不发送无会话归属的停止命令。
 - USB 开始请求尚未回执时切页，先等待有界请求结束，再按 Accepted 回执确认的归属取消；拒绝或未确认的回执不能用于停止其他窗口的采样，不自动续采。隐去旧界面后可立即操作其他页面。
@@ -118,7 +120,16 @@
 
 用 `--workspace-sidebar` 核对导航折叠、「更多」和键盘焦点恢复。`--quick-workspace-layout` 还核对屏边选中标记方向、系统颜色、长名称及不同密度下的触控区域。`--quick-recording-state` 在最高 600 像素的测试窗口内核对停止确认和返回按钮，确认按钮须避开原停止按钮的位置。
 
-构建 `tests/NPEduTools.Onboarding.UiTests` 后使用 `UiTests <输出目录> --study-workspace`。测试不启动生产 App 或 Host，使用随机私有 Named Pipe、隔离管理配置、模拟 HID 与参考麦克风；禁止正式采集。覆盖真实预约/取消、同页校准、权限拒绝、离页释放、紧凑操作可达性、报告失败和跨页覆盖。
+在仓库根目录构建测试项目，用本机 .NET 运行刚构建的测试程序集。截图与测试数据写到独立目录，避免从截图目录直接启动未签名的测试 EXE。不要放宽 Windows 安全设置。
+
+```powershell
+dotnet build tests/NPEduTools.Onboarding.UiTests
+if ($LASTEXITCODE -ne 0) { throw "UI 测试构建失败" }
+$output = Join-Path $env:TEMP ("NPEduTools-study-" + [guid]::NewGuid())
+dotnet tests/NPEduTools.Onboarding.UiTests/bin/Debug/net10.0-windows/NPEduTools.Onboarding.UiTests.dll $output --study-workspace
+```
+
+测试不启动生产 App 或 Host，使用随机私有 Named Pipe、隔离管理配置、模拟 HID 与参考麦克风；禁止正式采集。覆盖真实预约/取消、同页校准、权限拒绝、离页释放、紧凑操作可达性、报告失败和跨页覆盖。
 
 `scripts/test-desktop-field-fixes.ps1` 包含此回归。另需执行 `--noise-status`、`--manual-study`、`--usb-reference`、`--study-devices`、`--desktop-window-bounds`、`--study-report` 与 `--study-display`。单客户端传输夹具同时应答噪音与手动会话状态，管理对话框反射参数与当前构造函数一致。
 

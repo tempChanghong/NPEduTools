@@ -112,7 +112,11 @@ internal static partial class Program
                 ((ComboBox)owner.FindName("LabelChoice")).SelectedValue = "Visual";
                 Click(owner, "RelabelSample");
                 PumpUntil(() => ((TextBlock)owner.FindName("SuggestionStatus")).Text.Contains("至少补充"), "relabel failed");
+                if (Button(owner, "ThresholdTab").IsVisible) Click(owner, "ThresholdTab");
+                PumpUntil(() => Button(owner, "ClearThresholds").IsVisible && Button(owner, "ClearThresholds").IsEnabled,
+                    "school threshold restore was not reachable");
                 Click(owner, "ClearThresholds");
+                FinishCalibrationReview(owner, owner, "恢复学校阈值", true);
                 PumpUntil(() => ((TextBlock)owner.FindName("ProfileStatus")).Text.Contains("尚未确认"), "school threshold restore failed");
                 Checks.Add("Actual WPF/private Host pipe: relabel recalculates suggestion, restore school thresholds; no real clock, microphone, camera or cloud");
                 owner.Close();

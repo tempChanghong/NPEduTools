@@ -4,6 +4,9 @@ namespace NPEduTools.App;
 
 internal static class CalibrationAccess
 {
+    internal static (Guid? Instance, string? Source, long? Revision, bool? Configured, string? Error) Identity(NoiseProtectionState? state) =>
+        (state?.InstanceId, state?.ManagementSource, state?.CredentialRevision, state?.Configured, state?.ErrorCode);
+
     public static Task<HostResponse> VerifyAsync(string pipe, string secret, CancellationToken token) =>
         HostClient.RequestAsync(pipe, new HostRequest(1, Guid.NewGuid(), "noise.management.command", NoiseManagement: new("verify", secret)), token);
     public static string Label(NoiseProtectionState? state) => state?.ManagementSource == "School"

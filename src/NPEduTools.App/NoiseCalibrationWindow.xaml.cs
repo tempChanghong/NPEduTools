@@ -240,6 +240,7 @@ public partial class NoiseCalibrationWindow : Window
             HasGoodSample(_state.Samples, "Acceptable") && HasGoodSample(_state.Samples, "Discipline");
         ClearThresholds.IsEnabled = draft && _state!.Profile is not null;
         UseSuggestion.IsEnabled = draft && _state!.Suggestion.Ready;
+        CalibrationReview.Revalidate();
         if (!_connected)
         {
             ProfileStatus.Text = "校准状态待确认 · 旧信息不能证明当前已应用";
@@ -339,17 +340,27 @@ public partial class NoiseCalibrationWindow : Window
         finally { _busy = false; UpdateButtons(); }
         await ReadCoreAsync(true); UpdateButtons();
     }
-    private async Task BeginDraftAsync(Func<bool> confirm)
+    private void ReviewCalibration(Button source, NoiseCalibrationState snapshot, WorkspaceReview.Copy copy, string action)
     {
-        if (_busy || _verifying || _state is null || _lifetime.IsCancellationRequested) return;
-        // Status polls continue inside a modal dialog; consent belongs to this snapshot.
-        var confirmedState = _state;
-        if (confirmedState.Samples.Count > 0 && !confirm()) return;
-        await SendAsync("begin", confirmedState: confirmedState);
+        var authority = CalibrationAccess.Identity(_access);
+        bool Current() => source.IsEnabled && _connected && !_verifying && !_lifetime.IsCancellationRequested &&
+            authority == CalibrationAccess.Identity(_access) && _state is { } current &&
+            current.InstanceId == snapshot.InstanceId && current.Revision == snapshot.Revision &&
+            current.DraftId == snapshot.DraftId && current.DeviceId == snapshot.DeviceId && current.Context == snapshot.Context;
+        CalibrationReview.Open(source, CalibrationScroll, copy, Current,
+            () => OperationMessage.Text = "校准状态已变化，本次操作未提交，请重新确认。",
+            () => SendAsync(action, confirmedState: snapshot));
     }
-    private async void BeginClicked(object sender, RoutedEventArgs e) =>
-        await BeginDraftAsync(() => MessageBox.Show(WorkspacePanel.DialogOwner(this), "新草稿会替换已有采样草稿，已确认阈值保留。继续吗？",
-            "新建校准草稿", MessageBoxButton.OKCancel) == MessageBoxResult.OK);
+
+    private async void BeginClicked(object sender, RoutedEventArgs e)
+    {
+        if (!BeginDraft.IsEnabled || _state is not { } state) return;
+        if (state.Samples.Count == 0) { await SendAsync("begin", confirmedState: state); return; }
+        ReviewCalibration(BeginDraft, state, new("新建校准草稿", $"原草稿 · {state.Samples.Count} 段采样",
+            $"新草稿使用的麦克风　{state.DeviceName ?? "当前监测麦克风"}",
+            "原草稿的采样记录和标记会被替换。已确认的本机阈值保留。", "替换草稿"), "begin");
+    }
+
     private async void StartClicked(object sender, RoutedEventArgs e) => await SendAsync("start", SceneChoice.SelectedValue as string, LabelChoice.SelectedValue as string);
     private async void CancelClicked(object sender, RoutedEventArgs e) => await SendAsync("cancel");
     private async void RemoveClicked(object sender, RoutedEventArgs e) => await SendAsync("remove", sample: (SampleList.SelectedItem as SampleRow)?.Id);
@@ -368,13 +379,12 @@ public partial class NoiseCalibrationWindow : Window
         { OperationMessage.Text = "请输入 -120 至 0 的有限值；第一阈值须高于第二阈值至少 1 dB。"; return; }
         await SendAsync("confirm", medium: medium, high: high);
     }
-    private async void ClearClicked(object sender, RoutedEventArgs e)
+    private void ClearClicked(object sender, RoutedEventArgs e)
     {
-        var expected = _state;
-        if (WorkspacePanel.Embedded(this) &&
-            MessageBox.Show(WorkspacePanel.DialogOwner(this), "恢复后，本机将使用学校配置的提醒阈值。当前采样草稿保留。",
-                "恢复学校阈值", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
-        await SendAsync("clear", confirmedState: expected);
+        if (_state is not { Profile: { } profile } state) return;
+        ReviewCalibration(ClearThresholds, state, new("恢复学校阈值", "将清除已保存的本机阈值",
+            FormatThresholds(profile.MediumDbfs, profile.HighDbfs),
+            $"恢复后使用学校配置的提醒阈值。当前草稿和其中的 {state.Samples.Count} 段采样会保留。", "恢复学校阈值"), "clear");
     }
 
     private void RequestCredential()

@@ -316,6 +316,7 @@ public partial class NoiseReferenceWindow : Window
             MeterStatus.Text = "仪表读数待确认 · 不沿用旧 USB 读数";
         }
         UpdateSteps();
+        ReferenceReview.Revalidate();
         _usbWorkspaceChanged?.Invoke();
     }
     private void UpdateSteps()
@@ -347,7 +348,7 @@ public partial class NoiseReferenceWindow : Window
         if (_busy || _closing || _verifying || _connected && (_state?.State == "Sampling" || _autoFieldDraft is not null)) return;
         if (!_connected && step != 1) return;
         if (step != 1 && (_state?.Draft?.MeterDevicePath != _meterPath || InUsbWorkspace && CurrentUsbDraft(_state) is null)) return;
-        _step = step; UpdateSteps(); ReferencePageScroll.ScrollToTop();
+        _step = step; UpdateButtons(); ReferencePageScroll.ScrollToTop();
     }
     private void SetupClicked(object sender, RoutedEventArgs e) => Navigate(1);
     private void SamplingClicked(object sender, RoutedEventArgs e) => Navigate(2);
@@ -476,35 +477,64 @@ public partial class NoiseReferenceWindow : Window
         finally { _busy = false; UpdateButtons(); }
         await ReadCoreAsync(true); UpdateButtons();
     }
-    private async Task BeginDraftAsync(Func<bool> confirm)
+    private void ReviewReference(Button source, NoiseReferenceState snapshot, WorkspaceReview.Copy copy, string action, string? role = null)
     {
-        if (_busy || _closing || _verifying || _state is null || _lifetime.IsCancellationRequested) return;
-        // Status polls continue inside a modal dialog; consent belongs to this snapshot.
-        var confirmedState = _state;
-        if (confirmedState.Draft is { } draft &&
-            (draft.Samples.Count > 0 || _manualWorkspace && ManualDraft(confirmedState) is null ||
-             InUsbWorkspace && CurrentUsbDraft(confirmedState) is null) && !confirm()) return;
-        await SendAsync("begin", confirmedState: confirmedState);
+        var authority = CalibrationAccess.Identity(_access);
+        var step = _step;
+        var workflow = SelectedWorkflow;
+        bool Current() => source.IsEnabled && _connected && !_verifying && !_lifetime.IsCancellationRequested &&
+            _step == step && SelectedWorkflow == workflow && authority == CalibrationAccess.Identity(_access) &&
+            _state is { } current && current.InstanceId == snapshot.InstanceId && current.Revision == snapshot.Revision &&
+            current.DeviceId == snapshot.DeviceId && current.Draft?.Id == snapshot.Draft?.Id &&
+            current.Draft?.MeterDevicePath == snapshot.Draft?.MeterDevicePath &&
+            (role is null || role == SamplingRole());
+        ReferenceReview.Open(source, ReferencePageScroll, copy, Current,
+            () => OperationMessage.Text = "参考校准状态已变化，本次操作未提交，请重新确认。",
+            () => SendAsync(action, role: role, confirmedState: snapshot));
     }
-    private async void BeginClicked(object sender, RoutedEventArgs e) =>
-        await BeginDraftAsync(() => MessageBox.Show(WorkspacePanel.DialogOwner(this), "新草稿会替换已有参考统计，已确认参考保留。继续吗？",
-            "新建外部参考草稿", MessageBoxButton.OKCancel) == MessageBoxResult.OK);
+
+    private async void BeginClicked(object sender, RoutedEventArgs e)
+    {
+        if (!BeginDraft.IsEnabled || _state is not { } state) return;
+        bool otherSource = _manualWorkspace && ManualDraft(state) is null || InUsbWorkspace && CurrentUsbDraft(state) is null;
+        if (state.Draft is not { } draft || draft.Samples.Count == 0 && !otherSource)
+        {
+            await SendAsync("begin", confirmedState: state);
+            return;
+        }
+        string origin = draft.MeterDevicePath != _meterPath
+            ? draft.MeterDevicePath is null ? "手动参考草稿" : _meterPath is null ? "USB 参考草稿" : "另一台声级计的草稿"
+            : draft.DeviceId != state.DeviceId ? "其他麦克风的草稿" : "原参考草稿";
+        ReviewReference(BeginDraft, state, new("新建参考草稿", $"{origin} · {draft.Samples.Count} 段采样",
+            _meterPath is null ? "新草稿使用手动填写的同期读数。" : $"新草稿使用当前 USB 声级计 · {_usbWorkspaceMeter?.Name ?? Instrument.Text}",
+            "原草稿的采样统计和同期读数会被替换。已保存的参考配置保留。", "替换草稿"), "begin");
+    }
+
+    private string? SamplingRole() => SelectedWorkflow == "Field"
+        ? InUsbWorkspace && CanResumeUsbCheck(_state) ? "Check" : "Primary"
+        : RoleChoice.SelectedValue as string;
+
     private async void StartClicked(object sender, RoutedEventArgs e)
     {
-        if (InUsbWorkspace && _autoFieldDraft is not null) return;
-        var role = SelectedWorkflow == "Field"
-            ? InUsbWorkspace && CanResumeUsbCheck(_state) ? "Check" : "Primary"
-            : RoleChoice.SelectedValue as string;
-        var snapshot = _state;
-        if (InUsbWorkspace && role == "Primary" && SelectedWorkflow == "Field" &&
-            CurrentUsbDraft(snapshot)?.Samples.Count > 0 &&
-            MessageBox.Show(WorkspacePanel.DialogOwner(this), "重采两段会替换当前草稿的两段采样。已保存的参考保留。",
-                "重采两段", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK)
+        if (!StartSample.IsEnabled || _state is not { } snapshot || InUsbWorkspace && _autoFieldDraft is not null) return;
+        var role = SamplingRole();
+        if (InUsbWorkspace && role == "Primary" && SelectedWorkflow == "Field" && CurrentUsbDraft(snapshot)?.Samples.Count > 0)
+        {
+            ReviewReference(StartSample, snapshot, new("重新采集两段", _usbWorkspaceMeter!.Name,
+                "先采参考段，第一段有效后自动采复核段。每段采样 30 秒，请保持仪表和麦克风位置不变。",
+                "当前草稿中的两段采样将被替换。已保存的参考配置保留。", "重采两段"), "start", role);
             return;
-        if (_manualWorkspace && ManualDraft(snapshot)?.Samples.Any(sample => sample.Role == role) == true &&
-            MessageBox.Show(WorkspacePanel.DialogOwner(this), "重新采样会替换该电平的原统计和同期读数。其他采样段保留。继续吗？",
-                "重新采样", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK)
+        }
+        if (_manualWorkspace && ManualDraft(snapshot)?.Samples.FirstOrDefault(sample => sample.Role == role) is { } previous)
+        {
+            string level = role == "Check" ? "复核电平" : "第一电平";
+            bool edited = _manualInputSample?.Id == previous.Id && CaptureManualReading(previous) != SavedReading(previous);
+            string reading = edited ? "此段有未保存的修改，重新采样后需要重新填写读数。" :
+                previous.ReferenceDbA is { } value ? $"已记录的同期读数　{value:g} dB(A)" : "此段尚未保存同期读数。";
+            ReviewReference(StartSample, snapshot, new("重新采样", level, reading,
+                "此电平的采样统计和同期读数将被替换。其他采样段和已保存的参考配置保留。", "重新采样"), "start", role);
             return;
+        }
         await SendAsync("start", role: role, confirmedState: snapshot);
     }
     private async void CancelClicked(object sender, RoutedEventArgs e) => await SendAsync("cancel");

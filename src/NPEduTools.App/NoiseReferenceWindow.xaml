@@ -1,5 +1,6 @@
 <Window x:Class="NPEduTools.App.NoiseReferenceWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:local="clr-namespace:NPEduTools.App"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="外部声级计参考 · NPEduTools" Width="880" Height="680" MinWidth="640" MinHeight="460"
         WindowStartupLocation="CenterOwner"
@@ -423,7 +424,7 @@
     </Expander>
    </StackPanel>
   </ScrollViewer>
-  <Border Grid.Row="1" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Background="{DynamicResource TeacherSurfaceBrush}" Padding="12,8">
+  <Border Grid.Row="1" Visibility="{Binding Visibility, ElementName=ReferencePageScroll}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Background="{DynamicResource TeacherSurfaceBrush}" Padding="12,8">
    <WrapPanel x:Name="ReferenceFooterActions" HorizontalAlignment="Right" VerticalAlignment="Center">
     <Button x:Name="BeginDraft" Content="新建参考草稿" Click="BeginClicked" Style="{StaticResource UsbFooterPrimary}" Margin="0,2,10,2" Visibility="{Binding Visibility, ElementName=PreparePanel}"/>
     <Button x:Name="ContinueDraft" Content="继续当前草稿" Click="ContinueDraftClicked" Style="{StaticResource UsbFooterButton}" Margin="0,2,10,2" Visibility="Collapsed"/>
@@ -433,5 +434,9 @@
     <Button Style="{StaticResource UsbFooterButton}" x:Name="ReviewSamples" Content="返回采样" Click="SamplingClicked" Margin="0,2,0,2" Visibility="{Binding Visibility, ElementName=ResultPanel}"/>
    </WrapPanel>
   </Border>
+  <ScrollViewer Grid.RowSpan="2" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                PanningMode="VerticalOnly" Visibility="{Binding Visibility, ElementName=ReferenceReview}">
+   <local:WorkspaceReview x:Name="ReferenceReview" AutomationProperties.AutomationId="ReferenceReview" Margin="4,0,4,8"/>
+  </ScrollViewer>
  </Grid>
 </Window>

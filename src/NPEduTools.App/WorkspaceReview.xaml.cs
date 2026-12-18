@@ -28,6 +28,8 @@ public partial class WorkspaceReview : UserControl
         _pending = new(source, overview, current, invalidated, accept);
         overview.Visibility = Visibility.Collapsed;
         Visibility = Visibility.Visible;
+        // A collapsed ScrollViewer may not have created its content presenter on first use.
+        if (!CancelButton.IsVisible) UpdateLayout();
         CancelButton.Focus();
         BringIntoView();
     }

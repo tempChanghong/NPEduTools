@@ -144,9 +144,15 @@ internal static partial class Program
                 minimum.Text = 49.5.ToString(CultureInfo.CurrentCulture);
                 maximum.Text = 50.5.ToString(CultureInfo.CurrentCulture);
                 optional.IsExpanded = false;
+                Click(page, "StartSample");
+                FinishCalibrationReview(main, page, "重新采样", false, "manual-resample-review.png");
+                Assert(reading.Text == "50" && sameWindow.IsChecked == true && commands.Count(c => c.Action == "start") == 1,
+                    "cancel restarted sampling or discarded the unfinished reading");
+                Click(page, "StartSample");
                 Volatile.Write(ref dropRead, 1);
                 PumpUntil(() => health.Text.Contains("待确认") && !saveReading.IsEnabled, "connection loss left the former reading writable");
-                Assert(reading.Text == "50" && sameWindow.IsChecked == true, "read-only outage discarded pending input");
+                Assert(reading.IsVisible && reading.Text == "50" && sameWindow.IsChecked == true,
+                    "read-only outage retained the review or discarded pending input");
                 Volatile.Write(ref dropRead, 0);
                 PumpUntil(() => saveReading.IsEnabled, "reconnect did not verify the same segment again");
                 Assert(reading.Text == "50" && sameWindow.IsChecked == true && Status().Draft!.Samples.Single().Id == first.Id,

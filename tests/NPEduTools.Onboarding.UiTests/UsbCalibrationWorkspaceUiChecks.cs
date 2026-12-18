@@ -171,12 +171,9 @@ internal static partial class Program
                 reference = Reference();
                 PumpUntil(() => Button(reference, "BeginDraft").IsEnabled && ((TextBlock)reference.FindName("DraftStatus")).Text.Contains("其他仪表"),
                     "other meter did not show the original-draft warning");
-                var priorRef = reference;
-                int warnings = 0;
-                var dismissed = (Task)typeof(NoiseReferenceWindow).GetMethod("BeginDraftAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(priorRef, [(Func<bool>)(() => { warnings++; return false; })])!;
-                dismissed.GetAwaiter().GetResult();
-                Assert(warnings == 1 && Status().Draft?.Id == original.Id && commands.Count(command => command.Action == "begin") == 1 &&
+                Click(reference, "BeginDraft");
+                FinishCalibrationReview(main, reference, "新建参考草稿", false, "usb-change-meter-review.png");
+                Assert(Status().Draft?.Id == original.Id && commands.Count(command => command.Action == "begin") == 1 &&
                     ((ListBox)reference.FindName("SampleList")).Items.Count == 0,
                     "another USB path inherited, replaced, or displayed the previous instrument evidence");
 
@@ -206,6 +203,15 @@ internal static partial class Program
                 Assert(!((Border)reference.FindName("UsbReviewWarningSurface")).IsVisible,
                     "an ordinary successful comparison shows an empty warning surface");
                 Capture(840, 600, "review-narrow", reference, (TextBlock)reference.FindName("EvaluationStatus"), Button(reference, "ConfirmProfile"));
+                Click(main, "WorkspaceUsbSampling");
+                Assert(Equals(Button(main, "WorkspaceUsbSampling").Tag, "active") && Button(main, "WorkspaceUsbReview").IsEnabled,
+                    "USB navigation did not immediately return to the sampling step");
+                main.UpdateLayout();
+                Click(reference, "StartSample");
+                FinishCalibrationReview(main, reference, "重新采集两段", false, "usb-resample-review.png");
+                Assert(commands.Count(c => c.Action == "start") == 3 && Status().Draft?.Id == original.Id,
+                    "cancel restarted USB sampling or dropped the draft");
+                Click(main, "WorkspaceUsbReview");
                 Capture(1040, 760, "review-wide", reference, Button(reference, "ConfirmProfile"));
                 Click(reference, "ConfirmProfile");
                 PumpUntil(() => Status().Profile?.MeterDevicePath == TwoMeterBackend.First, "the explicit profile save was not recorded");

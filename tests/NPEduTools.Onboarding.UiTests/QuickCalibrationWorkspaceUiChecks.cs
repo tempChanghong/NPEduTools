@@ -141,6 +141,10 @@ internal static partial class Program
                     commands.Count(c => c.Action == "start") == 2 && originalSamples[0] == first.Id,
                     "recovery changed the draft or samples, or automatically sent start again");
                 CaptureSize(840, 600, "sampling-ready-narrow", scene, label, start, Field<TextBlock>("SampleCoverage"), sampleDetails);
+                Click(page, "BeginDraft");
+                FinishCalibrationReview(main, page, "新建校准草稿", false, "quick-draft-review.png");
+                Assert(Status().DraftId == draftId && commands.Count(c => c.Action == "begin") == 1,
+                    "cancelling replaced the quick draft");
                 Click(page, "ThresholdTab");
                 PumpUntil(() => confirm.IsVisible && suggested.Text.Contains("dBFS"), "the narrow review did not open with actual suggested values");
                 Assert(!start.IsVisible && !applied.Text.Contains("dBFS"), "narrow view mixes stages or suggests the threshold is already applied");
@@ -179,6 +183,9 @@ internal static partial class Program
                 CaptureSize(840, 600, "saved-narrow", applied, suggested, medium, high, confirm);
                 Checks.Add("Dropping the accepted sample reply and later status reads preserves results and unsaved thresholds. Recovery is read-only until explicit confirmation on the original draft.");
 
+                Click(page, "ClearThresholds");
+                FinishCalibrationReview(main, page, "恢复学校阈值", false, "quick-threshold-review.png");
+                Assert(Status().Applied && !commands.Any(c => c.Action == "clear"), "cancelling removed confirmed thresholds");
                 string settled = Field<TextBlock>("OperationMessage").Text;
                 Click(page, "RefreshStatus");
                 PumpUntil(() => verificationStarted.Task.IsCompleted && !confirm.IsEnabled, "explicit verification never started");

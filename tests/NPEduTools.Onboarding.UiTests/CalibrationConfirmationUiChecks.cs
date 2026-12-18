@@ -6,6 +6,27 @@ using NPEduTools.Contracts;
 
 internal static partial class Program
 {
+    private static void FinishCalibrationReview(Window owner, Window page, string heading, bool accept, string? snapshot = null)
+    {
+        owner.UpdateLayout();
+        var review = (WorkspaceReview)page.FindName(page is NoiseReferenceWindow ? "ReferenceReview" : "CalibrationReview");
+        var cancel = (Button)review.FindName("CancelButton");
+        var confirm = (Button)review.FindName("AcceptButton");
+        Assert(review.IsVisible && Window.GetWindow(review) == owner && ((TextBlock)review.FindName("Heading")).Text == heading &&
+            !Button(page, "BeginDraft").IsVisible && !Button(page, "StartSample").IsVisible,
+            $"missing inline {heading} review or conflicting actions still visible");
+        if (snapshot is not null)
+        {
+            Assert(System.Windows.Input.FocusManager.GetFocusedElement(owner) == cancel, $"initial focus missed Cancel for {heading}");
+            Reachable(owner, cancel);
+            Reachable(owner, confirm);
+            Snapshot(owner, snapshot);
+        }
+        (accept ? confirm : cancel).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        owner.UpdateLayout();
+        Assert(!review.IsVisible, "calibration review remained after decision");
+    }
+
     private static void CheckCalibrationBeginConfirmation(bool reference, bool usb, string scenario)
     {
         string pipe = "NPEduTools.Test.calibration-confirmation." + Guid.NewGuid().ToString("N");
@@ -43,41 +64,54 @@ internal static partial class Program
         Window window = reference ? new NoiseReferenceWindow(pipe, meterPath) : new NoiseCalibrationWindow(pipe);
         var type = window.GetType();
         void Render() => type.GetMethod("Render", flags | BindingFlags.DeclaredOnly)!.Invoke(window, [reference ? (object)referenceState : quickState]);
+        // Mount the actual view without starting the controller's periodic reads. Render updates explicitly.
+        var view = (FrameworkElement)window.Content;
+        window.Content = null;
+        var host = new Window { Content = view, Resources = window.Resources, Width = 920, Height = 720,
+            ShowActivated = false, ShowInTaskbar = false };
         try
         {
-            Render(); type.GetField("_connected", flags)!.SetValue(window, true);
+            host.Show();
+            type.GetField("_connected", flags)!.SetValue(window, true);
+            Render();
+            if (usb) Click(window, "SetupStep");
             ((PasswordBox)window.FindName("ManagementSecret")).Password = "synthetic-admin";
-            int confirmations = 0;
-            bool Confirm()
+            host.UpdateLayout();
+            Click(window, "BeginDraft");
+            host.UpdateLayout();
+            var review = (WorkspaceReview)window.FindName(reference ? "ReferenceReview" : "CalibrationReview");
+            Assert(review.IsVisible && commands == 0, "replacement bypassed review");
+            var accept = (Button)review.FindName("AcceptButton");
+            if (scenario is "instance" or "revision")
             {
-                confirmations++;
-                if (scenario != "unchanged")
-                {
-                    Guid nextInstance = scenario == "instance" ? Guid.NewGuid() : instance;
-                    long nextRevision = scenario == "instance" ? 10 : 11;
-                    quickState = quickState with { InstanceId = nextInstance, Revision = nextRevision, DraftId = Guid.NewGuid() };
-                    referenceState = referenceState with { InstanceId = nextInstance, Revision = nextRevision,
-                        Draft = referenceState.Draft! with { Id = Guid.NewGuid() } };
-                    // A modal dialog dispatches polls; model the updated Host state being rendered before consent returns.
-                    Render();
-                }
-                return scenario != "cancelled";
+                Guid nextInstance = scenario == "instance" ? Guid.NewGuid() : instance;
+                long nextRevision = scenario == "instance" ? 10 : 11;
+                quickState = quickState with { InstanceId = nextInstance, Revision = nextRevision, DraftId = Guid.NewGuid() };
+                referenceState = referenceState with { InstanceId = nextInstance, Revision = nextRevision,
+                    Draft = referenceState.Draft! with { Id = Guid.NewGuid() } };
+                Render();
             }
-            var action = (Task)type.GetMethod("BeginDraftAsync", flags)!.Invoke(window, [(Func<bool>)Confirm])!;
-            PumpUntil(() => action.IsCompleted, "calibration draft confirmation did not settle");
-            action.GetAwaiter().GetResult();
-            Assert(confirmations == 1, "replacement confirmation was skipped or repeated");
-            Assert(commands == (scenario == "cancelled" ? 0 : 1) && accepted == (scenario == "unchanged" ? 1 : 0),
-                "confirmation replaced a newer calibration draft, followed a restarted Host, or replayed the operation");
+            else if (scenario == "authority")
+                type.GetMethod("ShowAccess", flags)!.Invoke(window, [new NoiseProtectionState(true, true, instance, null, CredentialRevision: 2)]);
+            else
+            {
+                Render(); // An unchanged read must preserve the review.
+                FinishCalibrationReview(host, window, reference ? "新建参考草稿" : "新建校准草稿", scenario == "unchanged");
+            }
+            Assert(!review.IsVisible, "obsolete calibration review survived");
+            accept.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            PumpUntil(() => !(bool)type.GetField("_busy", flags)!.GetValue(window)!, "draft confirmation did not settle");
+            Assert(commands == (scenario == "unchanged" ? 1 : 0) && commands == accepted,
+                "confirmation replaced a newer draft, followed a restarted Host, or replayed the operation");
             Assert((reference ? referenceState.Draft!.Samples.Count : quickState.Samples.Count) == (scenario == "unchanged" ? 0 : 1),
                 "a stale or cancelled confirmation discarded the replacement draft's samples");
-            if (scenario is "revision" or "instance")
+            if (scenario is "revision" or "instance" or "authority")
                 Assert(((TextBlock)window.FindName("OperationMessage")).Text.Contains("重新确认"), "conflicting draft confirmation was hidden");
             Checks.Add($"{(usb ? "USB reference" : reference ? "Manual reference" : "Quick")} draft {scenario}: confirmation preserves its original Host/revision, cancellation sends nothing, valid replacement still works; private pipe, no devices");
         }
         finally
         {
-            window.Close(); stop.Cancel();
+            host.Close(); window.Close(); stop.Cancel();
             try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
         }
     }
