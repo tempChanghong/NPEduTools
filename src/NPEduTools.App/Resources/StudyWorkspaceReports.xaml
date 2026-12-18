@@ -7,13 +7,13 @@
     <Style.Resources>
       <Style TargetType="TextBlock">
         <Setter Property="TextWrapping" Value="Wrap" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}" />
       </Style>
     </Style.Resources>
   </Style>
   <Style x:Key="StudyReportMetricValue" TargetType="TextBlock">
-    <Setter Property="FontSize" Value="19" />
+    <Setter Property="FontSize" Value="21" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
     <Setter Property="TextWrapping" Value="Wrap" />
@@ -68,11 +68,11 @@
 
   <DataTemplate x:Key="StudyWorkspaceReport">
     <Border x:Name="ReportCard" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
-            BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,10">
+            BorderThickness="1" CornerRadius="14" Padding="16,12" Margin="0,0,0,10">
       <StackPanel>
         <DockPanel>
           <Button x:Name="SamplingDetailsButton" DockPanel.Dock="Right" Content="查看详情" Tag="StudyReportDetails"
-                  Style="{DynamicResource TeacherQuiet}" VerticalAlignment="Center" Margin="12,0,0,0"
+                  Style="{DynamicResource TeacherButton}" VerticalAlignment="Center" Margin="12,0,0,0"
                   Visibility="Collapsed"
                   AutomationProperties.AutomationId="StudyReportSamplingDetails"
                   AutomationProperties.Name="{Binding Title, StringFormat='{}{0}采样详情'}" />
@@ -90,23 +90,25 @@
           <TextBlock x:Name="NoValidSamplesHint" Text="无有效采样" Foreground="{DynamicResource TeacherWarningBrush}"
                      AutomationProperties.AutomationId="StudyReportNoValidSamples"
                      FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
-          <WrapPanel Margin="0,8,0,0">
-            <StackPanel Style="{StaticResource StudyReportMetric}">
-              <TextBlock Text="有效采样时长" />
-              <TextBlock x:Name="SampledTimeValue" Text="{Binding SampledTime}" Style="{StaticResource StudyReportMetricValue}"
-                         AutomationProperties.AutomationId="StudyReportSampledTime" />
-            </StackPanel>
-            <StackPanel Style="{StaticResource StudyReportMetric}">
-              <TextBlock Text="覆盖率" />
-              <TextBlock x:Name="CoverageValue" Text="{Binding Coverage}" Style="{StaticResource StudyReportMetricValue}"
-                         AutomationProperties.AutomationId="StudyReportCoverage" />
-            </StackPanel>
-            <StackPanel Style="{StaticResource StudyReportMetric}" Margin="0,0,0,2">
-              <TextBlock Text="提醒次数" />
-              <TextBlock Text="{Binding ReminderCount}" Style="{StaticResource StudyReportMetricValue}"
-                         AutomationProperties.AutomationId="StudyReportReminderCount" />
-            </StackPanel>
-          </WrapPanel>
+          <Border Background="{DynamicResource TeacherShellContentBrush}" Margin="0,8,0,0" Padding="12,8" CornerRadius="9">
+            <WrapPanel>
+              <StackPanel Style="{StaticResource StudyReportMetric}">
+                <TextBlock Text="有效采样时长" />
+                <TextBlock x:Name="SampledTimeValue" Text="{Binding SampledTime}" Style="{StaticResource StudyReportMetricValue}"
+                           AutomationProperties.AutomationId="StudyReportSampledTime" />
+              </StackPanel>
+              <StackPanel Style="{StaticResource StudyReportMetric}">
+                <TextBlock Text="覆盖率" />
+                <TextBlock x:Name="CoverageValue" Text="{Binding Coverage}" Style="{StaticResource StudyReportMetricValue}"
+                           AutomationProperties.AutomationId="StudyReportCoverage" />
+              </StackPanel>
+              <StackPanel Style="{StaticResource StudyReportMetric}" Margin="0,0,0,2">
+                <TextBlock Text="提醒次数" />
+                <TextBlock Text="{Binding ReminderCount}" Style="{StaticResource StudyReportMetricValue}"
+                           AutomationProperties.AutomationId="StudyReportReminderCount" />
+              </StackPanel>
+            </WrapPanel>
+          </Border>
         </StackPanel>
       </StackPanel>
     </Border>
@@ -142,7 +144,7 @@
 
   <DataTemplate x:Key="StudyWorkspaceReportDetails">
     <Border x:Name="ReportDetailCard" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
-            BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,10">
+            BorderThickness="1" CornerRadius="14" Padding="16,12" Margin="0,0,0,10">
       <StackPanel>
         <DockPanel Margin="0,0,0,8">
           <Button DockPanel.Dock="Right" Content="收起详情" Tag="CloseStudyReportDetails" Style="{DynamicResource TeacherQuiet}"

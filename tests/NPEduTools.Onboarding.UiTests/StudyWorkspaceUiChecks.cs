@@ -96,6 +96,8 @@ internal static partial class Program
                 Assert(((TextBlock)panel.FindName("MessageText")).Text == "", "immediate start retained the previous draft's invalid date error");
                 ((ScrollViewer)panel.FindName("ManualPageScroll")).ScrollToTop();
                 Snapshot(owner, "workspace-manual-immediate.png");
+                var preview = (TextBlock)panel.FindName("ManualDraftSummary");
+                Assert(!preview.IsVisible, "immediate start displayed a scheduled duration");
                 SelectManualTimeOptions(panel, reserve: true, timedEnd: true);
                 Assert(((FrameworkElement)panel.FindName("StartFields")).IsVisible && ((Button)panel.FindName("StartButton")).Content.ToString() == "保存预约", "future start did not unfold or change primary action");
                 var future = DateTime.Now.AddDays(1);
@@ -103,6 +105,14 @@ internal static partial class Program
                 ((TextBox)panel.FindName("ManualStartTime")).Text = "23:45";
                 ((DatePicker)panel.FindName("ManualEndDate")).SelectedDate = future.AddDays(1).Date;
                 ((TextBox)panel.FindName("ManualEndTime")).Text = "00:15";
+                var endTime = (TextBox)panel.FindName("ManualEndTime");
+                Assert(preview.Text.Contains("次日 00:15") && preview.Text.Contains("30 分钟"),
+                    "cross-midnight preview did not use both dates");
+                endTime.Text = "00:";
+                Assert(preview.Text.Length == 0, "incomplete time retained an old duration");
+                endTime.Text = "03:15";
+                Assert(preview.Text.Length == 0, "over-limit draft displayed a valid duration");
+                endTime.Text = "00:15";
                 var idleReturn = Descendants<Expander>(WorkspacePanel.View(panel)!).Single(e => Equals(e.Header, "临时使用电脑后返回"));
                 var scroll = (ScrollViewer)panel.FindName("ManualPageScroll");
                 void Resize(int width, int height)
@@ -135,9 +145,16 @@ internal static partial class Program
                     Assert(Window.GetWindow(scroll) == main && !panel.IsVisible &&
                         new[] { "MinimizeWindow", "MaximizeRestoreWindow", "CloseWindow" }.All(id => Find(main, id) is Button { IsVisible: true }),
                         "handling a manual reservation changed the native window or lost a main-window caption action");
+                    Reachable(main, preview);
+                    foreach (string name in new[] { "ManualWorkspaceTab", "SchoolWorkspaceTab", "ReportWorkspaceTab" })
+                    {
+                        var tab = Element<Button>(name);
+                        Reachable(main, tab);
+                        Assert(RelativeBounds(tab, main).Height >= 43.5, $"{name} is too small after scaling");
+                    }
                     var primary = Button(panel, "StartButton");
                     var primaryBounds = primary.TransformToAncestor(main).TransformBounds(new Rect(primary.RenderSize));
-                    Assert(primary.IsVisible && primary.IsEnabled && primaryBounds.Left >= 0 &&
+                    Assert(primary.IsVisible && primary.IsEnabled && primaryBounds.Height >= 43.5 && primaryBounds.Left >= 0 &&
                         primaryBounds.Right <= main.ActualWidth && primaryBounds.Bottom < main.ActualHeight - 4,
                         "reservation cannot be saved from the first screen");
                 }
@@ -148,7 +165,7 @@ internal static partial class Program
                 PumpUntil(() => Volatile.Read(ref offlineReads) >= 2 && !Button(panel, "StartButton").IsEnabled,
                     "manual panel did not encounter repeated transport loss after the Host committed the reservation");
                 string uncertain = ((TextBlock)panel.FindName("MessageText")).Text;
-                Assert(uncertain.Contains("待确认") && manual.Status().State == "Waiting",
+                Assert(!preview.IsVisible && uncertain.Contains("待确认") && manual.Status().State == "Waiting",
                     "a failed status poll erased the unconfirmed original reservation result");
                 var original = manual.Status();
                 Snapshot(owner, "manual-reservation-unconfirmed-840-600.png");
@@ -166,7 +183,7 @@ internal static partial class Program
                 Assert(((FrameworkElement)panel.FindName("ManualConfiguration")).Visibility == Visibility.Collapsed &&
                     ((Button)panel.FindName("StopButton")).Content.ToString() == "取消预约", "waiting session still shows a duplicate start form");
                 string booking = ((TextBlock)panel.FindName("ManualStatus")).Text;
-                Assert(booking.Contains($"{future:yyyy-MM-dd} 23:45") && booking.Contains($"{future.AddDays(1):yyyy-MM-dd} 00:15") &&
+                Assert(!preview.IsVisible && booking.Contains($"{future:yyyy-MM-dd} 23:45") && booking.Contains($"{future.AddDays(1):yyyy-MM-dd} 00:15") &&
                     booking.Contains("计划结束") && booking.Contains("尚未开始采集"), "cross-day reservation mislabels the scheduled period or capture status");
                 Snapshot(owner, "workspace-manual-reservation.png");
                 Snapshot(owner, "manual-reservation-confirmed-840-600.png");
@@ -177,6 +194,7 @@ internal static partial class Program
                 InViewport((TextBlock)panel.FindName("LevelText"));
                 Snapshot(owner, "manual-reservation-confirmed-1040-760.png");
                 Resize(840, 600);
+                Checks.Add("Draft preview distinguishes the following day and hides during incomplete edits, pending confirmation and confirmed reservations. Tabs and save target remain at least 44 DIP.");
                 Checks.Add("Manual study at 1040x760/840x600: time fields, signal and temporary-use entry fit the first viewport inside the main window. A real cross-midnight reservation survives a dropped reply, repeated failed reads and navigation, with exactly one start write.");
                 devicesGroup.IsExpanded = true;
                 Click(panel, "ManualDeviceLink");

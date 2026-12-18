@@ -31,9 +31,10 @@ internal static partial class Program
                 Assert(Element<TextBlock>("HoldHint").DesiredSize.Width <= Element<Button>("HoldButton").ActualWidth - 12,"idle return hint overflows the existing study button");
                 state=state with{Threshold=new(noise.SessionId!.Value,"High")};surface.Apply(state,noise);
                 Assert(((FrameworkElement)surface.FindName("NoiseEdge")).Visibility==Visibility.Visible,"real manual study lost double-threshold visualization");
-                var begin=typeof(StudySurface).GetMethod("BeginEndHold",BindingFlags.Instance|BindingFlags.NonPublic)!;
-                begin.Invoke(surface,null);clock.Ms+=1900;surface.Apply(state,noise);Assert(ends==0,"short end press ended session");surface.CancelHold();
-                begin.Invoke(surface,null);for(int i=0;i<4;i++){clock.Ms+=500;surface.Apply(state,noise);}PumpUntil(()=>ends==1,"long end press did not execute");
+                var begin = typeof(StudySurface).GetMethod("TryBeginHold", WorkspaceFlags)!;
+                void BeginEndHold() => Assert(begin.Invoke(surface, [true]) is true, "manual end hold did not start");
+                BeginEndHold();clock.Ms+=1900;surface.Apply(state,noise);Assert(ends==0,"short end press ended session");surface.CancelHold();
+                BeginEndHold();for(int i=0;i<4;i++){clock.Ms+=500;surface.Apply(state,noise);}PumpUntil(()=>ends==1,"long end press did not execute");
                 Assert(ends==1,"long end repeated");Checks.Add("Manual display: no seating, long end even with planned end, optional progress, 10 min/no return; synthetic only");w.Close();
             });
         }

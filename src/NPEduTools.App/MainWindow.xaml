@@ -247,11 +247,38 @@
             <ResourceDictionary Source="Resources/StudyWorkspaceReports.xaml" />
           </Grid.Resources>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-          <WrapPanel Margin="0,0,0,12">
-            <Button x:Name="ManualWorkspaceTab" Content="手动自习" Click="ManualWorkspaceClicked" Style="{DynamicResource TeacherTab}" AutomationProperties.AutomationId="ManualWorkspaceTab" Margin="0,0,8,4"/>
-            <Button x:Name="SchoolWorkspaceTab" Content="学校定时自习" Click="SchoolWorkspaceClicked" Style="{DynamicResource TeacherTab}" AutomationProperties.AutomationId="SchoolWorkspaceTab" Margin="0,0,8,4"/>
-            <Button x:Name="ReportWorkspaceTab" Content="报告" Click="ReportWorkspaceClicked" Style="{DynamicResource TeacherTab}" AutomationProperties.AutomationId="ReportWorkspaceTab" Margin="0,0,0,4"/>
-          </WrapPanel>
+          <DockPanel Margin="0,0,0,10">
+            <TextBlock Text="自习中心" FontSize="28" FontWeight="SemiBold" VerticalAlignment="Center"
+                       Margin="4,0,16,0" AutomationProperties.HeadingLevel="Level1" />
+            <Border HorizontalAlignment="Right" Background="{DynamicResource TeacherShellNavigationBrush}" CornerRadius="12" Padding="4">
+              <UniformGrid Columns="3">
+                <UniformGrid.Resources>
+                  <Style TargetType="Button" BasedOn="{StaticResource TeacherQuiet}">
+                    <Setter Property="MinHeight" Value="55" />
+                    <Setter Property="MinWidth" Value="118" />
+                    <Setter Property="Padding" Value="10,4" />
+                    <Style.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
+                      </Trigger>
+                      <Trigger Property="Tag" Value="active">
+                        <Setter Property="Background" Value="{DynamicResource TeacherAccentBrush}" />
+                        <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}" />
+                        <Setter Property="FontWeight" Value="SemiBold" />
+                      </Trigger>
+                      <Trigger Property="IsPressed" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource TeacherAccentHoverBrush}" />
+                        <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}" />
+                      </Trigger>
+                    </Style.Triggers>
+                  </Style>
+                </UniformGrid.Resources>
+                <Button x:Name="ManualWorkspaceTab" Content="手动自习" Click="ManualWorkspaceClicked" AutomationProperties.AutomationId="ManualWorkspaceTab" />
+                <Button x:Name="SchoolWorkspaceTab" Content="学校定时自习" Click="SchoolWorkspaceClicked" AutomationProperties.AutomationId="SchoolWorkspaceTab" />
+                <Button x:Name="ReportWorkspaceTab" Content="自习报告" Click="ReportWorkspaceClicked" AutomationProperties.AutomationId="ReportWorkspaceTab" />
+              </UniformGrid>
+            </Border>
+          </DockPanel>
           <Grid Grid.Row="1">
             <ContentControl x:Name="ManualWorkspaceHost" Visibility="Collapsed"/>
             <ContentControl x:Name="SchoolWorkspaceHost" Visibility="Collapsed"/>
@@ -259,10 +286,10 @@
                        TextElement.Foreground="{DynamicResource TeacherTextBrush}"
                        Button.Click="WorkspaceReportDetailsClicked">
               <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                <Button x:Name="WorkspaceRefreshReports" Content="刷新报告" Click="RefreshWorkspaceReportsClicked"
+                <Button x:Name="WorkspaceRefreshReports" Content="刷新报告" MinHeight="55" Click="RefreshWorkspaceReportsClicked"
                         Style="{DynamicResource TeacherButton}" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="12,0,0,0"
                         AutomationProperties.AutomationId="WorkspaceRefreshReports" />
-                <TextBlock Text="本机最近报告" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"
+                <TextBlock Text="本机最近报告" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"
                            VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
               </DockPanel>
               <ScrollViewer x:Name="WorkspaceReportScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"

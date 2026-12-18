@@ -18,8 +18,8 @@
       <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource TeacherLineBrush}"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="10"/>
-      <Setter Property="Padding" Value="14,12"/>
+      <Setter Property="CornerRadius" Value="14"/>
+      <Setter Property="Padding" Value="16,14"/>
      </DataTrigger>
     </Style.Triggers>
    </Style>
@@ -29,6 +29,29 @@
      <Trigger Property="Grid.Column" Value="1">
       <Setter Property="Margin" Value="12,0,0,0"/>
      </Trigger>
+    </Style.Triggers>
+   </Style>
+   <Style x:Key="DeviceHeading" TargetType="TextBlock">
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Style.Triggers>
+     <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="DeviceWorkspace">
+      <Setter Property="FontSize" Value="17"/>
+      <Setter Property="Margin" Value="0,0,0,4"/>
+     </DataTrigger>
+    </Style.Triggers>
+   </Style>
+   <Style x:Key="DeviceGlyph" TargetType="TextBlock">
+    <Setter Property="Visibility" Value="Collapsed"/>
+    <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+    <Setter Property="FontSize" Value="19"/>
+    <Setter Property="Foreground" Value="{DynamicResource TeacherAccentBrush}"/>
+    <Setter Property="Margin" Value="0,0,8,4"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Style.Triggers>
+     <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="DeviceWorkspace">
+      <Setter Property="Visibility" Value="Visible"/>
+     </DataTrigger>
     </Style.Triggers>
    </Style>
    <Style x:Key="OptionalNoteText" TargetType="TextBlock">
@@ -60,12 +83,26 @@
 
   <DockPanel Grid.Row="0" Grid.ColumnSpan="2" Margin="0,0,0,10">
    <Button Style="{StaticResource TeacherButton}" x:Name="DeviceRefresh" DockPanel.Dock="Right" Content="刷新设备" Click="RefreshClicked" Padding="12,6" AutomationProperties.AutomationId="StudyRefreshDevices" AutomationProperties.Name="刷新设备"/>
-   <TextBlock Text="自习监测设备" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+   <TextBlock Text="自习监测设备" FontWeight="SemiBold" VerticalAlignment="Center">
+    <TextBlock.Style>
+     <Style TargetType="TextBlock">
+      <Setter Property="FontSize" Value="17"/>
+      <Style.Triggers>
+       <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="DeviceWorkspace">
+        <Setter Property="FontSize" Value="24"/>
+       </DataTrigger>
+      </Style.Triggers>
+     </Style>
+    </TextBlock.Style>
+   </TextBlock>
   </DockPanel>
 
   <Border x:Name="MicrophonePane" Grid.Row="1" Grid.Column="0" Style="{StaticResource DevicePaneStyle}">
    <StackPanel>
-    <TextBlock Text="监测麦克风" FontWeight="SemiBold" Margin="0,0,0,4"/>
+    <DockPanel Margin="0,0,0,4">
+     <TextBlock Text="&#xE720;" Style="{StaticResource DeviceGlyph}"/>
+     <TextBlock Text="监测麦克风" Style="{StaticResource DeviceHeading}"/>
+    </DockPanel>
     <TextBlock x:Name="MicrophoneStatus" Style="{StaticResource OptionalNoteText}" Margin="0,0,0,4"/>
     <TextBlock x:Name="CalibrationStatus" Text="校准状态待确认" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,8" AutomationProperties.AutomationId="DeviceCalibrationStatus"/>
     <Grid>
@@ -80,7 +117,7 @@
     <StackPanel x:Name="EquipmentLockPanel" Visibility="Collapsed" Margin="0,8,0,0">
      <TextBlock x:Name="SchoolMicrophoneHint" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" AutomationProperties.AutomationId="StudySchoolMicrophoneHint"/>
      <StackPanel x:Name="SchoolMicrophoneForm" Visibility="Collapsed" Margin="0,6,0,0">
-      <Label Content="班级管理口令" Target="{Binding ElementName=EquipmentSecret}" FontWeight="SemiBold" Padding="0,0,0,4"/>
+      <Label Content="班级管理口令" Foreground="{DynamicResource TeacherTextBrush}" Target="{Binding ElementName=EquipmentSecret}" FontWeight="SemiBold" Padding="0,0,0,4"/>
       <Grid>
        <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*"/>
@@ -99,7 +136,8 @@
    <StackPanel>
     <DockPanel Margin="0,0,0,4">
      <TextBlock Text="可选" DockPanel.Dock="Right" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
-     <TextBlock Text="预留捕获摄像头" FontWeight="SemiBold" VerticalAlignment="Center"/>
+     <TextBlock Text="&#xE722;" Style="{StaticResource DeviceGlyph}"/>
+     <TextBlock Text="预留捕获摄像头" Style="{StaticResource DeviceHeading}"/>
     </DockPanel>
     <TextBlock x:Name="CameraStatus" Style="{StaticResource OptionalNoteText}" Margin="0,0,0,6"/>
     <Grid x:Name="CameraControls">

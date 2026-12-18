@@ -251,7 +251,7 @@ public partial class StudyMonitoringWindow : Window
         StudySchedule.Visibility = StudySchedule.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         StudyNext.Text = StudySchedulePresentation.Next(state);
         StudyNextBanner.Visibility = clockConfirmed ? Visibility.Visible : Visibility.Collapsed;
-        StudyNextBanner.SetResourceReference(Border.BackgroundProperty, _nextFirst ? "TeacherSurfaceBrush" : "TeacherPageBrush");
+        StudyNextBanner.SetResourceReference(Border.BackgroundProperty, _nextFirst ? "TeacherShellNavigationBrush" : "TeacherHoverBrush");
         StudyNext.FontWeight = _nextFirst ? FontWeights.SemiBold : FontWeights.Normal;
         string? journalProblem = StudySchedulePresentation.JournalProblem(state);
         StudyCapture.Text = state?.Execution is { Owner: "Manual" } ? "当前为手动采样" :

@@ -4,8 +4,8 @@
     <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource TeacherLineBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="12" />
-    <Setter Property="Padding" Value="14,10" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="16,12" />
     <Setter Property="Margin" Value="0,0,0,8" />
   </Style>
   <Style x:Key="ManualStudyHint" TargetType="TextBlock">
@@ -17,25 +17,66 @@
     </Style.Triggers>
   </Style>
   <Style x:Key="ManualStudyRowLabel" TargetType="TextBlock">
-    <Setter Property="Width" Value="64" />
-    <Setter Property="FontSize" Value="14" />
+    <Setter Property="Width" Value="68" />
+    <Setter Property="FontSize" Value="15" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="Margin" Value="0,0,8,4" />
   </Style>
   <Style x:Key="ManualStudyChoices" TargetType="Border">
     <Setter Property="Background" Value="{DynamicResource TeacherPageBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource TeacherLineBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="7" />
-    <Setter Property="Padding" Value="2" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="3" />
     <Setter Property="VerticalAlignment" Value="Center" />
-    <Setter Property="Margin" Value="0,0,8,4" />
+    <Setter Property="Margin" Value="0,0,10,4" />
+  </Style>
+  <Style x:Key="ManualTimeChoice" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}" />
+    <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="MinWidth" Value="88" />
+    <Setter Property="MinHeight" Value="55" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Grid Background="Transparent">
+            <Border x:Name="Fill" CornerRadius="8">
+              <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8,4" />
+            </Border>
+            <Border x:Name="Mark" HorizontalAlignment="Center" VerticalAlignment="Bottom" Width="20" Height="3"
+                    Background="{TemplateBinding Foreground}" Margin="0,0,0,6" CornerRadius="2" Visibility="Hidden" IsHitTestVisible="False" />
+            <Border x:Name="Focus" BorderBrush="{TemplateBinding Foreground}" BorderThickness="2"
+                    CornerRadius="7" Margin="2" Visibility="Collapsed" IsHitTestVisible="False" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Fill" Property="Background" Value="{DynamicResource TeacherHoverBrush}" />
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+              <Setter TargetName="Fill" Property="Background" Value="{DynamicResource TeacherSelectedBrush}" />
+              <Setter Property="Foreground" Value="{DynamicResource TeacherSelectedTextBrush}" />
+              <Setter Property="FontWeight" Value="SemiBold" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Fill" Property="Background" Value="{DynamicResource TeacherAccentBrush}" />
+              <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="Visibility" Value="Visible" /></Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Fill" Property="Background" Value="{DynamicResource TeacherPageBrush}" />
+              <Setter Property="Foreground" Value="{DynamicResource TeacherDisabledBrush}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
   </Style>
   <!-- Preserve the shared DatePicker editor and Windows calendar behavior. Time fields
        and the surrounding form use the same system-aware teacher brushes. -->
   <Style x:Key="ManualStudyDate" TargetType="DatePicker">
-    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="MinHeight" Value="55" />
     <Setter Property="FontSize" Value="15" />
     <Setter Property="SelectedDateFormat" Value="Short" />
     <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />

@@ -40,9 +40,12 @@ public partial class NoiseWindow : Window
         Closed += (_, _) => _lifetime.Cancel();
         Microphone.SelectionChanged += (_, _) => UpdateButtons();
         ManualConfiguration.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
-            new TextChangedEventHandler((_, _) => ClearTimeValidationMessage()));
-        ManualStartDate.SelectedDateChanged += (_, _) => ClearTimeValidationMessage();
-        ManualEndDate.SelectedDateChanged += (_, _) => ClearTimeValidationMessage();
+            new TextChangedEventHandler((_, _) => ManualDraftChanged()));
+        ManualStartDate.SelectedDateChanged += (_, _) => ManualDraftChanged();
+        ManualEndDate.SelectedDateChanged += (_, _) => ManualDraftChanged();
+        ManualStartDate.IsKeyboardFocusWithinChanged += (_, _) => RefreshDraftSummary();
+        ManualEndDate.IsKeyboardFocusWithinChanged += (_, _) => RefreshDraftSummary();
+        MessageText.IsVisibleChanged += (_, _) => UpdateDraftVisibility();
         TrendCanvas.IsVisibleChanged += (_, _) => DrawTrend();
         ManualOptionsChanged(this, new RoutedEventArgs());
         _ = PollAsync();
@@ -57,7 +60,7 @@ public partial class NoiseWindow : Window
         ManualSideColumn.Width = new GridLength(wide ? 276 : 0);
         Grid.SetColumn(ManualSidePanel, wide ? 1 : 0);
         ManualSidePanel.Margin = wide ? new Thickness(10, 0, 0, 0) : new Thickness();
-        Grid.SetRow(ManualConfiguration, wide ? 1 : 2);
+        Grid.SetRow(ManualSidePanel, wide ? 1 : 2);
     }
     internal void WorkspaceVisibilityChanged(bool visible)
     {
@@ -145,7 +148,8 @@ public partial class NoiseWindow : Window
         bool needsDevice = _connected && canArrange && !captureBusy && Microphone.SelectedItem is not NoiseDevice;
         bool canReturn = live && _returnDisplay.Available;
 
-        ManualHeading.Text = ManualStudyPresentation.Heading(_manual);
+        ManualHeading.Text = phase == "Idle" && UseStart.IsChecked == true
+            ? "预约手动自习" : ManualStudyPresentation.Heading(_manual);
         ManualStatus.Text = ManualStudyPresentation.Details(_manual);
         if (_state?.State == "Idle")
             StateText.Text = !live && Microphone.SelectedItem is NoiseDevice selected ? $"监测麦克风　{selected.Name}" : "";
@@ -182,18 +186,53 @@ public partial class NoiseWindow : Window
         Microphone.IsEnabled = !_busy && !captureBusy && !live;
         RefreshButton.IsEnabled = !_busy && !captureBusy;
         SaveDeviceButton.IsEnabled = StartButton.IsEnabled;
+        UpdateDraftVisibility();
     }
     private void ManualOptionsChanged(object sender, RoutedEventArgs e)
     {
         if (ManualActionHint is null || StopButton is null) return;
-        ClearTimeValidationMessage();
+        ManualDraftChanged();
         StartFields.Visibility = UseStart.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         EndFields.Visibility = UseEnd.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ManualHideMinutes.IsEnabled = NoManualReturn.IsChecked != true;
         UpdateButtons();
     }
-    private void ClearTimeValidationMessage()
+    private void UpdateDraftVisibility() =>
+        ManualDraftSummary.Visibility = StartButton.IsEnabled && ManualDraftSummary.Text.Length > 0 &&
+            MessageText.Text.Length == 0 && ManualActionHint.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    private void RefreshDraftSummary()
     {
+        ManualDraftSummary.Text = DraftSummary();
+        UpdateDraftVisibility();
+    }
+
+    private string DraftSummary()
+    {
+        // DatePicker keeps the previous SelectedDate until typed edits are committed.
+        if (UseStart.IsChecked != true || UseEnd.IsChecked != true ||
+            ManualStartDate.IsKeyboardFocusWithin || ManualEndDate.IsKeyboardFocusWithin) return "";
+        try
+        {
+            var start = ReadLocalTime(ManualStartDate, ManualStartTime.Text);
+            var end = ReadLocalTime(ManualEndDate, ManualEndTime.Text);
+            var duration = end - start;
+            if (duration <= TimeSpan.Zero || duration > TimeSpan.FromHours(3)) return "";
+            var localStart = start.ToLocalTime();
+            var localEnd = end.ToLocalTime();
+            string nextDay = localEnd.Date > localStart.Date ? "次日 " : "";
+            return $"预约预览　{localStart:HH:mm} – {nextDay}{localEnd:HH:mm}　·　{duration.TotalMinutes:0} 分钟";
+        }
+        catch (Exception error) when (error is FormatException or ArgumentException)
+        {
+            // Incomplete input has no preview. Submission still uses the existing validation and Host checks.
+            return "";
+        }
+    }
+
+    private void ManualDraftChanged()
+    {
+        RefreshDraftSummary();
         if (_timeValidationMessage is null) return;
         if (MessageText.Text == _timeValidationMessage) MessageText.Text = "";
         _timeValidationMessage = null;
