@@ -2,6 +2,7 @@ using System.IO.Pipes;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using NPEduTools.App;
 using NPEduTools.Contracts;
@@ -88,13 +89,16 @@ internal static partial class Program
             {
                 try
                 {
-                    ((FrameworkElement)owner.FindName("HomePage")).Visibility = Visibility.Collapsed;
-                    ((FrameworkElement)owner.FindName("SettingsPage")).Visibility = Visibility.Visible;
                     ((FrameworkElement)owner.FindName("NpepSettingsPanel")).Visibility = Visibility.Visible;
                     // Keep the screenshot focused on the real remote-exam card; the unrelated shared control is unbound.
                     var panel = (StackPanel)owner.FindName("NpepSettingsPanel");
                     ((FrameworkElement)panel.Children[0]).Visibility = Visibility.Collapsed;
                     ((FrameworkElement)panel.Children[1]).Visibility = Visibility.Collapsed;
+                    ((FrameworkElement)owner.FindName("GeneralSettingsPanel")).Visibility = Visibility.Collapsed;
+                    WorkspaceCall(window, "SelectPage", true);
+                    var section = (Expander)owner.FindName("RemoteExamSettings");
+                    section.Visibility = Visibility.Visible;
+                    section.IsExpanded = true;
                     Apply(initial);
                     Inspect("valid", initial);
                     Assert(State()?.RuntimeRevision == initial.RuntimeRevision && State()?.Policy.ControlEpoch == initial.Policy.ControlEpoch &&
@@ -114,8 +118,7 @@ internal static partial class Program
                         "inspection failure retained historical rows as a readable current snapshot");
                     Assert(Text("RemoteExamCheckMessage").Contains("检查结果未读取") &&
                         Button(owner, "RemoteExamCheckButton").IsEnabled && !Button(owner, "RemoteExamEndButton").IsEnabled &&
-                        typeof(MainWindow).GetField("_remoteExamInspectedRevision", flags)!.GetValue(window) is null &&
-                        typeof(MainWindow).GetField("_remoteExamInspectedEpoch", flags)!.GetValue(window) is null,
+                        typeof(MainWindow).GetField("_inspectedPause", flags)!.GetValue(window) is null,
                         "failed inspection claimed success, retained clearance eligibility or blocked retry");
                     if (paused && invalid == "request-id")
                     {
@@ -148,6 +151,68 @@ internal static partial class Program
                         requests.All(r => r.Capability is "remoteexam.status" or "remoteexam.inspect" or "remoteexam.preflight" &&
                             r.RemoteExam is null && Protocol.Validate(r) is null), "recovery sent an unexpected command or reused request identity");
                     Checks.Add($"Remote {(paused ? "inspection" : "preflight")}/{invalid}: unknown clears binding, pause details and history; fresh status plus explicit inspection restores eligibility without a mutation");
+
+                    if (!paused || invalid != "request-id") return;
+                    SizeFixtureWindow(window, new Size(840, 600));
+                    var review = (WorkspaceReview)owner.FindName("RemotePauseReview");
+                    var cancel = (Button)review.FindName("CancelButton");
+                    var confirm = (Button)review.FindName("AcceptButton");
+                    var end = Button(owner, "RemoteExamEndButton");
+                    void Open()
+                    {
+                        owner.UpdateLayout();
+                        Click(owner, "RemoteExamEndButton");
+                        owner.UpdateLayout();
+                        Assert(review.IsVisible && !end.IsVisible && Window.GetWindow(review) == owner &&
+                            ((TextBlock)review.FindName("Target")).Text == fresh.Policy.Binding, "wrong inline pause review");
+                    }
+                    ((ScrollViewer)owner.FindName("SettingsScroll")).ScrollToTop();
+                    owner.UpdateLayout();
+                    Snapshot(owner, "remote-pause-overview-840-600.png");
+                    Open();
+                    Assert(FocusManager.GetFocusedElement(owner) == cancel, "pause review did not focus Cancel");
+                    Reachable(owner, cancel);
+                    Reachable(owner, confirm);
+                    Snapshot(owner, "remote-pause-review-840-600.png");
+                    cancel.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(cancel)!,
+                        Environment.TickCount, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+                    Assert(!review.IsVisible && end.IsEnabled && context.Active == 0, "Escape dispatched a command");
+                    Open();
+                    section.IsExpanded = false;
+                    owner.UpdateLayout();
+                    section.IsExpanded = true;
+                    owner.UpdateLayout();
+                    Assert(!review.IsVisible && end.IsVisible, "collapsed section retained a stale review");
+                    Open();
+                    Apply(fresh with { Policy = fresh.Policy with { ControlEpoch = Guid.NewGuid() } });
+                    Assert(!review.IsVisible && !end.IsEnabled && context.Active == 0, "changed authority retained the review");
+                    Inspect("valid", fresh);
+                    Open();
+                    var replacement = fresh with { PauseOperationId = Guid.NewGuid() };
+                    Apply(replacement);
+                    confirm.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    Assert(!review.IsVisible && !end.IsEnabled && context.Active == 0, "new pause inherited earlier inspection");
+                    Inspect("valid", replacement);
+                    Open();
+                    server.Disconnect();
+                    var commandRead = Read();
+                    SynchronizationContext.SetSynchronizationContext(context);
+                    confirm.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    confirm.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    PumpUntil(() => commandRead.IsCompleted, "clearance did not reach isolated host");
+                    var command = commandRead.GetAwaiter().GetResult();
+                    Assert(context.Active == 1 && command.Capability == "remoteexam.command" && Protocol.Validate(command) is null &&
+                        command.RemoteExam == new RemoteExamCommand("end-local", replacement.RuntimeRevision, OperationId: replacement.PauseOperationId),
+                        "wrong or duplicate remote pause clearance");
+                    var ack = Protocol.WriteAsync(server, new HostResponse(Protocol.Version, command.RequestId, "Succeeded", null,
+                        "隔离解除回执", RemoteExam: replacement with { RuntimeRevision = 9, AutomaticPaused = false, PauseOperationId = null }), timeout.Token);
+                    PumpUntil(() => ack.IsCompleted && context.Active == 0, "clearance reply did not settle");
+                    ack.GetAwaiter().GetResult();
+                    Assert(!review.IsVisible && !end.IsEnabled && State()?.AutomaticPaused == false && eventError is null,
+                        "clearance did not return to updated overview");
+                    Inspect("valid", replacement);
+                    Assert(!end.IsEnabled, "a preflight discovering a new pause incorrectly counted as inspection");
+                    Checks.Add("Inline remote pause review dismisses on Escape, collapse or replaced operation and sends one inspected clearance.");
                 }
                 finally { window.Close(); }
             });

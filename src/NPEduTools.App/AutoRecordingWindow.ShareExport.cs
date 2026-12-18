@@ -29,6 +29,7 @@ public partial class AutoRecordingWindow
     private void UpdateMediaActionAvailability()
     {
         if (RealEvents is null) return;
+        RecoveryReview.Revalidate();
         double actionWidth = Math.Clamp(RealEvents.ActualWidth * .46, 140, 344);
         RealEvents.Tag = new MediaActionAvailability(MediaActionIdle && (!_realRecording.StateAvailable || !_realRecording.State.Active),
             CanStartShareExport,

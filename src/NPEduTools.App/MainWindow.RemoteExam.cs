@@ -8,8 +8,13 @@ public partial class MainWindow
     private RemoteExamStatus? _remoteExamState;
     private bool _remoteExamBusy, _remoteExamReading;
     private long _remoteExamUiGeneration;
-    private long? _remoteExamInspectedRevision;
-    private Guid? _remoteExamInspectedEpoch;
+    private sealed record PauseInspection(long Revision, Guid Operation, Guid Epoch, Guid Consent, string? Binding);
+    private PauseInspection? _inspectedPause;
+
+    private static PauseInspection? PauseIdentity(RemoteExamStatus? state) =>
+        state is { AutomaticPaused: true, StorageError: null, PauseOperationId: { } id } && id != Guid.Empty
+            ? new(state.RuntimeRevision, id, state.Policy.ControlEpoch, state.Policy.ConsentId, state.Policy.Binding)
+            : null;
 
     private async Task RefreshRemoteExamAsync()
     {
@@ -29,8 +34,11 @@ public partial class MainWindow
     private void ApplyRemoteExam(RemoteExamStatus? state)
     {
         _remoteExamState = state;
-        if (state is null || _remoteExamInspectedRevision != state.RuntimeRevision || _remoteExamInspectedEpoch != state.Policy.ControlEpoch)
-        { _remoteExamInspectedRevision = null; _remoteExamInspectedEpoch = null; }
+        if (_inspectedPause is not null && _inspectedPause != PauseIdentity(state))
+        {
+            _inspectedPause = null;
+            ShowRemoteExamFeedback(new("暂停状态已变化", "请重新核实当前考试状态。", "", ""));
+        }
         RemoteExamBinding.Text = state?.Policy.Binding ?? "当前没有可授权的学校绑定。";
         ExamPlanPolicyMessage.Text = state?.PlanPolicy?.Message ?? "后台尚未提供考试方案通道。";
         RemoteExamPolicyMessage.Text = state?.Policy.Message ?? "后台未连接，无法读取本机许可。";
@@ -53,24 +61,34 @@ public partial class MainWindow
 
     private void UpdateRemoteExamControls()
     {
-        var state = _remoteExamState;
         RemoteExamCheckButton.IsEnabled = !_remoteExamBusy;
-        RemoteExamEndButton.IsEnabled = !_remoteExamBusy && state is { AutomaticPaused: true, StorageError: null, PauseOperationId: not null } &&
-            _remoteExamInspectedRevision == state.RuntimeRevision && _remoteExamInspectedEpoch == state.Policy.ControlEpoch;
+        RemoteExamEndButton.IsEnabled = !_remoteExamBusy && _inspectedPause is not null &&
+            _inspectedPause == PauseIdentity(_remoteExamState);
+        RemotePauseReview.Revalidate();
     }
 
-    private async void RemoteExamEndClicked(object sender, RoutedEventArgs e)
+    private void RemoteExamEndClicked(object sender, RoutedEventArgs e)
     {
-        if (!RemoteExamEndButton.IsEnabled || _remoteExamState is not { PauseOperationId: { } id } state) return;
-        if (MessageBox.Show(this, "请先在“课堂模式”返回日常；若切换未完成，先恢复切换前设置，并处理现场软件。\n\n此操作只解除 N3 的自动录课暂停，不切换软件、不修改 Windows 自启动，也不清除历史记录。若原录课计划已启用且其他条件满足，当前课时可能开始录制。\n\n确认解除本次远程录课暂停？",
-            "解除远程录课暂停", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        await SendRemoteExamAsync(new("end-local", state.RuntimeRevision, OperationId: id));
+        if (!RemoteExamEndButton.IsEnabled || _inspectedPause is not { } pause) return;
+
+        bool Current() => !_lifetime.IsCancellationRequested && RemoteExamEndButton.IsEnabled &&
+            _inspectedPause == pause && PauseIdentity(_remoteExamState) == pause;
+        RemotePauseReview.Open(RemoteExamEndButton, RemoteExamOverview,
+            new("解除远程录课暂停", pause.Binding ?? "本机保留的远程暂停",
+                "仅解除本次自动录课暂停。软件运行状态、Windows 自启动和历史记录保持不变。",
+                "请先在「课堂模式」返回日常。若切换未完成，请先恢复切换前设置并处理现场软件。原计划仍启用且条件满足时，当前课时可能立即开始录制。",
+                "确认解除暂停"),
+            Current, () => ShowRemoteExamFeedback(new("暂停状态已变化", "未提交操作，请重新核实。", "", "")),
+            () => SendRemoteExamAsync(new("end-local", pause.Revision, OperationId: pause.Operation)));
     }
 
     private async Task SendRemoteExamAsync(RemoteExamCommand command)
     {
         _remoteExamUiGeneration++;
-        _remoteExamBusy = true; UpdateRemoteExamControls();
+        _remoteExamBusy = true;
+        _inspectedPause = null;
+        UpdateRemoteExamControls();
+        ShowRemoteExamFeedback(new("正在请求解除远程录课暂停…", "请等待后台确认。", "", ""));
         try
         {
             var reply = await ManagementRequestAsync(new(Protocol.Version, Guid.NewGuid(), "remoteexam.command", RemoteExam: command));
@@ -91,7 +109,7 @@ public partial class MainWindow
         if (!RemoteExamCheckButton.IsEnabled) return;
         _remoteExamUiGeneration++;
         _remoteExamBusy = true;
-        _remoteExamInspectedRevision = null; _remoteExamInspectedEpoch = null;
+        _inspectedPause = null;
         UpdateRemoteExamControls();
         bool inspecting = _remoteExamState?.AutomaticPaused == true;
         ShowRemoteExamFeedback(new(inspecting ? "正在核实当前考试状态…" : "正在检查本机考试环境…", "", "", ""));
@@ -99,11 +117,8 @@ public partial class MainWindow
         {
             var response = await ManagementRequestAsync(new(Protocol.Version, Guid.NewGuid(),
                 inspecting ? "remoteexam.inspect" : "remoteexam.preflight"));
-            if (response.Outcome == "Succeeded" && response.RemoteExam is { } inspected)
-            {
-                _remoteExamInspectedRevision = inspected.RuntimeRevision;
-                _remoteExamInspectedEpoch = inspected.Policy.ControlEpoch;
-            }
+            if (inspecting && response.Outcome == "Succeeded")
+                _inspectedPause = PauseIdentity(response.RemoteExam);
             ApplyRemoteExam(response.RemoteExam);
             ShowRemoteExamFeedback(RemoteExamPresentation.Feedback(response,
                 inspecting ? RemoteExamLocalAction.InspectCurrent : RemoteExamLocalAction.CheckEnvironment));

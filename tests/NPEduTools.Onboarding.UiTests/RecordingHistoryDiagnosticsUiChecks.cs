@@ -139,6 +139,7 @@ internal static partial class Program
             Assert(main.InputHitTest(center) is DependencyObject hit && (ReferenceEquals(hit, filter) || filter.IsAncestorOf(hit)),
                 "the recording history filter is clipped or cannot be reached at the compact viewport");
 
+            Assert(((TextBlock)plan.FindName("HistoryCount")).Text == "共 8 条 · 6 条需要处理", "incorrect attention count");
             CheckShareExportReceipt(video);
             CheckShareExportControls(main, plan, Row, state => ApplyHistory(history, state),
                 () => clientType.GetMethod("MarkUnavailable", flags)!.Invoke(client, [null, null]), video, capture);
@@ -180,6 +181,59 @@ internal static partial class Program
             AssertRow(0, occupied, "未执行");
             AssertRow(1, missed, "错过录制");
             Checks.Add("Real WPF history distinguishes teacher receipts, non-execution, interruption, missed lessons and verified saved video; row actions follow location evidence, 重新核对 is offered for every unconfirmed/interrupted row even without a recovery directory and not for recorded rows, and the teacher-skip filter survives refresh.");
+
+            ApplyHistory(history);
+            filter.SelectedIndex = 1;
+            var review = (WorkspaceReview)plan.FindName("RecoveryReview");
+            var cancel = (Button)review.FindName("CancelButton");
+            var confirm = (Button)review.FindName("AcceptButton");
+            int starts = 0;
+            plan.RecoverParts = (directory, token) =>
+            {
+                starts++;
+                Assert(directory == fragments && !token.IsCancellationRequested, "wrong fragment recovery request");
+                return Task.FromResult(new AutoRecordingWindow.PartialRecoveryReceipt(
+                    Path.Combine(directory, "部分恢复-fixture.mp4"), true, ["part-0002.mkv"]));
+            };
+            void Press(Button button)
+            {
+                button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                main.UpdateLayout();
+            }
+            void ReviewGeography()
+            {
+                Press(FlowElements<Button>(Row(0)).Single(b => b.IsVisible && Equals(b.Content, "仅恢复可用片段")));
+                Assert(review.IsVisible && !list.IsVisible && Window.GetWindow(review) == main &&
+                    new WindowInteropHelper(plan).Handle == 0 && ((TextBlock)review.FindName("Target")).Text.Contains("地理") &&
+                    ((TextBlock)review.FindName("Detail")).Text.Contains(fragments), "wrong inline recovery target");
+            }
+            ReviewGeography();
+            Assert(System.Windows.Input.FocusManager.GetFocusedElement(main) == cancel, "recovery did not focus Cancel");
+            Reachable(main, cancel);
+            Reachable(main, confirm);
+            Snapshot(main, "recording-recovery-840-600.png");
+            Press(cancel);
+            Assert(list.IsVisible && filter.SelectedIndex == 1 && starts == 0, "cancel lost history context or started recovery");
+            ReviewGeography();
+            ApplyHistory(history.Where(item => item.SessionId != interrupted.SessionId).ToArray());
+            Press(confirm);
+            Assert(!review.IsVisible && starts == 0, "another lesson with the same location inherited recovery");
+            ApplyHistory(history);
+            ReviewGeography();
+            ApplyHistory(history, new("Recording", "正在录制"));
+            Assert(!review.IsVisible && starts == 0, "recording did not invalidate recovery");
+            ApplyHistory(history);
+            ReviewGeography();
+            Click(main, "RecordingPlanTab");
+            Click(main, "RecordingRecordsTab");
+            main.UpdateLayout();
+            Assert(list.IsVisible && !review.IsVisible && starts == 0, "review survived tab switch");
+            ReviewGeography();
+            Press(confirm);
+            Press(confirm);
+            Assert(starts == 1 && !review.IsVisible && ((Button)plan.FindName("OpenRecoveredVideo")).IsVisible,
+                "confirmed recovery did not yield exactly one result");
+            Checks.Add("Inline recovery preserves the filter, invalidates on changed sessions, recording or navigation and submits once.");
         }
         finally
         {

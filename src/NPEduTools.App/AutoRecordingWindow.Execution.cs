@@ -17,18 +17,20 @@ public partial class AutoRecordingWindow
     private CancellationTokenSource? _recovery;
     private Guid? _recheckSession;
     private string? _recoveredVideo;
-    private sealed record PartialRecoveryReceipt(string OutputFile, bool IsPartial, string[] SkippedParts);
+    internal sealed record PartialRecoveryReceipt(string OutputFile, bool IsPartial, string[] SkippedParts);
+    internal Func<string, CancellationToken, Task<PartialRecoveryReceipt>> RecoverParts { get; set; } = RecoverAvailableAsync;
     private sealed record ExecutionRow(string TimeAndSubject, string Outcome, string Reason, string? Video,
-        string? Recovery, Guid? RecoverableSession = null, Guid? ExportableSession = null, Guid? RecheckSession = null)
+        string? Recovery, RecordingExecution? RecoverySource = null, Guid? ExportableSession = null, Guid? RecheckSession = null)
     {
         public string Location => Video is not null ? "视频：" + Video : Recovery is not null ? "保留片段：" + Recovery : "";
         public string? Folder => Video is not null ? Path.GetDirectoryName(Video) : Recovery;
         public bool HasVideo => !string.IsNullOrWhiteSpace(Video);
         public bool HasFolder => !string.IsNullOrWhiteSpace(Folder);
         public bool HasLocation => Location.Length > 0;
-        public bool CanRecover => RecoverableSession.HasValue && Recovery is not null;
+        public bool CanRecover => RecoverySource is not null && Recovery is not null;
         public bool CanExportShare => ExportableSession.HasValue;
         public bool CanRecheck => RecheckSession.HasValue;
+        public string RecoveryActionName => $"仅恢复可用片段，{TimeAndSubject}";
         public string ShareActionName => $"导出分享副本，{TimeAndSubject}";
         public string RecheckActionName => $"重新核对，{TimeAndSubject}";
         public string FolderAction => Video is not null ? "打开文件夹" : Outcome is "录课中断" or "结果待核对" ? "检查保留片段" : "打开保留片段";
@@ -39,20 +41,26 @@ public partial class AutoRecordingWindow
     private void RefreshRecordRows()
     {
         if (RealEvents is null || RealEventsEmpty is null) return;
+        static bool NeedsAttention(RecordingExecution entry) =>
+            entry.Phase is "Failed" or "Interrupted" or "Unconfirmed" or "Conflict" or "Missed" ||
+            entry.Phase == "Skipped" && !HasTeacherSkip(entry);
         var rows = _recordRows.Where(e => _recordFilter switch
         {
-            1 => e.Phase is "Failed" or "Interrupted" or "Unconfirmed" or "Conflict" or "Missed" || e.Phase == "Skipped" && !HasTeacherSkip(e),
+            1 => NeedsAttention(e),
             2 => e.Phase == "Recorded",
             3 => HasTeacherSkip(e),
             _ => true
         }).ToArray();
+        int attention = _recordRows.Count(NeedsAttention);
+        HistoryCount.Text = _recordFilter == 0 && attention > 0
+            ? $"共 {rows.Length} 条 · {attention} 条需要处理" : $"共 {rows.Length} 条";
         RealEventsEmpty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         RealEventsEmpty.Text = _recordFilter == 0 ? "暂无自动录课记录；到达已启用的计划时间后才会执行。" : "此筛选下暂无自动录课记录。";
         RealEvents.ItemsSource = rows.Select(e => new ExecutionRow(
             $"{e.Date:yyyy-MM-dd} {e.Start:HH:mm} · {e.Subject}", PhaseLabel(e), e.Reason,
             e.Phase == "Recorded" && !string.IsNullOrWhiteSpace(e.OutputFile) ? e.OutputFile : null,
             string.IsNullOrWhiteSpace(e.RecoveryDirectory) ? null : e.RecoveryDirectory,
-            CanOfferRecovery(e) ? e.SessionId : null,
+            CanOfferRecovery(e) ? e : null,
             CanOfferShareExport(e) ? e.SessionId : null,
             CanOfferRecheck(e) ? e.SessionId : null)).ToArray();
         UpdateMediaActionAvailability();
@@ -96,26 +104,27 @@ public partial class AutoRecordingWindow
     }
     private void OpenRecoveredVideoClicked(object sender, RoutedEventArgs e) => OpenLatestPath(_recoveredVideo);
     private void CancelRecoveryClicked(object sender, RoutedEventArgs e) => _recovery?.Cancel();
-    private async void RecoverAvailableClicked(object sender, RoutedEventArgs e)
+    private void RecoverAvailableClicked(object sender, RoutedEventArgs e)
     {
-        if (_recovery is not null || _shareExport is not null || sender is not FrameworkElement { DataContext: ExecutionRow { CanRecover: true } row } ||
-            row.Recovery is not { } directory) return;
-        if (_realRecording.StateAvailable && _realRecording.State.Active)
-        {
-            RecoveryFeedback.Text = "当前录课尚未结束，请保存后恢复片段。";
+        if (sender is not Button { DataContext: ExecutionRow { RecoverySource: { } selected, Recovery: { } directory } row } source)
             return;
-        }
-        if (MessageBox.Show(WorkspacePanel.DialogOwner(this),
-            $"{row.TimeAndSubject}\n\n将可读片段另存为新视频。缺失或损坏的片段会从恢复视频中略过。",
-            "仅恢复可用片段", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
-        if (_shutdown || _recovery is not null || _shareExport is not null || _realRecording.StateAvailable && _realRecording.State.Active) return;
-        if (!_recordRows.Any(entry => entry.SessionId == row.RecoverableSession &&
-            entry.RecoveryDirectory == directory && CanOfferRecovery(entry)))
+        bool Current() => _recordRows.Contains(selected) && !_shutdown && MediaActionIdle &&
+            (!_realRecording.StateAvailable || !_realRecording.State.Active);
+        void Invalidated()
         {
-            RecoveryFeedback.Text = "这次录课的记录已更新，请查看最新结果。";
-            return;
+            RecoveryFeedback.ToolTip = null;
+            RecoveryFeedback.Text = _realRecording.StateAvailable && _realRecording.State.Active
+                ? "当前录课尚未结束，请保存后恢复片段。" : "录课记录或处理状态已更新，请重新选择要恢复的课程。";
         }
 
+        RecoveryReview.Open(source, HistoryOverview,
+            new("仅恢复可用片段", row.TimeAndSubject, $"保留位置　{directory}",
+                "可读片段将另存为新视频。缺失或损坏的片段会被跳过，恢复的视频可能不完整。", "确认恢复"),
+            Current, Invalidated, () => RecoverRecordingAsync(directory));
+    }
+
+    private async Task RecoverRecordingAsync(string directory)
+    {
         using var recovery = new CancellationTokenSource();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(recovery.Token, _lifetime.Token);
         // The worker can verify input and output for ten minutes each, with two minutes for remuxing.
@@ -129,7 +138,7 @@ public partial class AutoRecordingWindow
         RecoveryFeedback.Text = "正在检查并恢复片段…";
         try
         {
-            var receipt = await RecoverAvailableAsync(directory, deadline.Token);
+            var receipt = await RecoverParts(directory, deadline.Token);
             if (_shutdown) return;
             _recoveredVideo = receipt.OutputFile;
             string skipped = string.Join("、", receipt.SkippedParts.Take(4));
