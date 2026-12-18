@@ -20,6 +20,9 @@ internal sealed class WorkspacePanel : ContentControl
         new WindowInteropHelper(owner).EnsureHandle();
         controller.Owner = owner;
         var view = (FrameworkElement)controller.Content;
+        // The detached view still uses ElementName bindings from its original window.
+        // Keep that scope available when WPF resolves them again after navigation.
+        if (NameScope.GetNameScope(controller) is { } scope) NameScope.SetNameScope(this, scope);
         controller.Content = null;
         Content = view;
         Resources = controller.Resources;

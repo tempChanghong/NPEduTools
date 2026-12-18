@@ -113,6 +113,7 @@ internal static partial class Program
                 var verification = Item<WorkspaceVerification>("StopVerification");
                 void ReviewStop()
                 {
+                    CheckButtonCenters(main, stopButton);
                     Click(school, "StopScheduledButton");
                     main.UpdateLayout();
                     Assert(Window.GetWindow(review) == main && review.IsVisible && !scroll.IsVisible &&
@@ -123,6 +124,7 @@ internal static partial class Program
                 ReviewStop();
                 Reachable(main, review.CancelButton);
                 Reachable(main, review.AcceptButton);
+                CheckButtonCenters(main, review.CancelButton, review.AcceptButton);
                 Snapshot(main, "school-stop-review-840x600.png");
                 review.AcceptButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 PumpUntil(() => verification.IsVisible, "school stop did not reach inline management");
@@ -130,6 +132,7 @@ internal static partial class Program
                 Assert(Window.GetWindow(verification) == main && verification.ManagementPassword.IsVisible &&
                     !review.IsVisible && !returning.IsVisible && !school.IsVisible, "management opened another window");
                 Reachable(main, verification.SubmitManagement);
+                CheckButtonCenters(main, verification.SubmitManagement);
                 Snapshot(main, "school-stop-verify-840x600.png");
                 verification.ManagementPassword.Password = "discard-on-leave";
                 Click(main, "HomeNav");

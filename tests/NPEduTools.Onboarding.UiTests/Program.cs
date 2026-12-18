@@ -432,6 +432,18 @@ internal static partial class Program
         throw new InvalidOperationException("Control missing: " + id);
     }
     private static void Assert(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    private static void CheckButtonCenters(Window main, params Button[] buttons)
+    {
+        main.UpdateLayout();
+        foreach (var button in buttons)
+        {
+            var at = button.TranslatePoint(new Point(button.ActualWidth / 2, button.ActualHeight / 2), main);
+            var hit = main.InputHitTest(at);
+            Assert(button.IsVisible && hit is DependencyObject visual && (ReferenceEquals(visual, button) || button.IsAncestorOf(visual)),
+                $"{button.Name} centre hit {hit?.GetType().Name ?? "nothing"} {(hit as FrameworkElement)?.Name}");
+        }
+    }
+
     private static void PumpUntil(Func<bool> condition, string failure, double timeoutSeconds = 5)
     {
         var elapsed = Stopwatch.StartNew();

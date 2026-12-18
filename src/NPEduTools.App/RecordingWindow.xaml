@@ -53,7 +53,7 @@
   </Window.Resources>
   <Grid Margin="4">
     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-    <Grid Margin="4,0,4,12">
+    <Grid Margin="4,0,4,12" Visibility="{Binding Visibility, ElementName=RecordingBodyScroll}">
       <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
       <TextBlock x:Name="RecordingHeading" Text="立即录制" FontSize="23" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"
        TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
@@ -269,7 +269,7 @@
         </Border>
       </StackPanel>
     </ScrollViewer>
-    <Border x:Name="RecordingCommandBar" Grid.Row="2" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="4,8,4,0">
+    <Border x:Name="RecordingCommandBar" Grid.Row="2" Visibility="{Binding Visibility, ElementName=RecordingBodyScroll}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="4,8,4,0">
       <DockPanel>
         <TextBlock x:Name="RecordingStartRefusal" DockPanel.Dock="Top" Foreground="{DynamicResource TeacherErrorBrush}"
          FontSize="14" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite"
@@ -305,5 +305,10 @@
         </WrapPanel>
       </DockPanel>
     </Border>
+    <ScrollViewer x:Name="RecordingVerificationScroll" Grid.RowSpan="3" VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled" Focusable="False" PanningMode="VerticalOnly"
+                  Visibility="{Binding Visibility, ElementName=StartVerification}">
+      <local:WorkspaceVerification x:Name="StartVerification" Margin="0,0,0,8" AutomationProperties.AutomationId="RecordingStartVerification"/>
+    </ScrollViewer>
   </Grid>
 </Window>

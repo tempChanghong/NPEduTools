@@ -423,7 +423,7 @@ public partial class NoiseWindow : Window
                 string? blocked = null;
                 var authorized = await NoiseManagementDialog.AuthorizeAsync(WorkspacePanel.DialogOwner(this), _pipe, request,
                     reportBlocked: message => blocked = message, stillCurrent: Current,
-                    verifyInWorkspace: (state, mode) => ManualVerification.VerifyAsync(ManualPageScroll, _pipe, request, state, mode,
+                    verifyInWorkspace: (prepared, state, mode) => ManualVerification.VerifyAsync(ManualPageScroll, _pipe, prepared, state, mode,
                         command.StartUtc.HasValue ? "预约手动自习" : "开始手动自习",
                         ManualStudyPresentation.StartSummary(command), $"采集设备　{microphone}"));
                 if (!Current()) return;

@@ -211,7 +211,7 @@ public partial class StudyMonitoringWindow : Window
             string? blocked = null;
             var authorized = await NoiseManagementDialog.AuthorizeAsync(owner, _pipe, request,
                 expectedSession: target.Session, expectedAccess: access, stillCurrent: Current, reportBlocked: message => blocked = message,
-                verifyInWorkspace: (state, mode) => StopVerification.VerifyAsync(StopProgress, _pipe, request, state, mode, "停止本场监测", period));
+                verifyInWorkspace: (prepared, state, mode) => StopVerification.VerifyAsync(StopProgress, _pipe, prepared, state, mode, "停止本场监测", period));
             if (!Current()) return;
             if (authorized is null) { StopFeedback(blocked ?? "未取得原场次的管理授权，未发送停止请求。"); return; }
             StopProgressMessage.Text = "正在复核本场监测…";

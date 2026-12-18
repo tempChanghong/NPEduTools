@@ -35,7 +35,10 @@ internal static partial class Program
         var revisedUpcoming = new UpcomingRecording("阅读", start.AddMinutes(56), start.AddMinutes(101), SkipTarget: new string('B', 64));
         var elapsed = Stopwatch.StartNew();
         int sequence = 0, probes = 0;
-        bool offline = false;
+        bool offline = false, verifyStart = false;
+        var grantReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var protection = new NoiseProtectionState(false, true, Guid.NewGuid(), null, ManagementSource: "School",
+            ClassroomPolicy: new(new string('e', 64), "deny", "deny", StartManualRecording: "both"));
         var server = Task.Run(async () =>
         {
             try
@@ -48,11 +51,21 @@ internal static partial class Program
                     var request = await Protocol.ReadAsync<HostRequest>(channel, stop.Token);
                     if (request.Capability == ClassroomActionAccess.ManualRecordingStatusCapability)
                     {
-                        await Protocol.WriteAsync(channel, new HostResponse(1, request.RequestId, "Rejected", "UnknownCapability", "Older fixture Host"), stop.Token);
+                        var access = Volatile.Read(ref verifyStart)
+                            ? new HostResponse(1, request.RequestId, "Succeeded", null, "", NoiseProtection: protection)
+                            : new HostResponse(1, request.RequestId, "Rejected", "UnknownCapability", "Older fixture Host");
+                        await Protocol.WriteAsync(channel, access, stop.Token);
                         continue;
                     }
                     requests.Enqueue(request);
                     Assert(Protocol.Validate(request) is null, "workspace sent invalid protocol parameters");
+                    if (request is { Capability: "noise.management.command", NoiseManagement.Purpose: "start-manual-recording" })
+                    {
+                        await grantReady.Task.WaitAsync(stop.Token);
+                        await Protocol.WriteAsync(channel, new HostResponse(1, request.RequestId, "Succeeded", null, "",
+                            NoiseProtection: protection with { Ticket = Guid.NewGuid() }), stop.Token);
+                        continue;
+                    }
                     if (Volatile.Read(ref offline)) continue;
                     SchoolClockFrame? frame = null;
                     DayForecast? forecast = null;
@@ -116,7 +129,7 @@ internal static partial class Program
         {
             probes++;
             return Task.FromResult(new RecordingEnvironment(true, null, [new("fixture", "隔离大屏", 0, 0, 2560, 1440, true)],
-                [new("fixture-mic", "隔离麦克风")], [new("fixture-speaker", "隔离扬声器")]));
+                [new("fixture-mic", "隔离麦克风", true)], [new("fixture-speaker", "隔离扬声器", true)]));
         };
         typeof(MainWindow).GetField("_recordingProbe", flags)!.SetValue(main, probe);
         Invoke("InitializeRecording");
@@ -154,7 +167,44 @@ internal static partial class Program
                 var directory = (TextBlock)manual.FindName("ReadyDirectory");
                 Assert(directory.IsVisible && directory.TranslatePoint(new Point(0, directory.ActualHeight), sourceScroll).Y <= sourceScroll.ActualHeight + 1,
                     "the selected output folder is outside the first screen");
+                CheckButtonCenters(main, manual.RecordStart, manual.EditSettings);
                 Snapshot(main, "recording-ready-840x600.png");
+                Volatile.Write(ref verifyStart, true);
+                var verify = manual.StartVerification;
+                Click(manual, "RecordStart");
+                PumpUntil(() => verify.IsVisible, "manual recording did not reach embedded verification");
+                main.UpdateLayout();
+                Assert(Window.GetWindow(verify) == main && !manual.IsVisible && !sourceScroll.IsVisible &&
+                    !manual.RecordingCommandBar.IsVisible && verify.ManagementTarget.Text.Contains("隔离大屏") &&
+                    verify.TargetDetail.Text.Contains("隔离麦克风") && verify.TargetDetail.Text.Contains("隔离扬声器"),
+                    "verification left the workspace or omitted resolved recording sources");
+                Reachable(main, verify.ManagementPassword);
+                Reachable(main, verify.CancelManagement);
+                Reachable(main, verify.SubmitManagement);
+                CheckButtonCenters(main, verify.CancelManagement, verify.SubmitManagement);
+                Snapshot(main, "recording-start-verify-840x600.png");
+                verify.ManagementPassword.Password = "discard-on-leave";
+                Click(main, "RecordingPlanTab");
+                Assert(!verify.IsVisible && verify.ManagementPassword.Password.Length == 0, "leaving retained the password");
+                Click(main, "RecordingManualTab");
+                PumpUntil(() => sourceScroll.IsVisible && manual.RecordStart.IsEnabled, "manual recording remained locked");
+                CheckButtonCenters(main, manual.RecordStart);
+                Assert(!requests.Any(r => r.NoiseManagement is not null || r.Recording is not null), "leaving sent a grant or recording");
+                Click(manual, "RecordStart");
+                PumpUntil(() => verify.IsVisible, "return did not permit a fresh verification");
+                verify.ManagementPassword.Password = "isolated-verification";
+                verify.SubmitManagement.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => requests.Any(r => r.NoiseManagement is not null), "missing manual recording grant");
+                Click(main, "HomeNav");
+                grantReady.SetResult();
+                Volatile.Write(ref verifyStart, false);
+                Click(main, "RecordingNav");
+                PumpUntil(() => sourceScroll.IsVisible && manual.RecordStart.IsEnabled, "late grant kept the page locked");
+                Assert(!verify.IsVisible && !state.Active && verify.ManagementPassword.Password.Length == 0 &&
+                    requests.Single(r => r.NoiseManagement is not null).NoiseManagement?.RecordingTarget?.Options is
+                        { SpeakerId: "fixture-speaker", MicrophoneId: "fixture-mic" } &&
+                    !requests.Any(r => r.Recording is not null), "a late grant started recording or lost the pinned endpoints");
+                Checks.Add("Manual recording verification in the main window shows pinned sources and clears credentials on leave. A delayed grant cannot start recording.");
                 (main.Width, main.Height) = initialSize;
                 main.UpdateLayout();
                 Click(main, "SettingsNav");
@@ -226,17 +276,15 @@ internal static partial class Program
                 root.LayoutTransform = new ScaleTransform(.8, .8);
                 main.UpdateLayout();
                 var body = (ScrollViewer)manual.FindName("RecordingBodyScroll");
+                Assert(!manual.RecordingVerificationScroll.IsVisible, $"empty verification scroll blocks live controls: {manual.StartVerification.Visibility} / {manual.RecordingVerificationScroll.Visibility}");
                 body.ScrollToBottom(); main.UpdateLayout();
                 foreach (string name in new[] { "RecordPause", "RecordStop", "RecordingManualTab", "RecordingPlanTab", "RecordingRecordsTab" })
                 {
                     var button = name.EndsWith("Tab") ? Button(main, name) : Button(manual, name);
                     Reachable(main, button);
                     var target = button.TransformToAncestor(main).TransformBounds(new Rect(button.RenderSize));
-                    var at = button.TranslatePoint(new Point(button.ActualWidth / 2, button.ActualHeight / 2), main);
                     Assert(target.Height >= 43.99 && target.Width >= 43.99, $"{name} has a {target.Size} DIP target at compact density");
-                    var hit = main.InputHitTest(at);
-                    Assert(hit is DependencyObject visual && (ReferenceEquals(visual, button) || button.IsAncestorOf(visual)),
-                        $"{name} centre hit {hit?.GetType().Name ?? "nothing"} outside the scrolled recording body");
+                    CheckButtonCenters(main, button);
                 }
                 Snapshot(main, "recording-workspace-live-760x520.png");
                 main.Width = fullWidth; main.Height = fullHeight; main.MinWidth = minWidth; main.MinHeight = minHeight;

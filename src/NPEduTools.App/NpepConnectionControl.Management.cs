@@ -76,12 +76,12 @@ public partial class NpepConnectionControl
                 ManagementFeedback.Text = message;
                 ManagementFeedback.BringIntoView();
             },
-            verifyInWorkspace: (state, mode) =>
+            verifyInWorkspace: (prepared, state, mode) =>
             {
                 if (_session is not { } session || !Current()) return Task.FromResult<Guid?>(null);
                 string action = target.Npep?.Action == "pause" ? "暂停互联" : session.UnpairLabel;
                 string label = session.RemovalLabel.Length > 0 ? session.RemovalLabel : session.BoundOrigin;
-                return ManagementPanel.VerifyAsync(ConnectionOverview, pipe, target, state, mode, action, label);
+                return ManagementPanel.VerifyAsync(ConnectionOverview, pipe, prepared, state, mode, action, label);
             });
     }
 

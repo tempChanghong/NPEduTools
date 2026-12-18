@@ -33,14 +33,18 @@ public partial class WorkspaceVerification : UserControl
         ManagementLabel.Text = mode == "default" ? CalibrationAccess.Label(state) : "本班管理口令";
         SubmitManagement.Content = target switch
         {
+            { Recording.Action: "start" } => "验证并开始录制",
             { Noise.Action: "stop" } => "验证并停止本场",
             { ManualStudy.StartUtc: not null } => "验证并保存预约",
             { ManualStudy.Action: "start" } => "验证并开始自习",
             _ => "验证并继续"
         };
-        UsbInstructions.Text = target.ManualStudy?.StartUtc is not null
-            ? "预约受理后即可拔出教师 U 盘，无需等到自习开始。"
-            : "请插入本班已登记的教师 U 盘，操作完成后再拔出。";
+        UsbInstructions.Text = target switch
+        {
+            { Recording.Action: "start" } => "开始录制后即可拔出教师 U 盘，无需等到录制结束。",
+            { ManualStudy.StartUtc: not null } => "预约受理后即可拔出教师 U 盘，无需等到自习开始。",
+            _ => "请插入本班已登记的教师 U 盘，操作完成后再拔出。"
+        };
         FactorChoices.Visibility = mode == "either" ? Visibility.Visible : Visibility.Collapsed;
         PasswordChoice.IsEnabled = state.Configured;
         PasswordChoice.IsChecked = mode == "either" && state.Configured;
@@ -89,7 +93,8 @@ public partial class WorkspaceVerification : UserControl
 
     private void ManagementKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && ManagementPassword.IsKeyboardFocused && _verification?.Target.ManualStudy is not null)
+        if (e.Key == Key.Enter && ManagementPassword.IsKeyboardFocused &&
+            _verification?.Target is { ManualStudy.Action: "start" } or { Recording.Action: "start" })
         {
             e.Handled = true;
             if (!e.IsRepeat) SubmitManagementClicked(sender, e);

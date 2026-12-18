@@ -211,6 +211,7 @@ internal static partial class Program
             Assert(System.Windows.Input.FocusManager.GetFocusedElement(main) == cancel, "recovery did not focus Cancel");
             Reachable(main, cancel);
             Reachable(main, confirm);
+            CheckButtonCenters(main, cancel, confirm);
             Snapshot(main, "recording-recovery-840-600.png");
             Press(cancel);
             Assert(list.IsVisible && filter.SelectedIndex == 1 && starts == 0, "cancel lost history context or started recovery");

@@ -51,6 +51,7 @@ public partial class RecordingWindow : Window
             if (args.NewValue is false)
             {
                 _startGeneration++;
+                StartVerification.Cancel();
                 _confirmPreferenceRecovery = false;
                 UpdatePreferenceWarning();
             }
@@ -145,7 +146,7 @@ public partial class RecordingWindow : Window
         bool Current() => !_shutdown && generation == _startGeneration && WorkspacePanel.Visible(this) &&
             _client.StateAvailable && !_client.State.Active;
         _preparingStart = true;
-        bool syncBudget = false;
+        bool syncBudget = false, restoreFocus = false;
         Apply(_client.State);
         RecordingPreferenceFeedback.Text = "";
         RecordingError.Text = "";
@@ -154,10 +155,14 @@ public partial class RecordingWindow : Window
             var original = _client.CreateManualStart(options);
             string? blocked = null;
             var request = await NoiseManagementDialog.AuthorizeAsync(WorkspacePanel.DialogOwner(this), _endpoint, original,
-                reportBlocked: message => blocked = message, stillCurrent: Current, recordingSources: sources);
+                reportBlocked: message => blocked = message, stillCurrent: Current, recordingSources: sources,
+                verifyInWorkspace: (prepared, state, mode) => sources is null ? Task.FromResult<Guid?>(null) :
+                    StartVerification.VerifyAsync(RecordingBodyScroll, _endpoint, prepared, state, mode, "开始手动录课",
+                        $"录制屏幕　{sources.DisplayName}　·　{sources.Display.Width} × {sources.Display.Height}", sources.AudioSummary));
             if (!Current()) return;
             if (request is null)
             {
+                restoreFocus = blocked is null;
                 RecordingError.Text = blocked ?? "已取消，未提交录制请求。";
                 return;
             }
@@ -190,7 +195,12 @@ public partial class RecordingWindow : Window
         {
             if (Current()) RecordingError.Text = "无法核实录制权限。请检查后台连接后重新开始。";
         }
-        finally { _preparingStart = false; Apply(_client.State); }
+        finally
+        {
+            _preparingStart = false;
+            Apply(_client.State);
+            if (restoreFocus && Current() && RecordStart.IsEnabled) RecordStart.Focus();
+        }
         if (syncBudget && !_shutdown) await SyncSavedBudgetAsync(options.MaximumMegabytesPerHour);
     }
     private RecordingOptions? OptionsFromForm()
@@ -444,7 +454,11 @@ public partial class RecordingWindow : Window
         bool phaseChanged = visiblePhase != _lastVisiblePhase;
         _lastVisiblePhase = visiblePhase;
         if (phaseChanged && available && state.Active) RecordingStartRefusal.Text = "";
-        if (_preparingStart && (!available || state.Active)) _startGeneration++;
+        if (_preparingStart && (!available || state.Active))
+        {
+            _startGeneration++;
+            StartVerification.Cancel();
+        }
         if (_viewReady && _probeWhenIdle && !state.Active && available && !_probing)
         { _probeWhenIdle = false; _ = ProbeAsync(); }
         bool fromPlan = _returnToPlan is not null;

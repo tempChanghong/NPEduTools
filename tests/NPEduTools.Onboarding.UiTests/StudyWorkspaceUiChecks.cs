@@ -186,6 +186,7 @@ internal static partial class Program
                     verify.TargetDetail.Text.Contains("隔离模拟麦克风"), "verification lost the embedded overnight reservation");
                 Reachable(main, verify.SubmitManagement);
                 Reachable(main, verify.CancelManagement);
+                CheckButtonCenters(main, verify.SubmitManagement, verify.CancelManagement);
                 Snapshot(owner, "manual-reservation-verify-840-600.png");
                 verify.ManagementPassword.Password = "discard-on-leave";
                 Click(main, "SchoolWorkspaceTab");
@@ -206,6 +207,7 @@ internal static partial class Program
                 Assert(verify.ManagementPassword.Password.Length == 0 && !verify.IsVisible && startRequests == previousStarts &&
                     preview.IsVisible && grantRequests == 1, "late grant submitted or changed the original reservation");
                 Checks.Add("Overnight start verification stays in the main window. Leaving clears the password and prevents delayed grants from saving a reservation.");
+                CheckButtonCenters(main, panel.StartButton);
                 Volatile.Write(ref verifyReservation, 0);
                 Volatile.Write(ref dropReservationReply, 1);
                 Click(panel, "StartButton");
@@ -314,6 +316,7 @@ internal static partial class Program
                 main.UpdateLayout(); Snapshot(owner, "workspace-calibration-ready.png");
                 var start = (Button)reference.FindName("StartSample"); var location = start.TranslatePoint(new Point(), main);
                 Assert(start.IsVisible && location.Y + start.ActualHeight < main.ActualHeight - 4, "sampling primary action not pinned in compact layout");
+                CheckButtonCenters(main, start);
                 start.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 PumpUntil(() => backend.Opens == 1 && ((Button)reference.FindName("CancelSample")).IsEnabled, "embedded owned sample not confirmed");
                 Invoke("HomeNavClicked", main, new RoutedEventArgs());
