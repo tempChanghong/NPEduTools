@@ -211,7 +211,7 @@ internal sealed class NoiseManagementDialog : Window
         finally { owner.Closed -= OwnerClosed; }
     }
     internal static async Task<HostRequest?> AuthorizeAsync(Window owner, string pipe, HostRequest target,StudyExitState? exit=null,Func<Task<StudyExitState?>>? exitRead=null,Action<StudyExitState>? failed=null, Guid? expectedSession = null, NoiseProtectionState? expectedAccess = null, Action<string>? reportBlocked = null, Func<bool>? stillCurrent = null, RecordingSources? recordingSources = null,
-        bool forLocalUpgrade = false, Func<NoiseProtectionState, Task<Guid?>>? verifySchoolAction = null)
+        bool forLocalUpgrade = false, Func<NoiseProtectionState, string, Task<Guid?>>? verifyInWorkspace = null)
     {
         var purpose = Protocol.NoisePurpose(target);
         bool manualStart = purpose is "start-manual-study" or "start-manual-recording";
@@ -259,10 +259,10 @@ internal sealed class NoiseManagementDialog : Window
             reportBlocked?.Invoke(grant.Outcome == "Succeeded" ? "本次授权结果与原请求不符，请重新核对。" : grant.Message);
             return null;
         }
-        if (verifySchoolAction is not null && target.Capability == "npep.command" && mode == "default")
+        if (verifyInWorkspace is not null && (target.Capability == "npep.command" && mode == "default" || purpose == "stop"))
         {
-            var schoolTicket = await verifySchoolAction(state);
-            return stillCurrent?.Invoke() != false && schoolTicket is { } grantId && grantId != Guid.Empty
+            var scopedTicket = await verifyInWorkspace(state, mode);
+            return stillCurrent?.Invoke() != false && scopedTicket is { } grantId && grantId != Guid.Empty
                 ? target with { NoiseAuthorization = grantId } : null;
         }
         var dialog = new NoiseManagementDialog(owner, pipe, state, target, exit, exitRead, recordingSources, forLocalUpgrade);

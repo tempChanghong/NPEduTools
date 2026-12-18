@@ -109,7 +109,7 @@
    </Expander>
   </StackPanel>
   </ScrollViewer>
-  <Border Grid.Row="1" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="4,6,4,0">
+  <Border Grid.Row="1" Visibility="{Binding Visibility, ElementName=PageScroll}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="4,6,4,0">
    <WrapPanel HorizontalAlignment="Right">
     <Button x:Name="SchoolManualLink" Content="手动自习" Click="NoiseClicked" Style="{DynamicResource TeacherQuiet}" Margin="0,0,8,4"/>
     <Button x:Name="SchoolSeatingButton" MinHeight="55" Content="自习座位表" Click="SeatingClicked" Style="{DynamicResource TeacherButton}" Margin="0,0,0,4"
@@ -127,5 +127,21 @@
             Visibility="Collapsed" Margin="8,0,0,4" AutomationProperties.AutomationId="ReturnSchoolStudy"/>
    </WrapPanel>
   </Border>
+  <Border x:Name="StopProgress" Grid.RowSpan="2" Visibility="Collapsed" VerticalAlignment="Top"
+          Style="{DynamicResource SettingsGroupSurface}" Margin="4,0,4,8" Padding="18,14">
+   <StackPanel>
+    <TextBlock x:Name="StopProgressTarget" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+    <TextBlock x:Name="StopProgressMessage" Margin="0,8,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+    <ProgressBar Height="4" IsIndeterminate="True" Margin="0,14,0,0" Foreground="{DynamicResource TeacherAccentBrush}"/>
+   </StackPanel>
+  </Border>
+  <ScrollViewer Grid.RowSpan="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                Focusable="False" PanningMode="VerticalOnly" Visibility="{Binding Visibility, ElementName=StopReview}">
+   <local:WorkspaceReview x:Name="StopReview" AutomationProperties.AutomationId="ScheduledStopReview" Margin="4,0,4,8"/>
+  </ScrollViewer>
+  <ScrollViewer Grid.RowSpan="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                Focusable="False" PanningMode="VerticalOnly" Visibility="{Binding Visibility, ElementName=StopVerification}">
+   <local:WorkspaceVerification x:Name="StopVerification" AutomationProperties.AutomationId="ScheduledStopVerification" Margin="4,0,4,8"/>
+  </ScrollViewer>
  </Grid>
 </Window>

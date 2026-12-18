@@ -1,16 +1,11 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using NPEduTools.Contracts;
 
 namespace NPEduTools.App;
 
 public partial class NpepConnectionControl
 {
-    private sealed record Verification(string Pipe, HostRequest Target, NoiseProtectionState State,
-        TaskCompletionSource<Guid?> Result);
-    private Verification? _verification;
     private int _managementVisit;
     private Guid? _providerRelease;
 
@@ -81,95 +76,20 @@ public partial class NpepConnectionControl
                 ManagementFeedback.Text = message;
                 ManagementFeedback.BringIntoView();
             },
-            verifySchoolAction: state => VerifyActionAsync(pipe, target, state));
-    }
-
-    private async Task<Guid?> VerifyActionAsync(string pipe, HostRequest target, NoiseProtectionState state)
-    {
-        if (_verification is not null || _session is not { } session || !IsVisible) return null;
-        var verification = new Verification(pipe, target, state, new(TaskCreationOptions.RunContinuationsAsynchronously));
-        _verification = verification;
-        string action = target.Npep?.Action == "pause" ? "暂停互联" : session.UnpairLabel;
-        ManagementHeading.Text = action + " · 管理验证";
-        ManagementTarget.Text = session.RemovalLabel.Length > 0 ? session.RemovalLabel : session.BoundOrigin;
-        ManagementLabel.Text = CalibrationAccess.Label(state);
-        ManagementError.Text = "";
-        ManagementPassword.Clear();
-        SubmitManagement.IsEnabled = ManagementPassword.IsEnabled = true;
-        ConnectionOverview.Visibility = Visibility.Collapsed;
-        ManagementPanel.Visibility = Visibility.Visible;
-        ManagementPassword.Focus();
-        ManagementPanel.BringIntoView();
-        try { return await verification.Result.Task; }
-        finally
-        {
-            _verification = null;
-            ManagementPassword.Clear();
-            ManagementPanel.Visibility = Visibility.Collapsed;
-            ConnectionOverview.Visibility = Visibility.Visible;
-        }
+            verifyInWorkspace: (state, mode) =>
+            {
+                if (_session is not { } session || !Current()) return Task.FromResult<Guid?>(null);
+                string action = target.Npep?.Action == "pause" ? "暂停互联" : session.UnpairLabel;
+                string label = session.RemovalLabel.Length > 0 ? session.RemovalLabel : session.BoundOrigin;
+                return ManagementPanel.VerifyAsync(ConnectionOverview, pipe, target, state, mode, action, label);
+            });
     }
 
     private void LeaveManagement()
     {
         _managementVisit++;
         _providerRelease = null;
-        ManagementPassword.Clear();
-        _verification?.Result.TrySetResult(null);
+        ManagementPanel.Cancel();
         ManagementFeedback.Text = "";
-    }
-
-    private void ManagementKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Escape) return;
-        e.Handled = true;
-        CancelManagementClicked(sender, e);
-    }
-
-    private void CancelManagementClicked(object sender, RoutedEventArgs e)
-    {
-        ManagementPassword.Clear();
-        _verification?.Result.TrySetResult(null);
-    }
-
-    private async void SubmitManagementClicked(object sender, RoutedEventArgs e)
-    {
-        if (_verification is not { } verification || !SubmitManagement.IsEnabled || !ManagementPanel.IsVisible) return;
-        bool Current() => ReferenceEquals(_verification, verification) && !verification.Result.Task.IsCompleted;
-        if (!Current()) return;
-        var command = ClassroomActionAccess.AuthorizeCommand(verification.State, verification.Target,
-            "default", ManagementPassword.Password);
-        ManagementPassword.Clear();
-        if (!NoiseManagementContract.Valid(command))
-        {
-            ManagementError.Text = "请输入 8 至 128 位管理口令，不含控制字符。";
-            ManagementPassword.Focus();
-            return;
-        }
-        SubmitManagement.IsEnabled = ManagementPassword.IsEnabled = false;
-        ManagementError.Text = "正在验证…";
-        try
-        {
-            var reply = await NoiseManagementDialog.Request(verification.Pipe,
-                new(Protocol.Version, Guid.NewGuid(), "noise.management.command", NoiseManagement: command));
-            if (!Current()) return;
-            if (ClassroomActionAccess.Ticket(reply, verification.State) is { } ticket)
-                verification.Result.TrySetResult(ticket);
-            else ManagementError.Text = reply.Outcome == "Succeeded" ? "验证结果与原会话不符，请取消后重新核对。" :
-                CalibrationAccess.Message(reply.ErrorCode, reply.Message, verification.State);
-        }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
-            TimeoutException or OperationCanceledException or System.Text.Json.JsonException)
-        {
-            if (Current()) ManagementError.Text = "未收到验证结果，未继续操作。请检查后台连接。";
-        }
-        finally
-        {
-            if (Current())
-            {
-                SubmitManagement.IsEnabled = ManagementPassword.IsEnabled = true;
-                ManagementPassword.Focus();
-            }
-        }
     }
 }

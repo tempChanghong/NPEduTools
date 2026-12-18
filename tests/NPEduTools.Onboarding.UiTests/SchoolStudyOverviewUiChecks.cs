@@ -109,6 +109,36 @@ internal static partial class Program
                         "a low-frequency calibration action is expanded on the overview");
                     Snapshot(main, $"school-active-{width}x{height}.png");
                 }
+                var review = Item<WorkspaceReview>("StopReview");
+                var verification = Item<WorkspaceVerification>("StopVerification");
+                void ReviewStop()
+                {
+                    Click(school, "StopScheduledButton");
+                    main.UpdateLayout();
+                    Assert(Window.GetWindow(review) == main && review.IsVisible && !scroll.IsVisible &&
+                        !seating.IsVisible && !returning.IsVisible && !stopButton.IsVisible &&
+                        System.Windows.Input.FocusManager.GetFocusedElement(main) == review.CancelButton,
+                        "embedded stop review lost focus or left conflicting actions");
+                }
+                ReviewStop();
+                Reachable(main, review.CancelButton);
+                Reachable(main, review.AcceptButton);
+                Snapshot(main, "school-stop-review-840x600.png");
+                review.AcceptButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => verification.IsVisible, "school stop did not reach inline management");
+                main.UpdateLayout();
+                Assert(Window.GetWindow(verification) == main && verification.ManagementPassword.IsVisible &&
+                    !review.IsVisible && !returning.IsVisible && !school.IsVisible, "management opened another window");
+                Reachable(main, verification.SubmitManagement);
+                Snapshot(main, "school-stop-verify-840x600.png");
+                verification.ManagementPassword.Password = "discard-on-leave";
+                Click(main, "HomeNav");
+                Assert(verification.ManagementPassword.Password.Length == 0, "leaving retained the management password");
+                Click(main, "StudyNav");
+                Click(main, "SchoolWorkspaceTab");
+                PumpUntil(() => stopButton.IsVisible && stopButton.IsEnabled && scroll.IsVisible, "leaving left stop locked");
+                Assert(!review.IsVisible && !verification.IsVisible && writes.IsEmpty, "verification survived leaving");
+                Checks.Add("Scheduled stop confirmation and management verification share the main window. Leaving clears unsent credentials.");
                 var calibration = Item<Expander>("CalibrationExpander");
                 calibration.IsExpanded = true;
                 main.UpdateLayout();
@@ -123,8 +153,10 @@ internal static partial class Program
                 Assert(capture.Text.Contains("正在采集") && stopButton.IsEnabled, "exam screening changed the independent capture or stop status");
                 Snapshot(main, "school-projection-840x600.png");
 
+                ReviewStop();
                 Volatile.Write(ref current, active with { Phase = "Outside", Window = null, Execution = null, Display = null });
                 PumpUntil(() => phase.Text.Contains("不在自习时段") && !stopButton.IsVisible, "outside-window status still shows the previous stop action");
+                Assert(!review.IsVisible && scroll.IsVisible && writes.IsEmpty, "ended period retained a stale confirmation");
                 Assert(Bounds(next, scroll).Top < Bounds(capture, scroll).Top && next.Text.Contains("2026-10-13"),
                     "the next confirmed school session does not come first outside an active period");
                 Snapshot(main, "school-next-840x600.png");

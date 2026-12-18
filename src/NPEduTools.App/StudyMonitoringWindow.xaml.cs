@@ -33,6 +33,7 @@ public partial class StudyMonitoringWindow : Window
         if (_lifetime.IsCancellationRequested) return;
         if (WorkspacePanel.Embedded(this)) SchoolManualLink.Visibility = Visibility.Collapsed;
         _viewGeneration++;
+        if (!visible) StopVerification.Cancel();
         ShowStopTarget(null);
         StopFeedback(null);
         Render(null);
@@ -47,6 +48,8 @@ public partial class StudyMonitoringWindow : Window
     {
         _pipe = pipe; _noise = noise; InitializeComponent(); Devices.Bind(pipe);
         DesktopDialogSizing.Attach(this, pipe);
+        StopReview.CancelButton.Content = "继续监测";
+        StopReview.AcceptButton.Style = StopScheduledButton.Style;
         PageScroll.SizeChanged += (_, args) => ArrangeOverview(args.NewSize.Width);
         Devices.StatusChanged += (_, _) => DeviceWorkspaceStatus.Text = DeviceSummary.Text = Devices.Summary;
         _timer.Tick += async (_, _) => { if (WorkspacePanel.Visible(this)) await ReadAsync(); };
@@ -139,6 +142,7 @@ public partial class StudyMonitoringWindow : Window
     private void ShowStopTarget(ScheduledStop? target)
     {
         _stopTarget = target;
+        StopReview.Revalidate();
         StopScheduledButton.Visibility = target is null ? Visibility.Collapsed : Visibility.Visible;
         var mode = target?.Access is { } access ? ClassroomActionAccess.Mode(access, "stop") : "unavailable";
         string? blocked = target?.Access is { } available ? ClassroomActionAccess.Blocked(available, mode) : ClassroomActionAccess.Describe(mode);
@@ -163,10 +167,28 @@ public partial class StudyMonitoringWindow : Window
         StopNotice.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
         if (message is not null) StopNotice.BringIntoView();
     }
-    private async void StopScheduledClicked(object sender, RoutedEventArgs e)
+    private void StopScheduledClicked(object sender, RoutedEventArgs e)
     {
         if (_stopping || !StopScheduledButton.IsEnabled || _stopTarget is not { Access: { } access } target) return;
+        string mode = ClassroomActionAccess.Mode(access, "stop");
+        string period = $"{target.Name} · {StudySchedulePresentation.Span(target.Window)}";
+        long visit = _viewGeneration;
+        bool Current() => !_stopping && !_lifetime.IsCancellationRequested && visit == _viewGeneration && _stopTarget == target;
+        StopReview.Open(StopScheduledButton, PageScroll,
+            new("停止本场监测", period, ClassroomActionAccess.Describe(mode),
+                "仅停止本场的噪音采集。后台保持运行，后续场次仍按原排程执行。",
+                mode == "allow" ? "停止本场监测" : "继续验证"),
+            Current, () => StopFeedback("原场次或监测状态已变化，请刷新核对后再办理。"),
+            () => StopScheduledAsync(target, access, period));
+    }
+
+    private async Task StopScheduledAsync(ScheduledStop target, NoiseProtectionState access, string period)
+    {
         _stopping = true;
+        StopProgressTarget.Text = period;
+        StopProgressMessage.Text = "正在核对本场监测和停止权限…";
+        PageScroll.Visibility = Visibility.Collapsed;
+        StopProgress.Visibility = Visibility.Visible;
         StopScheduledButton.IsEnabled = false;
         long generation = ++_viewGeneration;
         bool Current() => !_lifetime.IsCancellationRequested && generation == _viewGeneration;
@@ -184,16 +206,19 @@ public partial class StudyMonitoringWindow : Window
         try
         {
             var owner = WorkspacePanel.DialogOwner(this);
-            if (!StudyActionConfirmation.Ask(owner, "停止本场监测",
-                $"{target.Name} · {StudySchedulePresentation.Span(target.Window)}\n{ClassroomActionAccess.Describe(ClassroomActionAccess.Mode(access, "stop"))}\n停止这一场的噪音采集。后台保持运行，后续场次仍按原排程办理。")) return;
             if (!Current() || !await RecheckAsync()) return;
             var request = new HostRequest(1, Guid.NewGuid(), "noise.command", Noise: new("stop", target.Instance, target.Revision));
-            var authorized = await NoiseManagementDialog.AuthorizeAsync(owner, _pipe, request, expectedSession: target.Session, expectedAccess: access);
+            string? blocked = null;
+            var authorized = await NoiseManagementDialog.AuthorizeAsync(owner, _pipe, request,
+                expectedSession: target.Session, expectedAccess: access, stillCurrent: Current, reportBlocked: message => blocked = message,
+                verifyInWorkspace: (state, mode) => StopVerification.VerifyAsync(StopProgress, _pipe, request, state, mode, "停止本场监测", period));
             if (!Current()) return;
-            if (authorized is null) { StopFeedback("未取得原场次的管理授权，未发送停止请求。"); return; }
+            if (authorized is null) { StopFeedback(blocked ?? "未取得原场次的管理授权，未发送停止请求。"); return; }
+            StopProgressMessage.Text = "正在复核本场监测…";
             if (!await RecheckAsync()) return;
             using var stopDeadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             stopDeadline.CancelAfter(4000);
+            StopProgressMessage.Text = "正在提交停止请求…";
             submitted = true;
             var result = await HostClient.RequestAsync(_pipe, authorized, stopDeadline.Token);
             if (Current()) StopFeedback(result.Outcome is "Accepted" or "Succeeded"
@@ -206,7 +231,14 @@ public partial class StudyMonitoringWindow : Window
         finally
         {
             _stopping = false;
-            if (Current()) { ShowStopTarget(null); await ReadAsync(); }
+            StopProgress.Visibility = Visibility.Collapsed;
+            PageScroll.Visibility = Visibility.Visible;
+            if (Current())
+            {
+                ShowStopTarget(null);
+                StopNotice.BringIntoView();
+                await ReadAsync();
+            }
         }
     }
     internal void Render(StudyHostState? state)

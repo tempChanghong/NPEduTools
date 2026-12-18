@@ -78,26 +78,7 @@
 
   <StackPanel TextElement.Foreground="{DynamicResource TeacherTextBrush}">
     <local:WorkspaceReview x:Name="RemovalReview" Margin="0,0,0,10" AutomationProperties.AutomationId="SchoolRemovalReview"/>
-    <Border x:Name="ManagementPanel" Style="{StaticResource Section}" Visibility="Collapsed" Padding="18,14"
-            PreviewKeyDown="ManagementKeyDown" AutomationProperties.AutomationId="SchoolManagementVerification">
-      <StackPanel>
-        <TextBlock x:Name="ManagementHeading" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2"/>
-        <TextBlock x:Name="ManagementTarget" Style="{StaticResource GroupTitle}" Margin="0,10,0,4"/>
-        <TextBlock Text="本场定时监测正在运行。验证仅用于本次操作，取消后学校互联和监测保持原状。"
-                   TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,0,0,12"/>
-        <TextBlock x:Name="ManagementLabel" TextWrapping="Wrap" FontWeight="SemiBold"/>
-        <PasswordBox x:Name="ManagementPassword" Style="{StaticResource TeacherInput}" MaxLength="128"
-                     MinHeight="48" Margin="0,6,0,8" AutomationProperties.LabeledBy="{Binding ElementName=ManagementLabel}"/>
-        <TextBlock x:Name="ManagementError" Style="{StaticResource OptionalText}" Foreground="{DynamicResource TeacherErrorBrush}"
-                   AutomationProperties.LiveSetting="Polite" Margin="0,0,0,8"/>
-        <WrapPanel HorizontalAlignment="Right">
-          <Button x:Name="CancelManagement" Style="{StaticResource TeacherButton}" Content="取消" MinWidth="104"
-                  MinHeight="56" Margin="0,0,10,0" Click="CancelManagementClicked"/>
-          <Button x:Name="SubmitManagement" Style="{StaticResource TeacherPrimary}" Content="验证并继续"
-                  MinWidth="144" MinHeight="56" Click="SubmitManagementClicked"/>
-        </WrapPanel>
-      </StackPanel>
-    </Border>
+    <local:WorkspaceVerification x:Name="ManagementPanel" Margin="0,0,0,10" AutomationProperties.AutomationId="SchoolManagementVerification"/>
     <TextBlock x:Name="ManagementFeedback" Style="{StaticResource OptionalText}" Foreground="{DynamicResource TeacherWarningBrush}"
                AutomationProperties.LiveSetting="Polite" Margin="0,0,0,10"/>
     <StackPanel x:Name="ConnectionOverview">

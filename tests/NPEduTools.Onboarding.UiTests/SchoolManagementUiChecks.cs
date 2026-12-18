@@ -49,8 +49,9 @@ internal static partial class Program
         var review = (WorkspaceReview)view.FindName("RemovalReview");
         var cancel = (Button)review.FindName("CancelButton");
         var accept = (Button)review.FindName("AcceptButton");
-        var password = (PasswordBox)view.FindName("ManagementPassword");
-        var submit = (Button)view.FindName("SubmitManagement");
+        var verification = (WorkspaceVerification)view.FindName("ManagementPanel");
+        var password = (PasswordBox)verification.FindName("ManagementPassword");
+        var submit = (Button)verification.FindName("SubmitManagement");
 
         void Press(Button button)
         {
@@ -118,7 +119,7 @@ internal static partial class Program
                 Press(OpenPauseAction(view));
                 PumpUntil(() => password.IsVisible, "protected pause did not offer cancellation");
                 password.Password = "fixture-only";
-                Press((Button)view.FindName("CancelManagement"));
+                Press((Button)verification.FindName("CancelManagement"));
                 PumpUntil(() => !password.IsVisible && session.CanPause, "cancelling verification left the page locked");
                 Assert(password.Password.Length == 0 && attempts.IsEmpty && commands.IsEmpty,
                     "cancelled verification retained input or contacted the authorization endpoint");
@@ -145,7 +146,7 @@ internal static partial class Program
                 Snapshot(main, "school-verification.png");
                 password.Password = "other-scope";
                 Press(submit);
-                PumpUntil(() => submit.IsEnabled && ((TextBlock)view.FindName("ManagementError")).Text.Contains("不符"),
+                PumpUntil(() => submit.IsEnabled && ((TextBlock)verification.FindName("ManagementError")).Text.Contains("不符"),
                     "a ticket from a different session was not rejected");
                 Assert(commands.IsEmpty && password.Password.Length == 0, "verification leaked input or accepted the wrong ticket");
                 password.Password = "fixture-only";
