@@ -259,7 +259,8 @@ internal sealed class NoiseManagementDialog : Window
             reportBlocked?.Invoke(grant.Outcome == "Succeeded" ? "本次授权结果与原请求不符，请重新核对。" : grant.Message);
             return null;
         }
-        if (verifyInWorkspace is not null && (target.Capability == "npep.command" && mode == "default" || purpose is "stop" or "switch-classroom-mode" || manualStart))
+        if (verifyInWorkspace is not null && (target.Capability == "host.stop" ||
+            target.Capability == "npep.command" && mode == "default" || purpose is "stop" or "switch-classroom-mode" || manualStart))
         {
             // Authorization must use the final request, including the resolved recording endpoints.
             var scopedTicket = await verifyInWorkspace(target, state, mode);

@@ -276,7 +276,7 @@ internal static partial class Program
                 root.LayoutTransform = new ScaleTransform(.8, .8);
                 main.UpdateLayout();
                 var body = (ScrollViewer)manual.FindName("RecordingBodyScroll");
-                Assert(!manual.RecordingVerificationScroll.IsVisible, $"empty verification scroll blocks live controls: {manual.StartVerification.Visibility} / {manual.RecordingVerificationScroll.Visibility}");
+                Assert(!manual.StartVerification.VerificationScroll.IsVisible, $"empty verification scroll blocks live controls: {manual.StartVerification.Visibility} / {manual.StartVerification.VerificationScroll.Visibility}");
                 body.ScrollToBottom(); main.UpdateLayout();
                 foreach (string name in new[] { "RecordPause", "RecordStop", "RecordingManualTab", "RecordingPlanTab", "RecordingRecordsTab" })
                 {

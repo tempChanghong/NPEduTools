@@ -11,6 +11,8 @@ public partial class MainWindow
 
     private void DismissWorkspaceActions()
     {
+        _exitPageVersion++;
+        if (!_timedExitActive && ExitVerificationLayer.IsVisible) ExitVerification.Cancel();
         CloseOverflow(false);
         CloseDecision(false);
     }
@@ -33,7 +35,16 @@ public partial class MainWindow
         WorkspaceDecision.Visibility = Visibility.Visible;
         WorkspaceDecision.ScrollToTop();
         WorkspaceDecision.UpdateLayout();
-        DecisionStay.Focus();
+        // The edge panel may still own keyboard focus while the main window is reactivating.
+        if (!DecisionStay.Focus())
+        {
+            FocusManager.SetFocusedElement(this, DecisionStay);
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (ReferenceEquals(_decision, decision) && IsActive && !WorkspaceDecision.IsKeyboardFocusWithin)
+                    DecisionStay.Focus();
+            }, System.Windows.Threading.DispatcherPriority.Input);
+        }
     }
 
     private void CloseDecision(bool restoreFocus)
@@ -144,6 +155,6 @@ public partial class MainWindow
         OpenDecision(new(ExitButton, () => _ = StopHostAsync(reviewed: true), null), "退出后台？",
             "本场自习监测将停止，后续排程保留",
             "自动录课会关闭，当前录制将尝试保存。只想隐藏主窗，请点「收起到屏边」。",
-            "下一步会核对当前课堂、录制状态和退出权限。", "取消", "继续退出", destructive: true);
+            "下一步会核对退出权限，可能按学校设置拍照。若进入限时验证，倒计时开始后无法取消。", "取消", "继续退出", destructive: true);
     }
 }

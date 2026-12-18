@@ -231,11 +231,7 @@
         </StackPanel>
       </DockPanel>
     </Border>
-    <ScrollViewer x:Name="ManualVerificationScroll" Grid.RowSpan="2" VerticalScrollBarVisibility="Auto"
-                  HorizontalScrollBarVisibility="Disabled" Focusable="False" PanningMode="VerticalOnly"
-                  Visibility="{Binding Visibility, ElementName=ManualVerification}">
-      <local:WorkspaceVerification x:Name="ManualVerification" Margin="4,0,4,8" AutomationProperties.AutomationId="ManualStartVerification"/>
-    </ScrollViewer>
+    <local:WorkspaceVerification Grid.RowSpan="2" x:Name="ManualVerification" Margin="4,0,4,8" AutomationProperties.AutomationId="ManualStartVerification"/>
     <local:WorkspaceManagement x:Name="ManagementEditor" Grid.RowSpan="2"/>
   </Grid>
 </Window>

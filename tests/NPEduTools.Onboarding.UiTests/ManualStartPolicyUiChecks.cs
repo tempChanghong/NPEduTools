@@ -122,7 +122,7 @@ internal static partial class Program
                     verification.PolicyHint.Text.Contains("同时验证") && verification.UsbInstructions.Text.Contains("预约受理后即可拔出") &&
                     verification.UsbHint.IsVisible && verification.ManagementPassword.IsVisible &&
                     Equals(verification.SubmitManagement.Content, "验证并保存预约"), "reservation lost its time, device or factors");
-                var scroll = window.ManualVerificationScroll;
+                var scroll = verification.VerificationScroll;
                 Assert(scroll.ComputedVerticalScrollBarVisibility != Visibility.Visible && scroll.ScrollableHeight == 0,
                     $"reservation fits but shows a scrollbar: {scroll.ExtentHeight:F1} / {scroll.ViewportHeight:F1}");
                 Snapshot(window, "02-narrow-reservation-verification.png");

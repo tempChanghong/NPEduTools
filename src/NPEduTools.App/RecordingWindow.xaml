@@ -305,10 +305,6 @@
         </WrapPanel>
       </DockPanel>
     </Border>
-    <ScrollViewer x:Name="RecordingVerificationScroll" Grid.RowSpan="3" VerticalScrollBarVisibility="Auto"
-                  HorizontalScrollBarVisibility="Disabled" Focusable="False" PanningMode="VerticalOnly"
-                  Visibility="{Binding Visibility, ElementName=StartVerification}">
-      <local:WorkspaceVerification x:Name="StartVerification" Margin="0,0,0,8" AutomationProperties.AutomationId="RecordingStartVerification"/>
-    </ScrollViewer>
+    <local:WorkspaceVerification Grid.RowSpan="3" x:Name="StartVerification" Margin="0,0,0,8" AutomationProperties.AutomationId="RecordingStartVerification"/>
   </Grid>
 </Window>

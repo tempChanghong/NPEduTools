@@ -44,6 +44,7 @@ public partial class MainWindow : Window
         InitializeNotificationWorkspace();
         InitializeDensity(initializeServices);
         InitializeStudyWorkspace();
+        InitializeExitVerification();
         InitializeBridgeClock();
         ExecutablePathBox.TextChanged += (_, _) =>
         {
@@ -65,6 +66,7 @@ public partial class MainWindow : Window
         RefreshToday();
         Closing += (_, e) =>
         {
+            if (_timedExitActive && !_exiting && !_lifetime.IsCancellationRequested) { e.Cancel = true; return; }
             if (_exiting || !initializeServices) return;
             e.Cancel = true;
             HideToEdge();
@@ -545,12 +547,19 @@ public partial class MainWindow : Window
         _exitBusy = true;
         ExitButton.IsEnabled = false;
         RefreshTouchControls();
+        long visit = _exitPageVersion;
         // _exitBusy prevents a new Host launch while shutdown is being negotiated.
         void ExitStatus(string message)
         {
             HomeMessage.Text = message;
             if (reviewed && !HomePage.IsVisible) ShowExitFeedback(message);
             else ExitFeedback.Visibility = Visibility.Collapsed;
+        }
+        bool LeftBeforeVerification()
+        {
+            if (!reviewed || IsExitPageCurrent(visit)) return false;
+            ExitStatus("已离开退出确认页，本次未继续退出。");
+            return true;
         }
         bool shutdownDispatched = false, exitPrepared = false;
         const string partialExit = "退出尚未完成。本场监测或录课设置可能已变化，请核对当前状态。";
@@ -564,6 +573,7 @@ public partial class MainWindow : Window
             {
                 modeHost.Dispose();
                 var classroom = await ManagementRequestAsync(new(Protocol.Version, Guid.NewGuid(), "classroom.status"));
+                if (LeftBeforeVerification()) return;
                 if (classroom is not { Outcome: "Succeeded", ClassroomMode: not null } &&
                     classroom.ErrorCode is not ("UnknownCapability" or "ClassroomUnavailable"))
                 {
@@ -578,6 +588,7 @@ public partial class MainWindow : Window
                     return;
                 }
                 var recording = await ManagementRequestAsync(new(Protocol.Version, Guid.NewGuid(), "recording.status"));
+                if (LeftBeforeVerification()) return;
                 if (recording is not { Outcome: "Succeeded", Recording: not null, Automatic: not null })
                 {
                     ExitStatus("当前录制状态未确认，未发起退出验证。请等待后台重新连接。");
@@ -587,6 +598,7 @@ public partial class MainWindow : Window
                 using var accessDeadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
                 accessDeadline.CancelAfter(5000);
                 var protection = await ClassroomActionAccess.ReadAsync(_pipe, accessDeadline.Token);
+                if (LeftBeforeVerification()) return;
                 if (protection is not { Outcome: "Succeeded", NoiseProtection: { } protectionState })
                 {
                     ExitStatus("退出权限暂未确认，请刷新后台连接。");
@@ -609,12 +621,29 @@ public partial class MainWindow : Window
                     if(begun.ErrorCode is "UnknownCapability" or "STUDY_EXIT_UNSUPPORTED")await ManagementRequestAsync(shutdownRequest with{Capability="study.photos.exit-intent"});
                     else if(begun.StudyExit is {State:"Failed"} failure){ShowStudyExitWarning(failure);ExitStatus("退出验证未通过，后台继续运行。");return;}
                     else if(begun.Outcome=="Rejected"){ExitStatus(begun.Message);return;}
-                    else if(begun.StudyExit is {State:"Waiting"} waiting && waiting.AttemptId==shutdownRequest.RequestId)exitState=waiting;
+                    else if (begun.StudyExit is { State: "Waiting" } waiting)
+                    {
+                        if (waiting.AttemptId != shutdownRequest.RequestId)
+                        {
+                            ExitStatus("退出验证与本次请求不符，未继续退出。");
+                            return;
+                        }
+                        exitState = waiting;
+                    }
                 }catch(Exception e2)when(IsManagementError(e2)){ExitStatus("无法确认本次退出验证，后台继续运行。");return;}
+                if (exitState is null && LeftBeforeVerification()) return;
                 string? denial = null;
+                long started = Stopwatch.GetTimestamp();
                 var authorized = await NoiseManagementDialog.AuthorizeAsync(this, _pipe, shutdownRequest, exitState, ReadStudyExitAsync,
-                    ShowStudyExitWarning, expectedAccess: protectionState, reportBlocked: reviewed ? reason => denial = reason : null);
-                if (authorized is null) { ExitStatus(denial ?? "未验证，后台与录课设置保持原状态。"); return; }
+                    ShowStudyExitWarning, expectedAccess: protectionState, reportBlocked: reviewed ? reason => denial = reason : null,
+                    stillCurrent: reviewed && exitState is null ? () => IsExitPageCurrent(visit) : null,
+                    verifyInWorkspace: reviewed ? (target, state, mode) => VerifyWorkspaceExitAsync(target, state, mode,
+                        exitState, started, reason => denial = reason) : null);
+                if (authorized is null || reviewed && exitState is null && !IsExitPageCurrent(visit))
+                {
+                    ExitStatus(denial ?? "未验证，后台与录课设置保持原状态。");
+                    return;
+                }
                 shutdownRequest = authorized;
                 try
                 {
@@ -688,6 +717,12 @@ public partial class MainWindow : Window
             ExitStatus(exitPrepared || shutdownDispatched ? partialExit : "未能核对后台状态，未发送停止命令。");
             RestoreWindow();
         }
-        finally { _exitBusy = false; ExitButton.IsEnabled = true; }
+        finally
+        {
+            _exitBusy = false;
+            ExitButton.IsEnabled = true;
+            if (!_exiting && !_lifetime.IsCancellationRequested) RefreshTouchControls();
+            if (reviewed && IsExitPageCurrent(visit) && IsActive && !_exiting) ExitButton.Focus();
+        }
     }
 }

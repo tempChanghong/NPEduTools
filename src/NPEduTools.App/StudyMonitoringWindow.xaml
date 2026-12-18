@@ -139,9 +139,6 @@
                 Focusable="False" PanningMode="VerticalOnly" Visibility="{Binding Visibility, ElementName=StopReview}">
    <local:WorkspaceReview x:Name="StopReview" AutomationProperties.AutomationId="ScheduledStopReview" Margin="4,0,4,8"/>
   </ScrollViewer>
-  <ScrollViewer Grid.RowSpan="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                Focusable="False" PanningMode="VerticalOnly" Visibility="{Binding Visibility, ElementName=StopVerification}">
-   <local:WorkspaceVerification x:Name="StopVerification" AutomationProperties.AutomationId="ScheduledStopVerification" Margin="4,0,4,8"/>
-  </ScrollViewer>
+  <local:WorkspaceVerification Grid.RowSpan="2" x:Name="StopVerification" AutomationProperties.AutomationId="ScheduledStopVerification" Margin="4,0,4,8"/>
  </Grid>
 </Window>

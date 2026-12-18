@@ -1314,5 +1314,26 @@
         </Border>
       </Grid>
     </Grid>
+    <Grid x:Name="ExitVerificationLayer" Grid.ColumnSpan="2" Visibility="Collapsed"
+          Background="{DynamicResource TeacherShellContentBrush}" KeyboardNavigation.TabNavigation="Cycle"
+          AutomationProperties.AutomationId="ExitVerificationLayer">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <Grid Margin="24,8,24,8" MinHeight="46" MaxWidth="740">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Image Source="{StaticResource BrandLogoSmall}" Width="24" Height="24" Margin="0,0,10,0"/>
+          <TextBlock Text="NPEduTools" FontFamily="Segoe UI" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </StackPanel>
+        <StackPanel x:Name="ExitCountdown" Grid.Column="1" VerticalAlignment="Center" Visibility="Collapsed">
+          <TextBlock x:Name="ExitRemaining" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Right"
+                     AutomationProperties.AutomationId="ExitRemaining" AutomationProperties.LiveSetting="Polite" Typography.NumeralAlignment="Tabular"/>
+          <ProgressBar x:Name="ExitTimeBar" MinWidth="190" Height="5" Margin="0,5,0,0" Minimum="0"
+                       Foreground="{Binding Foreground,ElementName=ExitRemaining}" Background="{DynamicResource TeacherLineBrush}"
+                       BorderThickness="0" AutomationProperties.LabeledBy="{Binding ElementName=ExitRemaining}"/>
+        </StackPanel>
+      </Grid>
+      <local:WorkspaceVerification Grid.Row="1" x:Name="ExitVerification" MaxWidth="740" Margin="24,0,24,16"
+                                   AutomationProperties.AutomationId="HostExitVerification"/>
+    </Grid>
   </Grid>
 </Window>
