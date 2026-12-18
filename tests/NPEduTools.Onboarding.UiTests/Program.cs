@@ -438,12 +438,24 @@ internal static partial class Program
         finally { timer.Stop(); }
         Assert(condition(), failure);
     }
-    private static void Snapshot(Window window, string file)
+    private static void Snapshot(Window window, string file, FrameworkElement? region = null)
     {
         window.UpdateLayout();
         var dpi = VisualTreeHelper.GetDpi(window);
-        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * dpi.DpiScaleX), (int)Math.Ceiling(window.ActualHeight * dpi.DpiScaleY), 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
-        bitmap.Render(window);
+        // The edge overlay spans the entire desktop. Render just the requested viewport.
+        var bounds = region == null ? new Rect(window.RenderSize) : RelativeBounds(region, window);
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(bounds.Width * dpi.DpiScaleX), (int)Math.Ceiling(bounds.Height * dpi.DpiScaleY), 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
+        if (region == null) bitmap.Render(window);
+        else
+        {
+            var visual = new DrawingVisual();
+            using (var context = visual.RenderOpen())
+            {
+                var brush = new VisualBrush((Visual)window.Content) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = bounds };
+                context.DrawRectangle(brush, null, new Rect(bounds.Size));
+            }
+            bitmap.Render(visual);
+        }
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var stream = File.Create(Path.Combine(_output, file)); encoder.Save(stream);
     }

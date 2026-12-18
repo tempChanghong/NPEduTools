@@ -61,7 +61,7 @@ public partial class MainWindow
         bool compact = _workspaceSidebarChoice ?? ActualWidth < 900;
         _workspaceSidebarCompact = compact;
         WorkspaceNavColumn.Width = new GridLength(compact ? 64 : 164);
-        WorkspaceSidebar.Margin = compact ? new Thickness(6, 8, 6, 8) : new Thickness(12, 13, 12, 14);
+        WorkspaceSidebar.Margin = compact ? new Thickness(6, 8, 6, 8) : new Thickness(10, 13, 10, 12);
         WorkspaceBrand.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         WorkspaceBrand.Margin = compact ? new Thickness(0) : new Thickness(8, 0, 0, 0);
         WorkspaceCommonGroupLabel.Visibility = WorkspaceClassroomGroupLabel.Visibility = WorkspaceConfigurationGroupLabel.Visibility =
@@ -73,13 +73,13 @@ public partial class MainWindow
         {
             label.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             icon.Margin = compact ? new Thickness(0) : new Thickness(0, 0, 9, 0);
-            button.Padding = compact ? new Thickness(0) : new Thickness(12, 8, 12, 8);
+            button.Padding = compact ? new Thickness(0) : new Thickness(9, 6, 9, 6);
             button.Margin = compact ? new Thickness(0) : new Thickness(0, 0, 0, 2);
             button.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         }
-        WorkspaceNavigationScroll.Margin = compact ? new Thickness(0, 6, 0, 2) : new Thickness(0, 18, 0, 8);
-        WorkspaceNavDivider1.Margin = WorkspaceNavDivider2.Margin = compact ? new Thickness(8, 2, 8, 2) : new Thickness(10, 8, 10, 8);
-        WorkspaceFooterDivider.Margin = compact ? new Thickness(8, 2, 8, 2) : new Thickness(12, 8, 12, 8);
+        WorkspaceNavigationScroll.Margin = compact ? new Thickness(0, 6, 0, 2) : new Thickness(0, 14, 0, 6);
+        WorkspaceNavDivider1.Margin = WorkspaceNavDivider2.Margin = compact ? new Thickness(8, 2, 8, 2) : new Thickness(10, 6, 10, 6);
+        WorkspaceFooterDivider.Margin = compact ? new Thickness(8, 2, 8, 2) : new Thickness(9, 6, 9, 6);
         foreach (var label in WorkspaceBrand.Children.OfType<TextBlock>()) label.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         ApplyWorkspaceOverflow();
     }

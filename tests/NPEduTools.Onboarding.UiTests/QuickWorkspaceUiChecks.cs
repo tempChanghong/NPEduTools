@@ -28,6 +28,7 @@ internal static partial class Program
             quick.SetRecordingActions(() => { }, (action, _, _) => { if (action == "pause") pauses++; }, () => { }, () => { });
             var active = new RecordingState("Recording", "录制进行中", Seconds: 120, Control: new("Manual", Guid.NewGuid(), "", 0, 0));
             quick.UpdateStudy("当前没有自习任务", "可开始手动自习", "下次学校自习 · 时间待确认", "开始自习", false);
+            quick.UpdateClassroomMode(new("日常模式", "自动录课按原有启用状态与计划判断。", "日常", false));
             quick.UpdateRecording(active);
             quick.Update(new TouchAssistState(true, false, false, "放映触摸辅助运行中"), "PPT 辅助已开启", true, "就绪", true);
             quick.OpenPanel(); quick.UpdateLayout();
@@ -44,7 +45,8 @@ internal static partial class Program
             quick.Collapse(false); quick.OpenPanel(); quick.UpdateLayout();
             Assert(Control<StackPanel>("TaskStack").Children[0] == Control<Border>("StudyCard"), "study priority not applied after reopening");
             Reachable(quick, Control<Button>("StudyButton"));
-            Snapshot(quick, "quick-two-tasks.png");
+            Snapshot(quick, "quick-two-tasks.png", Control<Grid>("SidebarFrame"));
+            CheckSelection("ToolsTab", "RailTools");
             Click(quick, "StudyButton"); Assert(studies == 1 && panel.Visibility == Visibility.Collapsed, "study navigation leaves panel open or invokes twice");
             quick.UpdateRecording(active, false);
             Assert(Control<WrapPanel>("RecordingControls").Visibility == Visibility.Collapsed && !Control<Button>("RecordingPause").IsEnabled,
@@ -99,6 +101,31 @@ internal static partial class Program
             Assert(panel.Visibility == Visibility.Collapsed, "earlier queued tap survived newer cancelled gesture");
             Checks.Add("Actual transformed rail, tabs and layout buttons stay at least 44 DIP at each supported density; old or cancelled taps cannot reopen a panel");
 
+            void CheckSelection(string tabName, string railName)
+            {
+                var tab = Control<Button>(tabName);
+                var rail = Control<Button>(railName);
+                var chrome = (Border)rail.Template.FindName("Chrome", rail);
+                var marker = (Border)rail.Template.FindName("ActiveBar", rail);
+                Assert(marker.IsVisible && marker.HorizontalAlignment ==
+                    (RelativeBounds(rail, quick).Left < RelativeBounds(panel, quick).Left ? HorizontalAlignment.Right : HorizontalAlignment.Left),
+                    "active marker does not face the panel");
+                var resources = Application.Current.Resources;
+                try
+                {
+                    App.SetTeacherContrast(resources, true);
+                    quick.UpdateLayout();
+                    Assert(((SolidColorBrush)tab.Background).Color == SystemColors.HighlightColor &&
+                        ((SolidColorBrush)chrome.Background).Color == SystemColors.HighlightColor &&
+                        ((SolidColorBrush)tab.Foreground).Color == SystemColors.HighlightTextColor &&
+                        ((SolidColorBrush)rail.Foreground).Color == SystemColors.HighlightTextColor &&
+                        ((SolidColorBrush)marker.Background).Color == SystemColors.HighlightTextColor,
+                        "selected tab, rail and marker did not follow the system palette");
+                }
+                finally { App.SetTeacherContrast(resources, false); }
+                Checks.Add($"{tabName} and {railName} share system selection colors and an inward marker");
+            }
+
             void CheckTouchTarget(string name)
             {
                 var button = Control<Button>(name);
@@ -123,10 +150,24 @@ internal static partial class Program
             Assert(Control<Border>("Rail").Opacity == 1, "full rail fades functional buttons");
             Checks.Add("Idle compact handle alone fades to 60 percent; input restores opacity; fullscreen hides completely, status updates cannot revive it, compact preference survives");
 
-            quick.SetShortcuts(Enumerable.Range(0, 8).Select(i => new ShortcutEntry(Guid.NewGuid(), "课堂课件与教学资料 " + i, "file", "isolated.txt")).ToArray());
-            quick.SetDensity(.8); quick.OpenPanel(); Click(quick, "ShortcutsTab"); quick.UpdateLayout(); Invoke("RefreshShortcutColumns");
+            const string longName = "课堂课件与教学资料汇总";
+            quick.SetShortcuts([
+                new(Guid.NewGuid(), "课堂白板", "app", "Whiteboard.exe"),
+                new(Guid.NewGuid(), "本周课表", "file", "课表.xlsx"),
+                new(Guid.NewGuid(), longName, "file", "教学资料.pdf"),
+                new(Guid.NewGuid(), "班级主页", "url", "https://class.example/"),
+                new(Guid.NewGuid(), "实验演示", "file", "实验.mp4"),
+                new(Guid.NewGuid(), "听力练习", "file", "Unit 3.mp3"),
+                new(Guid.NewGuid(), "期末复习与错题讲评", "file", "复习.pptx"),
+                new(Guid.NewGuid(), "教学资源库", "url", "https://lib.example/")]);
+            quick.SetSide(true); quick.SetDensity(.8); quick.OpenPanel(); Click(quick, "ShortcutsTab"); quick.UpdateLayout(); Invoke("RefreshShortcutColumns");
             var grid = FindQuickGrid(Control<ItemsControl>("ShortcutItems"));
-            Assert(grid.Columns == 2, "normal shortcut viewport lost two columns"); Snapshot(quick, "quick-shortcuts.png");
+            Assert(grid.Columns == 2, "normal shortcut viewport lost two columns");
+            var label = Descendants<TextBlock>(grid).Single(t => t.Text == longName);
+            Assert(label.ActualHeight >= 2 * label.LineHeight - 1 && label.ActualHeight <= 2 * label.LineHeight + 1,
+                "long shortcut title did not use two lines");
+            Snapshot(quick, "quick-shortcuts.png", Control<Grid>("SidebarFrame"));
+            CheckSelection("ShortcutsTab", "RailShortcuts");
             Control<ItemsControl>("ShortcutItems").Width = 250; quick.UpdateLayout(); Invoke("RefreshShortcutColumns");
             Assert(grid.Columns == 1, "narrow shortcuts do not switch to one column");
             Control<ItemsControl>("ShortcutItems").Width = double.NaN;

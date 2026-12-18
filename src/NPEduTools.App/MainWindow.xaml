@@ -4,9 +4,25 @@
   </WindowChrome.WindowChrome>
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="SchoolToolsVisibility" />
+    <Style x:Key="SidebarGlyph" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+      <Setter Property="FontSize" Value="19" />
+      <Setter Property="FontWeight" Value="Normal" />
+      <Setter Property="Width" Value="21" />
+      <Setter Property="TextAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style x:Key="SidebarHeading" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="10,2,0,4" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+    </Style>
     <Style x:Key="SidebarNavigation" TargetType="Button" BasedOn="{StaticResource TeacherNavigation}">
       <Setter Property="MinWidth" Value="44" /><Setter Property="MinHeight" Value="44" />
-      <Setter Property="Padding" Value="12,6" /><Setter Property="FontSize" Value="14" />
+      <Setter Property="Padding" Value="10,6" /><Setter Property="FontSize" Value="15" />
       <Setter Property="Margin" Value="0" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -113,57 +129,57 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
         <StackPanel x:Name="WorkspaceBrand" Orientation="Horizontal" Margin="8,0,0,0">
           <Image Source="{StaticResource BrandLogoSmall}" Width="24" Height="24" HorizontalAlignment="Left" AutomationProperties.Name="NPEduTools 标志" />
-          <TextBlock Text="NPEduTools" Foreground="{DynamicResource TeacherTextBrush}" FontFamily="Segoe UI" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" />
+          <TextBlock Text="NPEduTools" Foreground="{DynamicResource TeacherTextBrush}" FontFamily="Segoe UI" FontSize="16" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" />
         </StackPanel>
         <ScrollViewer x:Name="WorkspaceNavigationScroll" Grid.Row="1" Style="{StaticResource SidebarScrollViewer}" Margin="0,6,0,4">
           <StackPanel x:Name="WorkspaceNavigationItems">
-            <TextBlock x:Name="WorkspaceCommonGroupLabel" Text="常用" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="12,2,12,2" IsHitTestVisible="False" />
+            <TextBlock x:Name="WorkspaceCommonGroupLabel" Text="常用" Style="{StaticResource SidebarHeading}" />
             <Button x:Name="HomeNav" Tag="active" Style="{StaticResource SidebarNavigation}" Click="HomeNavClicked" AutomationProperties.AutomationId="HomeTab">
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" Margin="0,0,12,0" VerticalAlignment="Center" /><TextBlock Text="主页" /></StackPanel>
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE80F;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="主页" /></StackPanel>
             </Button>
             <Button x:Name="ShortcutNav" Style="{StaticResource SidebarNavigation}" Click="ShortcutNavClicked" AutomationProperties.AutomationId="ShortcutsTab">
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A7;" FontFamily="Segoe MDL2 Assets" Margin="0,0,12,0" VerticalAlignment="Center" /><TextBlock Text="快捷启动" /></StackPanel>
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A7;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="快捷启动" /></StackPanel>
             </Button>
             <Button x:Name="StudyNav" Style="{StaticResource SidebarNavigation}" Click="StudyNavClicked" AutomationProperties.AutomationId="StudyTab">
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" Margin="0,0,12,0" VerticalAlignment="Center" /><TextBlock Text="自习" /></StackPanel>
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE736;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="自习" /></StackPanel>
             </Button>
             <Button x:Name="RecordingNav" Style="{StaticResource SidebarNavigation}" Click="RecordingNavClicked" AutomationProperties.AutomationId="RecordingNav">
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE714;" FontFamily="Segoe MDL2 Assets" Margin="0,0,12,0" VerticalAlignment="Center" /><TextBlock Text="录课" /></StackPanel>
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE714;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="录课" /></StackPanel>
             </Button>
             <Border x:Name="WorkspaceNavDivider1" Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="8,3" />
-            <TextBlock x:Name="WorkspaceClassroomGroupLabel" Text="课堂工具" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="12,4,12,2" IsHitTestVisible="False" />
+            <TextBlock x:Name="WorkspaceClassroomGroupLabel" Text="课堂工具" Style="{StaticResource SidebarHeading}" />
             <Button x:Name="SecRandomNav" ToolTip="SecRandom 连接与闪抽" Style="{StaticResource SidebarNavigation}" Click="OpenSecRandomClicked" AutomationProperties.AutomationId="OpenSecRandom">
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8D4;" FontFamily="Segoe MDL2 Assets" Margin="0,0,12,0" VerticalAlignment="Center" /><TextBlock Text="课堂点名" /></StackPanel>
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8D4;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="课堂点名" /></StackPanel>
             </Button>
-            <Button x:Name="ExamAwareNav" ToolTip="ExamAware2 连接" Style="{StaticResource SidebarNavigation}" Click="OpenExamAwareClicked" AutomationProperties.AutomationId="OpenExamAware">
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7C3;" FontFamily="Segoe MDL2 Assets" Margin="0,0,12,0" VerticalAlignment="Center" /><TextBlock Text="ExamAware2" /></StackPanel>
+            <Button x:Name="ExamAwareNav" ToolTip="考试看板 · ExamAware2 连接" Style="{StaticResource SidebarNavigation}" Click="OpenExamAwareClicked" AutomationProperties.AutomationId="OpenExamAware">
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7C3;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="考试看板" /></StackPanel>
             </Button>
             <Button x:Name="ClassroomModeNav" Style="{StaticResource SidebarNavigation}" Click="OpenClassroomModeClicked" AutomationProperties.AutomationId="OpenClassroomMode">
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7BE;" FontFamily="Segoe MDL2 Assets" Margin="0,0,12,0" VerticalAlignment="Center" /><TextBlock Text="课堂模式" /></StackPanel>
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7BE;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="课堂模式" /></StackPanel>
             </Button>
             <Border x:Name="WorkspaceNavDivider2" Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="8,3" />
-            <TextBlock x:Name="WorkspaceConfigurationGroupLabel" Text="连接与配置" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="12,4,12,2" IsHitTestVisible="False" />
+            <TextBlock x:Name="WorkspaceConfigurationGroupLabel" Text="连接与配置" Style="{StaticResource SidebarHeading}" />
             <Button x:Name="NpepSettingsTab" Style="{StaticResource SidebarNavigation}" Click="NpepSettingsClicked" AutomationProperties.AutomationId="NpepSettingsTab">
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE774;" FontFamily="Segoe MDL2 Assets" Margin="0,0,12,0" VerticalAlignment="Center" /><TextBlock Text="学校互联" /></StackPanel>
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE774;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="学校互联" /></StackPanel>
             </Button>
             <Button x:Name="SettingsNav" Style="{StaticResource SidebarNavigation}" Click="SettingsNavClicked" AutomationProperties.AutomationId="SettingsTab">
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" Margin="0,0,12,0" VerticalAlignment="Center" /><TextBlock Text="设备与连接" /></StackPanel>
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="设备与连接" /></StackPanel>
             </Button>
             <Button x:Name="AboutNav" Style="{StaticResource SidebarNavigation}" Click="AboutNavClicked" AutomationProperties.AutomationId="AboutTab">
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" Margin="0,0,12,0" VerticalAlignment="Center" /><TextBlock Text="关于" /></StackPanel>
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE946;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="关于" /></StackPanel>
             </Button>
             <Button x:Name="WorkspaceNavigationMore" Visibility="Collapsed" Style="{StaticResource SidebarNavigation}" Click="WorkspaceNavigationMoreClicked" AutomationProperties.AutomationId="WorkspaceNavigationMore">
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE712;" FontFamily="Segoe MDL2 Assets" Margin="0,0,12,0" VerticalAlignment="Center" /><TextBlock Text="更多" /></StackPanel>
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE712;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="更多" /></StackPanel>
             </Button>
           </StackPanel>
         </ScrollViewer>
         <StackPanel x:Name="WorkspaceNavigationFooter" Grid.Row="2" Margin="0,2,0,0">
-          <Button x:Name="WorkspaceOpenQuick" ToolTip="隐藏主窗并直接打开屏边快捷面板" Style="{StaticResource SidebarNavigation}" Click="OpenQuickClicked" AutomationProperties.AutomationId="OpenQuick" AutomationProperties.Name="打开屏边快捷面板">
-            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE90D;" FontFamily="Segoe MDL2 Assets" Margin="0,0,12,0" VerticalAlignment="Center" /><TextBlock Text="屏边快捷面板" /></StackPanel>
+          <Button x:Name="WorkspaceOpenQuick" FontSize="14" ToolTip="隐藏主窗并直接打开屏边快捷面板" Style="{StaticResource SidebarNavigation}" Click="OpenQuickClicked" AutomationProperties.AutomationId="OpenQuick" AutomationProperties.Name="打开屏边快捷面板">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE90D;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="屏边快捷面板" /></StackPanel>
           </Button>
           <Border x:Name="WorkspaceFooterDivider" Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="8,3" />
-          <Button x:Name="ExitButton" Style="{StaticResource SidebarNavigation}" Foreground="{DynamicResource TeacherErrorBrush}" FontSize="12" Click="StopClicked" AutomationProperties.AutomationId="StopHost">
-            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8AC;" FontFamily="Segoe MDL2 Assets" Margin="0,0,12,0" VerticalAlignment="Center" /><TextBlock Text="退出后台…" /></StackPanel>
+          <Button x:Name="ExitButton" Style="{StaticResource SidebarNavigation}" Foreground="{DynamicResource TeacherErrorBrush}" FontSize="13" Click="StopClicked" AutomationProperties.AutomationId="StopHost">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7E8;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="退出后台…" /></StackPanel>
           </Button>
         </StackPanel>
       </Grid>
@@ -426,9 +442,9 @@
                 </StackPanel>
               </Button>
               <Button Style="{StaticResource HomeTool}" Click="OpenExamAwareClicked"
-                      AutomationProperties.AutomationId="HomeOpenExamAware" AutomationProperties.Name="ExamAware2 连接" ToolTip="ExamAware2 连接与管理">
+                      AutomationProperties.AutomationId="HomeOpenExamAware" AutomationProperties.Name="考试看板 · ExamAware2 连接" ToolTip="ExamAware2 连接与管理">
                 <StackPanel Orientation="Horizontal">
-                  <TextBlock Text="&#xE7C3;" Style="{StaticResource HomeIcon}" /><TextBlock Text="ExamAware2 连接" />
+                  <TextBlock Text="&#xE7C3;" Style="{StaticResource HomeIcon}" /><TextBlock Text="考试看板" />
                 </StackPanel>
               </Button>
             </WrapPanel>

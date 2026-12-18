@@ -829,7 +829,7 @@ public partial class QuickAccessWindow : Window
         ShortcutRepair.Visibility = repair ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetColumn(ShortcutsFooter, hasMessage ? 2 : 0);
         Grid.SetColumnSpan(ShortcutsFooter, hasMessage ? 1 : 3);
-        ShortcutsFooter.Content = hasMessage ? "管理" : "管理快捷启动  →";
+        ShortcutsFooter.Content = hasMessage ? "管理" : "管理快捷启动  ›";
     }
 
     internal void CompleteShortcutHandoff(long view)

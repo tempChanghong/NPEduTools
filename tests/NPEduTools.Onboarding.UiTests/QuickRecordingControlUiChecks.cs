@@ -90,7 +90,8 @@ internal static partial class Program
             else
             {
                 Click(quick, "EdgeHandle");
-                Assert(pause.IsVisible, "ordinary handle did not open the recording card");
+                quick.UpdateLayout();
+                Assert(pause.IsVisible, $"ordinary handle did not open the recording card: panel={((Border)quick.FindName("PanelSurface")).IsVisible}, pause={pause.Visibility}, status={status.Text}");
             }
             Snapshot(quick, "01-recording-wide.png");
 
@@ -104,7 +105,8 @@ internal static partial class Program
             Assert(prompt.Text.Contains("后续自动录课照常") && GeometryIsReachable(confirm) && GeometryIsReachable(back) &&
                 !RelativeBounds(confirm, quick).IntersectsWith(stopBounds) &&
                 RelativeBounds(back, quick).Contains(stopBounds.Location) && ppt.PointToScreen(new Point()) == pptPosition,
-                "confirmation overlapped the old stop target, moved PPT or failed to fit the first screen");
+                $"confirmation misplaced: stop={stopBounds}, confirm={RelativeBounds(confirm, quick)}, back={RelativeBounds(back, quick)}, " +
+                $"viewport={quick.RenderSize}, PPT moved={ppt.PointToScreen(new Point()) != pptPosition}");
             Snapshot(quick, "02-stop-confirmation-short.png");
             if (nativeInput) TapAt(stopPoint);
             else Tap(back);
@@ -225,6 +227,11 @@ internal static partial class Program
                 int height = Math.Min(600, area.Height);
                 Assert(ResizeQuickTestWindow(rail, 0, native.Left, Math.Clamp(native.Top, area.Top, area.Bottom - height),
                     native.Right - native.Left, height, 0x14), "could not set the short office screen fixture");
+                // The fixed overlay spans the desktop. Constrain its translated frame too,
+                // so a short test HWND doesn't just clip the full-height desktop layout.
+                var frame = (FrameworkElement)quick.FindName("SidebarFrame");
+                ((TranslateTransform)frame.RenderTransform).Y = 0;
+                frame.Height = height / VisualTreeHelper.GetDpi(quick).DpiScaleY;
                 var panel = (FrameworkElement)quick.FindName("PanelSurface");
                 PumpUntil(() =>
                 {
@@ -237,7 +244,8 @@ internal static partial class Program
             bool GeometryIsReachable(Button button)
             {
                 var bounds = RelativeBounds(button, quick);
-                return button.IsVisible && bounds.Height >= 43.5 && bounds.Bottom <= quick.ActualHeight &&
+                var viewport = RelativeBounds((ScrollViewer)quick.FindName("ToolsPage"), quick);
+                return button.IsVisible && bounds.Height >= 43.5 && viewport.Contains(bounds) && bounds.Bottom <= quick.ActualHeight &&
                     (!nativeInput || WindowFromPoint(ScreenCenter(button)) == rail);
             }
 

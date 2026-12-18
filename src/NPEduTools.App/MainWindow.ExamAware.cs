@@ -41,7 +41,7 @@ public partial class MainWindow
         HomePage.Visibility = Visibility.Collapsed;
         HomeNav.Tag = null;
         ExamAwareNav.Tag = "active";
-        PageBreadcrumb.Text = "ExamAware2 连接";
+        PageBreadcrumb.Text = "考试看板 · ExamAware2 连接";
         ExamAwareWorkspaceHost.Visibility = Visibility.Visible;
         RestoreWindow();
         _examAwareWindow.FocusWorkspaceEntry();
