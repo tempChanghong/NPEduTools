@@ -81,6 +81,7 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
     private bool Available => !_working && _state is { Busy: false };
     public bool HasPairing => _state?.State == "ACTIVE";
     public long? Revision => _state?.Revision;
+    internal Guid? OperationId => _state?.OperationId;
     public bool CanFinish => Available && HasPairing;
     public bool CanRefresh => !_working;
     public string RefreshLabel => _admissionReplyUnconfirmed ? "核对原申请" : "刷新";
@@ -340,6 +341,18 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
     public bool CanPause => Available && ShowActive;
     public bool ShowUnpair => _state is not null && _state.State is not ("UNPAIRED" or "STORE_UNAVAILABLE");
     public bool CanUnpair => Available && ShowUnpair;
+
+    // A read-only poll temporarily disables submission, but does not change the reviewed target.
+    internal sealed record RemovalTarget(long Revision, string State, string Origin, string Provider, string Binding, string Pairing,
+        string? Source, string? Screen, string? Device, string Label);
+    internal RemovalTarget? Removal => !_mutating && ShowUnpair && _state is { Busy: false } state
+        ? new(state.Revision, state.State, BoundOrigin, ServerIdentity, BindingIdentity, Text(state.Pairing, "pairingId"),
+            state.PairingSource, state.RequestedScreenBindingId, state.RequestedDeviceName, RemovalLabel) : null;
+    internal string RemovalLabel => _state?.Approval is { } approval
+        ? string.Join(" · ", new[] { "schoolName", "administrativeClassName", "screenBindingName" }
+            .Select(key => Text(approval, key)).Where(value => !string.IsNullOrWhiteSpace(value)))
+        : CurrentRequestTarget;
+
     public bool ShowChangeProvider => ShowUnpair && !string.IsNullOrEmpty(BoundOrigin);
     public string RecoverLabel => ScreenOccupied ? "重试原接入申请" :
         _state is { PairingSource: "REPLACEMENT", State: "CONFIRMING" } ? "核实交接结果" :

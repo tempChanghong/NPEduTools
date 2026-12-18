@@ -23,6 +23,8 @@ public partial class NpepConnectionControl : UserControl
     {
         InitializeComponent();
         DataContext = null;
+        RemovalReview.AcceptButton.SetResourceReference(StyleProperty, "SchoolRemovalAction");
+        RemovalReview.AcceptButton.SetBinding(IsEnabledProperty, nameof(NpepConnectionSession.CanUnpair));
         RequestedClass.SelectionChanged += (_, _) => { ClearClassInput(); UpdateClassJourneyLayout(); };
         ClassJourneyGrid.SizeChanged += (_, _) => UpdateClassJourneyLayout();
         ClassManagementSecret.PasswordChanged += (_, _) => ClearClassMessage();
@@ -34,12 +36,14 @@ public partial class NpepConnectionControl : UserControl
         Unloaded += (_, _) =>
         {
             _timer.Stop();
+            LeaveManagement();
             if (_session is { } session) session.PropertyChanged -= SessionChanged;
             LeaveClassSelection();
             ClearComparison();
         };
         IsVisibleChanged += async (_, _) =>
         {
+            if (!IsVisible) LeaveManagement();
             if (!IsLoaded) return;
             if (!IsVisible) LeaveClassSelection();
             else if (_session is { } session) await session.RefreshAsync();
@@ -61,6 +65,7 @@ public partial class NpepConnectionControl : UserControl
     }
     public void Bind(NpepConnectionSession session)
     {
+        LeaveManagement();
         if (_session is { } previous)
         {
             previous.PropertyChanged -= SessionChanged;
@@ -73,6 +78,7 @@ public partial class NpepConnectionControl : UserControl
         _wasBound = session.ShowBindingManagement;
         _wasOccupied = session.ScreenOccupied;
         _replacementTarget = session.ReplacementTarget;
+        RemovalReview.Revalidate();
         if (IsLoaded) ObserveSession();
     }
     private void ObserveSession()
@@ -84,6 +90,7 @@ public partial class NpepConnectionControl : UserControl
     private string ConnectionContext() => (_session?.BoundOrigin ?? "") + "\n" + (_session?.BindingIdentity ?? "");
     private void SessionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        RemovalReview.Revalidate();
         if (_session is { } session && (session.ProviderRevision != _providerRevision || session.ClassSelectionRevision != _classSelectionRevision))
         {
             _providerRevision = session.ProviderRevision;
@@ -93,6 +100,7 @@ public partial class NpepConnectionControl : UserControl
         if (_comparisonBindingContext is { } context && context != ConnectionContext()) ClearComparison();
         if (_session is { } current)
         {
+            FollowProviderChange(current);
             if (_replacementTarget != current.ReplacementTarget)
             {
                 _replacementTarget = current.ReplacementTarget;
@@ -204,24 +212,6 @@ public partial class NpepConnectionControl : UserControl
         await session.RequestReplacementAsync(secret);
     }
     private async void RecoverClicked(object sender, RoutedEventArgs e) { if (_session is { } session) await session.RecoverAsync(); }
-    private async void PauseClicked(object sender, RoutedEventArgs e) { if (_session is { } session) await session.PauseOrResumeAsync(); }
-    private async void UnpairClicked(object sender, RoutedEventArgs e) => await ConfirmUnpairAsync(false);
-    private async void ChangeProviderClicked(object sender, RoutedEventArgs e) => await ConfirmUnpairAsync(true);
-    private async Task ConfirmUnpairAsync(bool changeProvider)
-    {
-        if (_session is not { CanUnpair: true, Revision: { } revision } session) return;
-        string introduction = changeProvider ? "更换服务提供商需要先取消当前申请或解除绑定，之后填写新地址并重新配对。\n\n" : "";
-        bool cancellingReplacement = session.CancellingReplacement;
-        string message = cancellingReplacement
-            ? "将取消这台新机的换机申请，并清除本机保存的候选凭据。继续取消吗？"
-            : "将停止学校通知、远程操作和状态上报，并删除本机配对凭据。若远端无法连接，还需要学校管理员撤销登记。\n继续取消申请或解除绑定吗？";
-        if (MessageBox.Show(Window.GetWindow(this), introduction + message,
-            changeProvider ? "更换服务提供商" : cancellingReplacement ? "取消换机申请" : "解除学校互联", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
-        {
-            ClearComparison();
-            await session.UnpairAsync(revision);
-        }
-    }
     private void CopyCodeClicked(object sender, RoutedEventArgs e)
     {
         if (_session?.PairingCode is not { Length: > 0 } code) return;

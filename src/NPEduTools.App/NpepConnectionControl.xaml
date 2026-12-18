@@ -1,4 +1,5 @@
-<UserControl x:Class="NPEduTools.App.NpepConnectionControl" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+<UserControl x:Class="NPEduTools.App.NpepConnectionControl" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:NPEduTools.App">
   <UserControl.Resources>
     <BooleanToVisibilityConverter x:Key="VisibleWhenTrue" />
     <Style x:Key="OptionalText" TargetType="TextBlock">
@@ -23,6 +24,10 @@
     </Style>
     <Style x:Key="GroupTitle" TargetType="TextBlock">
       <Setter Property="FontSize" Value="16" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="SchoolRemovalAction" TargetType="Button" BasedOn="{StaticResource TeacherButton}">
+      <Setter Property="Foreground" Value="{DynamicResource TeacherErrorBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource TeacherErrorBrush}"/>
     </Style>
     <Style x:Key="Disclosure" TargetType="Expander">
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -72,6 +77,30 @@
   </UserControl.Resources>
 
   <StackPanel TextElement.Foreground="{DynamicResource TeacherTextBrush}">
+    <local:WorkspaceReview x:Name="RemovalReview" Margin="0,0,0,10" AutomationProperties.AutomationId="SchoolRemovalReview"/>
+    <Border x:Name="ManagementPanel" Style="{StaticResource Section}" Visibility="Collapsed" Padding="18,14"
+            PreviewKeyDown="ManagementKeyDown" AutomationProperties.AutomationId="SchoolManagementVerification">
+      <StackPanel>
+        <TextBlock x:Name="ManagementHeading" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2"/>
+        <TextBlock x:Name="ManagementTarget" Style="{StaticResource GroupTitle}" Margin="0,10,0,4"/>
+        <TextBlock Text="本场定时监测正在运行。验证仅用于本次操作，取消后学校互联和监测保持原状。"
+                   TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,0,0,12"/>
+        <TextBlock x:Name="ManagementLabel" TextWrapping="Wrap" FontWeight="SemiBold"/>
+        <PasswordBox x:Name="ManagementPassword" Style="{StaticResource TeacherInput}" MaxLength="128"
+                     MinHeight="48" Margin="0,6,0,8" AutomationProperties.LabeledBy="{Binding ElementName=ManagementLabel}"/>
+        <TextBlock x:Name="ManagementError" Style="{StaticResource OptionalText}" Foreground="{DynamicResource TeacherErrorBrush}"
+                   AutomationProperties.LiveSetting="Polite" Margin="0,0,0,8"/>
+        <WrapPanel HorizontalAlignment="Right">
+          <Button x:Name="CancelManagement" Style="{StaticResource TeacherButton}" Content="取消" MinWidth="104"
+                  MinHeight="56" Margin="0,0,10,0" Click="CancelManagementClicked"/>
+          <Button x:Name="SubmitManagement" Style="{StaticResource TeacherPrimary}" Content="验证并继续"
+                  MinWidth="144" MinHeight="56" Click="SubmitManagementClicked"/>
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+    <TextBlock x:Name="ManagementFeedback" Style="{StaticResource OptionalText}" Foreground="{DynamicResource TeacherWarningBrush}"
+               AutomationProperties.LiveSetting="Polite" Margin="0,0,0,10"/>
+    <StackPanel x:Name="ConnectionOverview">
     <!-- 一、紧凑状态摘要卡：状态、最近回执／已核对地址、未确认目标与期限、当前主恢复动作、已绑定归属 -->
     <Border Style="{StaticResource Section}" x:Name="ConnectionSummary">
       <StackPanel>
@@ -436,10 +465,12 @@
         <Expander Header="归属核对编号" Style="{StaticResource Disclosure}" Margin="0,6,0,4" Visibility="{Binding ShowBindingManagement, Converter={StaticResource VisibleWhenTrue}}">
           <TextBlock Text="{Binding BindingIdentity}" Style="{StaticResource Caption}"/>
         </Expander>
+        <TextBlock Style="{StaticResource Caption}" Text="暂停会保留本机配对。更换服务提供商需要先解除当前绑定，再填写新地址。"
+                   Visibility="{Binding ShowActive, Converter={StaticResource VisibleWhenTrue}}" Margin="0,6,0,4"/>
         <WrapPanel Margin="0,2,0,0">
-          <Button Content="{Binding PauseLabel}" Click="PauseClicked" Visibility="{Binding ShowActive, Converter={StaticResource VisibleWhenTrue}}" IsEnabled="{Binding CanPause}" Style="{StaticResource TeacherButton}" Margin="0,0,8,0" AutomationProperties.AutomationId="NpepPause"/>
-          <Button Content="更换服务提供商…" Click="ChangeProviderClicked" Visibility="{Binding ShowChangeProvider, Converter={StaticResource VisibleWhenTrue}}" IsEnabled="{Binding CanUnpair}" Style="{StaticResource TeacherQuiet}" Margin="0,0,4,0" AutomationProperties.AutomationId="NpepChangeProvider"/>
-          <Button Content="{Binding UnpairLabel}" Click="UnpairClicked" IsEnabled="{Binding CanUnpair}" Style="{StaticResource TeacherQuiet}" AutomationProperties.AutomationId="NpepUnpair"/>
+          <Button Content="{Binding PauseLabel}" Click="PauseClicked" Visibility="{Binding ShowActive, Converter={StaticResource VisibleWhenTrue}}" IsEnabled="{Binding CanPause}" Style="{StaticResource TeacherButton}" MinHeight="52" Margin="0,6,8,0" AutomationProperties.AutomationId="NpepPause"/>
+          <Button Content="更换服务提供商…" Click="ChangeProviderClicked" Visibility="{Binding ShowChangeProvider, Converter={StaticResource VisibleWhenTrue}}" IsEnabled="{Binding CanUnpair}" Style="{StaticResource TeacherButton}" MinHeight="52" Margin="0,6,8,0" AutomationProperties.AutomationId="NpepChangeProvider"/>
+          <Button Content="{Binding UnpairLabel}" Click="UnpairClicked" IsEnabled="{Binding CanUnpair}" Style="{StaticResource SchoolRemovalAction}" MinHeight="52" Margin="0,6,0,0" AutomationProperties.AutomationId="NpepUnpair"/>
         </WrapPanel>
       </StackPanel>
     </ContentControl>
@@ -461,5 +492,6 @@
       </StackPanel>
     </Expander>
     <TextBlock x:Name="LocalMessage" Style="{StaticResource OptionalText}" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" />
+    </StackPanel>
   </StackPanel>
 </UserControl>

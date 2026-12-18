@@ -182,6 +182,13 @@ internal static partial class Program
             Assert(Button(window, "NextButton").IsEnabled && Button(window, "NextButton").ActualHeight > 0,
                 "minimum OOBE layout or offline pairing blocks the existing next button");
             Snapshot(window, "oobe-school-minimum.png");
+            OpenPauseAction(school);
+            ((Button)Find(school, "NpepUnpair")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            window.UpdateLayout();
+            var review = (WorkspaceReview)school.FindName("RemovalReview");
+            Assert(review.IsVisible && Window.GetWindow(review) == window, "setup opened an external removal prompt");
+            ((Button)review.FindName("CancelButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert(!review.IsVisible && Button(window, "NextButton").IsEnabled, "setup did not return from removal");
             window.Close();
         });
         Assert(requests.All(r => r.Capability == "npep.status" && r.Npep is null), "OOBE rendering mutated school state");
@@ -279,6 +286,7 @@ internal static partial class Program
             "opening disclosures, editing inputs or changing pages issued an unexpected command");
         Checks.Add("Settings home entry shows status, receipt and guidance before scrolling; pairing and ownership consent stay inline until bound");
         RunClassCatalogueUiChecks();
+        RunSchoolManagementChecks();
     }
 
     private static Button OpenPauseAction(NpepConnectionControl view)
