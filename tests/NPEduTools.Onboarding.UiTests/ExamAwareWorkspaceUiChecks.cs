@@ -132,6 +132,14 @@ internal static partial class Program
                             "the connection action must be fully visible and optional playback folded");
                         Rect planHeaderBounds = plans.TransformToAncestor(scroll).TransformBounds(new Rect(plans.RenderSize));
                         Assert(planHeaderBounds.Bottom <= scroll.ViewportHeight, "collapsed playback header is cut off in the default viewport");
+                        var startup = (Expander)exam.FindName("AutoStartConfiguration");
+                        var startupBounds = startup.TransformToAncestor(scroll).TransformBounds(new Rect(startup.RenderSize));
+                        Assert(startupBounds.Bottom <= scroll.ViewportHeight + 1,
+                            $"startup header clipped in {phase} at {size.Width}: {startupBounds.Bottom}/{scroll.ViewportHeight}");
+                        string planLabel = ((TextBlock)exam.FindName("PlanSummaryLabel")).Text;
+                        string startupLabel = ((TextBlock)exam.FindName("StartupSummaryLabel")).Text;
+                        Assert(phase == "connected" ? planLabel.Contains("月考安排") && startupLabel == "未登记" :
+                            planLabel == "等待连接" && startupLabel == "待核实", "collapsed summaries lost the verified plan or retained stale data");
                         var summaryActions = (FrameworkElement)exam.FindName("ConnectionSummaryActions");
                         Assert(Grid.GetRow(summaryActions) == (size.Width == 840 ? 1 : 0), "connection summary did not stack only at the narrow size");
                         CheckCaptionHitTargets(main, hwnd);

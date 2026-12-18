@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -24,12 +25,25 @@ public partial class ExamAwareWindow
     private ExamAwarePlanSummary? _prepared;
     private bool _allowPreparedPlan = true;
 
+    // Only shorten local timestamps that share a date. Preserve explicit offsets and unknown formats.
+    private static string ExamTimeRange(ExamAwarePlanExam exam)
+    {
+        const string local = "yyyy-MM-dd'T'HH:mm:ss";
+        if (DateTime.TryParseExact(exam.Start, local, CultureInfo.InvariantCulture, DateTimeStyles.None, out var start) &&
+            DateTime.TryParseExact(exam.End, local, CultureInfo.InvariantCulture, DateTimeStyles.None, out var end) &&
+            start.Date == end.Date)
+            return start.Second == 0 && end.Second == 0
+                ? $"{start:yyyy-MM-dd HH:mm} – {end:HH:mm}"
+                : $"{start:yyyy-MM-dd HH:mm:ss} – {end:HH:mm:ss}";
+        return $"{exam.Start} – {exam.End}";
+    }
+
     private void RenderPlan(ExamAwareStatus? state, bool ready)
     {
         _prepared = _workspaceAwaitingStatus ? null : _allowPreparedPlan ? state?.PreparedPlan : FindSelectedPreparation(state);
         bool canChoose = state is { BridgeState: "Connected", CanPresent: true };
         PreparePlanButton.IsEnabled = ready && state?.CanPresent == true;
-        PresentPlanButton.IsEnabled = ready && _prepared is not null && state?.Player is { Known: true, Sessions.Length: 0 };
+        PresentPlanButton.IsEnabled = ready && state?.CanPresent == true && _prepared is not null && state?.Player is { Known: true, Sessions.Length: 0 };
         PlanActions.Visibility = canChoose || _planRead is not null ? Visibility.Visible : Visibility.Collapsed;
         CancelPlanReadButton.Visibility = _planRead is not null ? Visibility.Visible : Visibility.Collapsed;
         PresentPlanButton.Visibility = _prepared is null ? Visibility.Collapsed : Visibility.Visible;
@@ -47,7 +61,7 @@ public partial class ExamAwareWindow
         PlanOperationText.Visibility = string.IsNullOrEmpty(PlanOperationText.Text) ? Visibility.Collapsed : Visibility.Visible;
         PlanIdentityText.Text = _prepared is { } identity ? "文件 SHA-256：" + identity.Sha256 : "";
         PlanSummaryText.Text = _prepared is { } p
-            ? $"{p.ExamName} · {p.Exams.Length} 场考试\n" + string.Join("\n", p.Exams.Select(x => $"{x.Name}　{x.Start} → {x.End}　提前 {x.AlertTime} 分钟提醒")) +
+            ? $"{p.ExamName} · {p.Exams.Length} 场考试\n" + string.Join("\n", p.Exams.Select(x => $"{x.Name}　{ExamTimeRange(x)}　提前 {x.AlertTime} 分钟提醒")) +
               (string.IsNullOrWhiteSpace(p.Message) ? "" : "\n提示语：" + p.Message)
             : state is null ? "方案状态未知，暂不能开始放映。" : "尚无可启动的已校验方案。启动后或连接变化后，需要重新校验。";
         PlayerStateText.Text = state is null
@@ -216,13 +230,5 @@ public partial class ExamAwareWindow
             _busy = false;
             if (!_closing) Render(_state);
         }
-    }
-    private async void PresentPlanClicked(object sender, RoutedEventArgs e)
-    {
-        if (_busy || _prepared is not { } plan) return;
-        long revision = _revision;
-        if (MessageBox.Show(WorkspacePanel.DialogOwner(this), $"开始放映“{plan.ExamName}”（{plan.Exams.Length} 场）吗？\n将使用刚才校验的文件内容；如文件已修改，请取消并重新校验。\n已有放映不会被替换。",
-            "开始考试放映", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
-        await RunAsync("examaware.plan", expectedRevision: revision, plan: new("start", PreparationId: plan.PreparationId));
     }
 }

@@ -16,7 +16,6 @@ public partial class ExamAwareWindow : Window
     private long _revision;
     private long _generation;
     private ExamAwareStatus? _state;
-    private string? _savedExecutablePath;
     private Action? _returnToWorkspace;
     private bool _workspaceAwaitingStatus;
     private bool _loadedPath, _busy, _closing, _wasConnected, _protocolMismatch;
@@ -26,6 +25,8 @@ public partial class ExamAwareWindow : Window
         InitializeComponent();
         DesktopDialogSizing.Attach(this, pipe);
         PageScroll.SizeChanged += (_, e) => UpdatePageLayout(e.NewSize.Width);
+        PageScroll.IsVisibleChanged += (_, _) => { if (!PageScroll.IsVisible) DismissReview(); };
+        PageScroll.PreviewKeyDown += ReviewKeyDown;
         Closing += (_, e) => { if (!_closing) { e.Cancel = true; CancelPlanRead(); Hide(); } };
         Closed += (_, _) => { _closing = true; _lifetime.Cancel(); };
         Render(null);
@@ -63,12 +64,16 @@ public partial class ExamAwareWindow : Window
         else CancelPlanRead();
     }
 
-    private void BackClicked(object sender, RoutedEventArgs e) => _returnToWorkspace?.Invoke();
+    private void BackClicked(object sender, RoutedEventArgs e)
+    {
+        if (_review is not null) DismissReview(restoreFocus: true);
+        else _returnToWorkspace?.Invoke();
+    }
     private void UpdatePageLayout(double contentWidth)
     {
         bool compact = contentWidth > 0 && contentWidth < 600;
-        PageStack.Margin = compact ? new Thickness(12, 10, 12, 14) : new Thickness(18, 14, 18, 18);
-        PageTitle.FontSize = compact ? 21 : 24;
+        PageStack.Margin = WorkspacePanel.Embedded(this) ? new Thickness(4, 0, 4, 12) : compact ? new Thickness(12, 10, 12, 14) : new Thickness(18, 14, 18, 18);
+        PageTitle.FontSize = compact ? 22 : 26;
         OverviewCard.Padding = compact ? new Thickness(12, 10, 12, 10) : new Thickness(16, 12, 16, 12);
         UpdateConnectionColumns(contentWidth);
     }
@@ -232,9 +237,10 @@ public partial class ExamAwareWindow : Window
         bool ready = !_busy && !_workspaceAwaitingStatus && !needsExecutable && state?.BridgeState == "Connected" &&
             state.Quit?.State is not ("Sending" or "AwaitingExit") && state.AutoStartChange?.State != "Sending" && state.PlanOperation?.State != "Sending";
         RenderPlan(state, ready);
-        QuitButton.IsEnabled = ready;
-        EnableAutoStartButton.IsEnabled = ready && state!.CanSetAutoStart && state.AutoStartRegistered != true;
-        DisableAutoStartButton.IsEnabled = ready && state!.CanSetAutoStart && state.AutoStartRegistered != false;
+        QuitButton.IsEnabled = ready && _planRead is null;
+        ResetPairingButton.IsEnabled = canChange && _planRead is null;
+        EnableAutoStartButton.IsEnabled = ready && _planRead is null && state!.CanSetAutoStart && state.AutoStartRegistered != true;
+        DisableAutoStartButton.IsEnabled = ready && _planRead is null && state!.CanSetAutoStart && state.AutoStartRegistered != false;
         AutoStartMessage.Text = state?.AutoStartChange is { } change ?
             (change.State == "Sending" ? change.Message : "上次设置结果：" + change.Message) :
             (state?.BridgeState == "Connected" && !state.CanSetAutoStart ? "修改自启动需要桥接 0.3.0 或兼容版本，并授权设置权限。" : "连接桥接并保存程序位置后，可设置当前程序的登录自启动。");
@@ -243,6 +249,8 @@ public partial class ExamAwareWindow : Window
                 ? "上次退出：" + quit.Message
                 : quit.Message
             : ready ? "退出前请保存并关闭编辑器、结束放映。" : "连接桥接并保存程序位置后可用。";
+        UpdateSectionSummaries(state);
+        if (_review is { } review && !ReviewCurrent(review)) InvalidateReview();
         if (state is null)
         {
             Connection.Text = _protocolMismatch ? "后台协议不匹配或回执无效，连接未确认。" : "后台连接未确认，等待重新连接。";
@@ -252,7 +260,6 @@ public partial class ExamAwareWindow : Window
             return;
         }
         _revision = state.Revision;
-        _savedExecutablePath = state.ExecutablePath;
         if (!_loadedPath) { Executable.Text = state.ExecutablePath ?? ""; _loadedPath = true; }
         Connection.Text = state.Message;
         AutoStartText.Text = "登录自启动登记：" + (state.AutoStartRegistered switch { true => "已登记", false => "未登记", _ => "未知" });
@@ -323,32 +330,6 @@ public partial class ExamAwareWindow : Window
     private async void StartClicked(object sender, RoutedEventArgs e) => await RunAsync("examaware.start");
     private async void SettingsClicked(object sender, RoutedEventArgs e) => await RunAsync("examaware.settings");
     private async void PluginsClicked(object sender, RoutedEventArgs e) => await RunAsync("examaware.plugins");
-    private async void EnableAutoStartClicked(object sender, RoutedEventArgs e) => await SetAutoStartAsync(true);
-    private async void DisableAutoStartClicked(object sender, RoutedEventArgs e) => await SetAutoStartAsync(false);
-    private async Task SetAutoStartAsync(bool enabled)
-    {
-        if (_busy) return;
-        string action = enabled ? "开启" : "关闭";
-        long confirmedRevision = _revision;
-        if (MessageBox.Show(WorkspacePanel.DialogOwner(this), $"确定{action}以下程序的登录自启动吗？\n{_savedExecutablePath}\n\n设置针对当前 Windows 用户；结果以软件读回的登记状态为准。",
-            "设置登录自启动", MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK)
-            await RunAsync("examaware.autostart.set", autoStartEnabled: enabled, expectedRevision: confirmedRevision);
-    }
-    private async Task ConfirmRevisionActionAsync(string capability, Func<bool> confirm)
-    {
-        if (_closing || _busy || _workspaceAwaitingStatus || _state is null) return;
-        // A modal dialog keeps dispatching status polls; bind consent before it opens.
-        long confirmedRevision = _revision;
-        if (confirm()) await RunAsync(capability, expectedRevision: confirmedRevision);
-    }
-    private async void QuitClicked(object sender, RoutedEventArgs e) =>
-        await ConfirmRevisionActionAsync("examaware.quit", () => MessageBox.Show(WorkspacePanel.DialogOwner(this),
-            "请确认已保存并关闭考试编辑器、结束放映。\nExamAware 在编辑器仍打开时可能无法正常退出。现在继续退出吗？",
-            "正常退出 ExamAware", MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK);
-    private async void ResetPairingClicked(object sender, RoutedEventArgs e) =>
-        await ConfirmRevisionActionAsync("examaware.pairing.reset", () => MessageBox.Show(WorkspacePanel.DialogOwner(this),
-            "撤销后，现有配对文件会失效，需要重新导出并在 ExamAware 中导入。",
-            "撤销当前配对", MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK);
     private async void ExportClicked(object sender, RoutedEventArgs e)
     {
         if (_closing || _busy || _workspaceAwaitingStatus || _state is null) return;

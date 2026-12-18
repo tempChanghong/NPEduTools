@@ -5,6 +5,8 @@ using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using System.Windows.Input;
+using System.Windows.Interop;
 using NPEduTools.App;
 using NPEduTools.Contracts;
 
@@ -138,43 +140,141 @@ internal static partial class Program
             return Task.FromResult(new HostResponse(Protocol.Version, request.RequestId, conflict ? "Rejected" : "Succeeded",
                 conflict ? "RevisionConflict" : null, conflict ? "配置已变化，请重新确认。" : "隔离操作完成。", ExamAware: latest));
         }, stop.Token));
-        var window = new ExamAwareWindow(pipe);
-        Task Confirm(string capability, Func<bool> confirm) => (Task)typeof(ExamAwareWindow)
-            .GetMethod("ConfirmRevisionActionAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [capability, confirm])!;
+        var main = IsolatedMainWindow(pipe);
         try
         {
-            Exercise(window, owner =>
+            main.Show();
+            SizeFixtureWindow(main, new Size(840, 600));
+            nint hwnd = new WindowInteropHelper(main).Handle;
+            Click(main, "HomeOpenExamAware", true);
+            var window = (ExamAwareWindow)((WorkspacePanel)((ContentControl)main.FindName("ExamAwareWorkspaceHost")).Content).Controller;
+            var cancel = Button(window, "CancelReviewButton");
+            var confirm = Button(window, "ConfirmReviewButton");
+            var feedback = (TextBlock)window.FindName("Message");
+            var plans = (Expander)window.FindName("PlanConfiguration");
+            var auto = (Expander)window.FindName("AutoStartConfiguration");
+            var maintenance = (Expander)window.FindName("ConnectionMaintenance");
+            PumpUntil(() => Button(window, "QuitButton").IsEnabled && main.IsActive, "exam workspace did not connect");
+
+            void Review(string name)
             {
-                foreach (string capability in new[] { "examaware.quit", "examaware.pairing.reset" })
-                {
-                    ShowExamAware(window, ReadyExamAware());
-                    var cancelled = Confirm(capability, () => { ShowExamAware(window, latest); return false; });
-                    Assert(cancelled.IsCompletedSuccessfully && commands.IsEmpty, "cancelled confirmation sent a command");
-                    ShowExamAware(window, ReadyExamAware());
-                    // Simulate a newer status dispatched by WPF while the confirmation dialog is open.
-                    var command = Confirm(capability, () => { ShowExamAware(window, latest); return true; });
-                    PumpUntil(() => command.IsCompleted, "changed-configuration confirmation did not finish");
-                    command.GetAwaiter().GetResult();
-                    Assert(commands.TryDequeue(out var request) && request.Capability == capability && request.ExpectedRevision == 7,
-                        "confirmation adopted the newer configuration instead of its original revision");
-                    Assert(commands.IsEmpty && ((TextBlock)owner.FindName("Message")).Text.Contains("重新确认") && Button(owner, "QuitButton").IsEnabled,
-                        "revision conflict was hidden, replayed, or left controls busy");
-                }
-                var unchanged = Confirm("examaware.quit", () => true);
-                PumpUntil(() => unchanged.IsCompleted, "unchanged-configuration confirmation did not finish");
-                unchanged.GetAwaiter().GetResult();
-                Assert(commands.TryDequeue(out var fresh) && fresh.ExpectedRevision == 8 && commands.IsEmpty &&
-                    ((TextBlock)owner.FindName("Message")).Text == "隔离操作完成。", "fresh confirmation did not use the current revision");
-                ShowExamAware(window, null);
-                var unavailable = Confirm("examaware.pairing.reset", () => throw new InvalidOperationException("unknown state opened a confirmation"));
-                Assert(unavailable.IsCompletedSuccessfully && commands.IsEmpty, "unknown Host state allowed a confirmation");
-                Checks.Add("Private pipe: quit/reset confirmations retain the revision from before a simulated modal status update; cancellation sends nothing; conflicts show re-confirmation without replay; a fresh confirmation still works");
-                window.Shutdown();
-            });
+                main.UpdateLayout();
+                var source = Button(window, name);
+                Assert(source.IsEnabled && source.IsVisible, name + " is not available");
+                source.BringIntoView();
+                main.UpdateLayout();
+                Click(window, name);
+                main.UpdateLayout();
+                Assert(cancel.IsKeyboardFocused && confirm.IsVisible && !source.IsVisible && commands.IsEmpty &&
+                    new WindowInteropHelper(window).Handle == 0 && Window.GetWindow(confirm) == main &&
+                    new WindowInteropHelper(main).Handle == hwnd, "review did not stay in the original window with Cancel focused");
+                Reachable(main, cancel);
+                Reachable(main, confirm);
+            }
+
+            HostRequest Submit(string capability, long revision, string result)
+            {
+                Click(main, "ExamAwareConfirmReview", true);
+                Click(window, "ConfirmReviewButton"); // A second queued click cannot reissue the command.
+                PumpUntil(() => feedback.Text.Contains(result) && !commands.IsEmpty && Button(window, "QuitButton").IsEnabled,
+                    "review did not receive its result for " + capability);
+                Assert(commands.TryDequeue(out var request) && request.Capability == capability &&
+                    request.ExpectedRevision == revision && commands.IsEmpty, "wrong revision, operation or replay after confirmation");
+                return request!;
+            }
+
+            var ready = ReadyExamAware("期末考试") with { AppVersion = "1.6.1", ExecutablePath = "ExamAware.exe" };
+            ready = ready with { PreparedPlan = ready.PreparedPlan! with
+            {
+                Exams = [new("语文", "2026-12-21T08:30:00", "2026-12-21T11:00:00", 10),
+                    new("数学", "2026-12-21T14:00:00", "2026-12-21T16:00:00", 5)]
+            } };
+            plans.IsExpanded = true;
+            ShowExamAware(window, ready);
+            Review("PresentPlanButton");
+            ShowExamAware(window, ready with { PreparedPlan = ready.PreparedPlan! with { Exams = [.. ready.PreparedPlan.Exams] } });
+            Assert(confirm.IsVisible && ((ItemsControl)window.FindName("ReviewExams")).Items.Count == 2,
+                "equivalent polling snapshots interrupted review or dropped exams");
+            Assert(((TextBlock)window.FindName("PlanSummaryText")).Text.Contains("2026-12-21 08:30 – 11:00"),
+                "local exam schedule dropped its date or times");
+            Snapshot(main, "examaware-review-plan-840-600.png");
+            ShowExamAware(window, ready with { PreparedPlan = ready.PreparedPlan with { PreparationId = Guid.NewGuid() } });
+            Click(window, "ConfirmReviewButton");
+            Assert(!confirm.IsVisible && commands.IsEmpty && feedback.Text.Contains("重新确认"), "another preparation took over the reviewed plan");
+            ShowExamAware(window, ready);
+            Review("PresentPlanButton");
+            ShowExamAware(window, ready with { Player = new(true, [new("fixture", "ready", "已有放映")]) });
+            Assert(!confirm.IsVisible && !Button(window, "PresentPlanButton").IsEnabled && commands.IsEmpty,
+                "an active presentation did not cancel review");
+            ShowExamAware(window, ready);
+            Review("PresentPlanButton");
+            ShowExamAware(window, ready with { CanPresent = false });
+            Assert(!confirm.IsVisible && commands.IsEmpty && !Button(window, "PresentPlanButton").IsEnabled,
+                "a withdrawn presentation capability left the plan actionable");
+            ShowExamAware(window, latest);
+            Review("PresentPlanButton");
+            var start = Submit("examaware.plan", 8, "隔离操作完成");
+            Assert(start.ExamPlan is { Action: "start", DataBase64: null } plan && plan.PreparationId == latest.PreparedPlan!.PreparationId,
+                "review did not send exactly the checked plan ID");
+            plans.IsExpanded = false;
+
+            auto.IsExpanded = true;
+            ((TextBox)window.FindName("Executable")).Text = "unsaved-fixture.exe";
+            Review("EnableAutoStartButton");
+            Assert(((TextBlock)window.FindName("ReviewTarget")).Text == latest.ExecutablePath, "review substituted the unsaved path");
+            Snapshot(main, "examaware-review-startup-840-600.png");
+            cancel.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(cancel)!,
+                Environment.TickCount, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            Assert(commands.IsEmpty && Button(window, "EnableAutoStartButton").IsKeyboardFocused, "Escape lost the source or changed startup");
+            Review("EnableAutoStartButton");
+            ShowExamAware(window, latest with { AutoStartRegistered = true });
+            Assert(!confirm.IsVisible && commands.IsEmpty, "a changed login registration did not invalidate review");
+            Review("DisableAutoStartButton");
+            Assert(Submit("examaware.autostart.set", 8, "隔离操作完成").AutoStartEnabled == false, "wrong startup direction");
+            auto.IsExpanded = false;
+
+            Click(main, "ExamAwareConfigure", true);
+            maintenance.IsExpanded = true;
+            foreach (var (name, capability) in new[] { ("QuitButton", "examaware.quit"), ("ResetPairingButton", "examaware.pairing.reset") })
+            {
+                ShowExamAware(window, ready);
+                Review(name);
+                Click(main, "ExamAwareCancelReview", true);
+                Assert(commands.IsEmpty && Button(window, name).IsKeyboardFocused, "cancel lost focus or sent a command");
+                Review(name);
+                ShowExamAware(window, latest);
+                Click(window, "ConfirmReviewButton");
+                Assert(commands.IsEmpty && !confirm.IsVisible && feedback.Text.Contains("重新确认"), "stale visible revision was submitted");
+                // A newer revision that only the Host knows must still reject the original request.
+                ShowExamAware(window, ready);
+                Review(name);
+                Submit(capability, 7, "配置已变化");
+                Review(name);
+                Submit(capability, 8, "隔离操作完成");
+            }
+            Review("ResetPairingButton");
+            ShowExamAware(window, null);
+            Click(window, "ConfirmReviewButton");
+            Assert(commands.IsEmpty && !confirm.IsVisible, "lost connection left confirmation active");
+            ShowExamAware(window, latest);
+            Review("QuitButton");
+            ShowExamAware(window, latest with { Player = new(true, [new("fixture", "opening", "新的放映")]) });
+            Assert(commands.IsEmpty && !confirm.IsVisible, "new presentation did not revoke pending quit");
+            ShowExamAware(window, latest);
+            Review("QuitButton");
+            Click(main, "ExamAwareBack", true);
+            Assert(Button(window, "QuitButton").IsKeyboardFocused && maintenance.IsExpanded, "back lost the maintenance section");
+            Review("QuitButton");
+            Click(main, "HomeTab", true);
+            Click(main, "HomeOpenExamAware", true);
+            PumpUntil(() => Button(window, "QuitButton").IsEnabled, "workspace did not resume");
+            Assert(commands.IsEmpty && !confirm.IsVisible && ((TextBox)window.FindName("Executable")).Text == "unsaved-fixture.exe",
+                "leaving and returning revived consent or lost the path draft");
+            Checks.Add("Single-window ExamAware review: schedule and saved path, cancel and Esc, stale configuration, active session, plan ID, reconnect, server revision conflict, no replay");
         }
         finally
         {
-            window.Shutdown(); stop.Cancel();
+            main.Close(); stop.Cancel();
             try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
         }
     }
