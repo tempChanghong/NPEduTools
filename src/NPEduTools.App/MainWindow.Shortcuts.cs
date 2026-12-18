@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 
 namespace NPEduTools.App;
@@ -43,6 +44,13 @@ public partial class MainWindow
         _shortcutStore = new(ShortcutCatalog.PathFor(_pipe));
         ShortcutEditor.SaveRequested += SaveShortcutDraft;
         ShortcutEditor.CancelRequested += CancelShortcutDraft;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.F || Keyboard.Modifiers != ModifierKeys.Control || !ShortcutSearch.IsVisible) return;
+            e.Handled = true;
+            ShortcutSearch.Focus();
+            ShortcutSearch.SelectAll();
+        };
         ReloadShortcuts();
     }
 
@@ -65,16 +73,57 @@ public partial class MainWindow
     private void PopulateShortcuts(Guid? selection = null)
     {
         HomeShortcutItems.ItemsSource = _shortcuts.Take(6).ToArray();
-        ShortcutList.ItemsSource = _shortcuts;
-        ShortcutList.SelectedItem = _shortcuts.FirstOrDefault(item => item.Id == selection);
-        ShortcutEmpty.Visibility = _shortcutsReadable && _shortcuts.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        HomeShortcutEmpty.Visibility = ShortcutEmpty.Visibility;
+        HomeShortcutEmpty.Visibility = _shortcutsReadable && _shortcuts.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         HomeShortcutCount.Text = !_shortcutsReadable ? "暂不可用"
             : _shortcuts.Length > 6 ? $"{_shortcuts.Length} 项 · 显示前 6 项" : $"{_shortcuts.Length} 项";
-        ShortcutCount.Text = _shortcutsReadable ? $"{_shortcuts.Length} / {ShortcutCatalog.MaximumItems} 项" : "快捷项暂不可用";
-        ShortcutSelectionText.Visibility = _shortcuts.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         _quick?.SetShortcuts(_shortcuts);
+        RefreshShortcutList(selection);
+    }
+
+    private bool SearchingShortcuts => !string.IsNullOrWhiteSpace(ShortcutSearch.Text);
+
+    private void RefreshShortcutList(Guid? selection)
+    {
+        // Filter only the manager. The home page, rail and persisted order always use the full catalog.
+        string query = ShortcutSearch.Text.Trim();
+        bool Matches(string text) => text.Contains(query, StringComparison.OrdinalIgnoreCase);
+        var visible = query.Length == 0 ? _shortcuts : _shortcuts.Where(item =>
+            Matches(item.Name) || Matches(item.KindLabel) || Matches(item.Target)).ToArray();
+        ShortcutList.ItemsSource = visible;
+        ShortcutList.SelectedItem = visible.FirstOrDefault(item => item.Id == selection);
+        ShortcutCount.Text = !_shortcutsReadable ? "暂不可用" : query.Length > 0
+            ? $"找到 {visible.Length} 项" : $"{_shortcuts.Length} / {ShortcutCatalog.MaximumItems} 项";
+        ShortcutSearchHint.Visibility = ShortcutSearch.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearShortcutSearch.Visibility = ShortcutSearch.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutEmpty.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutEmptyGlyph.Text = !_shortcutsReadable ? "\uE7BA" : SearchingShortcuts ? "\uE721" : "\uE8A7";
+        ShortcutEmptyTitle.Text = !_shortcutsReadable ? "无法读取快捷项" : SearchingShortcuts ? "没有匹配的快捷项" : "添加第一个快捷项";
+        ShortcutEmptyHint.Text = !_shortcutsReadable ? "修复配置后，点「重新读取」。"
+            : SearchingShortcuts ? "换个关键词，或清除搜索查看全部。" : "点「添加快捷」，把常用软件、课件或网址放在这里。";
         RefreshShortcutControls();
+    }
+
+    private void ShortcutSearchChanged(object sender, TextChangedEventArgs e) =>
+        RefreshShortcutList((ShortcutList.SelectedItem as ShortcutEntry)?.Id);
+
+    private void ClearShortcutSearchClicked(object sender, RoutedEventArgs e)
+    {
+        ShortcutSearch.Clear();
+        ShortcutSearch.Focus();
+    }
+
+    private void ShortcutSearchKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && ShortcutSearch.Text.Length > 0)
+        {
+            e.Handled = true;
+            ShortcutSearch.Clear();
+        }
+        else if (e.Key == Key.Down && ShortcutList.Items.Count > 0)
+        {
+            e.Handled = true;
+            FocusShortcut(((ShortcutEntry)ShortcutList.Items[0]).Id);
+        }
     }
 
     private void RefreshShortcutControls()
@@ -83,10 +132,19 @@ public partial class MainWindow
         int index = ShortcutList.SelectedIndex;
         AddShortcutButton.IsEnabled = editable && _shortcuts.Length < ShortcutCatalog.MaximumItems;
         EditShortcutButton.IsEnabled = RemoveShortcutButton.IsEnabled = editable && index >= 0;
-        MoveShortcutUp.IsEnabled = editable && index > 0;
-        MoveShortcutDown.IsEnabled = editable && index >= 0 && index < _shortcuts.Length - 1;
+        bool browsing = _shortcutEdit is null;
+        ShortcutSearchBox.Visibility = browsing && _shortcutsReadable && (_shortcuts.Length > 0 || SearchingShortcuts)
+            ? Visibility.Visible : Visibility.Collapsed;
+        AddShortcutButton.Visibility = ShortcutToolbar.Visibility = browsing ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutActions.Visibility = index >= 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutSelectionText.Text = ShortcutList.SelectedItem is ShortcutEntry selected ? selected.Name :
+            SearchingShortcuts ? "选择一项即可编辑，清除搜索后可排序" : "选择一项即可编辑或调整顺序";
+        ShortcutSelectionText.Visibility = ShortcutList.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        MoveShortcutUp.Visibility = MoveShortcutDown.Visibility = SearchingShortcuts ? Visibility.Collapsed : Visibility.Visible;
+        MoveShortcutUp.IsEnabled = editable && !SearchingShortcuts && index > 0;
+        MoveShortcutDown.IsEnabled = editable && !SearchingShortcuts && index >= 0 && index < _shortcuts.Length - 1;
         UndoShortcutDelete.IsEnabled = editable && _beforeShortcutDelete is not null;
-        UndoShortcutDelete.Visibility = _beforeShortcutDelete is null ? Visibility.Collapsed : Visibility.Visible;
+        UndoShortcutDelete.Visibility = !browsing || _beforeShortcutDelete is null ? Visibility.Collapsed : Visibility.Visible;
         ReloadShortcutsButton.IsEnabled = _shortcutEdit is null;
         ShortcutEditor?.SetSaveEnabled(_shortcutsReadable);
         SetShortcutRepairButton(HomeRepairShortcutButton, _homeShortcuts, editable);
@@ -146,7 +204,7 @@ public partial class MainWindow
     {
         var repair = ShortcutRepairFor(surface);
         button.DataContext = repair;
-        button.Visibility = repair is null ? Visibility.Collapsed : Visibility.Visible;
+        button.Visibility = repair is null || (surface == _managerShortcuts && _shortcutEdit is not null) ? Visibility.Collapsed : Visibility.Visible;
         button.IsEnabled = editable;
     }
 
@@ -173,6 +231,7 @@ public partial class MainWindow
         }
         if (!_shortcutsReadable || (entry is null && _shortcuts.Length >= ShortcutCatalog.MaximumItems)) return;
         Guid? previous = entry?.Id ?? (ShortcutList.SelectedItem as ShortcutEntry)?.Id;
+        if (entry is not null && !ShortcutList.Items.Contains(entry)) ShortcutSearch.Clear();
         _shortcutEdit = new(entry, previous);
         ShowShortcutManager();
         ShortcutList.SelectedItem = _shortcuts.FirstOrDefault(item => item.Id == previous);
@@ -188,6 +247,12 @@ public partial class MainWindow
         if (ShortcutEditor is null) return;
         bool editing = _shortcutEdit is not null;
         bool split = editing && ShortcutPage.ActualWidth >= 840;
+        bool stack = ShortcutPage.ActualWidth < 600;
+        Grid.SetRow(ShortcutSearchBox, stack ? 1 : 0);
+        Grid.SetColumn(ShortcutSearchBox, stack ? 0 : 1);
+        Grid.SetColumnSpan(ShortcutSearchBox, stack ? 3 : 1);
+        ShortcutSearchBox.Margin = stack ? new Thickness(0, 8, 0, 0) : new Thickness(12, 0, 0, 0);
+        ShortcutSearchBox.MaxWidth = stack ? double.PositiveInfinity : 320;
         ShortcutListPane.Visibility = editing && !split ? Visibility.Collapsed : Visibility.Visible;
         ShortcutEditorColumn.Width = split ? new GridLength(0.95, GridUnitType.Star) : new GridLength(0);
         Grid.SetColumn(ShortcutEditor, split ? 1 : 0);
@@ -214,7 +279,7 @@ public partial class MainWindow
         _shortcutEdit = null;
         UpdateShortcutLayout();
         ApplySavedShortcuts(next, result.Id);
-        SetShortcutMessage("已保存，首页与贴边面板已同步。");
+        SetShortcutMessage("已保存，首页与屏边面板已同步。");
         FocusShortcut(result.Id);
     }
 
@@ -263,7 +328,8 @@ public partial class MainWindow
         var before = _shortcuts;
         int index = ShortcutList.SelectedIndex;
         var next = _shortcuts.Where(item => item.Id != entry.Id).ToArray();
-        Guid? neighbour = next.Length == 0 ? null : next[Math.Min(index, next.Length - 1)].Id;
+        var rows = ShortcutList.Items;
+        Guid? neighbour = rows.Count <= 1 ? null : ((ShortcutEntry)rows[index + 1 < rows.Count ? index + 1 : index - 1]).Id;
         if (!SaveShortcuts(next, neighbour)) return;
         _beforeShortcutDelete = (before, entry.Id);
         SetShortcutMessage($"已移除“{entry.Name}”。原应用或文件仍保留，可撤销本次移除。");
@@ -280,6 +346,7 @@ public partial class MainWindow
     private void MoveShortcutClicked(object sender, RoutedEventArgs e)
     {
         if (_shortcutEdit is not null || ShortcutList.SelectedItem is not ShortcutEntry entry) return;
+        if (SearchingShortcuts) return;
         int current = ShortcutList.SelectedIndex, nextIndex = current + (ReferenceEquals(sender, MoveShortcutUp) ? -1 : 1);
         if (nextIndex < 0 || nextIndex >= _shortcuts.Length) return;
         var next = _shortcuts.ToArray(); (next[current], next[nextIndex]) = (next[nextIndex], next[current]);
@@ -293,12 +360,15 @@ public partial class MainWindow
         if (!ShortcutPage.IsVisible) return;
         if (id is not null && _shortcuts.FirstOrDefault(item => item.Id == id) is { } entry)
         {
+            // A rename, add or undo can put the focused item outside the current search.
+            if (!ShortcutList.Items.Contains(entry)) ShortcutSearch.Clear();
             ShortcutList.SelectedItem = entry;
             ShortcutList.ScrollIntoView(entry);
             ShortcutList.UpdateLayout();
             if (ShortcutList.ItemContainerGenerator.ContainerFromItem(entry) is ListBoxItem row && row.Focus()) return;
             if (ShortcutList.Focus()) return;
         }
+        if (SearchingShortcuts && ShortcutSearch.Focus()) return;
         if (!AddShortcutButton.Focus()) ReloadShortcutsButton.Focus();
     }
 

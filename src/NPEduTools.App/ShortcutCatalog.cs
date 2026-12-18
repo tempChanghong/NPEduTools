@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -21,6 +22,12 @@ public sealed record ShortcutEntry(Guid Id, string Name, string Kind, string Tar
                 return url.Authority + (url.AbsolutePath == "/" ? "" : url.AbsolutePath);
 
             string name = Path.GetFileName(Target);
+            // Preserve distinguishing suffixes such as lesson numbers and extensions in narrow rows.
+            if (name.Length > 22)
+            {
+                var parts = StringInfo.ParseCombiningCharacters(name);
+                if (parts.Length > 22) name = name[..parts[8]] + "…" + name[parts[^11]..];
+            }
             string? folder = Path.GetFileName(Path.GetDirectoryName(Target));
             return string.IsNullOrEmpty(folder) ? name : $"{name} · {folder}";
         }

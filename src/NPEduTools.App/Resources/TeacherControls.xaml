@@ -1,6 +1,11 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <Visibility x:Key="HomeArtVisibility">Visible</Visibility>
+  <SolidColorBrush x:Key="ShortcutWebFill" Color="#E1F2EC" />
+  <SolidColorBrush x:Key="ShortcutFileFill" Color="#FFF0DF" />
+  <SolidColorBrush x:Key="ShortcutFileInk" Color="#964D12" />
+  <SolidColorBrush x:Key="ShortcutAppFill" Color="#ECEAFB" />
+  <SolidColorBrush x:Key="ShortcutAppInk" Color="#5847A2" />
   <SolidColorBrush x:Key="TeacherPageBrush" Color="#F4F6F5" />
   <LinearGradientBrush x:Key="TeacherShellNavigationBrush" StartPoint="0,0" EndPoint="1,1">
     <GradientStop Color="#E9F3EC" Offset="0" /><GradientStop Color="#E0EEEB" Offset="1" />

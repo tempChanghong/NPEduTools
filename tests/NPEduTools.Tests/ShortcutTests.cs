@@ -8,6 +8,15 @@ public sealed class ShortcutTests : IDisposable
     private static ShortcutEntry Link(string name = "教学平台", string target = "https://example.com/course") => new(Guid.NewGuid(), name, "url", target);
 
     [Fact]
+    public void CompactDescriptionKeepsTheFilenameSuffixAndFullTooltip()
+    {
+        var entry = new ShortcutEntry(Guid.NewGuid(), "课件", "file", @"C:\课件\第十二单元复习与📚拓展教学资料课堂讲评及课后练习-02.pptx");
+        Assert.StartsWith("第十二单元复习与…", entry.CompactTarget);
+        Assert.EndsWith("-02.pptx · 课件", entry.CompactTarget);
+        Assert.Contains(entry.Target, entry.Tip);
+    }
+
+    [Fact]
     public void RoundTripPreservesIdsNamesAndOrderIncludingMissingFiles()
     {
         var catalog = new ShortcutCatalog(Path.Combine(_directory, "items.json"));

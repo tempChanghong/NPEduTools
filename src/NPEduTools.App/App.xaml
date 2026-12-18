@@ -19,14 +19,29 @@
     <DataTemplate x:Key="ShortcutContent">
       <Grid ToolTip="{Binding Tip}">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
-        <Border Background="{DynamicResource TeacherPageBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1" Width="36" Height="36" CornerRadius="6" Margin="0,0,10,0">
-          <TextBlock Text="{Binding Glyph}" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="{DynamicResource TeacherTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <Border x:Name="TypeTile" Width="42" Height="42" CornerRadius="11" Margin="0,0,12,0"
+                Background="{DynamicResource ShortcutWebFill}" VerticalAlignment="Center">
+          <TextBlock x:Name="TypeGlyph" Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                     FontSize="21" Foreground="{DynamicResource TeacherAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
         </Border>
         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-          <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-          <TextBlock FontSize="13" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"><Run Text="{Binding KindLabel, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Target, Mode=OneWay}"/></TextBlock>
+          <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TeacherTextBrush}" TextTrimming="CharacterEllipsis" />
+          <TextBlock FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"><Run Text="{Binding KindLabel, Mode=OneWay}"/><Run Text="  ·  "/><Run x:Name="Destination" Text="{Binding CompactTarget, Mode=OneWay}"/></TextBlock>
         </StackPanel>
       </Grid>
+      <DataTemplate.Triggers>
+        <DataTrigger Binding="{Binding Kind}" Value="file">
+          <Setter TargetName="TypeTile" Property="Background" Value="{DynamicResource ShortcutFileFill}" />
+          <Setter TargetName="TypeGlyph" Property="Foreground" Value="{DynamicResource ShortcutFileInk}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Kind}" Value="app">
+          <Setter TargetName="TypeTile" Property="Background" Value="{DynamicResource ShortcutAppFill}" />
+          <Setter TargetName="TypeGlyph" Property="Foreground" Value="{DynamicResource ShortcutAppInk}" />
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Kind}" Value="url">
+          <Setter TargetName="Destination" Property="Text" Value="{Binding Target, Mode=OneWay}" />
+        </DataTrigger>
+      </DataTemplate.Triggers>
     </DataTemplate>
     <SolidColorBrush x:Key="Ink" Color="#202E35" />
     <SolidColorBrush x:Key="Muted" Color="#718089" />

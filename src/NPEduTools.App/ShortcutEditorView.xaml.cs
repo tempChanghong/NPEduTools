@@ -41,6 +41,19 @@ public partial class ShortcutEditorView : UserControl
         if (Hint is not null && KindBox.SelectedItem is ComboBoxItem) UpdateKind();
     }
 
+    private void DraftTextChanged(object sender, TextChangedEventArgs e) => RefreshPreview();
+
+    private void RefreshPreview()
+    {
+        if (_initial is null || KindBox.SelectedItem is null) return;
+        var draft = Draft(_initial);
+        DraftPreview.Content = draft with
+        {
+            Name = string.IsNullOrWhiteSpace(draft.Name) ? "未命名快捷项" : draft.Name.Trim(),
+            Target = string.IsNullOrWhiteSpace(draft.Target) ? $"待填写{TargetLabel.Text}" : draft.Target.Trim()
+        };
+    }
+
     private void UpdateKind()
     {
         TargetLabel.Text = Kind == "url" ? "网址" : Kind == "app" ? "程序位置" : "文件位置";
@@ -51,6 +64,7 @@ public partial class ShortcutEditorView : UserControl
             "file" => "课件、文档等文件会使用 Windows 默认应用打开。",
             _ => "输入完整网址，例如 https://example.com。"
         };
+        RefreshPreview();
     }
 
     private void BrowseClicked(object sender, RoutedEventArgs e)
