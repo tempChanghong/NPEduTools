@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using NPEduTools.Contracts;
@@ -26,6 +27,14 @@ public partial class SecRandomWindow : Window
         _pipe = pipe; InitializeComponent();
         DesktopDialogSizing.Attach(this, pipe);
         PageScroll.SizeChanged += (_, e) => UpdateResponsiveLayout(e.NewSize.Width);
+        PageScroll.IsVisibleChanged += (_, _) => { if (!PageScroll.IsVisible) DismissReceiptConfirmation(); };
+        PageScroll.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || _confirmingReceipt is null) return;
+            e.Handled = true;
+            DismissReceiptConfirmation();
+            AcknowledgeButton.Focus();
+        };
         Closing += (_, e) => { if (!_closing) { e.Cancel = true; Hide(); } };
         Closed += (_, _) => _lifetime.Cancel();
         Render(null);
@@ -240,6 +249,8 @@ public partial class SecRandomWindow : Window
             ? intent.ReceiptAbsent || intent.Observed?.State == "Unknown" && state is { Error: null } && !running
             : state is { Error: null, Operation.State: "Unknown" });
 
+        if (_confirmingReceipt is not null && _confirmingReceipt != PendingReceipt) DismissReceiptConfirmation();
+
         var lastDraw = _verifiedDraw ?? _lastDrawOperation;
         var operation = _pendingReconciliation ?? lastDraw
             ?? (state?.Operation is { Action: "quick-draw", State: "Running" } untrackedDraw ? untrackedDraw : null);
@@ -445,21 +456,44 @@ public partial class SecRandomWindow : Window
     {
         if (DrawButton.IsEnabled) await RunAsync("quick-draw");
     }
-    private async void AcknowledgeClicked(object sender, RoutedEventArgs e)
+    private (Guid Id, bool Draw, bool Absent)? _confirmingReceipt;
+
+    // A refresh may replace the request or discover a receipt while the teacher is reviewing it.
+    private (Guid Id, bool Draw, bool Absent)? PendingReceipt =>
+        AcknowledgeButton.Visibility != Visibility.Visible || !AcknowledgeButton.IsEnabled ? null :
+        _drawIntent is { } draw ? (draw.RequestId, true, draw.ReceiptAbsent) :
+        _state?.Operation is { State: "Unknown" } operation ? (operation.RequestId, false, false) : null;
+
+    private void AcknowledgeClicked(object sender, RoutedEventArgs e)
     {
-        if (!AcknowledgeButton.IsEnabled) return;
-        var drawId = _drawIntent?.RequestId;
-        var id = drawId ?? _state?.Operation?.RequestId;
-        if (id is null || MessageBox.Show(WorkspacePanel.DialogOwner(this),
-            "请先在 SecRandom 核实窗口和抽取历史，确认上次请求是否完成。\n解除后可以发起新的操作，但不会重新执行旧请求。确认已经核实？",
-            "核实操作结果", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK ||
-            !AcknowledgeButton.IsEnabled) return;
-        if (drawId is { } original && _drawIntent is { } intent && intent.RequestId == original)
-        {
-            if (intent.ReceiptAbsent) await VerifySidebarDrawAsync(confirmMissing: true);
-            else if (intent.Observed is { State: "Unknown" }) await RunAsync("acknowledge", acknowledge: original);
-        }
-        else if (drawId is null && _drawIntent is null && _state?.Operation is { State: "Unknown" } op && op.RequestId == id)
-            await RunAsync("acknowledge", acknowledge: id);
+        if (!AcknowledgeButton.IsVisible || PendingReceipt is not { } receipt) return;
+        _confirmingReceipt = receipt;
+        ReceiptDetails.Visibility = Visibility.Collapsed;
+        ConfirmReceiptPanel.Visibility = Visibility.Visible;
+        CancelReceipt.Focus();
+        ConfirmReceiptPanel.BringIntoView();
+    }
+
+    private void DismissReceiptConfirmation()
+    {
+        _confirmingReceipt = null;
+        ConfirmReceiptPanel.Visibility = Visibility.Collapsed;
+        ReceiptDetails.Visibility = Visibility.Visible;
+    }
+
+    private void CancelReceiptClicked(object sender, RoutedEventArgs e)
+    {
+        DismissReceiptConfirmation();
+        AcknowledgeButton.Focus();
+    }
+
+    private async void ConfirmReceiptClicked(object sender, RoutedEventArgs e)
+    {
+        var receipt = _confirmingReceipt;
+        if (!ConfirmReceiptPanel.IsVisible) return;
+        DismissReceiptConfirmation();
+        if (receipt is not { } original || original != PendingReceipt) return;
+        if (original.Absent) await VerifySidebarDrawAsync(confirmMissing: true);
+        else await RunAsync("acknowledge", acknowledge: original.Id);
     }
 }

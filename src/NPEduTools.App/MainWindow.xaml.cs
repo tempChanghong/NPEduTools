@@ -187,6 +187,7 @@ public partial class MainWindow : Window
     private void SelectPage(bool settings) => SelectPageCore(settings);
     private void SelectPageCore(bool settings, bool keepCalibration = false)
     {
+        HideSetupPages();
         HideStudyWorkspace(keepCalibration);
         HideRecordingWorkspace();
         HideExamAwareWorkspace();

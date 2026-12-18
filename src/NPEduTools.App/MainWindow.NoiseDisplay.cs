@@ -17,7 +17,7 @@ public partial class MainWindow
     private long? _quickProjectionAt;
     private bool NotificationPresentationActive => _notificationOpening || _schoolNotification is not null || _notificationPreview is not null;
     private bool CommonStudyPresentationBlocked => _exitBusy || _exitWarning is { IsVisible: true } || NotificationPresentationActive ||
-        _onboardingWindow?.IsVisible == true || RuntimeOperationFile.PriorityRequested || !NotificationDesktopAvailable();
+        OnboardingHost.IsVisible || AgreementReaderHost.IsVisible || RuntimeOperationFile.PriorityRequested || !NotificationDesktopAvailable();
     private bool SchoolStudyPresentationBlocked => IsStudyPresentationBlocked();
     private bool HasBlockingNoiseManagementDialog(StudyWindow? targetStudy) =>
         Application.Current.Windows.OfType<NoiseManagementDialog>()
@@ -194,7 +194,7 @@ public partial class MainWindow
                 else _manualStudyWindow?.HideDisplay();
                 if (studyResponse.Study is not { Display.Selected: true, PolicyState: "APPLIED", Seating.State: "READY" }) _studyWindow?.InvalidateSeating();
                 bool blocked = _exitBusy || NotificationPresentationActive ||
-                    IsActive || _noiseWindow?.IsVisible == true || _onboardingWindow?.IsVisible == true ||
+                    IsActive || _noiseWindow?.IsVisible == true || OnboardingHost.IsVisible || AgreementReaderHost.IsVisible ||
                     Application.Current.Windows.OfType<Window>().Any(w => w is not ScheduledNoiseWindow && w is not StudyWindow && w is not StudyReportWindow && w.IsVisible && w.IsActive);
                 if (studyResponse.Outcome == "Succeeded" && studyResponse.Study?.Display?.Selected == true)
                 {
@@ -202,7 +202,7 @@ public partial class MainWindow
                     // Ordinary App/settings windows use the same bounded hide lease. Only real
                     // priority operations may defer display after its expiry; an open noise page cannot renew it.
                     bool studyBlocked = SchoolLinkWithdrawn(studyResponse) || studyResponse.Study.ProjectionPriority || _exitBusy || _exitWarning is {IsVisible:true} || NotificationPresentationActive ||
-                        _onboardingWindow?.IsVisible == true || HasBlockingNoiseManagementDialog(_studyWindow);
+                        OnboardingHost.IsVisible || AgreementReaderHost.IsVisible || HasBlockingNoiseManagementDialog(_studyWindow);
                     await UpdateStudyReportAsync(studyBlocked);
                     if (_studyReportWindow?.IsVisible == true) { _studyWindow?.HideDisplay(); continue; }
                     studyRoundTrip = Stopwatch.GetElapsedTime(studyRequestAt);

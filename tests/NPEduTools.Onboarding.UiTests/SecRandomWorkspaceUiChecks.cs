@@ -127,10 +127,17 @@ internal static partial class Program
                 Assert(bounds.Top >= 0 && bounds.Bottom <= scroll.ViewportHeight + 1, "pending reconciliation is clipped in the compact main window");
             }
             Snapshot(main, "secrandom-main-uncertain-840-600.png");
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var confirm = Task.Run(() => RespondToDrawAcknowledgement(hwnd, accept: true, deadline.Token));
             Click(main, "SecRandomAcknowledge", true);
-            Assert(confirm.GetAwaiter().GetResult(), "the main HWND did not own the reconciliation dialog");
+            main.UpdateLayout();
+            var cancel = Button(controller, "CancelReceipt");
+            Assert(cancel.IsVisible && cancel.IsKeyboardFocused && new WindowInteropHelper(controller).Handle == 0 &&
+                new WindowInteropHelper(main).Handle == hwnd, "the inline confirmation needs a safe default in the original window");
+            Click(main, "SecRandomCancelReceipt", true);
+            Assert(acknowledge.IsVisible && !draw.IsEnabled && Volatile.Read(ref state) == pending,
+                "cancel did not preserve the original pending draw");
+            Click(main, "SecRandomAcknowledge", true);
+            Snapshot(main, "secrandom-main-confirm-840-600.png");
+            Click(main, "SecRandomConfirmReceipt", true);
             PumpUntil(() => draw.IsEnabled && !acknowledge.IsVisible, "the original draw did not clear after explicit reconciliation");
 
             Click(main, "HomeTab", true);
@@ -149,7 +156,7 @@ internal static partial class Program
             PumpUntil(() => closed, "close did not use the original main window command");
             Checks.Add("Classroom roll call at 80% density keeps the entry actions reachable, distinguishes a draft path and de-emphasizes previous winners during verification");
             Checks.Add("Classroom roll call stays inside the same main HWND from home, settings, sidebar and quick-draw guidance; shared caption controls and original draft remain usable");
-            Checks.Add("Main-window wide and compact layout retains the three sections; compact reconciliation is fully visible and uses the main HWND, original draw ID and no replay");
+            Checks.Add("Main-window wide and compact layout retains the three sections; compact inline reconciliation defaults to cancel and uses the main HWND, original draw ID and no replay");
 
             void Resize(double width, double height)
             {

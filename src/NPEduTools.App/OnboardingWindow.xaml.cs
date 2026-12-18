@@ -27,6 +27,8 @@ public partial class OnboardingWindow : Window
     private DateOnly? _confirmedDate;
     private Guid _bridgeInstance;
     private long _epoch;
+    private int _workspaceVisit;
+    internal bool Finished { get; private set; }
     private bool _schoolPresetRead;
     private bool _schoolAdvanceBusy, _deviceAdvanceBusy, _deviceReadinessFailed;
 
@@ -59,13 +61,8 @@ public partial class OnboardingWindow : Window
             if (_clockValidationFailed) { ErrorText.Text = ""; _clockValidationFailed = false; }
         };
         _timer.Tick += async (_, _) => { if (_state.Step == "classisland") await CheckClockAsync(); };
-        Loaded += (_, _) => _timer.Start();
-        Activated += (_, _) =>
-        {
-            if (_state.Step == "preferences") RefreshPreferences();
-            if (_state.Step is "classroom" or "noise" or "secrandom") _ = RefreshPreparationAsync();
-            if (_state.Step == "school") _ = _schoolConnection.RefreshAsync();
-        };
+        Loaded += (_, _) => { if (!WorkspacePanel.Embedded(this)) _timer.Start(); };
+        Activated += (_, _) => RefreshCurrentStep();
         Closing += (_, e) =>
         {
             if (!_closing && !Persist(CurrentChoices() with { Deferred = true })) e.Cancel = true;
@@ -74,6 +71,28 @@ public partial class OnboardingWindow : Window
         Render();
         ErrorText.Text = initialError ?? "";
         LeaveWithoutSave.Visibility = initialError is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    internal void WorkspaceVisibilityChanged(bool visible)
+    {
+        if (_closing || _lifetime.IsCancellationRequested) return;
+        if (!visible)
+        {
+            _workspaceVisit++;
+            _timer.Stop();
+            return;
+        }
+        OnboardingRoot.Margin = new Thickness(4, 0, 4, 0);
+        _timer.Start();
+        RefreshCurrentStep();
+    }
+
+    private void RefreshCurrentStep()
+    {
+        if (_state.Step == "preferences") RefreshPreferences();
+        if (_state.Step is "classroom" or "noise" or "secrandom") _ = RefreshPreparationAsync();
+        if (_state.Step == "school") _ = _schoolConnection.RefreshAsync();
+        if (_state.Step == "classisland") _ = CheckClockAsync();
     }
 
     public void Shutdown()
@@ -125,7 +144,7 @@ public partial class OnboardingWindow : Window
     }
     private void ChoicesChanged(object sender, RoutedEventArgs e)
     {
-        if (IsLoaded && _state.Step == "welcome") RefreshProgress(CurrentChoices());
+        if (OnboardingRoot.IsLoaded && _state.Step == "welcome") RefreshProgress(CurrentChoices());
     }
 
     private string ReviewStatus(string step)
@@ -149,9 +168,11 @@ public partial class OnboardingWindow : Window
             (ClassIslandPage, "classisland"), (RecordingPage, "recording"), (ClassroomPage, "classroom"),
             (SchoolPage, "school"), (NoisePage, "noise"), (SecRandomPage, "secrandom"), (ReviewPage, "review") })
             panel.Visibility = _state.Step == step ? Visibility.Visible : Visibility.Collapsed;
+        StepSurface.Tag = _state.Step;
         StepTitle.Text = Label(_state.Step);
+        StepTitle.Visibility = _state.Step == "welcome" ? Visibility.Collapsed : Visibility.Visible;
         StepSubtitle.Text = _state.Step switch {
-            "welcome" => "选择这台电脑的用途，只准备你需要的功能。",
+            "welcome" => "",
             "preferences" => "核对常用偏好，默认设置也可以直接保留。",
             "school" => "",
             "noise" => "选择并保存麦克风。摄像头、实测与校准可以稍后准备。",
@@ -214,6 +235,7 @@ public partial class OnboardingWindow : Window
     private async void NextClicked(object sender, RoutedEventArgs e)
     {
         if (_schoolAdvanceBusy || _deviceAdvanceBusy || _lifetime.IsCancellationRequested) return;
+        int visitId = _workspaceVisit;
         ErrorText.Text = "";
         if (_state.Step == "secrandom")
         {
@@ -268,11 +290,12 @@ public partial class OnboardingWindow : Window
                 return;
             }
         }
+        if (_lifetime.IsCancellationRequested || visitId != _workspaceVisit) return;
         var next = AdvancePreparation(false);
         if (!Persist(next)) return;
         _returnToReview = false;
         if (next.Completed)
-        { _closing = true; Close(); _finish(next.Features.HasFlag(OnboardingFeatures.Automatic)); }
+        { Finished = true; _closing = true; Close(); _finish(next.Features.HasFlag(OnboardingFeatures.Automatic)); }
         else Render();
     }
     private void BackClicked(object sender, RoutedEventArgs e) {
@@ -355,7 +378,7 @@ public partial class OnboardingWindow : Window
         RecordingText.Text = "正在检查设备与保存目录，不会开始录制…";
         try
         {
-            var options = RecordingWindow.ReadSavedOptions(_endpoint) ?? throw new InvalidDataException("请先在录制窗口保存录制设置。");
+            var options = RecordingWindow.ReadSavedOptions(_endpoint) ?? throw new InvalidDataException("请先在录课中心保存录制设置。");
             var environment = await RecordingClient.ProbeAsync();
             _lifetime.Token.ThrowIfCancellationRequested();
             if (!environment.Ready) throw new InvalidDataException(environment.Error ?? "录制环境未就绪。");

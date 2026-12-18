@@ -374,6 +374,8 @@ public partial class MainWindow
     }
     private void RestoreWorkspaceCalibration()
     {
+        // A longer visit through setup and another settings page may have closed the original sampler.
+        if (_workspaceCalibrationController is null) { ShowStudyWorkspace(_workspaceTab); return; }
         SelectPageCore(false, keepCalibration: true);
         HomePage.Visibility = Visibility.Collapsed;
         HomeNav.Tag = null; StudyNav.Tag = "active"; PageBreadcrumb.Text = "自习 / 联机校准 (Beta)";

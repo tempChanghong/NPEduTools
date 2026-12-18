@@ -169,12 +169,14 @@ internal static partial class Program
                 typeof(MainWindow).GetField("_onboarding", flags)!.SetValue(main,
                     new OnboardingState(Features: OnboardingFeatures.Recording, Step: "recording"));
                 Invoke("ShowOnboarding");
-                var wizard = Application.Current.Windows.OfType<OnboardingWindow>().Single();
+                var wizard = Field<OnboardingWindow>("_onboardingWindow");
                 try
                 {
-                    Click(wizard, "OobeRecordingSettings", true); main.UpdateLayout();
-                    Assert(((FrameworkElement)manual.FindName("RecordingSettings")).IsVisible,
-                        "wizard recording settings shortcut did not open the editor");
+                    main.UpdateLayout();
+                    Click(main, "OobeRecordingSettings", true); main.UpdateLayout();
+                    Assert(((FrameworkElement)manual.FindName("RecordingSettings")).IsVisible && Button(main, "ResumeOnboarding").IsVisible &&
+                        !wizard.IsVisible && Window.GetWindow((FrameworkElement)wizard.FindName("OnboardingRoot")) == main,
+                        "wizard recording settings shortcut lost the embedded editor or setup return");
                 }
                 finally { wizard.Close(); }
                 Click(manual, "ReturnRecordingSettings");

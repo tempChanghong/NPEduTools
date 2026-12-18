@@ -57,6 +57,7 @@ public partial class MainWindow
 
     private Action CaptureWorkspaceOrigin()
     {
+        if (OnboardingHost.Visibility == Visibility.Visible) return ShowOnboarding;
         if (ClassroomModeWorkspaceHost.Visibility == Visibility.Visible) return CaptureClassroomModeReturn();
         if (ExamAwareWorkspaceHost.Visibility == Visibility.Visible)
         {

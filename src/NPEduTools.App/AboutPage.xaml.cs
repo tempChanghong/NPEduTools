@@ -51,6 +51,6 @@ public partial class AboutPage : UserControl
     private void AgreementsClicked(object sender, RoutedEventArgs e)
     {
         if (Window.GetWindow(this) is not MainWindow owner) return;
-        new AgreementsWindow(owner.PipeName, false) { Owner = owner }.ShowDialog();
+        owner.ShowAgreementReader(sender as FrameworkElement);
     }
 }

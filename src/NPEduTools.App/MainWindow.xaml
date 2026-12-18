@@ -213,8 +213,11 @@
         </Grid.ColumnDefinitions>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <Button x:Name="WorkspaceFoldNavigation" Content="&#xE700;" FontFamily="Segoe MDL2 Assets" ToolTip="折叠左侧导航" Click="FoldWorkspaceSidebarClicked" Style="{DynamicResource TeacherQuiet}" Width="44" Height="44" MinHeight="44" Padding="0" Margin="0,0,10,0" WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.AutomationId="FoldWorkspaceSidebar" AutomationProperties.Name="折叠左侧导航"/>
-          <TextBlock x:Name="PageBreadcrumb" Text="主页" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" VerticalAlignment="Center" IsHitTestVisible="False" />
+          <Button x:Name="ResumeOnboarding" Content="← 返回初始设置" Visibility="Collapsed" Click="OpenOnboardingClicked"
+                  Style="{DynamicResource TeacherButton}" Foreground="{DynamicResource TeacherAccentBrush}" Padding="10,0" Margin="0,0,8,0"
+                  WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.AutomationId="ResumeOnboarding" />
         </StackPanel>
+        <TextBlock Grid.Column="1" HorizontalAlignment="Left" Margin="0,0,36,0" TextTrimming="CharacterEllipsis" x:Name="PageBreadcrumb" Text="主页" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" VerticalAlignment="Center" IsHitTestVisible="False" />
         <StackPanel Grid.Column="2" HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
           <Button Style="{DynamicResource TeacherQuiet}" Height="44" MinHeight="44" MinWidth="44" Padding="10,0" Click="CollapseToSideRailClicked" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="隐藏主窗，只留下屏边入口" AutomationProperties.AutomationId="CollapseToSideRail" AutomationProperties.Name="收起到屏边">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -250,6 +253,8 @@
                    AutomationProperties.AutomationId="OpenQuickFeedback" AutomationProperties.LiveSetting="Polite" />
       </Border>
       <Grid x:Name="Pages" Grid.Row="2" Margin="28,12,28,22">
+        <ContentControl x:Name="OnboardingHost" Visibility="Collapsed" AutomationProperties.AutomationId="OnboardingWorkspace" />
+        <ContentControl x:Name="AgreementReaderHost" Visibility="Collapsed" AutomationProperties.AutomationId="AgreementReaderWorkspace" />
         <ContentControl x:Name="ExamAwareWorkspaceHost" Visibility="Collapsed" AutomationProperties.AutomationId="ExamAwareWorkspace" />
         <ContentControl x:Name="SecRandomWorkspaceHost" Visibility="Collapsed" AutomationProperties.AutomationId="SecRandomWorkspace" />
         <ContentControl x:Name="ClassroomModeWorkspaceHost" Visibility="Collapsed" AutomationProperties.AutomationId="ClassroomModeWorkspace" />

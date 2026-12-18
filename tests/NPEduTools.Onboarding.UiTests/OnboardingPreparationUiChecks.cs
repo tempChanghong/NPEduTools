@@ -30,6 +30,7 @@ internal static partial class Program
                 RunOnboardingRecordingStorageCheck(recordingShare);
                 return;
             }
+            RunSetupWorkspaceChecks();
             RunOnboardingSecRandomChecks();
             RunOnboardingTaskFlowChecks();
             var failures = new List<Exception>();

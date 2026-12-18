@@ -183,6 +183,8 @@ internal static partial class Program
             Assert(!editor.IsVisible && path.Text == "unsaved-second-program.exe", "the path editor obscured recovery or discarded the draft");
             CaptureSizes("uncertain", acknowledge);
 
+            Click(window, "AcknowledgeButton");
+            Assert(Button(window, "CancelReceipt").IsVisible, "the inline confirmation did not open");
             Click(window, "DrawButton"); // Even a queued click must not dispatch a second draw.
             Click(window, "CheckButton");
             PumpUntil(() => commands.Count >= 7 && !acknowledge.IsEnabled, "checking the interface did not start");
@@ -200,15 +202,17 @@ internal static partial class Program
             Volatile.Write(ref readStatus, true);
             PumpUntil(() => acknowledge.IsEnabled, "the original recovery action did not return with trustworthy data");
 
-            nint hwnd = new WindowInteropHelper(window).Handle;
-            using var dialogDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var decline = Task.Run(() => RespondToDrawAcknowledgement(hwnd, accept: false, dialogDeadline.Token));
+            Click(window, "ConfirmReceipt");
+            Assert(commands.Count == 7 && acknowledge.IsVisible, "a stale confirmation survived a status change");
             Click(window, "AcknowledgeButton");
-            Assert(decline.GetAwaiter().GetResult() && commands.Count == 7 && acknowledge.IsVisible && !draw.IsEnabled,
+            window.UpdateLayout();
+            VerifyInViewport(Button(window, "CancelReceipt"));
+            VerifyInViewport(Button(window, "ConfirmReceipt"));
+            Click(window, "CancelReceipt");
+            Assert(commands.Count == 7 && acknowledge.IsVisible && !draw.IsEnabled,
                 "cancel cleared the pending draw or sent a command");
-            var confirm = Task.Run(() => RespondToDrawAcknowledgement(hwnd, accept: true, dialogDeadline.Token));
             Click(window, "AcknowledgeButton");
-            Assert(confirm.GetAwaiter().GetResult(), "native acknowledgement did not have a safe default");
+            Click(window, "ConfirmReceipt");
             PumpUntil(() => draw.IsEnabled && !acknowledge.IsVisible, "confirming the original request did not restore the draw action");
             Assert(editor.IsVisible && path.Text == "unsaved-second-program.exe" && program.Text.Contains(savedExecutable),
                 "recovery failed to restore the path draft or changed the saved summary");
@@ -216,7 +220,7 @@ internal static partial class Program
                 commands.Count(x => x.SecRandom?.Action == "quick-draw") == 2, "acknowledgement replayed a draw or used another request");
 
             Checks.Add("Point-name Windows wide and 520x440 minimum: the winner/uncertain status follows the draw, with the acknowledgement fully visible before scrolling");
-            Checks.Add("Timeout, interface check and transport loss retain the original draw; native cancel and acknowledge do not repeat it; show/hide float send distinct actions");
+            Checks.Add("Timeout, interface check and transport loss retain the original draw; inline cancel and acknowledge do not repeat it; show/hide float send distinct actions");
             Checks.Add("First run exposes the path controls; saving moves to explicit interface check, and draw reconciliation preserves an open path draft");
             Checks.Add("Verified setup offers a direct program shortcut; float controls remain separate and expand on demand in compact layout");
             Checks.Add("Late open failures and rejected floating-window commands report in their own section and preserve the confirmed winner");

@@ -63,7 +63,11 @@ public partial class OnboardingWindow
     private void SchoolClicked(object sender, RoutedEventArgs e) => _actions.School();
     private void NoiseClicked(object sender, RoutedEventArgs e) => _actions.Noise();
     private void SecRandomClicked(object sender, RoutedEventArgs e) => _actions.SecRandom();
-    private void AgreementsClicked(object sender, RoutedEventArgs e) => new AgreementsWindow(_endpoint, false) { Owner = this }.ShowDialog();
+    private void AgreementsClicked(object sender, RoutedEventArgs e)
+    {
+        if (WorkspacePanel.DialogOwner(this) is MainWindow main) main.ShowAgreementReader(sender as FrameworkElement);
+        else new AgreementsWindow(_endpoint, false) { Owner = this }.ShowDialog();
+    }
     private async Task<bool> CheckSecRandomPreparationAsync()
     {
         if (_preparationBusy || _lifetime.IsCancellationRequested) return false;

@@ -136,35 +136,49 @@
 
           <Border x:Name="DrawResult" Grid.Row="0" Grid.Column="1" Background="{DynamicResource TeacherPageBrush}"
                   BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1" CornerRadius="9" Padding="14,10" VerticalAlignment="Center">
-            <StackPanel>
-              <TextBlock x:Name="ResultHeading" Text="执行结果" FontSize="14" FontWeight="SemiBold" />
-              <TextBlock x:Name="WinnerText" TextWrapping="Wrap" FontSize="30" FontWeight="SemiBold"
-                         Margin="0,2,0,0" AutomationProperties.AutomationId="SecRandomWinner" AutomationProperties.LiveSetting="Polite">
-                <TextBlock.Style>
-                  <Style TargetType="TextBlock">
-                    <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
-                  </Style>
-                </TextBlock.Style>
-              </TextBlock>
-              <TextBlock x:Name="Message" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource TeacherAccentBrush}"
-                         Margin="0,2,0,0" AutomationProperties.AutomationId="SecRandomMessage" AutomationProperties.LiveSetting="Polite">
-                <TextBlock.Style>
-                  <Style TargetType="TextBlock">
-                    <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
-                  </Style>
-                </TextBlock.Style>
-              </TextBlock>
-              <TextBlock x:Name="OperationText" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource TeacherMutedBrush}"
-                         Margin="0,2,0,0" AutomationProperties.AutomationId="SecRandomOperation" AutomationProperties.LiveSetting="Polite" />
-              <WrapPanel Orientation="Horizontal">
-                <Button MinHeight="56" x:Name="CheckSidebarDrawButton" Style="{StaticResource TeacherPrimary}" Content="核实本次结果"
-                        Visibility="Collapsed" Click="CheckSidebarDrawClicked" Margin="0,8,8,0"
-                        AutomationProperties.AutomationId="SecRandomCheckSidebarDraw" />
-                <Button MinHeight="56" x:Name="AcknowledgeButton" Style="{StaticResource TeacherButton}" Content="已核实，解除待核实状态"
-                        Visibility="Collapsed" Click="AcknowledgeClicked" Margin="0,8,0,0"
-                        AutomationProperties.AutomationId="SecRandomAcknowledge" />
-              </WrapPanel>
-            </StackPanel>
+            <Grid>
+              <StackPanel x:Name="ReceiptDetails">
+                <TextBlock x:Name="ResultHeading" Text="执行结果" FontSize="14" FontWeight="SemiBold" />
+                <TextBlock x:Name="WinnerText" TextWrapping="Wrap" FontSize="30" FontWeight="SemiBold"
+                           Margin="0,2,0,0" AutomationProperties.AutomationId="SecRandomWinner" AutomationProperties.LiveSetting="Polite">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                      <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
+                <TextBlock x:Name="Message" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource TeacherAccentBrush}"
+                           Margin="0,2,0,0" AutomationProperties.AutomationId="SecRandomMessage" AutomationProperties.LiveSetting="Polite">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                      <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
+                <TextBlock x:Name="OperationText" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource TeacherMutedBrush}"
+                           Margin="0,2,0,0" AutomationProperties.AutomationId="SecRandomOperation" AutomationProperties.LiveSetting="Polite" />
+                <WrapPanel Orientation="Horizontal">
+                  <Button MinHeight="56" x:Name="CheckSidebarDrawButton" Style="{StaticResource TeacherPrimary}" Content="核实本次结果"
+                          Visibility="Collapsed" Click="CheckSidebarDrawClicked" Margin="0,8,8,0"
+                          AutomationProperties.AutomationId="SecRandomCheckSidebarDraw" />
+                  <Button MinHeight="56" x:Name="AcknowledgeButton" Style="{StaticResource TeacherButton}" Content="已核实，解除待核实状态"
+                          Visibility="Collapsed" Click="AcknowledgeClicked" Margin="0,8,0,0"
+                          AutomationProperties.AutomationId="SecRandomAcknowledge" />
+                </WrapPanel>
+              </StackPanel>
+              <StackPanel x:Name="ConfirmReceiptPanel" Visibility="Collapsed">
+                <TextBlock Text="已核实上次操作？" FontSize="16" FontWeight="SemiBold" />
+                <TextBlock Text="请先核对 SecRandom 窗口和抽取历史。解除后可发起新操作，不会重试上次请求。"
+                           TextWrapping="Wrap" FontSize="14" Margin="0,4,0,8" />
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+                  <Button x:Name="CancelReceipt" MinHeight="56" Margin="0,0,4,0" Content="取消" Style="{StaticResource TeacherButton}"
+                          Click="CancelReceiptClicked" AutomationProperties.AutomationId="SecRandomCancelReceipt" />
+                  <Button x:Name="ConfirmReceipt" Grid.Column="1" MinHeight="56" Margin="4,0,0,0" Content="确认解除" Style="{StaticResource TeacherPrimary}"
+                          Click="ConfirmReceiptClicked" AutomationProperties.AutomationId="SecRandomConfirmReceipt" />
+                </Grid>
+              </StackPanel>
+            </Grid>
           </Border>
         </Grid>
       </Border>
