@@ -1,4 +1,5 @@
 <Window x:Class="NPEduTools.App.NoiseWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:NPEduTools.App"
         Title="手动自习 · NPEduTools" Width="820" Height="760" MinWidth="650" MinHeight="560" WindowStartupLocation="CenterScreen"
         Background="{DynamicResource TeacherPageBrush}" Foreground="{DynamicResource TeacherTextBrush}"
         FontFamily="{DynamicResource TeacherFont}" Icon="/Assets/npedutools.ico" UseLayoutRounding="True">
@@ -186,7 +187,7 @@
           <Expander Header="管理与诊断" FontSize="14" Style="{DynamicResource TeacherExpander}" AutomationProperties.AutomationId="ManualManagementDetails">
             <StackPanel Margin="0,0,0,8">
               <TextBlock Text="定时监测保护" FontSize="15" FontWeight="SemiBold" />
-              <TextBlock Text="学校定时监测需验证管理权限才能停止或退出后台。连接 NPEP 后使用学校管理口令，本机口令不再用于学校监测。离线行为以后台权限状态为准。手动自习不受此限制。"
+              <TextBlock Text="学校定时监测需验证管理权限才能停止或退出后台。连接 NPEP 后使用学校管理口令，本机口令不再用于学校监测。发起或预约手动自习按学校策略验证。结束手动自习或取消预约无需再次验证。"
                          Style="{StaticResource ManualStudyHint}" Margin="0,6,0,10" />
               <Button Content="设置／修改本机管理口令" Click="ManagementClicked" Style="{DynamicResource TeacherButton}" HorizontalAlignment="Left" />
               <TextBlock x:Name="DisplayStatusText" Text="定时监测展示：等待后台状态。" Style="{StaticResource ManualStudyHint}" Margin="0,10,0,0" />
@@ -197,7 +198,8 @@
       </Grid>
     </ScrollViewer>
 
-    <Border Grid.Row="1" Background="{DynamicResource TeacherShellContentBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
+    <Border Grid.Row="1" Visibility="{Binding Visibility, ElementName=ManualPageScroll}"
+            Background="{DynamicResource TeacherShellContentBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
             BorderThickness="0,1,0,0" Padding="0,8,0,0" AutomationProperties.Name="手动自习操作">
       <DockPanel LastChildFill="True">
         <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
@@ -229,5 +231,10 @@
         </StackPanel>
       </DockPanel>
     </Border>
+    <ScrollViewer x:Name="ManualVerificationScroll" Grid.RowSpan="2" VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled" Focusable="False" PanningMode="VerticalOnly"
+                  Visibility="{Binding Visibility, ElementName=ManualVerification}">
+      <local:WorkspaceVerification x:Name="ManualVerification" Margin="4,0,4,8" AutomationProperties.AutomationId="ManualStartVerification"/>
+    </ScrollViewer>
   </Grid>
 </Window>

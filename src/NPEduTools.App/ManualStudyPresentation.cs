@@ -4,6 +4,23 @@ namespace NPEduTools.App;
 
 internal static class ManualStudyPresentation
 {
+    internal static string StartSummary(ManualStudyCommand command)
+    {
+        var start = command.StartUtc?.ToLocalTime();
+        string from = start is { } time ? $"{time:yyyy-MM-dd HH:mm}" : "立即开始";
+        string until = command.EndUtc?.ToLocalTime() switch
+        {
+            null => "手动结束（最长 3 小时）",
+            { } end when start is { } first && end.Date == first.Date => $"{end:HH:mm}",
+            { } end when start is { } first && end.Date == first.Date.AddDays(1) => $"次日 {end:HH:mm}",
+            { } end => $"{end:yyyy-MM-dd HH:mm}"
+        };
+        string period = $"{from} – {until}";
+        if (command.EndUtc - command.StartUtc is { } duration && duration.TotalMinutes is > 0 and <= 180)
+            return $"{period}　·　{duration.TotalMinutes:0} 分钟";
+        return period;
+    }
+
     internal static string Heading(ManualStudyState? state) => state?.State switch
     {
         "Idle" => "开始一节手动自习",

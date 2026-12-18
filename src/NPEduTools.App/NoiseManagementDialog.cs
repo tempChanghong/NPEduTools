@@ -259,7 +259,7 @@ internal sealed class NoiseManagementDialog : Window
             reportBlocked?.Invoke(grant.Outcome == "Succeeded" ? "本次授权结果与原请求不符，请重新核对。" : grant.Message);
             return null;
         }
-        if (verifyInWorkspace is not null && (target.Capability == "npep.command" && mode == "default" || purpose == "stop"))
+        if (verifyInWorkspace is not null && (target.Capability == "npep.command" && mode == "default" || purpose is "stop" or "start-manual-study"))
         {
             var scopedTicket = await verifyInWorkspace(state, mode);
             return stillCurrent?.Invoke() != false && scopedTicket is { } grantId && grantId != Guid.Empty

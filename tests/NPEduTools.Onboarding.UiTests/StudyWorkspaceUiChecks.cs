@@ -38,8 +38,23 @@ internal static partial class Program
         var server = Task.Run(() => new PipeServer(hostPipe, new DeviceReader(), _ => { }, noise: noise,
             studyDevices: devices, soundMeter: meter, manualStudy: manual).RunAsync(stop.Token));
         int dropReservationReply = 0, offline = 0, offlineReads = 0, startRequests = 0;
+        int verifyReservation = 0, grantRequests = 0;
+        var grantReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var verificationState = new NoiseProtectionState(false, true, snapshot.InstanceId, null, ManagementSource: "School",
+            ClassroomPolicy: new(new string('a', 64), "deny", "deny", StartManualStudy: "both"));
         var transport = Task.Run(() => WorkspaceProxy(pipe, async request =>
         {
+            if (Volatile.Read(ref verifyReservation) != 0)
+            {
+                if (request.Capability == ClassroomActionAccess.ManualStudyStatusCapability)
+                    return new(1, request.RequestId, "Succeeded", null, "", NoiseProtection: verificationState);
+                if (request is { Capability: "noise.management.command", NoiseManagement.Purpose: "start-manual-study" })
+                {
+                    Interlocked.Increment(ref grantRequests);
+                    await grantReady.Task.WaitAsync(stop.Token);
+                    return new(1, request.RequestId, "Succeeded", null, "", NoiseProtection: verificationState with { Ticket = Guid.NewGuid() });
+                }
+            }
             if (Volatile.Read(ref offline) != 0 &&
                 (NoiseCalibrationStatusContract.BaseCapability(request.Capability) ?? request.Capability) is "noise.status" or "manual.study.status")
             {
@@ -160,6 +175,38 @@ internal static partial class Program
                 }
 
                 int previousStarts = Volatile.Read(ref startRequests);
+                Volatile.Write(ref verifyReservation, 1);
+                var verify = panel.ManualVerification;
+                Click(panel, "StartButton");
+                PumpUntil(() => verify.IsVisible, "manual verification did not appear in the main workspace");
+                main.UpdateLayout();
+                Assert(Window.GetWindow(verify) == main && !panel.IsVisible && !scroll.IsVisible && !panel.StartButton.IsVisible &&
+                    verify.ManagementTarget.Text.Contains("23:45") && verify.ManagementTarget.Text.Contains("次日 00:15") &&
+                    verify.ManagementTarget.Text.Contains("30 分钟") && verify.TargetDetail.IsVisible &&
+                    verify.TargetDetail.Text.Contains("隔离模拟麦克风"), "verification lost the embedded overnight reservation");
+                Reachable(main, verify.SubmitManagement);
+                Reachable(main, verify.CancelManagement);
+                Snapshot(owner, "manual-reservation-verify-840-600.png");
+                verify.ManagementPassword.Password = "discard-on-leave";
+                Click(main, "SchoolWorkspaceTab");
+                Assert(!verify.IsVisible && verify.ManagementPassword.Password.Length == 0, "leaving retained a password");
+                Click(main, "ManualWorkspaceTab");
+                PumpUntil(() => panel.StartButton.IsEnabled && scroll.IsVisible, "manual page did not recover after leaving verification");
+                Assert(!verify.IsVisible && grantRequests == 0 && preview.Text.Contains("次日 00:15"), "leaving lost the draft or requested a ticket");
+
+                Click(panel, "StartButton");
+                PumpUntil(() => verify.IsVisible, "manual grant race did not open verification");
+                verify.ManagementPassword.Password = secret;
+                verify.SubmitManagement.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => Volatile.Read(ref grantRequests) == 1, "manual authorization was not requested");
+                Click(main, "HomeNav");
+                grantReady.SetResult();
+                Invoke("ShowStudyWorkspace", "Manual");
+                PumpUntil(() => panel.StartButton.IsEnabled && scroll.IsVisible, "manual page remained locked after late grant");
+                Assert(verify.ManagementPassword.Password.Length == 0 && !verify.IsVisible && startRequests == previousStarts &&
+                    preview.IsVisible && grantRequests == 1, "late grant submitted or changed the original reservation");
+                Checks.Add("Overnight start verification stays in the main window. Leaving clears the password and prevents delayed grants from saving a reservation.");
+                Volatile.Write(ref verifyReservation, 0);
                 Volatile.Write(ref dropReservationReply, 1);
                 Click(panel, "StartButton");
                 PumpUntil(() => Volatile.Read(ref offlineReads) >= 2 && !Button(panel, "StartButton").IsEnabled,

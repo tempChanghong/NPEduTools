@@ -66,6 +66,7 @@ public partial class NoiseWindow : Window
     {
         if (_lifetime.IsCancellationRequested) return;
         _uiOperation++;
+        if (!visible) ManualVerification.Cancel();
         Render(null); // A hidden snapshot cannot become a fresh execution fact on return.
     }
     private async Task<HostResponse> RequestAsync(string capability, NoiseCommand? command = null)
@@ -390,7 +391,7 @@ public partial class NoiseWindow : Window
             _timeValidationMessage = MessageText.Text = "请选择有效日期，时间填写为 HH:mm，返回时长为 1–180 分钟。";
             return;
         }
-        await ManualCommandAsync(new("start", m.InstanceId, m.Revision, DeviceId: device.Id, StartUtc: start, EndUtc: end, HideSeconds: hideSeconds));
+        await ManualCommandAsync(new("start", m.InstanceId, m.Revision, DeviceId: device.Id, StartUtc: start, EndUtc: end, HideSeconds: hideSeconds), device.Name);
     }
     private static DateTimeOffset ReadLocalTime(DatePicker picker, string text)
     {
@@ -403,12 +404,13 @@ public partial class NoiseWindow : Window
         if (StopButton.IsEnabled && _manual is { SessionId: not null } m)
             await ManualCommandAsync(new("end", m.InstanceId, m.Revision, m.SessionId));
     }
-    private async Task ManualCommandAsync(ManualStudyCommand command)
+    private async Task ManualCommandAsync(ManualStudyCommand command, string? microphone = null)
     {
         if (_busy) return;
         _busy = true;
         long operation = ++_uiOperation;
         bool Current() => !_lifetime.IsCancellationRequested && operation == _uiOperation && WorkspacePanel.Visible(this);
+        bool restoreStartFocus = false;
         _timeValidationMessage = null;
         MessageText.Text = command.Action == "start" ? "正在核对发起手动自习的权限…" : "";
         _returnDisplay.Observe(null);
@@ -420,10 +422,14 @@ public partial class NoiseWindow : Window
             {
                 string? blocked = null;
                 var authorized = await NoiseManagementDialog.AuthorizeAsync(WorkspacePanel.DialogOwner(this), _pipe, request,
-                    reportBlocked: message => blocked = message, stillCurrent: Current);
+                    reportBlocked: message => blocked = message, stillCurrent: Current,
+                    verifyInWorkspace: (state, mode) => ManualVerification.VerifyAsync(ManualPageScroll, _pipe, request, state, mode,
+                        command.StartUtc.HasValue ? "预约手动自习" : "开始手动自习",
+                        ManualStudyPresentation.StartSummary(command), $"采集设备　{microphone}"));
                 if (!Current()) return;
                 if (authorized is null)
                 {
+                    restoreStartFocus = blocked is null;
                     MessageText.Text = blocked ?? (command.StartUtc.HasValue ? "预约未提交。" : "本次开始请求未提交。");
                     return;
                 }
@@ -462,6 +468,7 @@ public partial class NoiseWindow : Window
             _pendingManualCommand = null;
             _busy = false;
             UpdateButtons();
+            if (restoreStartFocus && Current() && StartButton.IsEnabled) StartButton.Focus();
         }
     }
     private async void ManagementClicked(object sender, RoutedEventArgs e)

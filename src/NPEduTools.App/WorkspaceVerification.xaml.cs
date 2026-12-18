@@ -19,18 +19,28 @@ public partial class WorkspaceVerification : UserControl
     }
 
     internal async Task<Guid?> VerifyAsync(FrameworkElement overview, string pipe, HostRequest target,
-        NoiseProtectionState state, string mode, string action, string label)
+        NoiseProtectionState state, string mode, string action, string label, string? detail = null)
     {
         if (_verification is not null || !overview.IsVisible) return null;
         var verification = new Verification(pipe, target, state, mode, new(TaskCreationOptions.RunContinuationsAsynchronously));
         _verification = verification;
         ManagementHeading.Text = action + " · 管理验证";
         ManagementTarget.Text = label;
-        bool stopping = target.Noise?.Action == "stop";
-        PolicyHint.Text = !stopping ? "本场定时监测正在运行。验证仅用于本次操作，取消后学校互联和监测保持原状。" :
+        TargetDetail.Text = detail;
+        TargetDetail.Visibility = string.IsNullOrEmpty(detail) ? Visibility.Collapsed : Visibility.Visible;
+        PolicyHint.Text = target.Capability == "npep.command" ? "本场定时监测正在运行。验证仅用于本次操作，取消后学校互联和监测保持原状。" :
             mode == "either" && !state.Configured ? "本班口令尚未就绪，请使用教师 U 盘。" : ClassroomActionAccess.Describe(mode);
         ManagementLabel.Text = mode == "default" ? CalibrationAccess.Label(state) : "本班管理口令";
-        SubmitManagement.Content = stopping ? "验证并停止本场" : "验证并继续";
+        SubmitManagement.Content = target switch
+        {
+            { Noise.Action: "stop" } => "验证并停止本场",
+            { ManualStudy.StartUtc: not null } => "验证并保存预约",
+            { ManualStudy.Action: "start" } => "验证并开始自习",
+            _ => "验证并继续"
+        };
+        UsbInstructions.Text = target.ManualStudy?.StartUtc is not null
+            ? "预约受理后即可拔出教师 U 盘，无需等到自习开始。"
+            : "请插入本班已登记的教师 U 盘，操作完成后再拔出。";
         FactorChoices.Visibility = mode == "either" ? Visibility.Visible : Visibility.Collapsed;
         PasswordChoice.IsEnabled = state.Configured;
         PasswordChoice.IsChecked = mode == "either" && state.Configured;
@@ -79,6 +89,12 @@ public partial class WorkspaceVerification : UserControl
 
     private void ManagementKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Enter && ManagementPassword.IsKeyboardFocused && _verification?.Target.ManualStudy is not null)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) SubmitManagementClicked(sender, e);
+            return;
+        }
         if (e.Key != Key.Escape) return;
         e.Handled = true;
         Cancel();
