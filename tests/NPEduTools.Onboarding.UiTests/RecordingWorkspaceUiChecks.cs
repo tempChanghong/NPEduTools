@@ -76,7 +76,7 @@ internal static partial class Program
                         if (command.Action != "start") Assert(state.Control?.Matches(command.Control) == true, "command lost session fence");
                         state = command.Action switch
                         {
-                            "start" => new("Recording", "隔离后台正在录制", Seconds: 42, Control: new("Manual", Guid.NewGuid(), "", 0, 0)),
+                            "start" => new("Recording", "隔离后台正在录制", Seconds: 42, Frames: 336, Bytes: 11_200_000, Control: new("Manual", Guid.NewGuid(), "", 0, 0)),
                             "pause" => state with { Phase = "Paused", Message = "隔离后台暂停" },
                             "resume" => state with { Phase = "Recording", Message = "隔离后台继续" },
                             "stop" => state with { Phase = "Saved", Message = "隔离后台已保存", OutputFile = Path.Combine(_output, "synthetic.mp4") },
@@ -141,7 +141,22 @@ internal static partial class Program
                 PumpUntil(() => Button(manual, "RecordStart").IsEnabled, "embedded device probe did not populate options");
                 Assert(probes == 1 && !manual.IsVisible && ((FrameworkElement)main.FindName("RecordingWorkspace")).IsVisible,
                     "recording opened another window or did not load embedded controller");
+                main.UpdateLayout();
+                foreach (string field in new[] { "ReadyDisplay", "ReadySpeaker", "ReadyMicrophone", "ReadyFormat", "ReadyDirectory" })
+                    Reachable(main, (FrameworkElement)manual.FindName(field));
                 Snapshot(main, "recording-workspace-immediate.png");
+                var initialSize = (main.Width, main.Height);
+                SizeFixtureWindow(main, new Size(840, 600));
+                main.UpdateLayout();
+                Reachable(main, Button(manual, "RecordStart"));
+                Reachable(main, Button(manual, "EditSettings"));
+                var sourceScroll = (ScrollViewer)manual.FindName("RecordingBodyScroll");
+                var directory = (TextBlock)manual.FindName("ReadyDirectory");
+                Assert(directory.IsVisible && directory.TranslatePoint(new Point(0, directory.ActualHeight), sourceScroll).Y <= sourceScroll.ActualHeight + 1,
+                    "the selected output folder is outside the first screen");
+                Snapshot(main, "recording-ready-840x600.png");
+                (main.Width, main.Height) = initialSize;
+                main.UpdateLayout();
                 Click(main, "SettingsNav");
                 Click(main, "TeachingSettingsTab"); main.UpdateLayout();
                 var teaching = (FrameworkElement)main.FindName("TeachingSettingsPanel");
@@ -196,6 +211,7 @@ internal static partial class Program
                 Click(main, "RecordingNav");
                 Assert(ReferenceEquals(manual, Field<RecordingWindow>("_recordingWindow")) && probes == 1, "navigation duplicated controller or reset devices");
                 Click(manual, "RecordPause"); PumpUntil(() => state.Phase == "Paused" && Button(manual, "RecordPause").Content.ToString() == "继续录制", "pause receipt not shown");
+                Snapshot(main, "recording-workspace-paused.png");
                 Click(manual, "RecordPause");
                 PumpUntil(() => state.Phase == "Recording" && Button(manual, "RecordPause") is { IsEnabled: true, Content: "暂停" } &&
                     Button(manual, "RecordStop").IsEnabled, "resume did not reconcile the live controls");
@@ -209,9 +225,9 @@ internal static partial class Program
                 main.UpdateLayout();
                 var body = (ScrollViewer)manual.FindName("RecordingBodyScroll");
                 body.ScrollToBottom(); main.UpdateLayout();
-                foreach (string name in new[] { "RecordPause", "RecordStop" })
+                foreach (string name in new[] { "RecordPause", "RecordStop", "RecordingManualTab", "RecordingPlanTab", "RecordingRecordsTab" })
                 {
-                    var button = Button(manual, name);
+                    var button = name.EndsWith("Tab") ? Button(main, name) : Button(manual, name);
                     Reachable(main, button);
                     var target = button.TransformToAncestor(main).TransformBounds(new Rect(button.RenderSize));
                     var at = button.TranslatePoint(new Point(button.ActualWidth / 2, button.ActualHeight / 2), main);
@@ -275,6 +291,7 @@ internal static partial class Program
                 Click(main, "RecordingHomeButton");
                 Assert(((Button)main.FindName("RecordingRecordsTab")).Tag as string == "active", "saved result did not route from the homepage to history");
                 Assert(((TextBlock)plan.FindName("LatestRecordingPath")).Text.EndsWith("synthetic.mp4"), "records omitted recent manual result");
+                Assert(((TextBlock)plan.FindName("LatestRecordingTitle")).Text == "synthetic.mp4", "the saved file name was lost in the full path");
                 Snapshot(main, "recording-workspace-records.png");
                 foreach (var size in new[] { new Size(1280, 700), new Size(1024, 700), new Size(1024, 540), new Size(840, 580), new Size(760, 520) })
                 {

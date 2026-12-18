@@ -4,6 +4,25 @@
   </WindowChrome.WindowChrome>
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="SchoolToolsVisibility" />
+    <Style x:Key="WorkspaceSegment" TargetType="Button" BasedOn="{StaticResource TeacherQuiet}">
+      <Setter Property="MinHeight" Value="56" />
+      <Setter Property="MinWidth" Value="118" />
+      <Setter Property="Padding" Value="10,4" />
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
+        </Trigger>
+        <Trigger Property="Tag" Value="active">
+          <Setter Property="Background" Value="{DynamicResource TeacherAccentBrush}" />
+          <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}" />
+          <Setter Property="FontWeight" Value="SemiBold" />
+        </Trigger>
+        <Trigger Property="IsPressed" Value="True">
+          <Setter Property="Background" Value="{DynamicResource TeacherAccentHoverBrush}" />
+          <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
     <Style x:Key="SidebarGlyph" TargetType="TextBlock">
       <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
       <Setter Property="FontSize" Value="19" />
@@ -235,11 +254,17 @@
         <ContentControl x:Name="SecRandomWorkspaceHost" Visibility="Collapsed" AutomationProperties.AutomationId="SecRandomWorkspace" />
         <ContentControl x:Name="ClassroomModeWorkspaceHost" Visibility="Collapsed" AutomationProperties.AutomationId="ClassroomModeWorkspace" />
         <Grid x:Name="RecordingWorkspace" Visibility="Collapsed"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-          <WrapPanel Margin="0,0,0,12">
-            <Button x:Name="RecordingManualTab" Content="立即录制" Style="{DynamicResource TeacherTab}" Click="RecordingManualTabClicked" AutomationProperties.AutomationId="RecordingManualTab" Margin="0,0,8,0"/>
-            <Button x:Name="RecordingPlanTab" Content="自动安排" Style="{DynamicResource TeacherTab}" Click="RecordingPlanTabClicked" AutomationProperties.AutomationId="RecordingPlanTab" Margin="0,0,8,0"/>
-            <Button x:Name="RecordingRecordsTab" Content="录制记录" Style="{DynamicResource TeacherTab}" Click="RecordingRecordsTabClicked" AutomationProperties.AutomationId="RecordingRecordsTab"/>
-          </WrapPanel>
+          <DockPanel Margin="0,0,0,10">
+            <TextBlock Text="录课中心" FontSize="28" FontWeight="SemiBold" VerticalAlignment="Center"
+                       Margin="4,0,16,0" AutomationProperties.HeadingLevel="Level1" />
+            <Border HorizontalAlignment="Right" Background="{DynamicResource TeacherShellNavigationBrush}" CornerRadius="12" Padding="4">
+              <UniformGrid Columns="3">
+                <Button Style="{StaticResource WorkspaceSegment}" x:Name="RecordingManualTab" Content="立即录制" Click="RecordingManualTabClicked" AutomationProperties.AutomationId="RecordingManualTab" />
+                <Button Style="{StaticResource WorkspaceSegment}" x:Name="RecordingPlanTab" Content="自动安排" Click="RecordingPlanTabClicked" AutomationProperties.AutomationId="RecordingPlanTab" />
+                <Button Style="{StaticResource WorkspaceSegment}" x:Name="RecordingRecordsTab" Content="录制记录" Click="RecordingRecordsTabClicked" AutomationProperties.AutomationId="RecordingRecordsTab" />
+              </UniformGrid>
+            </Border>
+          </DockPanel>
           <Grid Grid.Row="1"><ContentControl x:Name="RecordingManualHost"/><ContentControl x:Name="RecordingPlanHost" Visibility="Collapsed"/></Grid>
         </Grid>
         <Grid x:Name="StudyWorkspace" Visibility="Collapsed">
@@ -252,30 +277,9 @@
                        Margin="4,0,16,0" AutomationProperties.HeadingLevel="Level1" />
             <Border HorizontalAlignment="Right" Background="{DynamicResource TeacherShellNavigationBrush}" CornerRadius="12" Padding="4">
               <UniformGrid Columns="3">
-                <UniformGrid.Resources>
-                  <Style TargetType="Button" BasedOn="{StaticResource TeacherQuiet}">
-                    <Setter Property="MinHeight" Value="55" />
-                    <Setter Property="MinWidth" Value="118" />
-                    <Setter Property="Padding" Value="10,4" />
-                    <Style.Triggers>
-                      <Trigger Property="IsMouseOver" Value="True">
-                        <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
-                      </Trigger>
-                      <Trigger Property="Tag" Value="active">
-                        <Setter Property="Background" Value="{DynamicResource TeacherAccentBrush}" />
-                        <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}" />
-                        <Setter Property="FontWeight" Value="SemiBold" />
-                      </Trigger>
-                      <Trigger Property="IsPressed" Value="True">
-                        <Setter Property="Background" Value="{DynamicResource TeacherAccentHoverBrush}" />
-                        <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}" />
-                      </Trigger>
-                    </Style.Triggers>
-                  </Style>
-                </UniformGrid.Resources>
-                <Button x:Name="ManualWorkspaceTab" Content="手动自习" Click="ManualWorkspaceClicked" AutomationProperties.AutomationId="ManualWorkspaceTab" />
-                <Button x:Name="SchoolWorkspaceTab" Content="学校定时自习" Click="SchoolWorkspaceClicked" AutomationProperties.AutomationId="SchoolWorkspaceTab" />
-                <Button x:Name="ReportWorkspaceTab" Content="自习报告" Click="ReportWorkspaceClicked" AutomationProperties.AutomationId="ReportWorkspaceTab" />
+                <Button Style="{StaticResource WorkspaceSegment}" x:Name="ManualWorkspaceTab" Content="手动自习" Click="ManualWorkspaceClicked" AutomationProperties.AutomationId="ManualWorkspaceTab" />
+                <Button Style="{StaticResource WorkspaceSegment}" x:Name="SchoolWorkspaceTab" Content="学校定时自习" Click="SchoolWorkspaceClicked" AutomationProperties.AutomationId="SchoolWorkspaceTab" />
+                <Button Style="{StaticResource WorkspaceSegment}" x:Name="ReportWorkspaceTab" Content="自习报告" Click="ReportWorkspaceClicked" AutomationProperties.AutomationId="ReportWorkspaceTab" />
               </UniformGrid>
             </Border>
           </DockPanel>

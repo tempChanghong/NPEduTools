@@ -416,12 +416,24 @@ public partial class RecordingWindow : Window
                 (choice.SelectedItem as RecordingDevice)?.Label ?? "待核实";
         }
         var display = DisplayChoice.SelectedItem as RecordingDisplay;
-        ReadySummary.Text = deviceError ?? (display is null ? "正在读取录制来源…" :
-            $"屏幕　{(string.IsNullOrWhiteSpace(display.Label) ? display.Id : display.Label)}\n" +
-            $"系统声音　{AudioSource(SystemSound.IsChecked == true, SpeakerChoice, _environment?.Speakers ?? [])}\n" +
-            $"麦克风　{AudioSource(MicrophoneSound.IsChecked == true, MicrophoneChoice, _environment?.Microphones ?? [])}\n" +
-            CaptureSummary.Text);
-        ReadyDirectory.Text = "保存到 " + OutputDirectory.Text;
+        ReadyBudget.Text = BudgetHint.Text;
+        ReadyDirectory.Text = string.IsNullOrWhiteSpace(OutputDirectory.Text) ? "尚未选择文件夹" : OutputDirectory.Text;
+        if (_probing || deviceError is not null || display is null || _environment is not { Ready: true } environment)
+        {
+            ReadySources.Visibility = Visibility.Collapsed;
+            ReadySummary.Visibility = Visibility.Visible;
+            ReadySummary.Text = _probing ? "正在检测录制来源…" :
+                deviceError ?? _environment?.Error ?? "录制来源尚未就绪，请检查录制设置。";
+            ReadyDisplay.Text = ReadySpeaker.Text = ReadyMicrophone.Text = ReadyFormat.Text = "";
+            return;
+        }
+        ReadySources.Visibility = Visibility.Visible;
+        ReadySummary.Visibility = Visibility.Collapsed;
+        ReadySummary.Text = "";
+        ReadyDisplay.Text = string.IsNullOrWhiteSpace(display.Label) ? display.Id : display.Label;
+        ReadySpeaker.Text = AudioSource(SystemSound.IsChecked == true, SpeakerChoice, environment.Speakers);
+        ReadyMicrophone.Text = AudioSource(MicrophoneSound.IsChecked == true, MicrophoneChoice, environment.Microphones);
+        ReadyFormat.Text = CaptureSummary.Text;
     }
     private async void PauseClicked(object sender, RoutedEventArgs e) => await _client.SendAsync(_client.State.Phase == "Paused" ? "resume" : "pause");
     private async void StopClicked(object sender, RoutedEventArgs e) => await _client.SendAsync("stop");
@@ -436,9 +448,11 @@ public partial class RecordingWindow : Window
         if (_viewReady && _probeWhenIdle && !state.Active && available && !_probing)
         { _probeWhenIdle = false; _ = ProbeAsync(); }
         bool fromPlan = _returnToPlan is not null;
-        RecordingHeading.Text = !available ? "录制状态未确认" : state.Active ? state.Control?.Owner == "Automatic" ? "自动录课进行中" : "当前录课" : fromPlan ? "录制设置" : "立即录制";
-        LiveRecordingClock.Visibility = state.Active ? Visibility.Visible : Visibility.Collapsed;
-        RecordingClock.Visibility = state.Active ? Visibility.Collapsed : Visibility.Visible;
+        RecordingHeading.Text = !available ? "录制状态未确认" :
+            state.Active ? (state.Control?.Owner == "Automatic" ? "自动录课进行中" : "当前录课") :
+            _editing ? "录制设置" : "立即录制";
+        LiveRecordingClock.Visibility = available && state.Active ? Visibility.Visible : Visibility.Collapsed;
+        RecordingClock.Visibility = available && state.Active ? Visibility.Collapsed : Visibility.Visible;
         RecordingSettings.Visibility = _editing ? Visibility.Visible : Visibility.Collapsed;
         IdleRecordingSummary.Visibility = !state.Active && !_editing ? Visibility.Visible : Visibility.Collapsed;
         EditSettings.Content = _editing ? "返回录制" : "修改录制设置";
@@ -458,9 +472,7 @@ public partial class RecordingWindow : Window
             _stateError is not null && RecordingError.Text == _stateError) RecordingError.Text = "";
         // A fresh state clears its old error without hiding unrelated form/device feedback.
         _stateError = state.Error;
-        RecordingMetrics.Text = !available ? "旧时长和统计不代表当前状态；恢复连接后重新读取。" : state.Phase == "Idle"
-            ? "低帧率适合课件与讲解，快速视频和动画会不够流畅。"
-            : $"{state.Frames:N0} 帧 · {state.Bytes / 1_000_000d:F1} MB · 丢帧 {state.DroppedFrames} · 音频缓冲异常 {state.AudioOverruns}";
+        UpdateStatistics(state, available);
         bool canEdit = available && !_probing && !_preparingStart && !_savingSettings;
         bool captureSettings = canEdit && !state.Active;
         RecordingSettings.IsEnabled = canEdit;
@@ -484,6 +496,18 @@ public partial class RecordingWindow : Window
         OpenVideo.Visibility = available && state.Phase == "Saved" && !string.IsNullOrWhiteSpace(state.OutputFile) ? Visibility.Visible : Visibility.Collapsed;
         OpenFolder.Visibility = Visibility.Visible;
         OpenFolder.Content = available && state.Phase == "Failed" && !string.IsNullOrWhiteSpace(state.RecoveryDirectory) ? "打开保留片段" : "打开文件夹";
+    }
+    private void UpdateStatistics(RecordingState state, bool available)
+    {
+        bool hasStatistics = available && state.Phase is ("Recording" or "Pausing" or "Paused" or "Saving" or "Saved" or "Failed");
+        RecordingStatistics.Visibility = hasStatistics ? Visibility.Visible : Visibility.Collapsed;
+        RecordedFrames.Text = hasStatistics ? $"{state.Frames:N0}" : "";
+        RecordedSize.Text = hasStatistics ? $"{state.Bytes / 1_000_000d:F1}" : "";
+        DroppedFrames.Text = hasStatistics ? $"{state.DroppedFrames:N0}" : "";
+        AudioOverruns.Text = hasStatistics ? $"{state.AudioOverruns:N0}" : "";
+        RecordingMetrics.Text = !available ? "旧时长和统计不代表当前状态；恢复连接后重新读取。" :
+            state.Phase == "Idle" ? "低帧率适合课件与讲解，快速视频和动画会不够流畅。" : "";
+        RecordingMetrics.Visibility = RecordingMetrics.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
     private void HideClicked(object sender, RoutedEventArgs e) { if (WorkspaceReturn is { } back) back(); else Hide(); }
     private void OpenVideoClicked(object sender, RoutedEventArgs e) => OpenPath(_client.State.OutputFile);

@@ -79,8 +79,8 @@ internal static partial class Program
                 void ExpectReady() => PumpUntil(() => Button(window, "RecordStart").IsEnabled, "manual recording did not become ready");
                 ExpectReady();
                 window.Width = 1160; window.Height = 780;
-                Assert(Label("ReadySummary").Contains("前排教学大屏") && Label("ReadySummary").Contains("讲台麦克风") &&
-                    Label("ReadySummary").Contains("讲台扬声器"), "the initial summary hid one of the actual sources");
+                Assert(Label("ReadyDisplay").Contains("前排教学大屏") && Label("ReadyMicrophone").Contains("讲台麦克风") &&
+                    Label("ReadySpeaker").Contains("讲台扬声器"), "the initial summary hid one of the actual sources");
                 Snapshot(window, "01-wide-ready-sources.png");
                 Start(); PumpUntil(() => Label("RecordingError").Contains("无法核实"), "an uncertain rule was accepted");
                 Volatile.Write(ref mode, "deny"); Start(); PumpUntil(() => Label("RecordingError").Contains("学校已禁止"), "school denial missing");

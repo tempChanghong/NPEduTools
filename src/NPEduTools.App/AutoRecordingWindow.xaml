@@ -40,7 +40,7 @@
     </Grid.RowDefinitions>
 
     <!-- 一、紧凑总览表头：状态徽标、下一节摘要、总开关与靠近摘要的跳过／停止操作 -->
-    <Border x:Name="AutoOverview" Style="{DynamicResource SettingsGroupSurface}" Padding="12,8" Margin="0,0,0,8">
+    <Border x:Name="AutoOverview" Style="{DynamicResource SettingsGroupSurface}" Padding="12,6" Margin="0,0,0,6">
       <StackPanel>
         <Grid x:Name="AutoSummaryGrid">
           <Grid.ColumnDefinitions>
@@ -66,9 +66,9 @@
                              Foreground="{DynamicResource TeacherMutedBrush}" />
                 </StackPanel>
               </Border>
-              <TextBlock x:Name="RealStatus" Text="自动录制未启用" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"
+              <TextBlock x:Name="RealStatus" Text="自动录制未启用" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
                          AutomationProperties.AutomationId="AutoRealStatus" AutomationProperties.LiveSetting="Polite" />
-              <TextBlock x:Name="NextPlanOverview" Text="下一项安排待确认" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
+              <TextBlock x:Name="NextPlanOverview" Text="下一项安排待确认" FontSize="13" Foreground="{DynamicResource TeacherTextBrush}"
                          TextWrapping="Wrap" Margin="0,3,0,4" AutomationProperties.AutomationId="AutoNextOverview" />
             </StackPanel>
             <Button x:Name="RealSkip" Grid.Column="1" Content="跳过下一节" Style="{DynamicResource TeacherPrimary}" Click="RealSkipClicked"
@@ -84,7 +84,7 @@
         </Grid>
 
         <!-- 压低视觉层级的次要辅助行 -->
-        <WrapPanel Margin="0,4,0,0" VerticalAlignment="Center">
+        <WrapPanel Margin="0,2,0,0" VerticalAlignment="Center">
           <Button x:Name="RealSkipDay" Content="今天不再录制" ToolTip="今天不再自动录制，并结束正在进行的自动录课。" Style="{DynamicResource TeacherQuiet}" Click="RealSkipDayClicked"
                   AutomationProperties.AutomationId="AutoRealSkipDay" Padding="10,4" Margin="0,0,4,0" />
           <Button Content="录制设置" Style="{DynamicResource TeacherQuiet}" Click="RecordingSettingsClicked"
@@ -289,25 +289,40 @@
       <TabItem Header="录制记录" AutomationProperties.AutomationId="AutoRecordsTab">
         <Grid Margin="6">
           <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
-          <Border Style="{DynamicResource SettingsGroupSurface}" Padding="12,8" Margin="0,0,0,8">
-            <StackPanel>
-              <TextBlock Text="当前录制状态" Style="{DynamicResource SettingsLabel}" />
-              <TextBlock x:Name="LatestRecording" Text="正在确认当前录制状态" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,4,0,0" />
-              <TextBlock x:Name="LatestRecordingPath" Style="{DynamicResource SettingsHint}" />
-              <WrapPanel Margin="0,4,0,0">
-                <Button x:Name="OpenLatestVideo" Content="打开最近视频" Style="{DynamicResource TeacherButton}" Click="OpenLatestVideoClicked" Margin="0,0,6,0" />
-                <Button x:Name="OpenLatestFolder" Content="打开最近保留位置" Style="{DynamicResource TeacherQuiet}" Click="OpenLatestFolderClicked" />
-              </WrapPanel>
-            </StackPanel>
+          <Border Style="{DynamicResource SettingsGroupSurface}" Padding="14,12" Margin="0,0,0,10">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
+                <Button x:Name="OpenLatestVideo" Content="打开最近视频" Style="{DynamicResource TeacherPrimary}"
+                        MinHeight="56" Click="OpenLatestVideoClicked" Margin="0,0,6,0" />
+                <Button x:Name="OpenLatestFolder" Content="打开最近保留位置" Style="{DynamicResource TeacherButton}"
+                        MinHeight="56" Click="OpenLatestFolderClicked" />
+              </StackPanel>
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock x:Name="LatestRecordingTitle" Text="当前录制状态" Style="{DynamicResource SettingsLabel}"
+                           FontSize="17" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                <TextBlock x:Name="LatestRecording" Text="正在确认当前录制状态" FontSize="14" TextWrapping="Wrap"
+                           Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite" />
+                <TextBlock x:Name="LatestRecordingPath" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap"
+                           MaxHeight="40" TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+              </StackPanel>
+            </DockPanel>
           </Border>
           <DockPanel Grid.Row="1" Margin="0,0,0,6">
-            <ComboBox DockPanel.Dock="Right" x:Name="RecordFilter" SelectedIndex="0" SelectionChanged="RecordFilterChanged" Width="164" MinHeight="44" VerticalAlignment="Top"
+            <ComboBox DockPanel.Dock="Right" x:Name="RecordFilter" SelectedIndex="0" SelectionChanged="RecordFilterChanged" Width="174" MinHeight="56" VerticalAlignment="Top"
                       AutomationProperties.Name="自动录课记录筛选">
               <ComboBoxItem Content="全部自动记录" /><ComboBoxItem Content="需要处理" /><ComboBoxItem Content="已保存" /><ComboBoxItem Content="老师跳过" />
             </ComboBox>
             <StackPanel VerticalAlignment="Center">
-              <TextBlock Text="自动录课记录" Style="{DynamicResource SettingsLabel}" />
-              <TextBlock x:Name="RecordsError" Foreground="{DynamicResource TeacherErrorBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+              <TextBlock Text="自动录课记录" Style="{DynamicResource SettingsLabel}" FontSize="17" />
+              <TextBlock x:Name="RecordsError" Foreground="{DynamicResource TeacherErrorBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
               <TextBlock x:Name="RecoveryFeedback" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
                 <TextBlock.Style>
                   <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsHint}">
@@ -343,7 +358,30 @@
               <ListBox x:Name="RealEvents" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                SizeChanged="HistorySizeChanged"
                ScrollViewer.PanningMode="VerticalOnly" AutomationProperties.AutomationId="AutoRealEvents">
-                <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style></ListBox.ItemContainerStyle>
+                <ListBox.ItemContainerStyle>
+                  <Style TargetType="ListBoxItem">
+                    <Setter Property="Template">
+                      <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                          <Border x:Name="Row" Background="Transparent" CornerRadius="6" BorderThickness="2">
+                            <ContentPresenter />
+                          </Border>
+                          <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                              <Setter TargetName="Row" Property="Background" Value="{DynamicResource TeacherHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                              <Setter TargetName="Row" Property="Background" Value="{DynamicResource TeacherSelectedBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                              <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" />
+                            </Trigger>
+                          </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                      </Setter.Value>
+                    </Setter>
+                  </Style>
+                </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
                   <DataTemplate>
                     <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,0,0,1" Padding="6,8">
@@ -372,7 +410,7 @@
                                   </Style.Triggers>
                                 </Style>
                               </Border.Style>
-                              <TextBlock Text="{Binding Outcome}" FontSize="12" FontWeight="SemiBold" />
+                              <TextBlock Text="{Binding Outcome}" FontSize="13" FontWeight="SemiBold" />
                             </Border>
                             <TextBlock Text="{Binding TimeAndSubject}" Style="{DynamicResource SettingsLabel}"
                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding TimeAndSubject}" VerticalAlignment="Center" />
@@ -385,22 +423,22 @@
                         <StackPanel Grid.Column="1" VerticalAlignment="Top" HorizontalAlignment="Right"
                                     MaxWidth="{Binding Tag.ActionWidth, RelativeSource={RelativeSource AncestorType=ListBox}, FallbackValue=300}">
                           <WrapPanel>
-                            <Button Content="打开视频" Style="{DynamicResource TeacherButton}" Click="OpenRecordVideoClicked" MinHeight="44" Margin="0,0,4,4"
+                            <Button Content="打开视频" Style="{DynamicResource TeacherButton}" Click="OpenRecordVideoClicked" MinHeight="56" Margin="0,0,4,4"
                                     Visibility="{Binding HasVideo, Converter={StaticResource RecordingLocationVisibility}}" />
-                            <Button Content="导出分享副本" Style="{DynamicResource TeacherButton}" Click="ExportShareCopyClicked" MinHeight="44" Margin="0,0,4,4"
+                            <Button Content="导出分享副本" Style="{DynamicResource TeacherButton}" Click="ExportShareCopyClicked" MinHeight="56" Margin="0,0,4,4"
                                     Visibility="{Binding CanExportShare, Converter={StaticResource RecordingLocationVisibility}}"
                                     IsEnabled="{Binding Tag.CanExport, RelativeSource={RelativeSource AncestorType=ListBox}, FallbackValue=False}"
                                     ToolTip="保留原片，另存上限为 500 MB 的分享副本，保留原帧率与音频"
                                     AutomationProperties.Name="{Binding ShareActionName}" AutomationProperties.HelpText="保留原片，另存上限为 500 MB 的分享副本" />
-                            <Button Content="{Binding FolderAction}" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordFolderClicked" MinHeight="44" Margin="0,0,4,4"
+                            <Button Content="{Binding FolderAction}" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordFolderClicked" MinHeight="56" Margin="0,0,4,4"
                                     Visibility="{Binding HasFolder, Converter={StaticResource RecordingLocationVisibility}}" />
-                            <Button Content="重新核对" Style="{DynamicResource TeacherQuiet}" Click="RecheckExecutionClicked" MinHeight="44" Margin="0,0,4,4"
+                            <Button Content="重新核对" Style="{DynamicResource TeacherQuiet}" Click="RecheckExecutionClicked" MinHeight="56" Margin="0,0,4,4"
                                     Visibility="{Binding CanRecheck, Converter={StaticResource RecordingLocationVisibility}}"
                                     IsEnabled="{Binding Tag.CanRecheck, RelativeSource={RelativeSource AncestorType=ListBox}, FallbackValue=False}"
                                     ToolTip="立即让后台重新检查这段录课的保存位置；不会重新录制"
                                     AutomationProperties.Name="{Binding RecheckActionName}" />
                           </WrapPanel>
-                          <Button Content="仅恢复可用片段" Style="{DynamicResource TeacherQuiet}" Click="RecoverAvailableClicked" MinHeight="44"
+                          <Button Content="仅恢复可用片段" Style="{DynamicResource TeacherQuiet}" Click="RecoverAvailableClicked" MinHeight="56"
                                   Visibility="{Binding CanRecover, Converter={StaticResource RecordingLocationVisibility}}"
                                   IsEnabled="{Binding Tag.CanRecover, RelativeSource={RelativeSource AncestorType=ListBox}, FallbackValue=False}" />
                         </StackPanel>
@@ -409,7 +447,7 @@
                   </DataTemplate>
                 </ListBox.ItemTemplate>
               </ListBox>
-              <TextBlock x:Name="RealEventsEmpty" Text="暂无自动录课记录。" Style="{DynamicResource SettingsHint}"
+              <TextBlock x:Name="RealEventsEmpty" Text="暂无自动录课记录。" Style="{DynamicResource SettingsHint}" FontSize="15" TextAlignment="Center"
                HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="500" IsHitTestVisible="False" />
             </Grid>
           </Border>

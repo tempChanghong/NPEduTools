@@ -68,6 +68,12 @@ public partial class AutoRecordingWindow
             LatestRecording.Text = "本次录课结果待核对，请查看下方记录。";
         if (_realRecording.StateAvailable && state.Phase == "Failed" && !string.IsNullOrWhiteSpace(state.Error) && state.Error != state.Message)
             LatestRecording.Text += " · " + state.Error;
+        LatestRecording.SetResourceReference(TextBlock.ForegroundProperty,
+            !_realRecording.StateAvailable || state.Phase == "Unconfirmed" ? "TeacherWarningBrush" :
+            state.Phase == "Failed" ? "TeacherErrorBrush" : result.HasVideo ? "TeacherSuccessBrush" : "TeacherTextBrush");
+        LatestRecordingTitle.Text = !_realRecording.StateAvailable ? "录制状态待确认" :
+            result.Video is { } video ? Path.GetFileName(video) :
+            result.Recovery is not null ? "保留片段" : "当前录制状态";
         LatestRecordingPath.Text = result.Video ?? result.Recovery ?? "后台尚未返回视频或保留片段位置。";
         OpenLatestVideo.IsEnabled = result.HasVideo;
         OpenLatestFolder.IsEnabled = result.HasFolder;
