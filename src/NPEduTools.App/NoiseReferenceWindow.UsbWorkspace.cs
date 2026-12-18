@@ -28,6 +28,15 @@ public partial class NoiseReferenceWindow
     }
 
     internal int UsbWorkspaceStep => _step == 3 ? 2 : 1;
+    internal string UsbReturnStatus => !_connected ? "待核对" : _usbNeedsMeterCheck ? "需重连" :
+        _pendingUsbStart is not null ? "启动中" : _state?.State == "Sampling" ? "采样中" :
+        _autoFieldDraft is not null ? "待续采" : CanResumeUsbCheck(_state) ? "待采第 2 段" :
+        CurrentUsbDraft(_state)?.Samples.Count > 0 ? "查看记录" : "采样设置";
+
+    internal (Guid? Instance, Guid? Draft, long? Revision, string? State, bool Connected, bool Interrupted, bool Starting)
+        UsbSamplingIdentity => (_state?.InstanceId, _state?.Draft?.Id, _state?.Revision, _state?.State,
+            _connected, _usbNeedsMeterCheck, _pendingUsbStart is not null);
+
     internal bool UsbNeedsMeterCheck => _usbNeedsMeterCheck;
     internal bool CanChangeUsbMeter => !_busy && !_closing && !_verifying && !HasActiveSample;
     internal bool CanShowUsbPreparation => CanChangeUsbMeter && _step != 1 && !_usbNeedsMeterCheck;

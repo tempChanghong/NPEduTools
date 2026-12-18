@@ -97,6 +97,8 @@ internal static partial class Program
             return new(1, request.RequestId, "Succeeded", null, "", Study: StudyFixture("Outside"));
         }, stop.Token));
         var main = PrivateWorkspace(pipe);
+        typeof(MainWindow).GetField("_onboardingStore", WorkspaceFlags)!.SetValue(main,
+            new OnboardingStore(Path.Combine(folder, "navigation.onboarding.json")));
         try
         {
             Exercise(main, _ =>
@@ -152,9 +154,48 @@ internal static partial class Program
                 Click(reference, "StartSample");
                 PumpUntil(() => Button(reference, "CancelSample").IsEnabled, "the owned first reference sample did not start");
                 Assert(!Button(main, "WorkspaceUsbConnection").IsEnabled, "the instrument could change during owned sampling");
+                SizeFixtureWindow(main, new Size(840, 600));
+                foreach (var (method, title, target) in new[]
+                {
+                    ("ShowSecRandom", "课堂点名", main.SecRandomWorkspaceHost),
+                    ("ShowExamAware", "考试看板", main.ExamAwareWorkspaceHost),
+                    ("ShowClassroomMode", "课堂模式", main.ClassroomModeWorkspaceHost),
+                    ("ShowOnboarding", "初始设置", main.OnboardingHost)
+                })
+                {
+                    WorkspaceCall(main, method);
+                    main.UpdateLayout();
+                    Assert(main.DecisionStay.IsKeyboardFocused && main.DecisionHeading.Text.Contains(title) && !target.IsVisible &&
+                        main.DecisionDetail.Text.Contains(firstOption.Name), "switch prompt missing the current meter or destination " + title);
+                    CheckButtonCenters(main, main.DecisionStay, main.DecisionContinue);
+                    if (title == "课堂点名") Snapshot(main, "switch-during-sampling.png");
+                    Click(main, "DecisionContinue");
+                    PumpUntil(() => target.IsVisible && main.ResumeCalibration.IsVisible, "no temporary route to " + title);
+                    var resume = main.ResumeCalibration;
+                    Assert(resume.Content.ToString()!.Contains("采样中") && CaptionHitAt(hwnd,
+                        resume.PointToScreen(new(resume.ActualWidth / 2, resume.ActualHeight / 2))) == 1,
+                        "return button lost sampling state or became a window drag area");
+                    if (title == "课堂模式") Snapshot(main, "resume-sampling.png");
+                    Click(main, "ResumeCalibration");
+                    PumpUntil(() => main.WorkspaceCalibration.IsVisible && !resume.IsVisible, "did not return from " + title);
+                    Assert(Reference() == reference && new WindowInteropHelper(main).Handle == hwnd && Status().Draft?.Id == original.Id &&
+                        commands.Count(c => c.Action == "start") == 1 && !commands.Any(c => c.Action == "cancel"),
+                        "switching or returning restarted or stopped the sample");
+                }
+                Checks.Add("Four temporary destinations review the same USB capture inline and return through the original caption without closing or replaying a sample.");
+                Click(main, "ExamAwareNav");
+                KeyPress(main.DecisionStay, Key.Escape);
+                Assert(!main.WorkspaceDecision.IsVisible && main.ExamAwareNav.IsKeyboardFocused, "Escape failed to restore the destination button");
+                Click(main, "ClassroomModeNav");
                 PumpUntil(() => !Button(reference, "StartSample").IsEnabled && Context().Contains("重新查找") &&
                     Status().Draft?.Samples.Any(sample => sample.Role == "Check" && sample.Quality != "Good") == true,
                     "unplugging after a valid first sample did not suspend recovery", 50);
+                Assert(main.WorkspaceDecision.IsVisible && !main.DecisionContinue.IsVisible && main.DecisionHeading.Text.Contains("变化"),
+                    "segment change left a stale switch decision open");
+                Click(main, "DecisionContinue");
+                Assert(!main.ClassroomModeWorkspaceHost.IsVisible && Reference() == reference, "stale confirmation navigated");
+                Click(main, "DecisionStay");
+                Checks.Add("A segment transition invalidates a pending switch and preserves the original draft through simulated USB removal.");
                 var interrupted = Status().Draft!;
                 Assert(interrupted.Id == original.Id && interrupted.Samples.Any(sample => sample.Id == firstSample && sample.Quality == "Good") &&
                     commands.Count(command => command.Action == "start") == 2 && backend.Opens.SequenceEqual([TwoMeterBackend.First]),

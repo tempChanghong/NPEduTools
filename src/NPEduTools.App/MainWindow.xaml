@@ -213,6 +213,10 @@
         </Grid.ColumnDefinitions>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <Button x:Name="WorkspaceFoldNavigation" Content="&#xE700;" FontFamily="Segoe MDL2 Assets" ToolTip="折叠左侧导航" Click="FoldWorkspaceSidebarClicked" Style="{DynamicResource TeacherQuiet}" Width="44" Height="44" MinHeight="44" Padding="0" Margin="0,0,10,0" WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.AutomationId="FoldWorkspaceSidebar" AutomationProperties.Name="折叠左侧导航"/>
+          <Button x:Name="ResumeCalibration" Visibility="Collapsed" Click="ResumeCalibrationClicked"
+                  Style="{DynamicResource TeacherButton}" Foreground="{DynamicResource TeacherAccentBrush}" FontSize="13"
+                  Padding="10,0" Margin="0,0,8,0" WindowChrome.IsHitTestVisibleInChrome="True"
+                  AutomationProperties.AutomationId="ResumeCalibration" AutomationProperties.LiveSetting="Polite"/>
           <Button x:Name="ResumeOnboarding" Content="← 返回初始设置" Visibility="Collapsed" Click="OpenOnboardingClicked"
                   Style="{DynamicResource TeacherButton}" Foreground="{DynamicResource TeacherAccentBrush}" Padding="10,0" Margin="0,0,8,0"
                   WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.AutomationId="ResumeOnboarding" />
@@ -222,7 +226,7 @@
           <Button Style="{DynamicResource TeacherQuiet}" Height="44" MinHeight="44" MinWidth="44" Padding="10,0" Click="CollapseToSideRailClicked" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="隐藏主窗，只留下屏边入口" AutomationProperties.AutomationId="CollapseToSideRail" AutomationProperties.Name="收起到屏边">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
               <TextBlock Text="&#xE89F;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" />
-              <TextBlock Text="收起到屏边" FontSize="12" VerticalAlignment="Center" />
+              <TextBlock x:Name="CollapseToEdgeLabel" Text="收起到屏边" FontSize="12" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
           <Border Width="1" Height="18" Background="{DynamicResource TeacherLineBrush}" Margin="6,0" VerticalAlignment="Center" IsHitTestVisible="False" />
@@ -246,12 +250,26 @@
           <Button Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets" FontSize="11" ToolTip="关闭窗口，保留侧边栏" Style="{DynamicResource TeacherQuiet}" Width="44" Height="44" MinHeight="44" Padding="0" Click="CloseClicked" WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.AutomationId="CloseWindow" AutomationProperties.Name="关闭主窗口" />
         </StackPanel>
       </Grid>
-      <Border x:Name="OpenQuickFeedback" Grid.Row="1" Visibility="Collapsed" Margin="28,0,28,0" Padding="12,8"
-              Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
-              BorderThickness="1" CornerRadius="6">
-        <TextBlock x:Name="OpenQuickFeedbackText" TextWrapping="Wrap" Foreground="{DynamicResource TeacherWarningBrush}"
-                   AutomationProperties.AutomationId="OpenQuickFeedback" AutomationProperties.LiveSetting="Polite" />
-      </Border>
+      <StackPanel Grid.Row="1">
+        <Border x:Name="OpenQuickFeedback" Visibility="Collapsed" Margin="28,0,28,0" Padding="12,8"
+                Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
+                BorderThickness="1" CornerRadius="6">
+          <TextBlock x:Name="OpenQuickFeedbackText" TextWrapping="Wrap" Foreground="{DynamicResource TeacherWarningBrush}"
+                     AutomationProperties.AutomationId="OpenQuickFeedback" AutomationProperties.LiveSetting="Polite" />
+        </Border>
+        <Border x:Name="ExitFeedback" Visibility="Collapsed" Margin="28,0,28,0" Padding="14,3,5,3"
+                Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
+                BorderThickness="1" CornerRadius="10">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource TeacherQuiet}" FontFamily="Segoe MDL2 Assets"
+                    Width="44" Height="44" Padding="0" FontSize="13" Content="&#xE8BB;" Click="DismissExitFeedbackClicked"
+                    AutomationProperties.Name="关闭退出提示" AutomationProperties.AutomationId="DismissExitFeedback"/>
+            <TextBlock x:Name="ExitFeedbackText" TextWrapping="Wrap" FontSize="14" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TeacherWarningBrush}" Margin="0,4,8,4"
+                       AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ExitFeedback"/>
+          </DockPanel>
+        </Border>
+      </StackPanel>
       <Grid x:Name="Pages" Grid.Row="2" Margin="28,12,28,22">
         <ContentControl x:Name="OnboardingHost" Visibility="Collapsed" AutomationProperties.AutomationId="OnboardingWorkspace" />
         <ContentControl x:Name="AgreementReaderHost" Visibility="Collapsed" AutomationProperties.AutomationId="AgreementReaderWorkspace" />
@@ -1239,6 +1257,61 @@
                 <TextBlock Grid.Row="3" x:Name="StartupPreferencesMessage" Foreground="#147D68" FontSize="12" TextWrapping="Wrap" Margin="0,12,0,0" AutomationProperties.AutomationId="StartupPreferencesMessage" />
         </Grid>
         <local:AboutPage x:Name="AboutPageView" Visibility="Collapsed" />
+      </Grid>
+      <!-- Keep the controller mounted while an in-window decision covers the page. -->
+      <ScrollViewer x:Name="WorkspaceDecision" Grid.Row="2" Visibility="Collapsed" Focusable="False"
+                    Background="{DynamicResource TeacherShellContentBrush}" PanningMode="VerticalOnly"
+                    VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                    KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="DecisionKeyDown"
+                    AutomationProperties.AutomationId="WorkspaceDecision">
+        <Border MaxWidth="664" VerticalAlignment="Top" Margin="24,14,24,18" Padding="22,18"
+                Style="{StaticResource SettingsGroupSurface}">
+          <StackPanel>
+            <TextBlock x:Name="DecisionHeading" FontSize="23" FontWeight="SemiBold" TextWrapping="Wrap"
+                       AutomationProperties.HeadingLevel="Level1" AutomationProperties.LiveSetting="Polite"/>
+            <Border Background="{DynamicResource TeacherPageBrush}" CornerRadius="10" Padding="16,12" Margin="0,14,0,0">
+              <StackPanel>
+                <TextBlock x:Name="DecisionTopic" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock x:Name="DecisionDetail" FontSize="15" LineHeight="23" Margin="0,6,0,0" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TeacherMutedBrush}"/>
+              </StackPanel>
+            </Border>
+            <TextBlock x:Name="DecisionNotice" FontSize="14" LineHeight="22" TextWrapping="Wrap" Margin="0,12,0,16"
+                       Foreground="{DynamicResource TeacherWarningBrush}" AutomationProperties.LiveSetting="Polite"/>
+            <WrapPanel HorizontalAlignment="Right">
+              <Button x:Name="DecisionStay" Style="{DynamicResource TeacherButton}" Click="DecisionStayClicked"
+                      MinHeight="54" MinWidth="120" Margin="0,0,12,0" AutomationProperties.AutomationId="WorkspaceDecisionStay"/>
+              <Button x:Name="DecisionContinue" Click="DecisionContinueClicked" MinHeight="54" MinWidth="144"
+                      AutomationProperties.AutomationId="WorkspaceDecisionContinue"/>
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+      </ScrollViewer>
+      <Grid x:Name="WorkspaceOverflow" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed"
+            KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="OverflowKeyDown"
+            AutomationProperties.AutomationId="WorkspaceOverflow">
+        <Button Focusable="False" Click="DismissOverflowClicked" AutomationProperties.Name="收起更多导航">
+          <Button.Template>
+            <ControlTemplate TargetType="Button"><Border Background="{DynamicResource TeacherTextBrush}" Opacity="0.08"/></ControlTemplate>
+          </Button.Template>
+        </Button>
+        <Border x:Name="OverflowSurface" Width="246" VerticalAlignment="Bottom" HorizontalAlignment="Left"
+                Padding="10" Background="{DynamicResource TeacherShellNavigationBrush}"
+                BorderBrush="{DynamicResource TeacherControlLineBrush}" BorderThickness="1" CornerRadius="14">
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="8,0,0,4">
+              <Button x:Name="CloseWorkspaceOverflow" DockPanel.Dock="Right" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets" FontSize="13"
+                      Width="44" Height="44" Padding="0" Style="{StaticResource TeacherQuiet}" Click="DismissOverflowClicked"
+                      AutomationProperties.Name="关闭更多导航" AutomationProperties.AutomationId="CloseWorkspaceOverflow"/>
+              <TextBlock Text="更多导航" AutomationProperties.HeadingLevel="Level2" VerticalAlignment="Center"
+                         FontSize="17" FontWeight="SemiBold"/>
+            </DockPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          PanningMode="VerticalOnly" Focusable="False">
+              <StackPanel x:Name="OverflowDestinations" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+            </ScrollViewer>
+          </DockPanel>
+        </Border>
       </Grid>
     </Grid>
   </Grid>

@@ -16,11 +16,13 @@ public partial class MainWindow
     private void OpenClassroomModeClicked(object sender, RoutedEventArgs e) => ShowClassroomModeFrom(sender as FrameworkElement);
     private void ShowClassroomMode() => ShowClassroomModeFrom();
 
-    private void ShowClassroomModeFrom(FrameworkElement? anchor = null, Action? returnTo = null, Action? origin = null, string? check = null)
+    private void ShowClassroomModeFrom(FrameworkElement? anchor = null, Action? returnTo = null, Action? origin = null, string? check = null) =>
+        NavigateFromCalibration("课堂模式", anchor, () => EnterClassroomModeWorkspace(anchor, returnTo, origin, check));
+
+    private void EnterClassroomModeWorkspace(FrameworkElement? anchor, Action? returnTo, Action? origin, string? check)
     {
         if (_lifetime.IsCancellationRequested) return;
         if (ClassroomModeWorkspaceHost.Visibility == Visibility.Visible) { RestoreWindow(); return; }
-        if (!ConfirmLeaveWorkspaceCalibration("课堂模式")) return;
         bool keepCalibration = WorkspaceCalibration.Visibility == Visibility.Visible ||
             ExamAwareWorkspaceHost.Visibility == Visibility.Visible || SecRandomWorkspaceHost.Visibility == Visibility.Visible;
         if (anchor is null && WorkspaceCalibration.IsKeyboardFocusWithin) anchor = Keyboard.FocusedElement as FrameworkElement;

@@ -43,11 +43,13 @@ public partial class MainWindow
     }
     private void UpdateOnboardingEntry() => _quick?.SetOnboardingAction(ShowOnboarding, !_onboarding.Completed);
     private void OpenOnboardingClicked(object sender, RoutedEventArgs e) => ShowOnboarding();
-    private void ShowOnboarding()
+    private void ShowOnboarding() =>
+        NavigateFromCalibration("初始设置", null, EnterOnboardingWorkspace);
+
+    private void EnterOnboardingWorkspace()
     {
         if (_lifetime.IsCancellationRequested) return;
         if (OnboardingHost.Visibility == Visibility.Visible) { RestoreWindow(); return; }
-        if (!ConfirmLeaveWorkspaceCalibration("初始设置")) return;
         if (_onboardingWindow is null)
         {
             _beforeOnboarding = CaptureWorkspaceOrigin();

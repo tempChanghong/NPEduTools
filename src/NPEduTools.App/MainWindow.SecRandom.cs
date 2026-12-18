@@ -13,7 +13,10 @@ public partial class MainWindow
     private void OpenSecRandomClicked(object sender, RoutedEventArgs e) => ShowSecRandomFrom(sender as FrameworkElement);
     private void ShowSecRandom() => ShowSecRandomFrom();
 
-    private void ShowSecRandomFrom(FrameworkElement? anchor = null, Action? returnTo = null, Action? origin = null)
+    private void ShowSecRandomFrom(FrameworkElement? anchor = null, Action? returnTo = null, Action? origin = null) =>
+        NavigateFromCalibration("课堂点名", anchor, () => EnterSecRandomWorkspace(anchor, returnTo, origin));
+
+    private void EnterSecRandomWorkspace(FrameworkElement? anchor, Action? returnTo, Action? origin)
     {
         if (_lifetime.IsCancellationRequested) return;
         if (SecRandomWorkspaceHost.Visibility == Visibility.Visible)
@@ -21,7 +24,6 @@ public partial class MainWindow
             RestoreWindow();
             return;
         }
-        if (!ConfirmLeaveWorkspaceCalibration("课堂点名")) return;
 
         var previousPage = origin ?? CaptureWorkspaceOrigin();
         bool keepCalibration = WorkspaceCalibration.Visibility == Visibility.Visible || ExamAwareWorkspaceHost.Visibility == Visibility.Visible ||

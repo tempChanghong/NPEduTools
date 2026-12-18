@@ -15,7 +15,10 @@ public partial class MainWindow
     private void OpenExamAwareClicked(object sender, RoutedEventArgs e) => ShowExamAwareFrom(sender as FrameworkElement);
     private void ShowExamAware() => ShowExamAwareFrom();
 
-    private void ShowExamAwareFrom(FrameworkElement? anchor = null, Action? returnTo = null, Action? origin = null)
+    private void ShowExamAwareFrom(FrameworkElement? anchor = null, Action? returnTo = null, Action? origin = null) =>
+        NavigateFromCalibration("考试看板", anchor, () => EnterExamAwareWorkspace(anchor, returnTo, origin));
+
+    private void EnterExamAwareWorkspace(FrameworkElement? anchor, Action? returnTo, Action? origin)
     {
         if (_lifetime.IsCancellationRequested) return;
         if (ExamAwareWorkspaceHost.Visibility == Visibility.Visible)
@@ -25,7 +28,6 @@ public partial class MainWindow
         }
 
         bool keepCalibration = WorkspaceCalibration.Visibility == Visibility.Visible;
-        if (!ConfirmLeaveWorkspaceCalibration("考试看板")) return;
         var previousPage = origin ?? CaptureWorkspaceOrigin();
         if (anchor is null && keepCalibration && WorkspaceCalibration.IsKeyboardFocusWithin)
             anchor = Keyboard.FocusedElement as FrameworkElement;
@@ -45,14 +47,6 @@ public partial class MainWindow
         ExamAwareWorkspaceHost.Visibility = Visibility.Visible;
         RestoreWindow();
         _examAwareWindow.FocusWorkspaceEntry();
-    }
-
-    private bool ConfirmLeaveWorkspaceCalibration(string destination)
-    {
-        if (WorkspaceCalibration.Visibility != Visibility.Visible || _workspaceCalibrationController is not NoiseReferenceWindow { HasActiveSample: true }) return true;
-        RestoreWindow();
-        return MessageBox.Show(this, $"当前校准仍在进行。切换后可返回查看这次采样，自动续采可能暂停。现在切到{destination}吗？",
-            "校准进行中", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
     }
 
     private Action CaptureWorkspaceOrigin()

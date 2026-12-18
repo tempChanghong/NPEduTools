@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 
 namespace NPEduTools.App;
@@ -49,8 +49,36 @@ public partial class MainWindow
             }
             ApplyWorkspaceSidebar();
         };
-        SizeChanged += (_, _) => ApplyWorkspaceSidebar();
+        SizeChanged += (_, _) =>
+        {
+            if (WorkspaceOverflow.IsVisible) CloseOverflow(true);
+            ApplyWorkspaceSidebar();
+        };
+        // A delayed focus request from a covered page must not capture Enter from the visible decision.
+        Pages.PreviewGotKeyboardFocus += (_, e) =>
+        {
+            if (WorkspaceDecision.IsVisible || WorkspaceOverflow.IsVisible) e.Handled = true;
+        };
+        WorkspaceCaption.SizeChanged += (_, _) => FitWorkspaceCaption();
+        ResumeCalibration.IsVisibleChanged += (_, _) => FitWorkspaceCaption();
+        ResumeOnboarding.IsVisibleChanged += (_, _) => FitWorkspaceCaption();
+        Deactivated += (_, _) => CloseOverflow(false);
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible) DismissWorkspaceActions();
+        };
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized) DismissWorkspaceActions();
+        };
         WorkspaceNavigationScroll.SizeChanged += (_, _) => ApplyWorkspaceOverflow();
+    }
+
+    private void FitWorkspaceCaption()
+    {
+        bool twoReturns = ResumeCalibration.IsVisible && ResumeOnboarding.IsVisible;
+        CollapseToEdgeLabel.Visibility = twoReturns && WorkspaceCaption.ActualWidth < 700
+            ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void FoldWorkspaceSidebarClicked(object sender, RoutedEventArgs e)
@@ -118,13 +146,10 @@ public partial class MainWindow
 
         var focused = _workspaceOverflowCandidates.Take(count).FirstOrDefault(button => button.IsKeyboardFocusWithin);
         bool fromMore = WorkspaceNavigationMore.IsKeyboardFocusWithin;
-        if (WorkspaceNavigationMore.ContextMenu is { IsOpen: true } popup)
+        if (WorkspaceOverflow.IsVisible)
         {
             fromMore = true;
-            if (Keyboard.FocusedElement is MenuItem { Tag: Button menuDestination })
-                _workspaceOverflowFocus = menuDestination;
-            WorkspaceNavigationMore.ContextMenu = null;
-            popup.IsOpen = false;
+            CloseOverflow(false);
         }
         if (focused is not null) _workspaceOverflowFocus = focused;
         _workspaceOverflowCount = count;
@@ -161,38 +186,72 @@ public partial class MainWindow
     private void WorkspaceNavigationMoreClicked(object sender, RoutedEventArgs e)
     {
         if (_workspaceOverflowCount == 0) return;
-        var menu = new ContextMenu { PlacementTarget = WorkspaceNavigationMore, Placement = PlacementMode.Right };
-        bool openedDestination = false;
+        if (WorkspaceOverflow.IsVisible) { CloseOverflow(true); return; }
+        CloseDecision(false);
+        var displaced = _workspaceOverflowCandidates.Take(_workspaceOverflowCount);
+        Button? selected = null;
         foreach (var (button, label, icon) in _workspaceNavigation)
         {
-            if (!_workspaceOverflowCandidates.Take(_workspaceOverflowCount).Contains(button)) continue;
+            if (!displaced.Contains(button)) continue;
             bool current = Equals(button.Tag, "active");
-            var item = new MenuItem
+            var row = new DockPanel();
+            row.Children.Add(new TextBlock { Text = icon.Text, Style = (Style)FindResource("SidebarGlyph"), Margin = new Thickness(0, 0, 12, 0) });
+            if (current)
             {
-                Header = label.Text, IsEnabled = button.IsEnabled, MinHeight = 44,
-                Tag = button,
-                Icon = new TextBlock { Text = current ? "\uE73E" : icon.Text, FontFamily = icon.FontFamily }
+                var check = new TextBlock { Text = "\uE73E", FontFamily = icon.FontFamily, VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(check, Dock.Right);
+                row.Children.Add(check);
+            }
+            row.Children.Add(new TextBlock { Text = label.Text, VerticalAlignment = VerticalAlignment.Center });
+            var item = new Button
+            {
+                Content = row, Style = (Style)FindResource("SidebarNavigation"), Tag = button.Tag,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 50,
+                Margin = new Thickness(0, 2, 0, 0), Padding = new Thickness(14, 4, 12, 4)
             };
+            item.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled)) { Source = button });
             AutomationProperties.SetName(item, current ? $"{label.Text}（当前页面）" : label.Text);
             AutomationProperties.SetAutomationId(item, AutomationProperties.GetAutomationId(button) + "Overflow");
             item.Click += (_, _) =>
             {
-                if (!button.IsEnabled) return;
+                if (!WorkspaceOverflow.IsVisible || !button.IsEnabled) return;
                 _workspaceOverflowFocus = button;
-                openedDestination = true;
+                CloseOverflow(true);
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
             };
-            menu.Items.Add(item);
+            OverflowDestinations.Children.Add(item);
+            if (current && button.IsEnabled) selected = item;
         }
-        menu.Closed += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
+        WorkspaceOverflow.Visibility = Visibility.Visible;
+        OverflowSurface.Margin = new Thickness(8, 6, 0, 6);
+        WorkspaceOverflow.UpdateLayout();
+        double bottom = WorkspaceOverflow.ActualHeight - WorkspaceNavigationMore.TranslatePoint(
+            new Point(0, WorkspaceNavigationMore.ActualHeight), WorkspaceOverflow).Y;
+        double space = WorkspaceOverflow.ActualHeight - OverflowSurface.ActualHeight - 6;
+        OverflowSurface.Margin = new Thickness(8, 6, 0, Math.Clamp(bottom, 6, Math.Max(6, space)));
+        AutomationProperties.SetItemStatus(WorkspaceNavigationMore, "已展开");
+        WorkspaceOverflow.UpdateLayout();
+        (selected ?? OverflowDestinations.Children.OfType<Button>().FirstOrDefault(b => b.IsEnabled) ?? CloseWorkspaceOverflow).Focus();
+    }
+
+    private void OverflowKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) { e.Handled = true; CloseOverflow(true); }
+        else if (e.Key is Key.Home or Key.End)
         {
-            if (!ReferenceEquals(WorkspaceNavigationMore.ContextMenu, menu)) return;
-            WorkspaceNavigationMore.ContextMenu = null;
-            if (WorkspaceNavigationMore.IsVisible && IsActive &&
-                (!openedDestination || Keyboard.FocusedElement is null or MenuItem or System.Windows.Controls.ContextMenu))
-                WorkspaceNavigationMore.Focus();
-        });
-        WorkspaceNavigationMore.ContextMenu = menu;
-        menu.IsOpen = true;
+            e.Handled = true;
+            var items = OverflowDestinations.Children.OfType<Button>().Where(item => item.IsEnabled);
+            (e.Key == Key.Home ? items.FirstOrDefault() : items.LastOrDefault())?.Focus();
+        }
+    }
+
+    private void DismissOverflowClicked(object sender, RoutedEventArgs e) => CloseOverflow(true);
+    private void CloseOverflow(bool restoreFocus)
+    {
+        if (WorkspaceOverflow.Visibility != Visibility.Visible) return;
+        WorkspaceOverflow.Visibility = Visibility.Collapsed;
+        OverflowDestinations.Children.Clear();
+        AutomationProperties.SetItemStatus(WorkspaceNavigationMore, "");
+        if (restoreFocus && WorkspaceNavigationMore.IsVisible) WorkspaceNavigationMore.Focus();
     }
 }

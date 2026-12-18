@@ -207,7 +207,6 @@ internal static partial class Program
                     "quick fallback cancelled the active calibration or replayed the launch");
                 Click(main, "ExamAwareBack", true);
                 Assert(calibration.IsVisible && ReferenceEquals(calibration.Content, retained), "return opened a different calibration controller");
-                using var confirmationDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 var meter = new SoundMeterDevice("synthetic-meter", "隔离测试仪表");
                 var reference = new NoiseReferenceWindow(pipe, meter.Path);
                 typeof(MainWindow).GetMethod("ShowWorkspaceReference", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, [reference, meter]);
@@ -217,11 +216,15 @@ internal static partial class Program
                 pendingSampleField.SetValue(reference, pendingSample);
                 try
                 {
-                    // Inspect and decline the real native dialog without touching a physical sampler.
-                    var declined = Task.Run(() => DeclineCalibrationSwitch(hwnd, confirmationDeadline.Token));
                     Click(main, "OpenExamAware", true);
-                    PumpUntil(() => declined.IsCompleted, "active calibration did not ask before switching");
-                    Assert(declined.GetAwaiter().GetResult() && !panel.IsVisible && calibration.IsVisible &&
+                    PumpUntil(() => main.DecisionStay.IsKeyboardFocused, "active calibration did not default to staying");
+                    Assert(main.WorkspaceDecision.IsVisible && main.DecisionHeading.Text.Contains("考试看板") &&
+                        Window.GetWindow(main.DecisionStay) == main && new WindowInteropHelper(main).Handle == hwnd,
+                        "the active sample decision was not in the original main window");
+                    KeyPress(main.DecisionStay, System.Windows.Input.Key.Enter);
+                    PumpUntil(() => !main.WorkspaceDecision.IsVisible && main.ExamAwareNav.IsKeyboardFocused,
+                        "declining failed to return to the original navigation entry");
+                    Assert(!panel.IsVisible && calibration.IsVisible &&
                         ReferenceEquals(calibration.Content, referencePanel) && reference.HasActiveSample,
                         "default decline lost the active calibration sample or entered ExamAware");
                 }
@@ -231,7 +234,7 @@ internal static partial class Program
                     pendingSample.TrySetResult();
                 }
                 Checks.Add("ExamAware same HWND from home, settings and sidebar; original focus, path draft and in-flight receipt survive switching; quick fallback keeps calibration");
-                Checks.Add("Active calibration prompts before switching; the native default decline retains the pending sample and current workspace");
+                Checks.Add("Active calibration prompts before switching; the default inline action retains the pending sample and current workspace");
                 Checks.Add("ExamAware first setup, connected and disconnected at both sizes: path save and export never claim a verified bridge; optional playback stays folded");
                 Checks.Add("Title bar: native hit targets, 44-DIP controls, Windows minimize/maximize/restore retain manual size; folding navigation, going to the screen edge and opening the quick panel are distinct");
             }
@@ -294,31 +297,4 @@ internal static partial class Program
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern nint SendCaptionMessage(nint hwnd, uint message, nint wParam, nint lParam);
-
-    private static async Task<bool> DeclineCalibrationSwitch(nint owner, CancellationToken token)
-    {
-        const int noButton = 7;
-        while (!token.IsCancellationRequested)
-        {
-            nint dialog = GetLastActivePopup(owner);
-            nint button = dialog != 0 && dialog != owner ? GetDlgItem(dialog, noButton) : 0;
-            if (button != 0)
-            {
-                bool isDefault = ((long)SendCaptionMessage(dialog, 0x0400, 0, 0) & 0xffff) == noButton;
-                return PostDialogCommand(dialog, 0x0111, noButton, button) && isDefault;
-            }
-            try { await Task.Delay(20, token); }
-            catch (OperationCanceledException) { break; }
-        }
-        return false;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern nint GetLastActivePopup(nint owner);
-
-    [DllImport("user32.dll")]
-    private static extern nint GetDlgItem(nint dialog, int controlId);
-
-    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
-    private static extern bool PostDialogCommand(nint dialog, uint message, nint wParam, nint lParam);
 }

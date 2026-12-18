@@ -85,6 +85,7 @@ public partial class MainWindow
             WorkspaceManualReference.Visibility = WorkspaceQuickCalibration.Visibility = WorkspaceDevices.Visibility = Visibility.Collapsed;
         StudyNav.Tag = null;
         if (!keepCalibration) CloseWorkspaceCalibration();
+        UpdateCalibrationReturn();
     }
     private void ShowStudyWorkspace(string tab)
     {
@@ -322,6 +323,7 @@ public partial class MainWindow
         SelectPage(false); HomePage.Visibility = Visibility.Collapsed;
         HomeNav.Tag = null; StudyNav.Tag = "active"; PageBreadcrumb.Text = "自习 / 联机校准 (Beta)";
         WorkspaceCalibration.Visibility = Visibility.Visible;
+        UpdateCalibrationReturn();
         WorkspaceUsbBack.Content = _workspaceTab switch
         {
             "School" => "← 返回学校定时自习",
@@ -380,6 +382,7 @@ public partial class MainWindow
         HomePage.Visibility = Visibility.Collapsed;
         HomeNav.Tag = null; StudyNav.Tag = "active"; PageBreadcrumb.Text = "自习 / 联机校准 (Beta)";
         WorkspaceCalibration.Visibility = Visibility.Visible;
+        UpdateCalibrationReturn();
     }
     private void ShowWorkspaceReference(NoiseReferenceWindow reference, SoundMeterDevice meter)
     {
@@ -406,6 +409,8 @@ public partial class MainWindow
             NoiseReferenceWindow page => page.UsbWorkspaceContext,
             _ => ""
         };
+        UpdateCalibrationReturn();
+        RevalidateCalibrationDecision();
         var tabs = new[] { WorkspaceUsbConnection, WorkspaceUsbSampling, WorkspaceUsbReview };
         for (int i = 0; i < tabs.Length; i++)
         {
