@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using NPEduTools.App;
 using NPEduTools.Contracts;
@@ -55,18 +56,30 @@ internal static partial class Program
                 Assert(!Button(window, "OpenButton").IsEnabled && !Button(window, "DrawButton").IsEnabled, "SecRandom lost-state actions remain enabled");
                 sec.Shutdown();
             });
-            var hidden = new SecRandomWindow("NPEduTools.Test.guidance-layout." + Guid.NewGuid().ToString("N"));
+            var main = IsolatedMainWindow("NPEduTools.Test.guidance-layout." + Guid.NewGuid().ToString("N"));
             try
             {
-                var guidance = typeof(SecRandomWindow).GetMethod("ShowGuidance", flags)!;
-                guidance.Invoke(hidden, ["隔离恢复提示"]);
-                Assert(hidden.IsVisible, "guidance no longer brings a hidden point-name window back");
-                guidance.Invoke(hidden, ["隔离再次提示"]);
-                Assert(hidden.IsVisible && ((TextBlock)hidden.FindName("Message")).Text == "隔离再次提示", "already visible guidance did not return/update normally");
-                hidden.Hide(); guidance.Invoke(hidden, ["隔离隐藏后恢复"]);
-                Assert(hidden.IsVisible, "hiding the point-name page prevents later recovery guidance");
+                main.Show();
+                var hwnd = new WindowInteropHelper(main).Handle;
+                var hidden = (SecRandomWindow)typeof(MainWindow).GetMethod("GetSecRandomController", flags)!.Invoke(main, null)!;
+                var id = Guid.NewGuid();
+                renderSec.Invoke(hidden, [ready with { Operation = new(id, "quick-draw", "Unknown", "隔离待核实", DateTimeOffset.Now) }]);
+                for (int i = 0; i < 2; i++)
+                {
+                    var guidanceTask = hidden.QuickDrawFromSidebarAsync();
+                    PumpUntil(() => guidanceTask.IsCompleted, "pending sidebar receipt did not return");
+                    var guidance = guidanceTask.GetAwaiter().GetResult();
+                    Assert(guidance.State == SidebarDrawState.Pending && guidance.RequestId == id && !WorkspacePanel.Visible(hidden),
+                        "sidebar guidance stole the workspace or lost the original draw");
+                    WorkspaceCall(main, "ShowSecRandom");
+                    main.UpdateLayout();
+                    Assert(Button(hidden, "CheckSidebarDrawButton").IsVisible && !Button(hidden, "DrawButton").IsEnabled &&
+                        new WindowInteropHelper(hidden).Handle == 0 && new WindowInteropHelper(main).Handle == hwnd,
+                        "returning to the point-name workspace lost the original recovery guidance or opened another window");
+                    Click(main, "HomeTab", true);
+                }
             }
-            finally { hidden.Shutdown(); }
+            finally { main.Close(); }
             Checks.Add("Real software pages put daily actions first; configuration shortcuts remain reachable, drafts and expansion survive polling, unknown/backend-loss states gate all operations without any real launch or draw");
 
             var setup = SyntheticClassroomSetup((capability, _) => Task.FromResult(ClassroomSetupResponse(capability) with { ExamAware = capability == "examaware.status" ? ReadyExamAware() with { Packaged = true } : null }));

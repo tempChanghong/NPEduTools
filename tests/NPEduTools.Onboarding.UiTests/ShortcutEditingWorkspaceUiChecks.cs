@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Threading;
 using NPEduTools.App;
 
@@ -92,13 +93,20 @@ internal static partial class Program
                 Click(main, "ShortcutNav");
                 PumpUntil(() => editor.IsVisible && name.IsKeyboardFocused, "returning to shortcuts lost the edit in progress");
                 Assert(name.Text == repaired.Name && target.Text == repaired.Target, "leaving the page replaced the draft");
-                using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
-                {
-                    var cancel = Task.Run(() => RespondToDrawAcknowledgement(hwnd, accept: false, deadline.Token));
-                    Click(main, "ShortcutEditorBack", true);
-                    Assert(cancel.GetAwaiter().GetResult() && editor.IsVisible && target.Text == repaired.Target,
-                        "declining to discard closed the editor or cleared the draft");
-                }
+                Click(main, "ShortcutEditorBack", true);
+                main.UpdateLayout();
+                var keep = Button(main, "ShortcutKeep", true);
+                var discard = Button(main, "ShortcutDiscard", true);
+                Assert(keep.IsKeyboardFocused && !save.IsVisible && new WindowInteropHelper(main).Handle == hwnd &&
+                    Window.GetWindow(keep) == main, "discard review did not default to keeping the draft in the same window");
+                Reachable(main, keep);
+                Reachable(main, discard);
+                Snapshot(main, $"shortcut-review-{(int)main.Width}-{(int)main.Height}.png");
+                if (wide) Click(main, "ShortcutKeep", true);
+                else keep.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(keep)!,
+                    Environment.TickCount, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+                Assert(name.IsKeyboardFocused && save.IsVisible && target.Text == repaired.Target,
+                    "declining to discard closed the editor or cleared the draft");
                 Resize(width, height);
                 Click(main, "ShortcutSave", true);
                 current[i] = repaired;
@@ -112,6 +120,20 @@ internal static partial class Program
 
             Click(main, "AddShortcut", true);
             Assert(editor.IsVisible && Window.GetWindow(editor) == main, "adding a shortcut did not use the same editor");
+            name.Text = "未保存的快捷项";
+            Click(main, "ShortcutCancel", true);
+            target.Text = "changed target";
+            ((Button)editor.FindName("DiscardButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert(save.IsVisible && editor.IsVisible, "editing did not invalidate the old discard action");
+            Click(main, "ShortcutCancel", true);
+            Click(main, "HomeTab", true);
+            Click(main, "ShortcutNav");
+            Assert(save.IsVisible && name.Text == "未保存的快捷项", "returning lost the draft or kept a stale discard review");
+            Click(main, "ShortcutCancel", true);
+            Click(main, "ShortcutDiscard", true);
+            Assert(!editor.IsVisible && catalog.Read().SequenceEqual(current), "discard unexpectedly changed the saved shortcuts");
+            VerifyPublished(current);
+            Click(main, "AddShortcut", true);
             var kind = (ComboBox)editor.FindName("KindBox");
             kind.SelectedIndex = 2;
             name.Text = "新增教学平台";

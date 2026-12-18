@@ -8,7 +8,11 @@ namespace NPEduTools.App;
 public partial class ShortcutEditorView : UserControl
 {
     private ShortcutEntry? _initial;
-    public ShortcutEditorView() => InitializeComponent();
+    public ShortcutEditorView()
+    {
+        InitializeComponent();
+        IsVisibleChanged += (_, _) => { if (!IsVisible) HideDiscardReview(); };
+    }
 
     internal event Action<ShortcutEntry>? SaveRequested;
     internal event Action? CancelRequested;
@@ -46,6 +50,7 @@ public partial class ShortcutEditorView : UserControl
     private void RefreshPreview()
     {
         if (_initial is null || KindBox.SelectedItem is null) return;
+        HideDiscardReview();
         var draft = Draft(_initial);
         DraftPreview.Content = draft with
         {
@@ -83,7 +88,7 @@ public partial class ShortcutEditorView : UserControl
 
     private void SaveClicked(object sender, RoutedEventArgs e)
     {
-        if (_initial is not { } initial || !SaveButton.IsEnabled) return;
+        if (_initial is not { } initial || !SaveButton.IsEnabled || DiscardReview.Visibility == Visibility.Visible) return;
         ShortcutEntry result;
         try { result = ShortcutCatalog.Normalize(Draft(initial)); }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
@@ -106,14 +111,41 @@ public partial class ShortcutEditorView : UserControl
         }
         if (e.Key != Key.Escape || KindBox.IsDropDownOpen) return;
         e.Handled = true;
-        Cancel();
+        if (DiscardReview.IsVisible) KeepEditing();
+        else Cancel();
     }
 
     private void Cancel()
     {
-        if (_initial is { } initial && Draft(initial) != initial && Window.GetWindow(this) is { } owner &&
-            MessageBox.Show(owner, "本次输入尚未保存。要放弃修改并返回列表吗？", "放弃快捷项修改", MessageBoxButton.OKCancel,
-                MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+        if (_initial is null || Draft(_initial) == _initial)
+        {
+            CancelRequested?.Invoke();
+            return;
+        }
+        EditorActions.Visibility = Visibility.Collapsed;
+        DiscardReview.Visibility = Visibility.Visible;
+        KeepButton.Focus();
+    }
+
+    private void HideDiscardReview()
+    {
+        if (DiscardReview.Visibility != Visibility.Visible) return;
+        DiscardReview.Visibility = Visibility.Collapsed;
+        EditorActions.Visibility = Visibility.Visible;
+    }
+
+    private void KeepEditing()
+    {
+        HideDiscardReview();
+        FocusName();
+    }
+
+    private void KeepClicked(object sender, RoutedEventArgs e) => KeepEditing();
+
+    private void DiscardClicked(object sender, RoutedEventArgs e)
+    {
+        if (!DiscardReview.IsVisible) return;
+        HideDiscardReview();
         CancelRequested?.Invoke();
     }
 }

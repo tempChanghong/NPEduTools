@@ -265,7 +265,7 @@ public partial class SecRandomWindow : Window
         bool rejectedAfterWinner = intent is null && !uncertain && _winnerBeforeRejection is { } prior &&
             operation is { Winner: not null } && prior == operation.RequestId;
         OperationText.Text = verifying
-            ? "本次闪抽待核实\n" + (intent!.Observed?.State == "Running" ? "原请求仍在执行，请稍后重新核对。" :
+            ? "本次闪抽待核实，不会自动重抽。\n" + (intent!.Observed?.State == "Running" ? "原请求仍在执行，请稍后重新核对。" :
                 intent.ReceiptAbsent ? "后台当前没有原回执。请先在 SecRandom 核对抽取历史，再确认解除。" :
                 state is null ? "后台恢复后可确认，也可到 SecRandom 核对抽取历史。" : "请核对原回执，或到 SecRandom 查看抽取历史。")
             : intent is not null ? "正在等待本次闪抽结果…"

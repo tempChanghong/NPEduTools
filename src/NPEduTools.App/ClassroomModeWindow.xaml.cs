@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
+using System.Windows.Input;
 using NPEduTools.Contracts;
 using NPEduTools.ClassIsland.Admin;
 
@@ -32,6 +33,13 @@ public partial class ClassroomModeWindow : Window
         _setupCheck = setupCheck ?? new(ReadSetupAsync, path => AdminClient.RunAsync(
             AdminHelperPath.FromAppDirectory(AppContext.BaseDirectory), "status", path), File.Exists);
         IsVisibleChanged += async (_, _) => { if (IsVisible) await CheckSetupAsync(); };
+        ModeScroll.IsVisibleChanged += (_, _) => { if (!ModeScroll.IsVisible) DismissReview(); };
+        ModeScroll.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || _review is null) return;
+            e.Handled = true;
+            DismissReview(restoreFocus: true);
+        };
         Closing += (_, e) => { if (!_closing) { e.Cancel = true; Hide(); } };
         Closed += (_, _) => _lifetime.Cancel();
         Disconnected("后台状态尚未确认，连接后自动读取。");
@@ -51,7 +59,11 @@ public partial class ClassroomModeWindow : Window
         ModeBackButton.Visibility = Visibility.Visible;
     }
 
-    private void ModeBackClicked(object sender, RoutedEventArgs e) => _returnToWorkspace?.Invoke();
+    private void ModeBackClicked(object sender, RoutedEventArgs e)
+    {
+        if (_review is not null) DismissReview(restoreFocus: true);
+        else _returnToWorkspace?.Invoke();
+    }
 
     internal void FocusWorkspaceEntry(string? check)
     {
@@ -113,13 +125,14 @@ public partial class ClassroomModeWindow : Window
         {
             _verificationAfter = null;
             _awaitingVerification = false;
-            SetOperationFeedback("已核实当前状态。请查看实际结果与可用操作。");
+            SetOperationFeedback("已重新核实，请查看最新结果。", success: true);
         }
         RenderActualResults(state);
         ModeTitle.Text = ClassroomModePresentation.From(state).Title;
         StatusText.Text = state.Message;
         TrackSwitchResult(state);
-        PauseText.Text = state.AutomaticPaused ? "自动录课已由课堂模式暂停；原录制规则保留。" : "自动录课按原有启用状态、学校时间与录制计划运行。";
+        PauseText.Text = state.AutomaticPaused ? "自动录课已暂停，原计划保留" : "自动录课按原设置与计划判断";
+        UpdateStatusVisibility();
         ActualText.Text = state.Actual is { } actual ?
             $"核实于 {state.CheckedAt?.ToLocalTime():yyyy-MM-dd HH:mm:ss}（仅代表该时刻）\nClassIsland 管理员自启动：{Enabled(actual.ClassIslandEnabled)}\nExamAware2 登录自启动登记：{Enabled(actual.ExamAwareEnabled)}" : "实际设置尚未核实。只读核实不会启动软件。";
         RecoveryText.Text = state.Recovery is { } recovery ?
@@ -133,6 +146,7 @@ public partial class ClassroomModeWindow : Window
         RetryButton.Visibility = state.Runtime is not null ? Visibility.Visible : Visibility.Collapsed;
         RetryButton.IsEnabled = ready && !_awaitingVerification && state.Runtime is not null;
         UpdatePrimaryAction(state);
+        if (_review is { } review && !ReviewCurrent(review)) InvalidateReview();
     }
     private async Task PollAsync()
     {
@@ -171,6 +185,7 @@ public partial class ClassroomModeWindow : Window
     {
         _generation++;
         _state = null;
+        if (_review is not null) InvalidateReview();
         RenderActualResults(null);
         var presentation = ClassroomModePresentation.From(null);
         ModeTitle.Text = presentation.Title;
@@ -180,7 +195,9 @@ public partial class ClassroomModeWindow : Window
         SetupItems.ItemsSource = null;
         DailyButton.IsEnabled = ExamButton.IsEnabled = RestoreButton.IsEnabled = RefreshButton.IsEnabled = RetryButton.IsEnabled = SwitchRunning.IsEnabled = false;
         SetupRefresh.IsEnabled = !_sending && !_setupBusy;
-        StatusText.Text = message; ActualText.Text = "后台未连接，实际状态未知。";
+        StatusText.Text = message;
+        UpdateStatusVisibility();
+        ActualText.Text = "后台未连接，实际状态未知。";
         UpdatePrimaryAction(null);
     }
     private async Task SendAsync(string capability, string? target = null, long? confirmedRevision = null, bool running = false)
@@ -259,10 +276,20 @@ public partial class ClassroomModeWindow : Window
         SetOperationFeedback("最近一次请求未完成：" + message);
         if (WorkspacePanel.Visible(this)) OperationFeedbackText.BringIntoView();
     }
-    private void SetOperationFeedback(string message)
+    private void SetOperationFeedback(string message, bool success = false)
     {
+        OperationFeedbackText.SetResourceReference(ForegroundProperty, success ? "TeacherSuccessBrush" : "TeacherWarningBrush");
         OperationFeedbackText.Text = message;
         OperationFeedbackText.Visibility = Visibility.Visible;
+        UpdateStatusVisibility();
+    }
+
+    private void UpdateStatusVisibility()
+    {
+        // Keep the feedback across polls without printing the same rejection twice.
+        StatusText.Visibility = OperationFeedbackText.Visibility == Visibility.Visible &&
+            OperationFeedbackText.Text.EndsWith(StatusText.Text, StringComparison.Ordinal)
+            ? Visibility.Collapsed : Visibility.Visible;
     }
     private void TrackSwitchResult(ClassroomModeState state)
     {
@@ -283,13 +310,13 @@ public partial class ClassroomModeWindow : Window
         if (state.Mode == pending.Target && state.Phase == "Idle" && state.Actual is not null &&
             state.CheckedAt is not null && state.MatchesMode == true)
             SetOperationFeedback((pending.SwitchRunning ? "本次即时切换已完成：" : "本次仅更新设置：") +
-                ModeName(pending.Target) + "。" + state.Message);
+                ModeName(pending.Target) + "。", success: true);
         else ShowOperationFeedback(state.Message);
     }
     private async void ExamClicked(object sender, RoutedEventArgs e) => await SwitchAsync("Exam");
     private async Task SwitchAsync(string target)
     {
-        if (_state is null || _state.Busy || _awaitingVerification) return;
+        if (_review is not null || _state is null || _state.Busy || _awaitingVerification) return;
         long visit = _workspaceVisit;
         bool running = SwitchRunning.IsChecked == true;
         if (!await CheckSetupAsync())
@@ -300,25 +327,22 @@ public partial class ClassroomModeWindow : Window
         }
         if (_state is null || _state.Busy || _state.Recovery is not null || _awaitingVerification ||
             visit != _workspaceVisit || !WorkspacePanel.Visible(this)) return;
-        long confirmedRevision = _state.Revision;
-        string changes = target == "Exam" ? "暂停 ClassIsland 管理员自启动，开启 ExamAware2 自启动，并暂停自动录课。" :
-            "开启 ClassIsland 管理员自启动，关闭 ExamAware2 自启动，自动录课恢复按原配置判断。";
-        string runtimeText = running ? target == "Daily" ?
-            "\n\n请先保存并关闭 ExamAware2 的所有编辑器、结束放映。点击确定表示已完成这些操作。随后正常退出考试看板，并通过管理员任务启动 ClassIsland。" :
-            "\n\n准备好 ExamAware2 后将正常退出 ClassIsland；请先处理 ClassIsland 的未保存内容或弹窗。" :
-            "\n\n本次仅应用设置，当前软件不会自动退出。为核实自启动登记，可能打开 ExamAware2。";
-        if (ConfirmModeAction(changes + runtimeText + "\n可能需要 Windows 管理员授权。", SwitchActionName(target, running)))
-            await SendAsync("classroom.set", target, confirmedRevision, running);
+        if (running != (SwitchRunning.IsChecked == true)) return;
+        BeginReview(new("classroom.set", target, running, _state, target == "Daily" ? DailyButton : ExamButton));
     }
-    private async void RetryClicked(object sender, RoutedEventArgs e)
+
+    private void RetryClicked(object sender, RoutedEventArgs e)
     {
-        if (_awaitingVerification || _state is not { Busy: false, Runtime: { } intent } state) return;
-        string message = intent.Target == "Daily" ?
-            "请确认已保存并关闭所有考试编辑器、结束放映。点击确定表示已完成。将核实当前进程，再继续返回日常；已退出的考试看板不会重新打开。" :
-            "将重新核实考试看板就绪，再请求 ClassIsland 正常退出。请先处理阻止退出的弹窗或未保存内容。";
-        if (ConfirmModeAction(message, "重试即时切换"))
-            await SendAsync("classroom.retry", intent.Target, state.Revision, true);
+        if (_state is { Runtime: { } intent } state)
+            BeginReview(new("classroom.retry", intent.Target, true, state, RetryButton));
     }
+
+    private void RestoreClicked(object sender, RoutedEventArgs e)
+    {
+        if (_state is { Recovery: not null } state)
+            BeginReview(new("classroom.restore", null, false, state, RestoreButton));
+    }
+
     private async void RefreshClicked(object sender, RoutedEventArgs e) => await SendAsync("classroom.refresh");
     private async Task<HostResponse> ReadSetupAsync(string capability, CancellationToken token)
     {
@@ -361,6 +385,7 @@ public partial class ClassroomModeWindow : Window
                     string feedback = StatusText.Text;
                     Render(_state);
                     StatusText.Text = feedback;
+                    UpdateStatusVisibility();
                 }
             }
         }
@@ -373,21 +398,5 @@ public partial class ClassroomModeWindow : Window
     {
         if (!WorkspacePanel.Embedded(this)) Hide();
         open();
-    }
-    private async void RestoreClicked(object sender, RoutedEventArgs e)
-    {
-        if (_state is not { Busy: false, Recovery: not null } || _awaitingVerification) return;
-        long confirmedRevision = _state.Revision;
-        if (ConfirmModeAction(RecoveryText.Text + "\n\n恢复仅处理自启动与录课模式，软件运行状态保持现状。", "恢复切换前设置"))
-            await SendAsync("classroom.restore", confirmedRevision: confirmedRevision);
-    }
-
-    private bool ConfirmModeAction(string message, string title)
-    {
-        long visit = _workspaceVisit;
-        if (!WorkspacePanel.Visible(this)) return false;
-        return MessageBox.Show(WorkspacePanel.DialogOwner(this), message, title, MessageBoxButton.OKCancel,
-            MessageBoxImage.Question, MessageBoxResult.Cancel) == MessageBoxResult.OK &&
-            visit == _workspaceVisit && WorkspacePanel.Visible(this);
     }
 }

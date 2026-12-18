@@ -80,11 +80,17 @@ internal static partial class Program
             {
                 var action = target == "Daily" ? daily : exam;
                 Assert(action.Content.ToString()?.Contains(running ? "即时" : "设置") == true, "the action does not say whether current programs will switch");
-                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(7));
-                var answer = Task.Run(() => RespondToDrawAcknowledgement(hwnd, accept: true, deadline.Token));
                 Click(main, button, true);
-                PumpUntil(() => answer.IsCompleted, "mode confirmation did not use the original main HWND");
-                Assert(answer.GetAwaiter().GetResult(), "mode confirmation must default to Cancel");
+                var cancel = Button(page, "CancelModeReview");
+                PumpUntil(() => cancel.IsVisible && cancel.IsKeyboardFocused, "mode review must default to Cancel");
+                var notice = ((TextBlock)page.FindName("ReviewNotice")).Text;
+                var runtime = ((TextBlock)page.FindName("ReviewRuntime")).Text;
+                Assert(commands.Count == number - 1 && new WindowInteropHelper(page).Handle == 0 &&
+                    (running ? target == "Daily" ? notice.Contains("结束放映") : notice.Contains("弹窗") : runtime.Contains("不会自动退出")),
+                    "review sent the command early or omitted its scope and precautions");
+                Snapshot(main, $"classroom-review-{target}-{running}.png");
+                Click(main, "ClassroomConfirmReview", true);
+                Click(page, "ConfirmModeReview"); // A queued click must not repeat a command.
                 PumpUntil(() => commands.Count == number && mode.State is { Phase: "Idle", MatchesMode: true } state &&
                     state.Mode == target && feedback.Text.Contains(completion), "mode request did not reach verified completion");
                 var request = commands.Last();

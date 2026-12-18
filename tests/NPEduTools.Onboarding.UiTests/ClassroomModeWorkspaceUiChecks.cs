@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Input;
 using NPEduTools.App;
 using NPEduTools.Contracts;
 
@@ -11,7 +12,7 @@ internal static partial class Program
     {
         string pipe = "NPEduTools.Test.classroom-mode-workspace." + Guid.NewGuid().ToString("N");
         using var stop = new CancellationTokenSource();
-        var state = new ClassroomModeState(7, "Daily", Message: "已核实日常模式。",
+        var state = new ClassroomModeState(6, "Daily", Message: "已核实日常模式。",
             Actual: ClassroomExam().Recovery!.Startup, CheckedAt: DateTimeOffset.UtcNow, MatchesMode: true);
         int permissionDenied = 1, switches = 0, verifications = 0, setupReads = 0;
         var server = Task.Run(() => WorkspaceProxy(pipe, request =>
@@ -76,7 +77,19 @@ internal static partial class Program
 
             Capture(1040, 760, "ready", exam);
             Capture(840, 600, "ready", exam);
+            var cancel = Button(page, "CancelModeReview");
+            var confirm = Button(page, "ConfirmModeReview");
+            Click(main, "ClassroomExam", true);
+            PumpUntil(() => cancel.IsVisible && cancel.IsKeyboardFocused, "missing settings-only review");
+            Click(main, "ClassroomCancelReview", true);
+            Assert(exam.IsVisible && exam.IsKeyboardFocused && switches == 0, "cancel lost focus or dispatched a mode request");
             immediate.IsChecked = true;
+            Click(main, "ClassroomExam", true);
+            PumpUntil(() => cancel.IsVisible, "missing hot switch review");
+            Volatile.Write(ref state, state with { Revision = 7 });
+            PumpUntil(() => !confirm.IsVisible && feedback.Text.Contains("未提交"), "changed revision did not invalidate review");
+            Click(page, "ConfirmModeReview");
+            Assert(switches == 0 && exam.IsVisible, "stale review issued a request");
             ConfirmExam();
             PumpUntil(() => feedback.Text.Contains("学校") && exam.IsEnabled, "classroom policy rejection was not visible on the page");
             Assert(Volatile.Read(ref switches) == 0, "a denied classroom command reached the Host");
@@ -100,6 +113,20 @@ internal static partial class Program
             PumpUntil(() => refresh.IsEnabled && retry.IsEnabled && restore.IsEnabled, "verified partial result did not expose the recovery choices");
             Capture(1040, 760, "recovery", retry, feedback);
             Capture(840, 600, "recovery", retry, restore);
+            Click(main, "ClassroomRestore", true);
+            main.UpdateLayout();
+            Assert(cancel.IsKeyboardFocused && ((TextBlock)page.FindName("ReviewChanges")).Text.Contains("日常模式") &&
+                ((TextBlock)page.FindName("ReviewRuntime")).Text.Contains("保持原状"), "restore review lost the recovery target or scope");
+            Snapshot(main, "classroom-main-restore-840-600.png");
+            Click(main, "ClassroomModeBack", true);
+            Assert(restore.IsKeyboardFocused && host.IsVisible, "Back did not return to the recovery action");
+            Click(main, "ClassroomRetry", true);
+            main.UpdateLayout();
+            Assert(cancel.IsKeyboardFocused && ((TextBlock)page.FindName("ReviewTitle")).Text.Contains("考试模式"),
+                "retry review lost its original runtime intent");
+            cancel.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(cancel)!,
+                Environment.TickCount, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            Assert(retry.IsKeyboardFocused && !confirm.IsVisible, "Escape did not cancel retry and return focus");
             CheckCaptionStateChanges(main, hwnd);
             Assert(Volatile.Read(ref switches) == 1 && Volatile.Read(ref verifications) == 1 && new WindowInteropHelper(page).Handle == 0,
                 "an extra mode write or second native work window appeared");
@@ -115,18 +142,30 @@ internal static partial class Program
             PumpUntil(() => !host.IsVisible && settingsEntry.IsKeyboardFocused, "Back did not restore the settings entry");
             Click(main, "OpenClassroomMode", true);
             Assert(host.IsVisible && ReferenceEquals(((WorkspacePanel)host.Content).Controller, page), "sidebar lost the original mode workspace");
+            PumpUntil(() => restore.IsEnabled, "the recovery action did not return");
+            Click(main, "ClassroomRestore", true);
+            Assert(confirm.IsVisible, "recovery confirmation did not reopen");
+            Click(main, "HomeTab", true);
+            Click(main, "OpenClassroomMode", true);
+            PumpUntil(() => restore.IsEnabled, "classroom mode could not resume after leaving review");
+            Assert(!confirm.IsVisible && restore.IsVisible, "a stale confirmation survived navigation");
             Click(main, "CloseWindow", true);
             PumpUntil(() => !main.IsVisible, "the custom close button did not act on the main window");
+            Checks.Add("Review stays on the page, defaults to cancellation and rejects stale revisions. Retry and restore retain their distinct scopes.");
             Checks.Add("Classroom mode has one HWND and shared caption controls; the three configuration links return to the original check and preserve the current option");
             Checks.Add("School policy denial sends no mutation. A lost response leaves one known switch and an explicit read-only verification; verified partial failure shows retry/recovery above the fold");
 
             void ConfirmExam()
             {
-                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                var answer = Task.Run(() => RespondToDrawAcknowledgement(hwnd, accept: true, deadline.Token));
                 Click(main, "ClassroomExam", true);
-                PumpUntil(() => answer.IsCompleted, "mode confirmation did not use the original main HWND");
-                Assert(answer.GetAwaiter().GetResult(), "mode confirmation must default to Cancel");
+                PumpUntil(() => cancel.IsVisible && cancel.IsKeyboardFocused, "mode review must default to Cancel");
+                main.UpdateLayout();
+                Reachable(main, cancel);
+                Reachable(main, confirm);
+                Assert(new WindowInteropHelper(page).Handle == 0 && new WindowInteropHelper(main).Handle == hwnd &&
+                    !Application.Current.Windows.OfType<Window>().Any(w => w != main && w.IsVisible),
+                    "mode review opened another native window");
+                Click(main, "ClassroomConfirmReview", true);
             }
 
             void CheckReturn(string entry, string back)

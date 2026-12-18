@@ -12,7 +12,7 @@ public partial class ClassroomModeWindow
     {
         if (ModeChoices is null || ExamButton is null) return;
         bool embedded = WorkspacePanel.Embedded(this);
-        bool compact = ModeScroll.ActualWidth < (embedded ? 840 : 650);
+        bool compact = ModeScroll.ActualWidth < 650;
         bool examFirst = compact && embedded && _state?.Mode == "Daily";
         ModeChoices.ColumnDefinitions[1].Width = compact ? new(0) : new(1, GridUnitType.Star);
         Grid.SetColumn(ExamCard, compact ? 0 : 1);
@@ -49,6 +49,7 @@ public partial class ClassroomModeWindow
     }
     private void SwitchOptionsChanged(object sender, RoutedEventArgs e)
     {
+        if (_review?.Capability == "classroom.set") DismissReview();
         UpdateSwitchActionLabels();
         RenderSwitchPreview();
     }
@@ -71,15 +72,16 @@ public partial class ClassroomModeWindow
     {
         if (DailyRuntimePreview is null || ExamRuntimePreview is null) return;
         bool running = SwitchRunning.IsChecked == true;
-        DailyRuntimePreview.Text = running ? "当前软件：正常退出考试看板，再通过管理员任务启动 ClassIsland。请先结束放映、保存并关闭编辑器。" :
-            "仅应用自启动和录课设置；为核实自启动登记，可能打开考试看板。";
-        ExamRuntimePreview.Text = running ? "当前软件：准备好考试看板，再正常退出 ClassIsland。请先处理未保存内容与弹窗。" :
-            "仅应用自启动和录课设置；为核实自启动登记，可能打开考试看板。";
+        SwitchHint.Text = running ? "会按下方顺序启动和退出软件。切换前请先保存工作。" :
+            "只更新设置，当前软件不会自动退出。核实登记时可能打开考试看板。";
+        DailyRuntimePreview.Visibility = ExamRuntimePreview.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+        DailyRuntimePreview.Text = running ? "先保存并关闭编辑器、结束放映。正常退出考试看板后启动 ClassIsland。" : "";
+        ExamRuntimePreview.Text = running ? "先处理未保存内容与弹窗。准备好考试看板后正常退出 ClassIsland。" : "";
     }
     private void RenderActualResults(ClassroomModeState? state)
     {
         ActualCheckedAtText.Text = state?.Actual is not null && state.CheckedAt is { } at
-            ? $"最近核实：{at.ToLocalTime():yyyy-MM-dd HH:mm:ss} · 仅代表该时刻" : "尚未取得完整核实时间，请点击核实实际设置。";
+            ? $"核实于 {at.ToLocalTime():MM-dd HH:mm:ss} · 仅代表该时刻" : "尚未核实实际设置";
         ActualClassIslandText.Text = state?.Actual is { } actual ? "ClassIsland 自启动：" + Enabled(actual.ClassIslandEnabled) : "ClassIsland 自启动：尚未核实";
         ActualExamAwareText.Text = state?.Actual is { } exam ? "ExamAware2 自启动登记：" + Enabled(exam.ExamAwareEnabled) : "ExamAware2 自启动登记：尚未核实";
         bool needsAttention = state is null || state.Busy || state.Runtime is not null || state.Recovery is not null;

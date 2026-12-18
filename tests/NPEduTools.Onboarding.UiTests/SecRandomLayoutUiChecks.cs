@@ -280,22 +280,4 @@ internal static partial class Program
             try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
         }
     }
-
-    private static async Task<bool> RespondToDrawAcknowledgement(nint owner, bool accept, CancellationToken token)
-    {
-        int buttonId = accept ? 1 : 2;
-        while (!token.IsCancellationRequested)
-        {
-            nint dialog = GetLastActivePopup(owner);
-            nint button = dialog == 0 || dialog == owner ? 0 : GetDlgItem(dialog, buttonId);
-            if (button != 0)
-            {
-                bool defaultsToCancel = ((long)SendCaptionMessage(dialog, 0x0400, 0, 0) & 0xffff) == 2;
-                return PostDialogCommand(dialog, 0x0111, buttonId, button) && defaultsToCancel;
-            }
-            try { await Task.Delay(20, token); }
-            catch (OperationCanceledException) { break; }
-        }
-        return false;
-    }
 }
