@@ -33,7 +33,7 @@ internal static partial class Program
         var lookups = new ConcurrentQueue<Guid>();
         var disconnected = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
         var staleReads = 0;
-        bool loseReply = true;
+        bool loseReply = true, rejectNext = false;
         SecRandomOperation? exact = null;
         SecRandomOperation? global = preceding;
         var server = Task.Run(() => WorkspaceProxy(pipe, request =>
@@ -56,6 +56,9 @@ internal static partial class Program
             Assert(request.Capability == "secrandom.command" && request.SecRandom?.Action == "quick-draw" &&
                 request.ExpectedRevision == 7, "unexpected mutation or revision in the isolated classroom fixture");
             draws.Enqueue(request.RequestId);
+            if (Volatile.Read(ref rejectNext))
+                return Task.FromResult(new HostResponse(Protocol.Version, request.RequestId, "Rejected", "Busy",
+                    "本次闪抽未被接受。", SecRandom: ready with { Operation = Volatile.Read(ref global) }));
             if (!Volatile.Read(ref loseReply))
             {
                 var running = new SecRandomOperation(request.RequestId, "quick-draw", "Running", "正在处理", DateTimeOffset.UtcNow);
@@ -152,10 +155,20 @@ internal static partial class Program
                     Assert(sideReceipt is { State: SidebarDrawState.Succeeded, RequestId: { } finished } && finished == second && draws.Count == 2,
                         "the sidebar dismissal acted on another operation or retried a draw");
                     Checks.Add("An older status for a resolved ID cannot overwrite the receipt; a rail action joining the next normally running draw is notified of that exact completion.");
+                    Volatile.Write(ref rejectNext, true);
+                    Click(owner, "DrawButton");
+                    var feedback = (TextBlock)owner.FindName("Message");
+                    PumpUntil(() => draws.Count == 3 && draw.IsEnabled && feedback.Text.Contains("未被接受"),
+                        "a rejected request with a previous winning receipt did not return feedback");
+                    Assert(winner.Text.StartsWith("上次回执：", StringComparison.Ordinal) && winner.FontSize <= 16 &&
+                        !disposition.Text.Contains("已完成") && !verify.IsVisible,
+                        "a rejected request advertised the preceding winner as a new draw");
+                    Snapshot(owner, "page-draw-rejected.png");
+                    Checks.Add("An explicit rejection keeps the previous winning receipt secondary and does not start a second draw.");
                     Volatile.Write(ref configuration, ready with { ExecutablePath = "another/SecRandomLauncher.exe", Revision = 8, Connection = "Unchecked" });
                     PumpUntil(() => connection.Text.Contains("待检查接口"), "the saved change of program location did not reach the page");
                     previousPoll = Volatile.Read(ref staleReads);
-                    PumpUntil(() => Volatile.Read(ref staleReads) >= previousPoll + 2 && winner.Text.Length == 0,
+                    PumpUntil(() => Volatile.Read(ref staleReads) >= previousPoll + 2 && winner.Text.Length == 0 && feedback.Text.Length == 0,
                         "the former target's last draw reappeared through repeated status after changing the program location");
                     Checks.Add("A different configured SecRandom location clears the previous winner without mistaking the former target's unchanged status slot for a new draw.");
                 }

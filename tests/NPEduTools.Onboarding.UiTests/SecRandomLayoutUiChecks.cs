@@ -104,10 +104,12 @@ internal static partial class Program
                 VerifyInViewport(save);
                 CaptureWindow($"secrandom-first-setup-{width}-{height}.png");
             }
+            var draft = (TextBlock)window.FindName("DraftNotice");
             path.Text = savedExecutable;
+            Assert(draft.IsVisible && draft.Text.Contains("保存"), "first setup does not explain that the path needs saving");
             Click(window, "SaveProgramButton");
             PumpUntil(() => savedPath.Task.IsCompleted && check.IsEnabled && !editor.IsVisible, "saving the path did not expose the check as the next step");
-            Assert(program.Text.Contains(savedExecutable) && !draw.IsEnabled &&
+            Assert(!draft.IsVisible && program.Text.Contains(savedExecutable) && !draw.IsEnabled &&
                 ReferenceEquals(check.Style, window.FindResource("TeacherPrimary")),
                 "saved path is missing from the configuration card or enabled drawing before an interface check");
             Assert((open.IsVisible && open.IsEnabled) || ((TextBlock)window.FindName("NextActionText")).Text.Contains("启动") ||
@@ -244,6 +246,7 @@ internal static partial class Program
                     VerifyInViewport(draw);
                     VerifyInViewport(operationText);
                     VerifyInViewport(resultAction);
+                    if (acknowledge.IsVisible) VerifyInViewport(Button(window, "CheckSidebarDrawButton"));
                     CaptureWindow($"secrandom-{phase}-{width}-{height}.png");
                 }
             }
