@@ -35,7 +35,8 @@ internal static partial class Program
                 Invoke("UpdateStudyHome", school); Invoke("UpdateWorkspaceManual", manual); Recording(idle, automatic);
                 Assert(Element<TextBlock>("WorkspaceTaskTitle").Text.Contains("没有自习") && Element<TextBlock>("RecordingHomeTitle").Text.Contains("没有录课"),
                     "confirmed idle tasks are not distinguished");
-                Assert(Element<TextBlock>("StudyHomeNext").Text.Contains("ClassIsland 时间") && Element<TextBlock>("HomeRecordingNext").Text.Contains("未开启"),
+                Assert(Element<TextBlock>("StudyHomeNext").Text.Contains("ClassIsland 时间") && Element<TextBlock>("HomeRecordingNoticeTitle").Text.Contains("未开启") &&
+                    Element<Border>("HomeRecordingNotice").IsVisible && !Element<TextBlock>("HomeRecordingNext").IsVisible,
                     "idle homepage confuses saved plans with enabled recording");
                 Snapshot(main, "home-idle.png");
                 var activeSchool = school with { Phase = "Active", SchoolNow = at.AddMinutes(30), Window = school.Next, Next = new(at.AddDays(1), at.AddDays(1).AddMinutes(135)), Execution = new("Schedule", "Active", Guid.NewGuid(), "fixture", true, null, null, true) };
@@ -43,16 +44,29 @@ internal static partial class Program
                 var recording = new RecordingState("Recording", "测试正在录制", Seconds: 123, Control: new("Manual", Guid.NewGuid(), "", 0, 0));
                 var upcoming = automatic with { Enabled = true, NextState = "Ready", Next = new("数学", at.AddMinutes(50), at.AddMinutes(95)) };
                 Recording(recording, upcoming);
-                Assert(Element<TextBlock>("WorkspaceTaskTitle").Text.Contains("学校自习") && Element<TextBlock>("StudyHomeStatus").Text.Contains("新鲜采样") &&
+                Assert(Element<TextBlock>("WorkspaceTaskTitle").Text.Contains("学校自习") && Element<TextBlock>("StudyHomeStatus").Text.Contains("已收到最新采样") &&
                     Element<TextBlock>("RecordingHomeTitle").Text.Contains("手动录课进行中"), "recording refresh overwrote simultaneous study context");
                 Assert(Element<TextBlock>("HomeRecordingNext").Text.Contains("数学") && Element<TextBlock>("HomeRecordingNext").Text.Contains("20:05") &&
                     Element<TextBlock>("HomeRecordingNext").Text.Contains("ClassIsland 时间"), "structured future task lost wall time or clock source");
                 Recording(recording with { Phase = "Paused" }, upcoming);
-                Assert(Element<TextBlock>("RecordingHomeTitle").Text.Contains("暂停") && Element<TextBlock>("StudyHomeStatus").Text.Contains("新鲜采样"), "pause loses independent task context");
+                Assert(Element<TextBlock>("RecordingHomeTitle").Text.Contains("暂停") && Element<TextBlock>("StudyHomeStatus").Text.Contains("已收到最新采样"), "pause loses independent task context");
                 Recording(recording, upcoming);
                 main.UpdateLayout(); var before = Element<Button>("WorkspacePrimary").TranslatePoint(new Point(), main);
                 Recording(recording with { Seconds = 124 }, upcoming); main.UpdateLayout();
                 Assert(Element<Button>("WorkspacePrimary").TranslatePoint(new Point(), main) == before, "recording clock refresh moved study control");
+                var recordBefore = Element<Button>("RecordingHomeButton").TranslatePoint(new Point(), main);
+                Recording(recording, upcoming with { NextState = "ReviewRequired", Message = "学校时间变动，请重新核对安排。" });
+                main.UpdateLayout();
+                Assert(Element<Button>("WorkspacePrimary").TranslatePoint(new Point(), main) == before &&
+                    Element<Button>("RecordingHomeButton").TranslatePoint(new Point(), main) == recordBefore,
+                    "automatic plan review moved a primary action");
+                Assert(Element<Button>("HomeRecordingNoticeAction").IsVisible && !Element<Button>("HomeRecordingPlan").IsVisible &&
+                    !Element<TextBlock>("HomeRecordingNext").IsVisible, "review notice competes with a stale class or duplicate action");
+                Recording(recording, upcoming);
+                main.UpdateLayout();
+                Assert(Element<Button>("HomeRecordingPlan").IsVisible && !Element<Border>("HomeRecordingNotice").IsVisible &&
+                    Element<TextBlock>("HomeRecordingNext").IsVisible, "confirmed class did not replace the notice");
+                Checks.Add("Automatic plan warnings keep both task actions in place and replace the schedule and action until recovery");
                 Snapshot(main, "home-two-active-tasks.png");
                 var wide = WideFixtureViewport();
                 foreach (var size in new[] { wide, new Size(1024, 540), new Size(760, 520) })
@@ -77,6 +91,18 @@ internal static partial class Program
                     Snapshot(main, $"home-first-screen-{size.Width}-{size.Height}.png");
                     CheckTeacherDpi(main, size);
                 }
+                var page = Element<ScrollViewer>("HomePage");
+                page.MaxWidth = 480;
+                main.UpdateLayout();
+                var studyButton = Element<Button>("WorkspacePrimary");
+                var recordingButton = Element<Button>("RecordingHomeButton");
+                Assert(recordingButton.TranslatePoint(new Point(), main).Y > studyButton.TranslatePoint(new Point(), main).Y &&
+                    DockPanel.GetDock(Element<StackPanel>("HomeRecordingLabel")) == Dock.Top &&
+                    Grid.GetRow(Element<Border>("HomeSchoolRow")) == 1 && page.ExtentWidth <= page.ViewportWidth + 1,
+                    "compact home did not stack tasks, schedule labels and classroom status");
+                Snapshot(main, "home-compact.png");
+                page.ClearValue(FrameworkElement.MaxWidthProperty);
+                main.UpdateLayout();
                 CheckTeacherThemeAndFont(main, wide);
                 Checks.Add("Actual homepage: independent study and recording, source-specific next items, 44-DIP task targets and upcoming summaries on the first screen at all three logical sizes");
                 Recording(recording, upcoming with { NextState = "ClockPending" });

@@ -63,7 +63,7 @@ internal static partial class Program
         bool quickBoundariesOnly = args.Length == 2 && args[1] is "--quick-boundaries" or "--quick-direct-handle" or "--quick-mixed-input" or
             "--quick-powerpoint-native-touch" or "--quick-powerpoint-touch-assist" or "--quick-slideshow" or "--secrandom-sidebar-receipt" or "--quick-classroom-tools" or
             "--quick-recording-controls" or "--quick-recording-state" or "--quick-layout-side" or "--quick-sidebar-visibility" or "--quick-rail-center";
-        bool quickWorkspaceOnly = args.Length == 2 && args[1] is "--quick-workspace" or "--quick-motion";
+        bool quickWorkspaceOnly = args.Length == 2 && args[1] is "--quick-workspace" or "--quick-workspace-layout" or "--quick-motion";
         bool homeWorkspaceOnly = args.Length == 2 && args[1] == "--home-workspace";
         bool connectionWorkspaceOnly = args.Length == 2 && args[1] == "--connection-workspace";
         bool recordingWorkspaceOnly = args.Length == 2 && args[1] == "--recording-workspace";
@@ -106,7 +106,7 @@ internal static partial class Program
         bool inboxOnly = args.Length == 2 && args[1] is "--notification-inbox" or "--notification-workspace";
         bool shortcutsOnly = args.Length == 2 && args[1] is "--shortcut-recovery" or "--quick-shortcuts";
         bool desktopRailRepairOnly = args.Length == 2 && args[1] is "--quick-avoidance-feedback" or "--quick-shape-save" or "--quick-shape-save-window" or "--shortcut-concurrency";
-        if (args.Length != 1 && !desktopRailRepairOnly && !schoolStudySeating && !aboutVersionOnly && !quickBoundariesOnly && !quickWorkspaceOnly && !connectionWorkspaceOnly && !homeWorkspaceOnly && !recordingWorkspaceOnly && !workspaceRacesOnly && !workspaceOnly && !manualStudyOnly && !readingLayoutOnly && !inputsOnly && !studyReportOnly && !studyExitOnly && !meterOnly && !calibrationOnly && !examOnly && !connectionOnly && !noiseOnly && !recordingOnly && !manualOnly && !secRandomOnly && !examAwareOnly && !classroomOnly && !scheduledDisplayOnly && !studyDisplayOnly && !studyReliabilityOnly && !studyDevicesOnly && !studyMemoryOnly && !studySoakOnly && !preparationOnly && !touchOnly && !adminOnly && !launchConfigOnly && !launchOnly && !planSaveOnly && !automaticRecoveryOnly && !automaticRecordingNoticeOnly && !recordingHistoryDiagnosticsOnly && !inboxOnly && !shortcutsOnly) throw new ArgumentException("Usage: UiTests <output-directory> [--about-version|--quick-boundaries|--quick-direct-handle|--quick-slideshow|--quick-sidebar-visibility|--quick-workspace|--connection-workspace|--home-workspace|--recording-workspace|--study-workspace|--sound-meter-beta|--noise-calibration|--remote-exam|--school-connection|--noise-status|--automatic-recording|--manual-recording|--secrandom-status|--examaware-status|--examaware-plan-recovery|--classroom-status|--scheduled-display|--study-display|--homework-reading-layout|--study-reliability|--study-devices|--study-display-memory|--study-display-soak|--study-display-soak-probe|--onboarding-preparation|--touch-status|--admin-status|--launch-configuration|--classisland-launch|--recording-plan-save|--automatic-recovery|--automatic-recording-notice|--recording-history-diagnostics|--notification-inbox|--notification-workspace|--shortcut-recovery|--quick-avoidance-feedback|--quick-shape-save|--quick-shape-save-window|--shortcut-concurrency]");
+        if (args.Length != 1 && !desktopRailRepairOnly && !schoolStudySeating && !aboutVersionOnly && !quickBoundariesOnly && !quickWorkspaceOnly && !connectionWorkspaceOnly && !homeWorkspaceOnly && !recordingWorkspaceOnly && !workspaceRacesOnly && !workspaceOnly && !manualStudyOnly && !readingLayoutOnly && !inputsOnly && !studyReportOnly && !studyExitOnly && !meterOnly && !calibrationOnly && !examOnly && !connectionOnly && !noiseOnly && !recordingOnly && !manualOnly && !secRandomOnly && !examAwareOnly && !classroomOnly && !scheduledDisplayOnly && !studyDisplayOnly && !studyReliabilityOnly && !studyDevicesOnly && !studyMemoryOnly && !studySoakOnly && !preparationOnly && !touchOnly && !adminOnly && !launchConfigOnly && !launchOnly && !planSaveOnly && !automaticRecoveryOnly && !automaticRecordingNoticeOnly && !recordingHistoryDiagnosticsOnly && !inboxOnly && !shortcutsOnly) throw new ArgumentException("Usage: UiTests <output-directory> [--about-version|--quick-boundaries|--quick-direct-handle|--quick-slideshow|--quick-sidebar-visibility|--quick-workspace|--quick-workspace-layout|--connection-workspace|--home-workspace|--recording-workspace|--study-workspace|--sound-meter-beta|--noise-calibration|--remote-exam|--school-connection|--noise-status|--automatic-recording|--manual-recording|--secrandom-status|--examaware-status|--examaware-plan-recovery|--classroom-status|--scheduled-display|--study-display|--homework-reading-layout|--study-reliability|--study-devices|--study-display-memory|--study-display-soak|--study-display-soak-probe|--onboarding-preparation|--touch-status|--admin-status|--launch-configuration|--classisland-launch|--recording-plan-save|--automatic-recovery|--automatic-recording-notice|--recording-history-diagnostics|--notification-inbox|--notification-workspace|--shortcut-recovery|--quick-avoidance-feedback|--quick-shape-save|--quick-shape-save-window|--shortcut-concurrency]");
         _output = Path.GetFullPath(args[0]); Directory.CreateDirectory(_output);
         var application = LoadUiResources();
         string pipe = "NPEduTools.Test.legal-ui." + Guid.NewGuid().ToString("N");
@@ -140,7 +140,11 @@ internal static partial class Program
             if (quickWorkspaceOnly)
             {
                 if (args[1] == "--quick-motion") RunQuickMotionChecks();
-                else RunQuickWorkspaceChecks();
+                else
+                {
+                    if (args[1] == "--quick-workspace") RunQuickPointerChecks();
+                    RunQuickWorkspaceLayoutChecks();
+                }
                 WriteResult("PASSED", null); return 0;
             }
             if (connectionWorkspaceOnly) { RunConnectionWorkspaceChecks(); WriteResult("PASSED", null); return 0; }

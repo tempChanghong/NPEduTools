@@ -95,10 +95,10 @@ public partial class MainWindow
         bool confirmed = _recording.AutomaticAvailable;
         var notice = HomeRecordingPresentation.AutomaticNotice(state, confirmed, _recording.AutomaticRestartNeedsEnable);
         HomeRecordingPresentation.ShowNotice(HomeRecordingNotice, HomeRecordingNoticeTitle, HomeRecordingNoticeDetail, notice);
+        HomeRecordingNext.Visibility = notice is null ? Visibility.Visible : Visibility.Collapsed;
+        HomeRecordingPlan.Visibility = notice?.NeedsAction == true ? Visibility.Collapsed : Visibility.Visible;
         HomeRecordingNoticeAction.Visibility = notice?.NeedsAction == true ? Visibility.Visible : Visibility.Collapsed;
-        HomeRecordingNext.Text = notice?.NeedsAction == true ? "核对并开启后刷新下一节" :
-            confirmed && state.Enabled && !state.SuspendedByMode && state.NextState == "Recovering" ? "恢复后刷新下一节" :
-            HomeRecordingPresentation.Next(state, confirmed);
+        HomeRecordingNext.Text = notice is null ? HomeRecordingPresentation.Next(state, confirmed) : string.Empty;
     }
     private async void SkipAutomaticToday()
     {

@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using NPEduTools.Contracts;
 
@@ -13,7 +14,16 @@ public partial class MainWindow
     private void HomeLayoutSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (sender is not FrameworkElement page) return;
-        HomeCurrentTasks.Columns = HomeUpcoming.Columns = page.ActualWidth >= 500 ? 2 : 1;
+        bool compact = page.ActualWidth < 500;
+        HomeCurrentTasks.Columns = compact ? 1 : 2;
+        var labelDock = compact ? Dock.Top : Dock.Left;
+        DockPanel.SetDock(HomeStudyLabel, labelDock);
+        DockPanel.SetDock(HomeRecordingLabel, labelDock);
+        bool stackStatus = page.ActualWidth < 680;
+        Grid.SetColumnSpan(ClassroomModeCard, stackStatus ? 2 : 1);
+        Grid.SetColumnSpan(HomeSchoolRow, stackStatus ? 2 : 1);
+        Grid.SetColumn(HomeSchoolRow, stackStatus ? 0 : 1);
+        Grid.SetRow(HomeSchoolRow, stackStatus ? 1 : 0);
         if (_homeShortcutGrid is not null) _homeShortcutGrid.Columns = HomeShortcutColumns(page.ActualWidth);
     }
 

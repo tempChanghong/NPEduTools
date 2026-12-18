@@ -10,9 +10,8 @@ using NPEduTools.Contracts;
 
 internal static partial class Program
 {
-    private static void RunQuickWorkspaceChecks()
+    private static void RunQuickWorkspaceLayoutChecks()
     {
-        RunQuickPointerChecks();
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
         string pipe = "NPEduTools.Test.quick-workspace." + Guid.NewGuid().ToString("N");
         int studies = 0, pauses = 0;
@@ -39,7 +38,7 @@ internal static partial class Program
             Assert(Control<StackPanel>("TaskStack").Children[0] == Control<Border>("RecordingCard"), "active recording is not first");
             Reachable(quick, Control<Button>("RecordingPause")); Reachable(quick, Control<Button>("RecordingStop"));
             var original = Control<Button>("RecordingPause").TranslatePoint(new Point(), quick);
-            quick.UpdateStudy("学校自习进行中", "新鲜采样已确认", "", "查看学校自习", true); quick.UpdateLayout();
+            quick.UpdateStudy("学校自习进行中", "已收到最新采样", "", "查看学校自习", true); quick.UpdateLayout();
             Assert(Control<Button>("RecordingPause").TranslatePoint(new Point(), quick) == original, "status update moved controls under pointer");
             Click(quick, "RecordingPause"); Assert(pauses == 1, "recording action was lost");
             quick.Collapse(false); quick.OpenPanel(); quick.UpdateLayout();
@@ -61,9 +60,13 @@ internal static partial class Program
             var school = StudyFixture("Active", 10) with { Execution = new("Schedule", "Active", Guid.NewGuid(), "", true, null, null, true) };
             void MainInvoke(string method, object? state) => typeof(MainWindow).GetMethod(method, flags)!.Invoke(main, [state]);
             MainInvoke("UpdateStudyHome", school);
-            Assert(Control<TextBlock>("StudyStatus").Text.Contains("新鲜采样"), "sidebar does not use homepage's verified study facts");
+            var homeStatus = (TextBlock)main.FindName("StudyHomeStatus");
+            Assert(homeStatus.Text.Contains("已收到最新采样") && Control<TextBlock>("StudyStatus").Text == homeStatus.Text,
+                "sidebar does not use homepage's verified study facts");
+            Assert(Control<TextBlock>("StudyNext").Text == "下一次定时自习：" + ((TextBlock)main.FindName("StudyHomeNext")).Text,
+                "the sidebar lost the schedule label or diverged from the home row");
             MainInvoke("UpdateStudyHome", school with { ClockReady = false });
-            Assert(Control<TextBlock>("StudyTitle").Text.Contains("待确认") && !Control<TextBlock>("StudyStatus").Text.Contains("新鲜采样"), "clock loss retains healthy study state");
+            Assert(Control<TextBlock>("StudyTitle").Text.Contains("待确认") && !Control<TextBlock>("StudyStatus").Text.Contains("已收到最新采样"), "clock loss retains healthy study state");
             MainInvoke("UpdateStudyHome", null); MainInvoke("UpdateWorkspaceManual", null);
             Assert(Control<TextBlock>("StudyTitle").Text.Contains("待确认"), "disconnect claims no study task");
             quick.Update(null, "PPT 后台待确认", false, "ClassIsland 待确认", false);

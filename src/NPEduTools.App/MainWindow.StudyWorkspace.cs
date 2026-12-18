@@ -47,7 +47,7 @@ public partial class MainWindow
         WorkspacePrimary.Content = school ? "查看学校自习" : manual ? "管理手动自习" :
             _workspaceSchool is null || _workspaceManual is null ? "检查自习状态" : "开始自习";
         StudyHomeStatus.Text = school ? _workspaceSchool!.PolicyState != "APPLIED" ? "学校安排尚未应用，采集状态请在自习页核对" : !_workspaceSchool.ClockReady ? "学校时间待确认，采集状态请在自习页核对" : _workspaceSchool.Phase == "Preparing" ? "准备自习，到点后才开始采集" :
-            _workspaceSchool is { Execution: { Owner: "Schedule", State: "Active", SignalFresh: true } } ? "自习进行中 · 新鲜采样已确认" : "自习时段内 · 采集待确认" :
+            _workspaceSchool is { Execution: { Owner: "Schedule", State: "Active", SignalFresh: true } } ? "自习进行中 · 已收到最新采样" : "自习时段内 · 采集待确认" :
             manual ? _workspaceManual!.State switch
             {
                 "Waiting" => _workspaceManual.StartUtc is { } start ? $"预约 {start.ToLocalTime():yyyy-MM-dd HH:mm} · Windows 时间" : "手动预约时间待确认",
@@ -56,7 +56,7 @@ public partial class MainWindow
                 "Stopping" => "正在结束手动会话，等待后台确认",
                 _ => "手动会话已由后台确认；采样详情请在自习页查看"
             } : _workspaceSchool is null || _workspaceManual is null ? "状态尚未确认，不能据此判断后台任务已经停止" : "可立即开始手动自习，或查看学校定时安排";
-        _quick?.UpdateStudy(WorkspaceTaskTitle.Text, StudyHomeStatus.Text, StudyHomeNext.Text,
+        _quick?.UpdateStudy(WorkspaceTaskTitle.Text, StudyHomeStatus.Text, StudySchedulePresentation.Next(_workspaceSchool),
             WorkspacePrimary.Content?.ToString() ?? "查看自习", school || manual);
 
     }

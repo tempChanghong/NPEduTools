@@ -15,9 +15,9 @@ internal static class StudySchedulePresentation
         _ => null
     };
 
-    public static string Next(StudyHostState? state)
+    public static string Next(StudyHostState? state, bool includeLabel = true)
     {
-        const string title = "下一次定时自习：";
+        string title = includeLabel ? "下一次定时自习：" : "";
         if (state is null || state.PolicyState != "APPLIED") return title + Unavailable(state);
         if (state.Reason == "OFFLINE_CONTINUING") return title + "学校连接正在恢复，本次自习继续；后续安排待同步";
         string mode = state.Mode == "Exam" ? "考试模式" : "日常模式";

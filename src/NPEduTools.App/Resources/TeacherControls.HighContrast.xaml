@@ -3,6 +3,7 @@
   <ResourceDictionary.MergedDictionaries>
     <ResourceDictionary Source="SettingsRows.HighContrast.xaml" />
   </ResourceDictionary.MergedDictionaries>
+  <Visibility x:Key="HomeArtVisibility">Collapsed</Visibility>
   <SolidColorBrush x:Key="TeacherPageBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
   <SolidColorBrush x:Key="TeacherShellNavigationBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
   <SolidColorBrush x:Key="TeacherShellContentBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
