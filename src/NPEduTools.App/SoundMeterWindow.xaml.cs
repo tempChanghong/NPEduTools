@@ -186,7 +186,8 @@ public partial class SoundMeterWindow : Window
         _busy = true; long stamp = _order.Advance(); ConfigureManagement.IsEnabled = ListDevices.IsEnabled = ReadMeter.IsEnabled = OpenReference.IsEnabled = Devices.IsEnabled = false;
         try
         {
-            await NoiseManagementDialog.ConfigureAsync(WorkspacePanel.DialogOwner(this), _pipe);
+            if (await ManagementEditor.EditAsync(_pipe, MeterScroll, ConfigureManagement)) ResetCredentials();
+            if (_lifetime.IsCancellationRequested || !WorkspacePanel.Visible(this)) return;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token); deadline.CancelAfter(3500);
             await ReadAccessAsync(deadline.Token, stamp);
         }

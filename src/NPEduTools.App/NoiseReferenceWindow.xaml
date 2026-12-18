@@ -268,7 +268,7 @@
        <TextBlock x:Name="ManagementLabel" Text="管理口令"/>
        <WrapPanel Margin="0,4,0,0">
         <PasswordBox Style="{StaticResource TeacherInput}" x:Name="ManagementSecret" Width="240" MaxLength="128" Margin="0,0,10,4" AutomationProperties.AutomationId="ReferenceSecret"/>
-        <Button Style="{StaticResource TeacherButton}" x:Name="ConfigureManagement" Content="设置管理口令" Click="ManagementClicked" Padding="12,7" Margin="0,0,0,4"/>
+        <Button Style="{StaticResource TeacherButton}" x:Name="ConfigureManagement" Content="设置管理口令" Click="ManagementClicked" MinHeight="44" Padding="12,7" Margin="0,0,0,4"/>
        </WrapPanel>
        <TextBlock x:Name="ManagementHint" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,2,0,8"/>
       </StackPanel>
@@ -438,5 +438,6 @@
                 PanningMode="VerticalOnly" Visibility="{Binding Visibility, ElementName=ReferenceReview}">
    <local:WorkspaceReview x:Name="ReferenceReview" AutomationProperties.AutomationId="ReferenceReview" Margin="4,0,4,8"/>
   </ScrollViewer>
+  <local:WorkspaceManagement x:Name="ManagementEditor" Grid.RowSpan="2"/>
  </Grid>
 </Window>

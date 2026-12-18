@@ -36,7 +36,8 @@ internal static partial class Program
         using var stop = new CancellationTokenSource();
         var server = Task.Run(() => WorkspaceProxy(pipe, async request =>
         {
-            if (request.Capability == "noise.management.status") return noise.ManagementHandle(request);
+            if (request.Capability == "noise.management.status" || request.NoiseManagement?.Action == "configure")
+                return noise.ManagementHandle(request);
             if (request.NoiseManagement?.Action == "verify")
             {
                 verificationStarted.TrySetResult();
@@ -103,6 +104,11 @@ internal static partial class Program
                 Click(page, "BeginDraft");
                 PumpUntil(() => start.IsEnabled, "Host did not open the draft");
                 Guid draftId = Status().DraftId!.Value;
+                credentials.IsExpanded = true;
+                main.UpdateLayout();
+                CancelInlineManagement(page, "CalibrationScroll");
+                PumpUntil(() => start.IsEnabled, "draft could not resume after cancelling management");
+                Assert(password.Password == secret && Status().DraftId == draftId, "cancelling management lost the draft or prior credential");
                 credentials.IsExpanded = false;
                 Checks.Add("Original school entry uses the same main HWND and caption buttons. The narrow first screen has a draft action and reveals the inline credential on demand.");
 
@@ -206,6 +212,20 @@ internal static partial class Program
                     "selecting another microphone exposed stale inputs or samples on a different target");
                 Assert(commands.All(c => c.Action != "cancel") && commands.Count == 4, "page navigation wrote or replayed a calibration action");
                 Checks.Add("Switching microphones clears old inputs and prevents the prior draft or sample evidence from being used for the new target.");
+                credentials.IsExpanded = true;
+                password.Password = secret;
+                main.UpdateLayout();
+                Click(page, "ConfigureManagement");
+                var editor = page.ManagementEditor;
+                PumpUntil(() => editor.CurrentSecret.IsVisible, "management change did not load");
+                editor.CurrentSecret.Password = secret;
+                editor.NewSecret.Password = editor.ConfirmSecret.Password = "replacement-fixture";
+                editor.Save.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => editor.Heading.Text.Contains("已保存"), "management change failed");
+                editor.Back.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => !editor.IsVisible && page.ConfigureManagement.IsEnabled, "calibration did not resume after the change");
+                Assert(password.Password.Length == 0 && commands.Count == 4, "old calibration password remained usable or a command replayed");
+                Checks.Add("Inline management cancellation preserves the active draft. After a password change the calibration input is cleared.");
                 main.Close();
 
                 T Field<T>(string name) where T : FrameworkElement => (T)page.FindName(name);

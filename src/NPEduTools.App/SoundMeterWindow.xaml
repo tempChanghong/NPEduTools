@@ -1,4 +1,5 @@
 <Window x:Class="NPEduTools.App.SoundMeterWindow"
+        xmlns:local="clr-namespace:NPEduTools.App"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="联机校准 (Beta) · NPEduTools" Width="820" Height="620" MinWidth="620" MinHeight="440"
@@ -55,7 +56,7 @@
         <WrapPanel Margin="0,4,0,0">
          <PasswordBox Style="{StaticResource TeacherInput}" x:Name="ManagementSecret" Width="220" MinHeight="38" MaxLength="128" Margin="0,0,8,6" AutomationProperties.AutomationId="MeterSecret"/>
          <Button Style="{StaticResource TeacherButton}" x:Name="ListDevices" Content="验证口令并查找仪表" Click="ListClicked" MinHeight="38" Padding="12,5" Margin="0,0,8,6" AutomationProperties.AutomationId="MeterList"/>
-         <Button Style="{StaticResource TeacherButton}" x:Name="ConfigureManagement" Content="设置管理口令" Click="ManagementClicked" MinHeight="38" Padding="12,5" Margin="0,0,0,6"/>
+         <Button Style="{StaticResource TeacherButton}" x:Name="ConfigureManagement" Content="设置管理口令" Click="ManagementClicked" MinHeight="44" Padding="12,5" Margin="0,0,0,6"/>
         </WrapPanel>
         <TextBlock x:Name="ManagementHint" TextWrapping="Wrap" FontSize="12.5" Margin="0,0,0,10" Foreground="{DynamicResource TeacherMutedBrush}"/>
        </StackPanel>
@@ -86,5 +87,6 @@
     </Grid>
    </StackPanel>
   </ScrollViewer>
+  <local:WorkspaceManagement x:Name="ManagementEditor"/>
  </Grid>
 </Window>

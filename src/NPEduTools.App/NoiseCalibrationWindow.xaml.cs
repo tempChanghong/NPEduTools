@@ -334,10 +334,11 @@ public partial class NoiseCalibrationWindow : Window
     {
         if (_busy || _verifying || _lifetime.IsCancellationRequested) return;
         _busy = true; _order.Advance(); UpdateButtons();
-        try { await NoiseManagementDialog.ConfigureAsync(WorkspacePanel.DialogOwner(this), _pipe); }
+        try { if (await ManagementEditor.EditAsync(_pipe, CalibrationScroll, ConfigureManagement)) ManagementSecret.Clear(); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or TimeoutException or System.Text.Json.JsonException)
         { _connected = false; OperationMessage.Text = "无法读取后台管理设置，请检查后台连接后重试；未修改口令。"; return; }
         finally { _busy = false; UpdateButtons(); }
+        if (_lifetime.IsCancellationRequested || !WorkspacePanel.Visible(this)) return;
         await ReadCoreAsync(true); UpdateButtons();
     }
     private void ReviewCalibration(Button source, NoiseCalibrationState snapshot, WorkspaceReview.Copy copy, string action)

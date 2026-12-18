@@ -473,7 +473,7 @@ public partial class NoiseWindow : Window
     }
     private async void ManagementClicked(object sender, RoutedEventArgs e)
     {
-        try { await NoiseManagementDialog.ConfigureAsync(WorkspacePanel.DialogOwner(this), _pipe); }
+        try { await ManagementEditor.EditAsync(_pipe, ManualPageScroll, ConfigureManagement); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or TimeoutException or OperationCanceledException or JsonException)
         { MessageText.Text = "无法读取后台管理设置，请重试。"; }
     }

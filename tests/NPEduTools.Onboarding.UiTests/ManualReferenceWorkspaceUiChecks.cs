@@ -112,6 +112,9 @@ internal static partial class Program
                 CaptureSize(840, 600, "prepare-narrow", credential, Field<ComboBox>("TimeMode"), Field<TextBox>("Stability"), Field<TextBox>("CheckTolerance"), stepOne);
                 Field<TextBox>("Stability").Text = Field<TextBox>("CheckTolerance").Text = "1";
                 credential.Password = secret;
+                CancelInlineManagement(page, "ReferencePageScroll");
+                Assert(credential.Password == secret && Field<TextBox>("Stability").Text == "1" && commands.IsEmpty,
+                    "management cancellation changed manual reference settings or initiated sampling");
                 Click(page, "BeginDraft");
                 PumpUntil(() => Button(page, "StartSample").IsVisible && Button(page, "StartSample").IsEnabled, "created draft did not open sampling");
                 var draftId = Status().Draft!.Id;

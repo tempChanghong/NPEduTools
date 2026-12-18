@@ -90,7 +90,7 @@
                      MaxLength="128" Margin="0,0,10,4"
                      AutomationProperties.AutomationId="CalibrationSecret" AutomationProperties.Name="管理口令"/>
         <Button Style="{StaticResource TeacherButton}" x:Name="ConfigureManagement" Content="设置管理口令"
-                Click="ManagementClicked" MinHeight="36" Padding="12,4" Margin="0,0,0,4"/>
+                Click="ManagementClicked" MinHeight="44" Padding="12,4" Margin="0,0,0,4"/>
        </WrapPanel>
        <TextBlock x:Name="ManagementHint" TextWrapping="Wrap" FontSize="12.5"
                   Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,4,0,0"/>
@@ -278,5 +278,6 @@
                 PanningMode="VerticalOnly" Visibility="{Binding Visibility, ElementName=CalibrationReview}">
    <local:WorkspaceReview x:Name="CalibrationReview" AutomationProperties.AutomationId="CalibrationReview" Margin="4,0,4,8"/>
   </ScrollViewer>
+  <local:WorkspaceManagement x:Name="ManagementEditor"/>
  </Grid>
 </Window>

@@ -285,7 +285,8 @@ internal static partial class Program
                 Click(panel, "ManualCalibrationLink");
                 var connected = Field<SoundMeterWindow>("_workspaceCalibrationController");
                 PumpUntil(() => ((TextBlock)connected.FindName("ManagementLabel")).Text.Contains("本机"), "embedded access status not loaded");
-                Assert(backend.Opens == 0 && backend.Enumerations == 0, "opening embedded calibration touched hardware");
+                CancelInlineManagement(connected, "MeterScroll");
+                Assert(backend.Opens == 0 && backend.Enumerations == 0, "entering or cancelling credential setup touched hardware");
                 ((PasswordBox)connected.FindName("ManagementSecret")).Password = "wrong-password";
                 ((Button)connected.FindName("ListDevices")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 PumpUntil(() => ((TextBlock)connected.FindName("Message")).Text.Contains("验证未通过"), "bad password not reported");
