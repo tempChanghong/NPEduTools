@@ -140,6 +140,18 @@ internal static partial class Program
                 "the recording history filter is clipped or cannot be reached at the compact viewport");
 
             Assert(((TextBlock)plan.FindName("HistoryCount")).Text == "共 8 条 · 6 条需要处理", "incorrect attention count");
+            var search = (TextBox)plan.FindName("RecordSearch");
+            var searchCenter = search.TranslatePoint(new Point(search.ActualWidth / 2, search.ActualHeight / 2), main);
+            Assert(main.InputHitTest(searchCenter) is DependencyObject textHit &&
+                (ReferenceEquals(textHit, search) || search.IsAncestorOf(textHit)), "history search is not reachable");
+            search.Text = "地理";
+            main.UpdateLayout();
+            Assert(list.Items.Count == 1 && !empty.IsVisible && ((TextBlock)plan.FindName("HistoryCount")).Text == "共 1 条 · 1 条需要处理",
+                "search should count only the matching attention rows");
+            Snapshot(main, "recording-history-search.png");
+            Click(plan, "ClearRecordSearch");
+            main.UpdateLayout();
+            Assert(list.Items.Count == history.Length && search.Text.Length == 0, "clearing history search lost rows");
             CheckShareExportReceipt(video);
             CheckShareExportControls(main, plan, Row, state => ApplyHistory(history, state),
                 () => clientType.GetMethod("MarkUnavailable", flags)!.Invoke(client, [null, null]), video, capture);

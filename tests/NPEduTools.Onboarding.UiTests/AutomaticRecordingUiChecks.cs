@@ -115,7 +115,22 @@ internal static partial class Program
                 var sections = (TabControl)owner.FindName("AutoSections");
                 sections.SelectedIndex = 4;
                 Show(active with { Recent = [record, failed] });
+                var search = (TextBox)owner.FindName("RecordSearch");
+                search.Text = " FIXTURE.MP4 ";
+                Assert(list.Items.Count == 1 && list.Items[0].ToString()!.Contains("fixture.mp4"), "file search ignored case or whitespace");
                 recordFilter.SelectedIndex = 1;
+                Assert(list.Items.Count == 0 && Text("RealEventsEmpty").Contains("没有匹配"), "query bypassed the attention filter");
+                search.Text = "隔离实验课";
+                var searchRows = list.ItemsSource;
+                Show(active with { Recent = [record, failed] });
+                Assert(list.Items.Count == 1 && ReferenceEquals(list.ItemsSource, searchRows), "poll reset the searched list");
+                search.Text = "保存过程";
+                Assert(list.Items.Count == 1, "reason search lost an interrupted lesson");
+                search.Text = failed.Date.ToString("yyyy-MM-dd");
+                Assert(list.Items.Count == 1, "date search lost a matching lesson");
+                Click(owner, "ClearRecordSearch");
+                Assert(search.Text.Length == 0 && recordFilter.SelectedIndex == 1, "clear search lost the status filter");
+                Checks.Add("History search matches subject, date, reason and file with status filtering and stable polling");
                 owner.UpdateLayout();
                 Assert(list.Items.Count == 1 && list.Items[0].ToString()!.Contains("保留片段") &&
                     Descendants<Button>(list).Any(action => action.IsVisible && Equals(action.Content, "打开保留片段")) &&

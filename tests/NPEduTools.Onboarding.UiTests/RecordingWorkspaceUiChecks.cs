@@ -286,7 +286,16 @@ internal static partial class Program
                     Assert(target.Height >= 43.99 && target.Width >= 43.99, $"{name} has a {target.Size} DIP target at compact density");
                     CheckButtonCenters(main, button);
                 }
+                var details = (Expander)manual.FindName("RecordingStatistics");
+                var timer = (TextBlock)manual.FindName("LiveRecordingClock");
+                Assert(!details.IsExpanded && timer.IsVisible && timer.Text == "00:00:42", "live recording did not prioritize the timer");
+                Reachable(main, timer);
                 Snapshot(main, "recording-workspace-live-760x520.png");
+                details.IsExpanded = true;
+                main.UpdateLayout();
+                CheckButtonCenters(main, manual.RecordPause, manual.RecordStop);
+                Snapshot(main, "recording-details-760x520.png");
+                details.IsExpanded = false;
                 main.Width = fullWidth; main.Height = fullHeight; main.MinWidth = minWidth; main.MinHeight = minHeight;
                 root.LayoutTransform = fullScale;
                 Checks.Add("Ready-to-use recording controls stay in the footer after scrolling at 760x520 and 80-percent content density, with 44-DIP hit targets");
@@ -410,7 +419,13 @@ internal static partial class Program
             "three plan rows were not realized in the initial viewport");
         Reachable(main, (FrameworkElement)plan.FindName("PlanDate"));
         Reachable(main, Button(plan, "ToggleReal"));
-        if (Button(plan, "RealSkip").IsVisible) Reachable(main, Button(plan, "RealSkip"));
+        if (Button(plan, "RealSkip").IsVisible)
+        {
+            var skip = Button(plan, "RealSkip");
+            Reachable(main, skip);
+            Assert(skip.Style == skip.FindResource("TeacherPrimary") && RelativeBounds(skip, main).Height >= 43.99 &&
+                ((TextBlock)plan.FindName("NextPlanTime")).Text.Contains("ClassIsland"), "upcoming skip lost its primary style, target or school time");
+        }
         foreach (string id in new[] { "MinimizeWindow", "MaximizeRestoreWindow", "CloseWindow" })
             Reachable(main, (FrameworkElement)Find(main, id));
         Assert(Math.Abs(main.ActualWidth - width) < 1 && Math.Abs(main.ActualHeight - height) < 1 && day.VerticalOffset == 0,

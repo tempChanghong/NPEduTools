@@ -341,7 +341,7 @@ public partial class RecordingWindow : Window
             _saved = options;
             RecordingError.Text = "";
             RecordingPreferenceFeedback.SetResourceReference(TextBlock.ForegroundProperty, "TeacherSuccessBrush");
-            RecordingPreferenceFeedback.Text = "录制设置已保存。";
+            RecordingPreferenceFeedback.Text = forStart ? "" : "录制设置已保存。";
             RecordingPreferenceFeedback.ToolTip = null;
             return true;
         }
@@ -464,11 +464,19 @@ public partial class RecordingWindow : Window
         if (_viewReady && _probeWhenIdle && !state.Active && available && !_probing)
         { _probeWhenIdle = false; _ = ProbeAsync(); }
         bool fromPlan = _returnToPlan is not null;
-        RecordingHeading.Text = !available ? "录制状态未确认" :
-            state.Active ? (state.Control?.Owner == "Automatic" ? "自动录课进行中" : "当前录课") :
-            _editing ? "录制设置" : "立即录制";
-        LiveRecordingClock.Visibility = available && state.Active ? Visibility.Visible : Visibility.Collapsed;
-        RecordingClock.Visibility = available && state.Active ? Visibility.Collapsed : Visibility.Visible;
+        bool live = available && state.Active && !_editing;
+        RecordingHeading.Text = !available ? "录制状态未确认" : _editing ? "录制设置" :
+            state.Active ? state.Control?.Owner switch
+            {
+                "Automatic" => "自动录课",
+                "Manual" => "手动录课",
+                _ => "当前录课"
+            } : "立即录制";
+        LiveDashboard.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+        RecordingClock.Visibility = !live && available && state.Phase != "Idle" ? Visibility.Visible : Visibility.Collapsed;
+        RecordingButtons.HorizontalAlignment = live ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
+        RecordingMessage.TextAlignment = live ? TextAlignment.Center : TextAlignment.Left;
+        SessionSummary.Margin = new Thickness(0, live ? 0 : 10, 0, 0);
         RecordingSettings.Visibility = _editing ? Visibility.Visible : Visibility.Collapsed;
         IdleRecordingSummary.Visibility = !state.Active && !_editing ? Visibility.Visible : Visibility.Collapsed;
         EditSettings.Content = _editing ? "返回录制" : "修改录制设置";
@@ -478,7 +486,8 @@ public partial class RecordingWindow : Window
         EditActiveBudget.Visibility = state.Active && !_editing ? Visibility.Visible : Visibility.Collapsed;
         BudgetNextSessionHint.Visibility = state.Active ? Visibility.Visible : Visibility.Collapsed;
         UpdateReadySummary();
-        RecordingClock.Text = available ? TimeSpan.FromSeconds(Math.Max(0, state.Seconds)).ToString(@"hh\:mm\:ss") : "—";
+        var elapsed = TimeSpan.FromSeconds(Math.Max(0, state.Seconds));
+        RecordingClock.Text = available ? $"{(long)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}" : "—";
         var phase = HomeRecordingPresentation.Phase(state.Phase, available);
         RecordingPhase.Text = phase.Text;
         HomeRecordingPresentation.ShowMark(RecordingPhaseMark, phase.Mark, phase.Brush);
@@ -519,6 +528,18 @@ public partial class RecordingWindow : Window
     {
         bool hasStatistics = available && state.Phase is ("Recording" or "Pausing" or "Paused" or "Saving" or "Saved" or "Failed");
         RecordingStatistics.Visibility = hasStatistics ? Visibility.Visible : Visibility.Collapsed;
+        if (!hasStatistics) RecordingStatistics.IsExpanded = false;
+        RecordingStatistics.Header = hasStatistics ? $"录制详情 · {state.Bytes / 1_000_000d:N1} MB" : "录制详情";
+        bool dropped = hasStatistics && state.DroppedFrames > 0;
+        bool audio = hasStatistics && state.AudioOverruns > 0;
+        CaptureWarningText.Text = (dropped, audio) switch
+        {
+            (true, true) => "本场出现丢帧和音频缓冲异常，画面和声音可能不连续。",
+            (true, false) => "本场出现丢帧，画面可能不连续。",
+            (false, true) => "本场出现音频缓冲异常，声音可能不连续。",
+            _ => ""
+        };
+        CaptureWarning.Visibility = dropped || audio ? Visibility.Visible : Visibility.Collapsed;
         RecordedFrames.Text = hasStatistics ? $"{state.Frames:N0}" : "";
         RecordedSize.Text = hasStatistics ? $"{state.Bytes / 1_000_000d:F1}" : "";
         DroppedFrames.Text = hasStatistics ? $"{state.DroppedFrames:N0}" : "";

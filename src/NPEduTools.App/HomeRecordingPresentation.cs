@@ -91,7 +91,7 @@ internal static partial class HomeRecordingPresentation
             return string.IsNullOrWhiteSpace(state.Message) ? "自动录课待核对，请检查后重新启用。" : state.Message;
         if (!state.Enabled) return "自动录课未开启；保存安排不会自动开始";
         if (ConfirmedNext(state) is { } next)
-            return $"{next.Subject} · {next.Start:yyyy-MM-dd HH:mm}–" + (next.Start.Date == next.End.Date ? $"{next.End:HH:mm}" : $"{next.End:yyyy-MM-dd HH:mm}") + " · ClassIsland 时间";
+            return $"{next.Subject} · {UpcomingTime(next)}";
         return state.NextState switch
         {
             "ClockPending" => "学校时间尚未确认，暂不显示下一项",
@@ -101,6 +101,9 @@ internal static partial class HomeRecordingPresentation
             _ => "后台未提供可确认的下一项，请查看安排"
         };
     }
+
+    internal static string UpcomingTime(UpcomingRecording next) =>
+        $"{next.Start:yyyy-MM-dd HH:mm}–" + (next.Start.Date == next.End.Date ? $"{next.End:HH:mm}" : $"{next.End:yyyy-MM-dd HH:mm}") + " · ClassIsland 时间";
 
     public static UpcomingRecording? ConfirmedNext(AutomaticRecordingState state) =>
         state is { Enabled: true, SuspendedByMode: false, NextState: "Ready", Next: { ClockSource: "ClassIsland" } next } &&

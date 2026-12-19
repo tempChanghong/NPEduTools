@@ -38,26 +38,47 @@ public partial class AutoRecordingWindow
     }
     private void RecordFilterChanged(object sender, SelectionChangedEventArgs e)
     { _recordFilter = RecordFilter.SelectedIndex; RefreshRecordRows(); }
+    private void RecordSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        ClearRecordSearch.Visibility = RecordSearch.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        RefreshRecordRows();
+    }
+
+    private void ClearRecordSearchClicked(object sender, RoutedEventArgs e)
+    {
+        RecordSearch.Clear();
+        RecordSearch.Focus();
+    }
+
+    private static bool MatchesSearch(RecordingExecution entry, string query) =>
+        entry.Subject?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
+        entry.Date.ToString("yyyy-MM-dd").Contains(query, StringComparison.Ordinal) ||
+        entry.Reason?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
+        entry.Phase == "Recorded" && Path.GetFileName(entry.OutputFile)?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
+
     private void RefreshRecordRows()
     {
         if (RealEvents is null || RealEventsEmpty is null) return;
         static bool NeedsAttention(RecordingExecution entry) =>
             entry.Phase is "Failed" or "Interrupted" or "Unconfirmed" or "Conflict" or "Missed" ||
             entry.Phase == "Skipped" && !HasTeacherSkip(entry);
-        var rows = _recordRows.Where(e => _recordFilter switch
+        string query = RecordSearch.Text.Trim();
+        var matches = query.Length == 0 ? _recordRows : _recordRows.Where(e => MatchesSearch(e, query)).ToArray();
+        var rows = matches.Where(e => _recordFilter switch
         {
             1 => NeedsAttention(e),
             2 => e.Phase == "Recorded",
             3 => HasTeacherSkip(e),
             _ => true
         }).ToArray();
-        int attention = _recordRows.Count(NeedsAttention);
+        int attention = matches.Count(NeedsAttention);
         HistoryCount.Text = _recordFilter == 0 && attention > 0
             ? $"共 {rows.Length} 条 · {attention} 条需要处理" : $"共 {rows.Length} 条";
         RealEventsEmpty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        RealEventsEmpty.Text = _recordFilter == 0 ? "暂无自动录课记录；到达已启用的计划时间后才会执行。" : "此筛选下暂无自动录课记录。";
+        RealEventsEmpty.Text = query.Length != 0 ? "没有匹配的自动录课记录" :
+            _recordFilter == 0 ? "暂无自动录课记录" : "此筛选下暂无自动录课记录。";
         RealEvents.ItemsSource = rows.Select(e => new ExecutionRow(
-            $"{e.Date:yyyy-MM-dd} {e.Start:HH:mm} · {e.Subject}", PhaseLabel(e), e.Reason,
+            $"{e.Subject} · {e.Date:yyyy-MM-dd} {e.Start:HH:mm}", PhaseLabel(e), e.Reason,
             e.Phase == "Recorded" && !string.IsNullOrWhiteSpace(e.OutputFile) ? e.OutputFile : null,
             string.IsNullOrWhiteSpace(e.RecoveryDirectory) ? null : e.RecoveryDirectory,
             CanOfferRecovery(e) ? e : null,
@@ -82,7 +103,11 @@ public partial class AutoRecordingWindow
         LatestRecordingTitle.Text = !_realRecording.StateAvailable ? "录制状态待确认" :
             result.Video is { } video ? Path.GetFileName(video) :
             result.Recovery is not null ? "保留片段" : "当前录制状态";
-        LatestRecordingPath.Text = result.Video ?? result.Recovery ?? "后台尚未返回视频或保留片段位置。";
+        LatestRecordingPath.Text = result.Video ?? result.Recovery ?? "";
+        LatestRecordingPath.Visibility = result.HasLocation ? Visibility.Visible : Visibility.Collapsed;
+        LatestContext.Visibility = result.HasLocation && _realRecording.StateAvailable ? Visibility.Visible : Visibility.Collapsed;
+        OpenLatestVideo.Visibility = result.HasVideo ? Visibility.Visible : Visibility.Collapsed;
+        OpenLatestFolder.Visibility = result.HasFolder ? Visibility.Visible : Visibility.Collapsed;
         OpenLatestVideo.IsEnabled = result.HasVideo;
         OpenLatestFolder.IsEnabled = result.HasFolder;
         OpenLatestFolder.Content = result.Recovery is not null ? "打开保留片段" : "打开文件夹";
@@ -272,15 +297,19 @@ public partial class AutoRecordingWindow
         ToggleReal.SetResourceReference(StyleProperty, state.Enabled ? "TeacherButton" : "TeacherPrimary");
         ToggleReal.ToolTip = state.SuspendedByMode ? "课堂模式暂停仍然有效；开启总开关不会解除暂停。" : "使用已保存的录制设置，按计划和学校时间执行。";
 
-        if (!_recordRows.SequenceEqual(state.Recent)) { _recordRows = state.Recent; RefreshRecordRows(); }
+        if (RealEvents.ItemsSource is null || !_recordRows.SequenceEqual(state.Recent)) { _recordRows = state.Recent; RefreshRecordRows(); }
         var next = confirmed ? HomeRecordingPresentation.ConfirmedNext(state) : null;
         _displayedUpcoming = next is not null;
         _displayedSkipTarget = RecordingContract.IsUpcomingTarget(next?.SkipTarget) ? next!.SkipTarget : null;
-        NextPlanOverview.Visibility = notice is null ? Visibility.Visible : Visibility.Collapsed;
-        NextPlanOverview.Text = notice is null
-            ? (_displayedUpcoming ? "下一节  " : "") + HomeRecordingPresentation.Next(state, confirmed) : "";
+        NextPlanOverview.Visibility = next is null ? Visibility.Collapsed : Visibility.Visible;
+        UpcomingSummary.BorderThickness = next is null ? new Thickness() : new Thickness(3, 0, 0, 0);
+        UpcomingSummary.Padding = next is null ? new Thickness() : new Thickness(10, 0, 0, 0);
+        NextPlanOverview.Text = next is null ? "" : $"下一节 · {next.Subject}";
+        NextPlanTime.Text = next is null ? "" : HomeRecordingPresentation.UpcomingTime(next);
         if (_displayedUpcoming && _displayedSkipTarget is null)
             NextPlanOverview.Text += " · 旧服务不支持定点跳过";
+        PlanPending.Visibility = notice is null && next is null ? Visibility.Visible : Visibility.Collapsed;
+        PlanPending.Text = PlanPending.Visibility == Visibility.Visible ? HomeRecordingPresentation.Next(state, confirmed) : "";
         RefreshAutomaticControls();
     }
     private bool SkippedToday => _realRecording.Automatic is { NextState: "SkippedToday" } ||

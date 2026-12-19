@@ -12,8 +12,10 @@ namespace NPEduTools.App;
 public partial class AutoRecordingWindow : Window
 {
     private sealed record SubjectOption(Guid Id, string Name);
-    private sealed record PlanRow(string Key, int Number, string Subject, string ClassTime, string CaptureTime, string Status, string SimulationStatus)
-    { public string TimeSummary => ClassTime + (CaptureTime == "不安排录制" ? "\n不安排录制" : "\n录 " + CaptureTime); }
+    private sealed record PlanRow(string Key, int Number, string Subject, string ClassTime, string CaptureTime, string Status, string SimulationStatus, bool Scheduled)
+    {
+        public string CaptureLabel => Scheduled ? "录 " + CaptureTime : CaptureTime;
+    }
     internal Action? WorkspaceReturn { get; init; }
     private Button? _settingsOrigin;
     private double _settingsDayOffset;
@@ -206,13 +208,13 @@ public partial class AutoRecordingWindow : Window
         var viewPlans = ViewPlans;
         int unresolved = viewPlans.Count(p => p.Conflict), adjusted = viewPlans.Count(p => !p.Conflict && !string.IsNullOrEmpty(p.OverlapNotice));
         PlanOverlapBanner.Visibility = unresolved + adjusted > 0 ? Visibility.Visible : Visibility.Collapsed;
-        PlanOverlapStatus.Text = $"重叠处理：{adjusted} 项已调整，下一节录课优先；上一段会缩短或让出。" +
-            (unresolved > 0 ? $"另有 {unresolved} 项待调整冲突，不自动录制，请查看下表“安排说明”。" : "请查看下表的实际录制时间和安排说明。");
+        PlanOverlapStatus.Text = (adjusted > 0 ? $"下一节录课优先，已调整 {adjusted} 项重叠时段。" : "") +
+            (unresolved > 0 ? $"{unresolved} 项待调整冲突，暂不录制。" : "");
         var items = viewPlans.Select(p => new PlanRow(p.Key, p.Lesson.Number, p.Lesson.Subject,
             $"{p.Lesson.Start:HH:mm}–{p.Lesson.End:HH:mm}", p.Selected ? $"{p.Start:HH:mm}–{p.End:HH:mm}" : "不安排录制",
             (p.Conflict ? "待调整冲突 · " : !string.IsNullOrEmpty(p.OverlapNotice) ? "重叠已处理 · " : "") +
                 (string.IsNullOrEmpty(p.Sources) ? "" : p.Sources + " · ") + p.Reason,
-            _preview.State.Active?.Plan.Key == p.Key ? "模拟录制中" : _preview.IsMarked(ViewSource?.ProfileId ?? Guid.Empty, p, viewPlans) ? "已试运行 / 已模拟跳过" : "未模拟")).ToArray();
+            _preview.State.Active?.Plan.Key == p.Key ? "模拟录制中" : _preview.IsMarked(ViewSource?.ProfileId ?? Guid.Empty, p, viewPlans) ? "已试运行 / 已模拟跳过" : "未模拟", p.Selected)).ToArray();
         Plans.ItemsSource = items;
         if (selected is not null) Plans.SelectedItem = items.FirstOrDefault(i => i.Key == selected);
         RefreshDayOverride();
