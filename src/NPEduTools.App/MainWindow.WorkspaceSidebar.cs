@@ -11,6 +11,7 @@ public partial class MainWindow
 {
     private bool? _workspaceSidebarChoice;
     private bool _workspaceSidebarCompact;
+    private double _workspaceTouchSize = 44;
     private int _workspaceOverflowCount;
     private Button? _workspaceOverflowFocus;
     private readonly List<(Button Button, TextBlock Label, TextBlock Icon)> _workspaceNavigation = [];
@@ -84,12 +85,23 @@ public partial class MainWindow
     private void FoldWorkspaceSidebarClicked(object sender, RoutedEventArgs e)
     { _workspaceSidebarChoice = WorkspaceNavColumn.Width.Value > 100; ApplyWorkspaceSidebar(); }
 
+    private void SizeWorkspaceSidebar()
+    {
+        // Reclaim the side gutters before widening the icon column on very small displays.
+        const double column = 64;
+        double divider = WorkspaceSidebarSurface.BorderThickness.Right;
+        double gutter = Math.Clamp(Math.Floor((column - divider - _workspaceTouchSize) / 2), 4, 6);
+        WorkspaceNavColumn.Width = new GridLength(_workspaceSidebarCompact
+            ? Math.Max(column, _workspaceTouchSize + 2 * gutter + divider) : 164);
+        WorkspaceSidebar.Margin = _workspaceSidebarCompact
+            ? new Thickness(gutter, 8, gutter, 8) : new Thickness(10, 13, 10, 12);
+    }
+
     private void ApplyWorkspaceSidebar()
     {
         bool compact = _workspaceSidebarChoice ?? ActualWidth < 900;
         _workspaceSidebarCompact = compact;
-        WorkspaceNavColumn.Width = new GridLength(compact ? 64 : 164);
-        WorkspaceSidebar.Margin = compact ? new Thickness(6, 8, 6, 8) : new Thickness(10, 13, 10, 12);
+        SizeWorkspaceSidebar();
         WorkspaceBrand.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         WorkspaceBrand.Margin = compact ? new Thickness(0) : new Thickness(8, 0, 0, 0);
         WorkspaceCommonGroupLabel.Visibility = WorkspaceClassroomGroupLabel.Visibility = WorkspaceConfigurationGroupLabel.Visibility =

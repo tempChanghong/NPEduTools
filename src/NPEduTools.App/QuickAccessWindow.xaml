@@ -266,10 +266,10 @@
         </ScrollViewer>
       </DockPanel>
     </Border>
-    <Border x:Name="PanelSurface" Visibility="Collapsed" Background="{DynamicResource TeacherShellContentBrush}" BorderBrush="{DynamicResource TeacherControlLineBrush}" BorderThickness="1" CornerRadius="16" Padding="12" Margin="0,0,8,0">
+    <Border x:Name="PanelSurface" SizeChanged="PanelSurfaceSizeChanged" Visibility="Collapsed" Background="{DynamicResource TeacherShellContentBrush}" BorderBrush="{DynamicResource TeacherControlLineBrush}" BorderThickness="1" CornerRadius="16" Padding="12" Margin="0,0,8,0">
       <Grid><Grid x:Name="QuickPanelContent">
         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-        <StackPanel Margin="0,0,0,8">
+        <StackPanel x:Name="PanelHeader" Margin="0,0,0,8">
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*" />
@@ -299,7 +299,7 @@
                      Foreground="{DynamicResource TeacherErrorBrush}" AutomationProperties.LiveSetting="Polite"
                      AutomationProperties.AutomationId="QuickSidebarHeaderError" />
         </StackPanel>
-        <Border Grid.Row="1" Background="{DynamicResource TeacherHoverBrush}" CornerRadius="10" Padding="3" Margin="0,0,0,8"><Grid><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+        <Border x:Name="PanelTabs" Grid.Row="1" Background="{DynamicResource TeacherHoverBrush}" CornerRadius="10" Padding="3" Margin="0,0,0,8"><Grid><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
           <Button x:Name="ToolsTab" Style="{StaticResource QuickSegment}" Content="课堂工具" Padding="8" Click="ToolsTabClicked" AutomationProperties.AutomationId="QuickToolsTab" Margin="0,0,3,0" />
           <Button x:Name="ShortcutsTab" Style="{StaticResource QuickSegment}" Grid.Column="1" Content="我的快捷" Padding="8" Click="ShortcutsTabClicked" AutomationProperties.AutomationId="QuickShortcutsTab" Margin="3,0,0,0" />
         </Grid></Border>
@@ -392,14 +392,14 @@
                   </DockPanel>
                 </StackPanel>
               </DockPanel>
-              <Grid>
-                <WrapPanel x:Name="RecordingControls" Visibility="Collapsed" Margin="0,8,0,0">
+              <Grid x:Name="RecordingActionSlot" Visibility="Collapsed" Margin="0,8,0,0">
+                <WrapPanel x:Name="RecordingControls" Visibility="Collapsed">
                   <Button x:Name="RecordingPause" Width="104" MinHeight="55" Content="暂停" Padding="10,6" Margin="0,0,12,0"
                           Style="{DynamicResource TeacherButton}" Click="RecordingPauseClicked" AutomationProperties.AutomationId="QuickRecordingPause" />
                   <Button x:Name="RecordingStop" Width="120" MinHeight="55" Content="停止并保存" Padding="10,6"
                           Style="{DynamicResource TeacherButton}" Click="RecordingStopClicked" AutomationProperties.AutomationId="QuickRecordingStop" />
                 </WrapPanel>
-                <WrapPanel x:Name="RecordingStopConfirmation" Visibility="Collapsed" Margin="0,8,0,0"
+                <WrapPanel x:Name="RecordingStopConfirmation" Visibility="Collapsed"
                            AutomationProperties.AutomationId="QuickRecordingStopConfirmation">
                   <Button x:Name="RecordingConfirmStop" Width="104" MinHeight="55" Content="确认停止" Padding="10,6" Margin="0,0,12,0"
                           Style="{DynamicResource TeacherButton}" BorderBrush="{DynamicResource TeacherErrorBrush}"

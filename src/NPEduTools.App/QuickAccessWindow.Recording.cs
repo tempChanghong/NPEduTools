@@ -228,6 +228,7 @@ public partial class QuickAccessWindow
     {
         if (!_expanded) _recordingControlSlot = _recordingTask;
         bool confirming = _recordingConfirmation is not null;
+        RecordingActionSlot.Visibility = _recordingControlSlot ? Visibility.Visible : Visibility.Collapsed;
         RecordingControls.Visibility = !_recordingControlSlot ? Visibility.Collapsed :
             _recordingTask && !confirming ? Visibility.Visible : Visibility.Hidden;
         RecordingStatus.Visibility = confirming ? Visibility.Hidden : Visibility.Visible;

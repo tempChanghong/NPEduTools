@@ -38,7 +38,11 @@ public partial class MainWindow
         var dpi = VisualTreeHelper.GetDpi(this);
         double width = area.Width / dpi.DpiScaleX, height = area.Height / dpi.DpiScaleY;
         double scale = DesktopDensity.Resolve(_densityPreference, width, height);
-        Resources["WorkspaceTouchHeight"] = Math.Ceiling(44 / scale);
+        // WPF layout rounding happens before the density transform. At 150% DPI,
+        // a nominal 55 DIP can round down to 54⅔, leaving only 43.73 DIP at 80%.
+        _workspaceTouchSize = Math.Ceiling(Math.Ceiling(44 * dpi.DpiScaleY / scale) / dpi.DpiScaleY);
+        Resources["WorkspaceTouchHeight"] = _workspaceTouchSize;
+        SizeWorkspaceSidebar();
         ((FrameworkElement)Content).LayoutTransform = new ScaleTransform(scale, scale);
         // Match the unscaled native caption hit area and keep its touch targets full size.
         WorkspaceCaption.LayoutTransform = new ScaleTransform(1 / scale, 1 / scale);

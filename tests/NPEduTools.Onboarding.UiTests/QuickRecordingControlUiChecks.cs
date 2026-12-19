@@ -96,6 +96,29 @@ internal static partial class Program
             Snapshot(quick, "01-recording-wide.png");
 
             quick.SetDensity(.8);
+            if (!nativeInput)
+            {
+                // Cross the spacing threshold in both directions, including fractional DPI rounding.
+                int[] heights = [300, 320, 325, 336, 340, 350, 450, 310];
+                foreach (int height in heights)
+                {
+                    CapHeight(height);
+                    Assert(GeometryIsReachable(stopButton) && GeometryIsReachable(pause), $"clipped initial controls at {height} DIP");
+                    var originalBounds = RelativeBounds(stopButton, quick);
+                    var pptBefore = ppt.PointToScreen(new Point());
+                    Tap(stopButton);
+                    PumpUntil(() => confirm.IsVisible, "missing short-panel review");
+                    Assert(!confirm.IsKeyboardFocused && (!quick.IsActive || back.IsKeyboardFocused) &&
+                        GeometryIsReachable(confirm) && GeometryIsReachable(back) &&
+                        RelativeBounds(back, quick) == originalBounds && !RelativeBounds(confirm, quick).IntersectsWith(originalBounds) &&
+                        ppt.PointToScreen(new Point()) == pptBefore, $"short-panel review moved or clipped controls at {height} DIP");
+                    if (height == 300) Snapshot(quick, "stop-review-300-dip.png");
+                    Tap(back);
+                    PumpUntil(() => stopButton.IsVisible, "short-panel cancel did not restore stop");
+                    Assert(stops == 0, "a repeat tap submitted the short-panel review");
+                }
+                Checks.Add($"Recording and confirmation fit without moving PPT or shifting stop away from return at {string.Join(", ", heights)} DIP");
+            }
             CapHeight();
             var pptPosition = ppt.PointToScreen(new Point());
             var stopBounds = RelativeBounds(stopButton, quick);
@@ -217,14 +240,16 @@ internal static partial class Program
                 Tap(confirm);
             }
 
-            void CapHeight()
+            void CapHeight(int? logicalHeight = null)
             {
                 // Let any queued DPI reposition and the panel's opening fade finish
                 // before installing a temporary work-area constraint on the HWND.
                 Pause(180);
                 var area = System.Windows.Forms.Screen.FromHandle(rail).WorkingArea;
                 Assert(ReadQuickTestRect(rail, out var native), "recording panel had no native bounds");
-                int height = Math.Min(600, area.Height);
+                int height = Math.Min(logicalHeight.HasValue
+                    ? (int)Math.Round(logicalHeight.Value * VisualTreeHelper.GetDpi(quick).DpiScaleY)
+                    : 600, area.Height);
                 Assert(ResizeQuickTestWindow(rail, 0, native.Left, Math.Clamp(native.Top, area.Top, area.Bottom - height),
                     native.Right - native.Left, height, 0x14), "could not set the short office screen fixture");
                 // The fixed overlay spans the desktop. Constrain its translated frame too,

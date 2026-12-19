@@ -197,6 +197,27 @@ internal static partial class Program
                 Element<Expander>("HomeClassroomModeDetails").IsExpanded = false;
                 Invoke("ShowClassroomModeState", (object?)null);
                 Assert(!Element<Expander>("HomeClassroomModeDetails").IsExpanded, "unchanged status forcibly reopened dismissed details");
+                main.Width = 840;
+                main.Height = 600;
+                var sidebarTargets = new List<string>();
+                foreach (double density in new[] { .8, .9, 1, 0 })
+                {
+                    typeof(MainWindow).GetField("_densityPreference", flags)!.SetValue(main, density);
+                    main.ApplyDensity();
+                    main.UpdateLayout();
+                    Assert(main.WorkspaceNavColumn.ActualWidth < 100, "density check requires the folded sidebar");
+                    foreach (Button button in new[] { main.HomeNav, main.ShortcutNav, main.RecordingNav,
+                        main.WorkspaceFoldNavigation, main.CollapseToEdgeButton })
+                    {
+                        var bounds = RelativeBounds(button, main);
+                        Assert(button.IsVisible && bounds.Width >= 43.99 && bounds.Height >= 43.99,
+                            $"{button.Name} at density {density} is smaller than 44 DIP: {bounds}");
+                    }
+                    var home = RelativeBounds(main.HomeNav, main);
+                    sidebarTargets.Add($"{density}: {home.Width:F2} x {home.Height:F2}");
+                    if (density == .8) Snapshot(main, "sidebar-compact-80.png");
+                }
+                Checks.Add("Folded navigation and caption targets at least 44 DIP. Home by density (0 = auto): " + string.Join("; ", sidebarTargets));
                 main.Close();
 
                 void VerifyHomeworkCommand(string capability, StudyHostState expected)

@@ -45,7 +45,7 @@ internal static partial class Program
             {
                 var original = current[i];
                 bool wide = i == 0;
-                int width = wide ? 1040 : 840, height = wide ? 760 : 600;
+                int width = wide ? 1040 : 840, height = wide ? FixtureWideHeight : 600;
                 Resize(width, height);
                 list.SelectedItem = current[1 - i];
                 main.UpdateLayout();
@@ -83,10 +83,10 @@ internal static partial class Program
                     Reachable(main, save);
                     Reachable(main, error);
                     CheckCaptionHitTargets(main, hwnd);
-                    Snapshot(main, $"shortcut-edit-save-failed-{width}-{height}.png");
+                    Snapshot(main, $"shortcut-edit-save-failed-{main.ActualWidth}-{height}.png");
                 }
 
-                Resize(wide ? 840 : 1040, wide ? 600 : 760);
+                Resize(wide ? 840 : 1040, wide ? 600 : FixtureWideHeight);
                 Assert(name.Text == repaired.Name && target.Text == repaired.Target && pane.IsVisible != wide,
                     "resizing replaced the locked-file draft or used the wrong layout");
                 Click(main, "HomeTab", true);
@@ -161,6 +161,13 @@ internal static partial class Program
                 main.Width = width;
                 main.Height = height;
                 main.UpdateLayout();
+                // The split follows the content width after the app's density transform.
+                if (width == 840 && main.ShortcutPage.ActualWidth >= 840)
+                {
+                    main.MinWidth = 0;
+                    main.Width -= Math.Ceiling(main.ShortcutPage.ActualWidth - 820);
+                    main.UpdateLayout();
+                }
             }
         }
         finally

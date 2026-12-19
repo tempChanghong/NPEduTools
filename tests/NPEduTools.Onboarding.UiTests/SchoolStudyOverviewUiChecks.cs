@@ -84,7 +84,7 @@ internal static partial class Program
                 PumpUntil(() => returning.IsVisible && stopButton.IsEnabled && equipment.Text.Contains("麦克风已配置"),
                     "embedded school page did not receive the current schedule, scoped stop and equipment state");
 
-                foreach (var (width, height) in new[] { (1040, StudyWideHeight), (840, 600) })
+                foreach (var (width, height) in new[] { (1040, FixtureWideHeight), (840, 600) })
                 {
                     main.Width = width;
                     main.Height = height;
@@ -149,7 +149,7 @@ internal static partial class Program
                     "one of the three original calibration entry points is hidden after expanding");
                 calibration.IsExpanded = false;
                 scroll.ScrollToTop();
-                Checks.Add($"School study in the real 1040x{StudyWideHeight}/840x600 main window: current period, capture, display, equipment and all eligible classroom actions fit; all three original calibration actions stay in a default-collapsed section.");
+                Checks.Add($"School study in the real 1040x{FixtureWideHeight}/840x600 main window: current period, capture, display, equipment and all eligible classroom actions fit; all three original calibration actions stay in a default-collapsed section.");
 
                 Volatile.Write(ref current, active with { ProjectionPriority = true });
                 PumpUntil(() => presentation.Text.Contains("考试放映优先") && !returning.IsVisible, "exam screening did not withdraw the return action");

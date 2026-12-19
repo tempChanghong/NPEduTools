@@ -254,6 +254,23 @@ public partial class QuickAccessWindow : Window
     }
     private double _densityPreference;
     private System.Drawing.Rectangle _desktopSurface;
+
+    private void PanelSurfaceSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!e.HeightChanged || e.NewSize.Height <= 0) return;
+        // Reserve room for both rows of the recording card before the first tap.
+        // The PPT strip stays pinned and the stop / return buttons share the same slot.
+        // Measure the available panel, not its children. Compact spacing saves 46
+        // layout units without moving controls when a recording changes state.
+        bool tight = e.NewSize.Height < 410;
+        PanelSurface.Padding = new Thickness(12, tight ? 4 : 12, 12, tight ? 4 : 12);
+        PanelHeader.Margin = PanelTabs.Margin = new Thickness(0, 0, 0, tight ? 4 : 8);
+        PptQuickStrip.Margin = new Thickness(0, 0, 6, tight ? 4 : 8);
+        PptQuickStrip.Padding = new Thickness(10, tight ? 3 : 8, 10, tight ? 3 : 8);
+        RecordingCard.Padding = new Thickness(12, tight ? 4 : 8, 12, tight ? 4 : 8);
+        RecordingActionSlot.Margin = new Thickness(0, tight ? 4 : 8, 0, 0);
+    }
+
     public void SetDensity(double preference)
     {
         if (_densityPreference != preference) CancelSidebarGeometryGestures();

@@ -117,7 +117,7 @@ internal static partial class Program
                 foreach (string id in new[] { "MinimizeWindow", "MaximizeRestoreWindow", "CloseWindow" })
                     Assert(Button(main, id, automation: true).IsVisible, "missing main caption control " + id);
                 Capture(840, 600, "connection-narrow", picker, Button(picker, "ListDevices"));
-                Capture(1040, 760, "connection-wide", picker, Button(picker, "ListDevices"));
+                Capture(1040, FixtureWideHeight, "connection-wide", picker, Button(picker, "ListDevices"));
 
                 VerifyAndList(picker, 2);
                 var firstOption = Select(picker, TwoMeterBackend.First);
@@ -129,7 +129,7 @@ internal static partial class Program
                 var diagnosticPane = (FrameworkElement)picker.FindName("MeterDiagnosticPane");
                 Assert(!diagnostics.IsExpanded, "single-read diagnostics crowd the initial flow");
                 diagnostics.IsExpanded = true;
-                Capture(1040, 760, "diagnostics-wide", picker, Devices(picker), Button(picker, "ReadMeter"));
+                Capture(1040, FixtureWideHeight, "diagnostics-wide", picker, Devices(picker), Button(picker, "ReadMeter"));
                 Assert(Grid.GetColumn(diagnosticPane) == 1 && backend.Opens.IsEmpty, "wide diagnostics did not use the side lane or read automatically");
                 Capture(840, 600, "diagnostics-narrow", picker, Devices(picker), Button(picker, "ReadMeter"));
                 Assert(Grid.GetColumn(diagnosticPane) == 0, "narrow diagnostics did not stack below the connection form");
@@ -148,7 +148,7 @@ internal static partial class Program
                 Assert(original.MeterDevicePath == TwoMeterBackend.First && !((ComboBox)reference.FindName("RoleChoice")).IsVisible &&
                     ((TextBlock)reference.FindName("SamplingStatus")).Text.Contains("第 1 段待采"), "field flow asks for a manual level or lost the selected meter");
                 Capture(840, 600, "sample-narrow", reference, (TextBlock)reference.FindName("SamplingStatus"), action);
-                Capture(1040, 760, "sample-wide", reference, action);
+                Capture(1040, FixtureWideHeight, "sample-wide", reference, action);
                 Checks.Add("The school entry uses one main HWND and its three controls. Same-name USB items are distinct, and both layouts retain the meter and current action through preparation and sampling.");
 
                 Click(reference, "StartSample");
@@ -253,7 +253,7 @@ internal static partial class Program
                 Assert(commands.Count(c => c.Action == "start") == 3 && Status().Draft?.Id == original.Id,
                     "cancel restarted USB sampling or dropped the draft");
                 Click(main, "WorkspaceUsbReview");
-                Capture(1040, 760, "review-wide", reference, Button(reference, "ConfirmProfile"));
+                Capture(1040, FixtureWideHeight, "review-wide", reference, Button(reference, "ConfirmProfile"));
                 Click(reference, "ConfirmProfile");
                 PumpUntil(() => Status().Profile?.MeterDevicePath == TwoMeterBackend.First, "the explicit profile save was not recorded");
                 Assert(Status().Profile?.Samples.Any(sample => sample.Id == firstSample) == true && formalCapture == 0,

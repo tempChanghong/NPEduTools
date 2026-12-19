@@ -33,7 +33,7 @@ internal static partial class Program
                 study.ShowDisplay();
                 Assert(study.IsVisible, "isolated active study fixture was not displaying");
                 main.Activate();
-                main.Width = 1040; main.Height = 760;
+                main.Width = 1040; main.Height = FixtureWideHeight;
                 ShowNotificationSettings(main, expandPreview: false);
                 Assert(!((Expander)main.FindName("NotificationPreviewExpander")).IsExpanded, "style preview replaces the main task by default");
                 typeof(MainWindow).GetField("_inboxOffset", NoticeMembers)!.SetValue(main, 10);
@@ -59,10 +59,10 @@ internal static partial class Program
                     first.Reply(inbox with { Current = notice });
                     PumpUntil(() => body.Text.EndsWith("以上为本周安排。"), "verified note was not rendered in the reader");
                 }
-                Assert(main.ActualWidth == 1040 && main.ActualHeight == 760 && listPane.IsVisible && readerPane.IsVisible && Grid.GetColumn(readerPane) == 1 &&
+                Assert(main.ActualWidth == 1040 && main.ActualHeight == FixtureWideHeight && listPane.IsVisible && readerPane.IsVisible && Grid.GetColumn(readerPane) == 1 &&
                     Window.GetWindow(body) == main && meta.Text.Contains("学校图书馆") && meta.Text.Contains("仅在列表显示") && title.Text == notice.Title,
                     "standard width did not show the verified details beside their list in the same window");
-                Snapshot(main, "notification-reader-1040-760.png");
+                Snapshot(main, $"notification-reader-1040-{FixtureWideHeight}.png");
 
                 main.Width = 840; main.Height = 600; main.UpdateLayout();
                 PumpUntil(() => main.ActualWidth == 840 && main.ActualHeight == 600, "compact main window did not resize");
@@ -83,7 +83,7 @@ internal static partial class Program
                     ((TextBlock)main.FindName("NotificationPageRange")).Text == "第 11–20 条，共 23 条" && study.IsVisible,
                     "return lost page, list position or the active classroom display");
                 Snapshot(main, "notification-return-840-600.png");
-                Checks.Add("Real main-window inbox at 1040x760 and 840x600: verified long body, unchanged study presentation and no receipt commands; narrow return restores the page and original row");
+                Checks.Add($"Real main-window inbox at 1040x{FixtureWideHeight} and 840x600: verified long body, unchanged study presentation and no receipt commands; narrow return restores the page and original row");
 
                 using (var history = new NoticeExchange(pipe, deadline.Token))
                 {

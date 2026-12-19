@@ -115,9 +115,9 @@ internal static partial class Program
                     "the first available step is not emphasized");
                 LoadDraft();
                 var image = preview.Source;
-                Capture(1040, StudyWideHeight, "seating-preview-wide.png");
+                Capture(1040, FixtureWideHeight, "seating-preview-wide.png");
                 Capture(840, 600, "seating-preview-narrow.png");
-                Checks.Add($"Original school-study seating key uses one native main window and its three caption controls; real 1040×{StudyWideHeight} / 840×600 bounds fit target, preview and upload");
+                Checks.Add($"Original school-study seating key uses one native main window and its three caption controls; real 1040×{FixtureWideHeight} / 840×600 bounds fit target, preview and upload");
 
                 Click(page, "InspectDraft");
                 PumpUntil(() => page.Inspection.IsVisible && page.CloseInspectionButton.IsKeyboardFocused, "draft inspection did not receive focus");
@@ -154,7 +154,7 @@ internal static partial class Program
                 Assert(sent.Length == 3 && sent[1] == sent[2] && publications == 1 &&
                     sent[1].UploadId != sent[0].UploadId && sent[1].ExpectedRevision == 4,
                     "recovery duplicated the publication or changed the request evidence");
-                Capture(1040, StudyWideHeight, "seating-saved-wide.png");
+                Capture(1040, FixtureWideHeight, "seating-saved-wide.png");
                 Checks.Add("A real Host seating service saved once before its named-pipe reply was dropped; reopening and retry use the same upload ID, ticket, revision and hash");
 
                 LoadDraft();

@@ -113,7 +113,7 @@ internal static partial class Program
                 Assert(manual.IsKeyboardFocused && !details.IsVisible, "closing details did not return to the original summary");
                 AssertFocusedBorder(manual);
 
-                foreach (var (width, height, name) in new[] { (1040, StudyWideHeight, "teacher-study-reports.png"), (840, 600, "teacher-study-reports-narrow.png") })
+                foreach (var (width, height, name) in new[] { (1040, FixtureWideHeight, "teacher-study-reports.png"), (840, 600, "teacher-study-reports-narrow.png") })
                 {
                     main.Width = width; main.Height = height;
                     scroll.ScrollToTop();
@@ -193,7 +193,7 @@ internal static partial class Program
                 OpenDetails(manual);
                 Assert(details.IsVisible && details.Content is StudyWorkspaceReport { Title: "手动自习" },
                     "a failed school report blocked the successful manual report's details");
-                Checks.Add($"Local study reports in the 1040x{StudyWideHeight}/840x600 main window: first-screen summaries, one scoped details panel, last field reachable, zero samples distinct, actual manual entry keeps focus and reading position after delayed school arrival, another source may fail independently, and stale refresh cannot restore data.");
+                Checks.Add($"Local study reports in the 1040x{FixtureWideHeight}/840x600 main window: first-screen summaries, one scoped details panel, last field reachable, zero samples distinct, actual manual entry keeps focus and reading position after delayed school arrival, another source may fail independently, and stale refresh cannot restore data.");
                 owner.Close();
 
                 void InViewport(FrameworkElement item)

@@ -82,7 +82,7 @@ internal static partial class Program
             {
                 ShowNotificationSettings(main);
                 main.Width = 1040;
-                main.Height = 760;
+                main.Height = FixtureWideHeight;
                 var rows = new NpepNoticeSummary[]
                 {
                     new("a", 1, "周五社团活动改到教学楼二层", "URGENT", true, false),
@@ -122,6 +122,19 @@ internal static partial class Program
                 main.Width = 760; main.Height = 520;
                 previewButton.BringIntoView();
                 main.UpdateLayout();
+                // A compact app density can leave room for a side-by-side action at 760 DIP.
+                var actions = (Grid)main.FindName("NotificationPreviewActions");
+                var hintBlock = (TextBlock)main.FindName("NotificationPreviewHint");
+                Assert(!RelativeBounds(hintBlock, main).IntersectsWith(RelativeBounds(previewButton, main)) &&
+                    RelativeBounds(previewButton, main).Right <= main.ActualWidth + 1, "preview action overlaps the hint or leaves the window");
+                if (actions.ActualWidth >= 680 || list.ActualWidth >= 680)
+                {
+                    Snapshot(main, "inbox-preview-760.png");
+                    main.Width -= Math.Ceiling(Math.Max(actions.ActualWidth, list.ActualWidth) - 660);
+                    main.UpdateLayout();
+                    previewButton.BringIntoView();
+                    main.UpdateLayout();
+                }
                 Assert(!reader.IsVisible && Grid.GetColumn(reader) == 0 && (string?)list.Tag == "compact" && Grid.GetRow(previewButton) == 1,
                     $"narrow notification card did not reflow (window {main.ActualWidth}, list {list.ActualWidth}, preview row {Grid.GetRow(previewButton)})");
                 Assert(combo.ActualHeight >= 44 && previewButton.ActualHeight >= 44 && NoticeRow(main, 0).ActualHeight >= 44,

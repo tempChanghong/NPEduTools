@@ -159,12 +159,12 @@ internal static partial class Program
                 Assert(priorMedium.Length > 0 && priorHigh.Length > 0 && commands.All(c => c.Action != "confirm"),
                     "filling the suggestion either did not fill both inputs or submitted a write");
                 CaptureSize(840, 600, "thresholds-narrow", applied, suggested, medium, high, confirm);
-                CaptureSize(1040, 760, "thresholds-and-sampling-wide", start, Field<TextBlock>("SampleCoverage"), applied, suggested, medium, high, confirm);
+                CaptureSize(1040, FixtureWideHeight, "thresholds-and-sampling-wide", start, Field<TextBlock>("SampleCoverage"), applied, suggested, medium, high, confirm);
                 Assert(Grid.GetColumn(Field<Border>("ThresholdPane")) == 1 && !Field<UniformGrid>("CompactTabs").IsVisible,
                     "the wide page did not use two columns");
                 CaptureSize(840, 600, "review-narrow-after-resize", medium, high, confirm);
                 Assert(medium.Text == priorMedium && high.Text == priorHigh, "resizing lost pending inputs");
-                Checks.Add("At 150% scaling, each 840×600 task fits its real viewport; at 1040×760 both panes stay visible. Filling a suggestion changes only the editor.");
+                Checks.Add($"At {VisualTreeHelper.GetDpi(main).DpiScaleX:P0} scaling, each 840×600 task fits its real viewport; at 1040×{FixtureWideHeight} both panes stay visible. Filling a suggestion changes only the editor.");
 
                 int readStart = Volatile.Read(ref reads);
                 Volatile.Write(ref dropReads, 1);
