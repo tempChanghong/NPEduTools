@@ -284,9 +284,9 @@
                     AutomationProperties.Name="布局与位置选项" />
             <Button x:Name="HideSidebarHeader" Grid.Column="2" Style="{DynamicResource TeacherQuiet}" Click="HideSidebarClicked"
                     Width="44" MinWidth="44" MinHeight="44" Margin="2,0,0,0" Padding="0"
-                    ToolTip="隐藏桌面侧边栏，可从主窗设置恢复" ToolTipService.ShowOnDisabled="True"
-                    AutomationProperties.AutomationId="QuickHideSidebar" AutomationProperties.Name="隐藏桌面侧边栏"
-                    AutomationProperties.HelpText="后台继续运行。可从主窗设置恢复桌面侧边栏。">
+                    ToolTip="隐藏屏边入口，可从主窗设置恢复" ToolTipService.ShowOnDisabled="True"
+                    AutomationProperties.AutomationId="QuickHideSidebar" AutomationProperties.Name="隐藏屏边入口"
+                    AutomationProperties.HelpText="后台继续运行。可从主窗设置恢复屏边入口。">
               <Path Width="18" Height="18" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7"
                     StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                     IsHitTestVisible="False" Data="{StaticResource HideSidebarGlyph}" />
@@ -572,12 +572,12 @@
                           MinHeight="55" Padding="12,8" Margin="0,8,0,0" HorizontalAlignment="Stretch"
                           ToolTip="隐藏后可从托盘或主窗设置恢复" ToolTipService.ShowOnDisabled="True"
                           AutomationProperties.AutomationId="QuickHideSidebarFromLayout"
-                          AutomationProperties.Name="隐藏桌面侧边栏">
+                          AutomationProperties.Name="隐藏屏边入口">
                     <StackPanel Orientation="Horizontal">
                       <Path Width="16" Height="16" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.7"
                             StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                             IsHitTestVisible="False" Data="{StaticResource HideSidebarGlyph}" />
-                      <TextBlock Text="隐藏桌面侧边栏" VerticalAlignment="Center" Margin="8,0,0,0" />
+                      <TextBlock Text="隐藏屏边入口" VerticalAlignment="Center" Margin="8,0,0,0" />
                     </StackPanel>
                   </Button>
                   <TextBlock x:Name="HideSidebarLayoutError" Visibility="Collapsed" Margin="0,4,0,0" TextWrapping="Wrap"

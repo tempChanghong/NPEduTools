@@ -161,6 +161,9 @@ internal static partial class Program
                     Snapshot(owner, "seating-update.png");
                     Assert(viewer.Scroll.ActualHeight == mapHeight && viewer.ScaleLabel.Text == "200%", "notification resized the zoomed chart");
                     SizeFixtureWindow(owner, new Size(540, 700));
+                    Assert(surface.SeatingUpdate.Text is "切换新版" or "切换到版本 2" &&
+                        System.Windows.Automation.AutomationProperties.GetName(surface.ShowNewSeating).Contains("切换到版本 2"),
+                        "seating action failed to identify the revision it will switch to");
                     CheckButtonCenters(owner, surface.ShowNewSeating, surface.SeatingMore, surface.CloseSeating);
                     Snapshot(owner, "seating-compact-update.png");
                     SizeFixtureWindow(owner, new Size(840, 600));

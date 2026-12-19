@@ -139,7 +139,7 @@
               </TextBlock.Style>
             </TextBlock>
             <local:NpepConnectionControl x:Name="SchoolConnection" />
-            <TextBlock Text="等待学校批准时可以稍后继续，申请会保留。连接后使用学校管理口令，原本机口令失效。">
+            <TextBlock Text="等待学校批准时可以稍后继续，申请会保留。连接后使用本班管理口令，原本机口令失效。">
               <TextBlock.Style>
                 <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
                   <Style.Triggers><DataTrigger Binding="{Binding DataContext.ShowBindingManagement, ElementName=SchoolConnection}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
@@ -147,8 +147,8 @@
               </TextBlock.Style>
             </TextBlock>
             <Expander Header="连接权限与服务地址说明" Margin="0,6,0,12"><StackPanel>
-              <TextBlock Style="{StaticResource Hint}" Text="填写学校提供的 API 服务根地址；非默认端口需包含端口号。可向学校申请连接，或选择已预授权班级并使用学校口令连接。网页配对码仍可在其他方式中使用。" />
-              <TextBlock Style="{StaticResource Hint}" Text="配对后改用学校管理口令。学校可投递通知、管理日常／考试环境、控制放映和自习安排，并设置 Edge 网站访问规则。学校照片策略会影响摄像头事件捕获，请核对配对归属、连接权限和服务与隐私协议，并向教室内师生告知。接受协议本身不会配对。" />
+              <TextBlock Style="{StaticResource Hint}" Text="填写学校提供的服务地址，保留地址中的端口号。可向学校申请连接，或选择学校已授权的班级并输入本班管理口令。已有网页配对码时，请选择「使用网页配对码」。" />
+              <TextBlock Style="{StaticResource Hint}" Text="配对后改用本班管理口令。学校可投递通知、管理日常／考试环境、控制放映和自习安排，并设置 Edge 网站访问规则。学校照片策略会影响摄像头事件捕获，请核对配对归属、连接权限和服务与隐私协议，并向教室内师生告知。接受协议本身不会配对。" />
               <Button Content="打开完整学校互联设置" Click="SchoolClicked" Style="{StaticResource TeacherQuiet}" HorizontalAlignment="Left" AutomationProperties.AutomationId="OobeSchoolSettings" />
               <Button Content="查看服务与隐私协议" Click="AgreementsClicked" Style="{StaticResource TeacherQuiet}" HorizontalAlignment="Left" />
             </StackPanel></Expander>

@@ -100,7 +100,7 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
 
     public string ProviderHint => _state is null ? "后台状态尚未确认，可先填写地址；恢复后台连接后再检查服务。"
         : ShowCreate ? "请填写学校提供的服务地址，然后检查服务。"
-        : "此地址属于当前申请或绑定。更换提供商需先取消申请或解除绑定，再输入新地址并重新配对。";
+        : "此地址属于当前申请或绑定。更换学校服务前，需先取消申请或解除绑定，再核对新地址并重新配对。";
     public bool ShowCreate => _state?.State == "UNPAIRED";
     public bool ShowServer => ShowCreate && _state?.Server is not null;
     public bool SchoolVerified => HasCatalogueProvider && ServerConfirmed;
@@ -353,6 +353,10 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
             .Select(key => Text(approval, key)).Where(value => !string.IsNullOrWhiteSpace(value)))
         : CurrentRequestTarget;
 
+    public string ServiceChangeHint => _state?.State is "PENDING" or "APPROVED" or "CREATING"
+        ? "更换学校服务前，请先取消当前申请，再核对新地址。"
+        : HasPairing ? "暂停互联会保留配对，可手动恢复。更换学校服务前需先解除绑定。"
+        : "更换学校服务前，请先核实当前连接状态。";
     public bool ShowChangeProvider => ShowUnpair && !string.IsNullOrEmpty(BoundOrigin);
     public string RecoverLabel => ScreenOccupied ? "重试原接入申请" :
         _state is { PairingSource: "REPLACEMENT", State: "CONFIRMING" } ? "核实交接结果" :

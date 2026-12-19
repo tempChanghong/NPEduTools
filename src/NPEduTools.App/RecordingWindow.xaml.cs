@@ -480,7 +480,10 @@ public partial class RecordingWindow : Window
         var phase = HomeRecordingPresentation.Phase(state.Phase, available);
         RecordingPhase.Text = phase.Text;
         HomeRecordingPresentation.ShowMark(RecordingPhaseMark, phase.Mark, phase.Brush);
-        RecordingMessage.Text = available ? state.Message : "正在重新连接，暂时无法确认录课是否已停止。";
+        RecordingMessage.Text = !available ? "正在重新连接，暂时无法确认录课是否已停止。" :
+            _preparingStart && !state.Active ? "正在确认录制状态…" :
+            state.Active && state.Control?.Owner == "Automatic" ? state.Message + "  停止并保存只结束本场，后续安排不变。" :
+            state.Message;
         if (state.Error is not null) RecordingError.Text = state.Error;
         else if (phaseChanged && (state.Active || state.Phase == "Saved") ||
             _stateError is not null && RecordingError.Text == _stateError) RecordingError.Text = "";
@@ -500,8 +503,7 @@ public partial class RecordingWindow : Window
         RecordStart.Visibility = state.Active || fromPlan ? Visibility.Collapsed : Visibility.Visible;
         RecordStart.IsEnabled = available && !state.Active && !_probing && !_preparingStart &&
             !_confirmPreferenceRecovery && _environment?.Ready == true;
-        RecordStart.Content = _preparingStart ? "正在核对录制…" : "开始录制";
-        SaveSettings.Content = _savingSettings ? "等待后台确认…" : state.Active ? "保存下一场设置" : "保存录制设置";
+        SaveSettings.Content = state.Active ? "保存下一场设置" : "保存录制设置";
         SaveSettings.IsEnabled = _editing && canEdit && CanSavePreferences && (state.Active ? _saved is not null : RecordStart.IsEnabled);
         UpdatePreferenceWarning();
         RecordPause.Visibility = RecordStop.Visibility = state.Active ? Visibility.Visible : Visibility.Collapsed;

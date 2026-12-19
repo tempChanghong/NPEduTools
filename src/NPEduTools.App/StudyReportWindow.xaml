@@ -170,9 +170,10 @@
          <TextBlock x:Name="Sampled" Margin="10,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal">
-         <TextBlock Text="纪律提醒触发" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+         <TextBlock Text="提醒触发次数" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
          <TextBlock x:Name="ReminderCount" Margin="10,0,4,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
          <TextBlock Text="次" VerticalAlignment="Center"/>
+         <TextBlock Text="触发不代表已播放" Margin="10,0,0,0" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
         </StackPanel>
        </WrapPanel>
      </DockPanel>
@@ -209,7 +210,7 @@
       </Grid>
       <TextBlock x:Name="Notes" TextWrapping="Wrap" Margin="4,10,4,0" Style="{StaticResource Caption}"/>
      </StackPanel>
-     <TextBlock Text="本机统计 · 上传状态以后台回执为准 · 提醒次数不代表播放成功 · 不用于班级评分或排名"
+     <TextBlock Text="本机统计不代表已上传。请另行核对上传结果。报告不用于班级评分或排名。"
                 TextWrapping="Wrap" Margin="4,6,4,2" Style="{StaticResource Caption}"/>
     </StackPanel>
    </ScrollViewer>

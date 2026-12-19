@@ -148,7 +148,7 @@ public partial class MainWindow : Window
         {
             var menu = new Forms.ContextMenuStrip();
             menu.Items.Add("打开 NPEduTools", null, (_, _) => Dispatcher.Invoke(RestoreWindow));
-            _trayShowSidebar = new Forms.ToolStripMenuItem("显示桌面侧边栏") { Available = false };
+            _trayShowSidebar = new Forms.ToolStripMenuItem("显示屏边入口") { Available = false };
             _trayShowSidebar.Click += (_, _) => Dispatcher.Invoke(ShowSidebarFromTray);
             menu.Items.Add(_trayShowSidebar);
             _trayPause = new Forms.ToolStripMenuItem("暂停触摸辅助") { Enabled = false };
@@ -218,7 +218,7 @@ public partial class MainWindow : Window
         }
         if (!sidebar.CanShowEntry)
         {
-            SetOpenQuickFeedback(_quickAvoidanceReason ?? "侧边栏暂时避让，结束后可打开。", tracksAvoidance: true);
+            SetOpenQuickFeedback(_quickAvoidanceReason ?? "屏边入口暂时避让，结束后可打开。", tracksAvoidance: true);
             return;
         }
         SetOpenQuickFeedback(null);

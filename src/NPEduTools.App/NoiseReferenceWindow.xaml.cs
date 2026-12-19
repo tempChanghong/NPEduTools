@@ -75,11 +75,11 @@ public partial class NoiseReferenceWindow : Window
         ManualReferenceInputs.Orientation = Orientation.Horizontal;
         if (meterPath is not null)
         {
-            Title = "USB 同期校准 (Beta) · NPEduTools"; Heading.Text = "USB 同期校准 (Beta)";
+            Title = "USB 声级计校准 (Beta) · NPEduTools"; Heading.Text = "USB 声级计校准 (Beta)";
             StepNavigation.Visibility = Visibility.Visible;
             BeginDraft.Content = "下一步：准备采样";
             SampleDetails.IsExpanded = false;
-            WorkflowNote.Text = "连续读取所选仪表，与麦克风在同一 Host 时钟下同期统计。现场模式自动采两段各 30 秒，计算偏移并复核，无需刻意制造安静或第二音量。仪表内部采样时间没有确认的时间戳；保留 Beta，不宣称精确硬件同步或 LAeq。设备、输入设置变化后参考失效。";
+            WorkflowNote.Text = "声级计和麦克风按本机时间同期采样，无法确认硬件精确同步。结果仅供估算，不代表标准 LAeq。更换设备或调整输入设置后需重新校准。";
         }
         else AdvancedSettings.IsExpanded = true;
         WorkflowChoice.ItemsSource = new[] {new Choice("Field","现场校准 · 两段自动（Beta）"),new Choice("Stable","严格校准 · 稳定声场")};
@@ -249,7 +249,7 @@ public partial class NoiseReferenceWindow : Window
         SamplingInstructions.Text=_manualWorkspace
             ? $"仪表 A/{(_state?.Draft?.TimeWeighting == "Fast" ? "FAST" : "SLOW")}。两段同期读数至少相差 6 dB。"
             :
-            field ? "一次点击，先预热约 5 秒并采第一段 30 秒；第一段有效后自动再预热并采第二段 30 秒，约 70 秒完成两段。保持仪表、麦克风位置与设置不变，使用自然环境，不必让学生配合或人为制造 6 dB 差距。失败、取消、连接中断或关闭窗口会停止自动续采；不会自动保存。" :
+            field ? "两段各 30 秒，含预热共约 70 秒。保持声级计和麦克风的位置及设置不变，无需刻意改变音量。第一段有效后自动采第二段。采样失败、取消、断线或关闭窗口会停止续采。结果不会自动保存。" :
             "先采第一电平，再换一个稳定电平作复核。两段参考至少相差 6 dB；此间隔用于检查输入链路，不是精度承诺。每次先预热 5 秒，再收集约 10 秒统计，总过程最多 20 秒。";
         RoleChoice.Visibility=field?Visibility.Collapsed:Visibility.Visible;
         StartSample.Content=field?"开始现场校准（两段自动）":"开始本段采样";

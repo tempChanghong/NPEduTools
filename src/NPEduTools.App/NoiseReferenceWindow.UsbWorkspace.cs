@@ -106,7 +106,7 @@ public partial class NoiseReferenceWindow
         }
         else
         {
-            SamplingInstructions.Text = "每段先预热约 5 秒，再采 30 秒。保持声级计、麦克风位置和输入设置不变。";
+            SamplingInstructions.Text = "两段各 30 秒，含预热共约 70 秒。保持声级计和麦克风的位置及设置不变。结果不会自动保存。";
             SamplingStatus.Text = "第 1 段待采 · 第一段有效后才自动开始第 2 段。";
         }
     }

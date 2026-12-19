@@ -130,7 +130,7 @@ public partial class QuickAccessWindow
         {
             AutomaticReview.Dismiss();
             _recordingConfirmation = target;
-            RecordingConfirmationText.Text = target.Control.Owner == "Automatic" ? "结束本场？后续自动录课照常" : "结束本场录课？";
+            RecordingConfirmationText.Text = target.Control.Owner == "Automatic" ? "只结束本场，后续安排不变。" : "结束本场录课？";
             RecordingConfirmationText.ToolTip = RecordingConfirmationText.Text;
             RefreshRecordingControlSlot();
             if (IsActive) RecordingCancelStop.Focus();
@@ -198,6 +198,8 @@ public partial class QuickAccessWindow
             SidebarStopPhase.Saving => "正在保存本场录课…",
             SidebarStopPhase.Saved => "本场录课已保存",
             SidebarStopPhase.Failed => "本场录课未完成",
+            SidebarStopPhase.Unconfirmed when active && state.Control is not null && state.Phase == "Recording" => "本场仍在录制",
+            SidebarStopPhase.Unconfirmed when active && state.Control is not null && state.Phase == "Paused" => "本场已暂停，尚未停止",
             SidebarStopPhase.Unconfirmed => "暂时无法确认录课是否已停止",
             SidebarStopPhase.Rejected => "本次停止未获准",
             _ => HomeRecordingPresentation.Detail(state, stateAvailable)

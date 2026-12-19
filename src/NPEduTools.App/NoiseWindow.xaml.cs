@@ -163,13 +163,9 @@ public partial class NoiseWindow : Window
         ManualConfiguration.IsEnabled = !_busy;
         StartButton.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
         StartButton.Content = UseStart.IsChecked == true ? "保存预约" : "开始自习";
-        if (_pendingManualCommand is { Action: "start" } pending)
-            StartButton.Content = pending.StartUtc.HasValue ? "正在保存预约…" : "正在启动…";
         StartButton.IsEnabled = _connected && !_busy && !_manualResultUnconfirmed && canArrange && !captureBusy && !needsDevice;
         StopButton.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Content = reservation ? "取消预约" : "结束手动自习";
-        if (_pendingManualCommand?.Action == "end" || phase == "Stopping")
-            StopButton.Content = reservation ? "正在取消预约…" : "正在结束…";
         StopButton.IsEnabled = _connected && !_busy && !_manualResultUnconfirmed && live && phase != "Stopping" && _manual?.SessionId is not null;
         ReturnStudyButton.Visibility = canReturn ? Visibility.Visible : Visibility.Collapsed;
         ReturnStudyButton.IsEnabled = _connected && !_busy && canReturn;
@@ -179,7 +175,11 @@ public partial class NoiseWindow : Window
         ManualCalibrationLink.Visibility = OpenWorkspaceCalibration is null ? Visibility.Collapsed : Visibility.Visible;
         ManualChooseDevice.Visibility = needsDevice ? Visibility.Visible : Visibility.Collapsed;
         string hint = "";
-        if (!canArrange && !live && !_manualResultUnconfirmed) hint = "等待后台确认会话状态。";
+        if (_pendingManualCommand is { Action: "start" } pending)
+            hint = pending.StartUtc.HasValue ? "正在提交预约…" : "正在启动自习…";
+        else if (_pendingManualCommand?.Action == "end" || phase == "Stopping")
+            hint = reservation ? "正在取消预约…" : "正在结束自习…";
+        else if (!canArrange && !live && !_manualResultUnconfirmed) hint = "等待后台确认会话状态。";
         else if (needsDevice) hint = Microphone.HasItems ? "开始前请选择麦克风。" : "未找到可用麦克风，请连接设备后刷新。";
         else if (canArrange && captureBusy) hint = "采集设备正在使用中。";
         ManualActionHint.Text = hint;

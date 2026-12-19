@@ -148,7 +148,7 @@ internal static partial class Program
                 Assert(!homeworkButton.IsEnabled, "homework action appeared after the school link was paused");
                 Invoke("ObserveHomeSchool", Status(hidden));
                 Assert(homeworkButton.IsEnabled, "fresh hidden school display with homework is not actionable");
-                Assert(Element<TextBlock>("HomeSchoolStatus").Text.Contains("当前在线"), "home school row ignored its live receipt");
+                Assert(Element<TextBlock>("HomeSchoolStatus").Text.Contains("学校已收到设备状态"), "home school row ignored its live receipt");
                 VerifyHomeworkCommand("study.show", hidden);
 
                 var manualHidden = hidden with { Display = hidden.Display! with { InstanceId = Guid.NewGuid() }, Manual = manual with { State = "Active" } };

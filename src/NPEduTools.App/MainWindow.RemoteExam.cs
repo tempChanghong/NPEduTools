@@ -74,7 +74,7 @@ public partial class MainWindow
         bool Current() => !_lifetime.IsCancellationRequested && RemoteExamEndButton.IsEnabled &&
             _inspectedPause == pause && PauseIdentity(_remoteExamState) == pause;
         RemotePauseReview.Open(RemoteExamEndButton, RemoteExamOverview,
-            new("解除远程录课暂停", pause.Binding ?? "本机保留的远程暂停",
+            new("解除本次自动录课暂停", pause.Binding ?? "本机保留的远程暂停",
                 "仅解除本次自动录课暂停。软件运行状态、Windows 自启动和历史记录保持不变。",
                 "请先在「课堂模式」返回日常。若切换未完成，请先恢复切换前设置并处理现场软件。原计划仍启用且条件满足时，当前课时可能立即开始录制。",
                 "确认解除暂停"),
@@ -88,7 +88,7 @@ public partial class MainWindow
         _remoteExamBusy = true;
         _inspectedPause = null;
         UpdateRemoteExamControls();
-        ShowRemoteExamFeedback(new("正在请求解除远程录课暂停…", "请等待后台确认。", "", ""));
+        ShowRemoteExamFeedback(new("正在请求解除本次自动录课暂停…", "请等待后台确认。", "", ""));
         try
         {
             var reply = await ManagementRequestAsync(new(Protocol.Version, Guid.NewGuid(), "remoteexam.command", RemoteExam: command));

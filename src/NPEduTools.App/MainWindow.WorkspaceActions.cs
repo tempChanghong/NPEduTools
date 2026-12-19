@@ -110,7 +110,7 @@ public partial class MainWindow
         var source = anchor ?? Keyboard.FocusedElement as FrameworkElement ?? WorkspaceUsbBack;
         bool Current() => !_lifetime.IsCancellationRequested && WorkspaceCalibration.IsVisible &&
             _workspaceCalibrationController == reference && reference.HasActiveSample && reference.UsbSamplingIdentity == visit;
-        OpenDecision(new(source, navigate, Current), $"切换到{destination}？", "联机校准 · " + reference.UsbReturnStatus,
+        OpenDecision(new(source, navigate, Current), $"切换到{destination}？", "USB 声级计校准 (Beta) · " + reference.UsbReturnStatus,
             reference.UsbWorkspaceContext, "切换后仍可从顶栏返回本次校准。自动续采可能暂停，请返回后核对采样进度。",
             "留在校准页", "切换到" + destination);
     }
@@ -154,7 +154,9 @@ public partial class MainWindow
         ExitFeedback.Visibility = Visibility.Collapsed;
         OpenDecision(new(ExitButton, () => _ = StopHostAsync(reviewed: true), null), "退出后台？",
             "本场自习监测将停止，后续排程保留",
-            "自动录课会关闭，当前录制将尝试保存。如需保留后台任务，请取消并收起主窗口。",
+            _quick?.CanShowEntry == true || CanRestoreMainWindow
+                ? $"自动录课会关闭，当前录制将尝试保存。要保留后台任务，请取消后选择「{CollapseToEdgeLabel.Text}」。"
+                : "自动录课会关闭，当前录制将尝试保存。要保留后台任务，请取消退出。",
             "下一步核对退出权限，学校可能按设置拍照。限时验证开始后无法取消。", "取消", "继续退出", destructive: true);
     }
 }

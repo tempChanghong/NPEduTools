@@ -89,7 +89,7 @@ internal static partial class Program
             Assert(!((TextBox)Find(settings, "NpepTechnicalDetails")).Text.Contains("AUTH_INVALID"), "old error survived missing snapshot");
             unavailable = false; state = state with { State = "ACTIVE", Connection = "ONLINE", Error = null };
             session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
-            Assert(((TextBlock)Find(settings, "NpepStatusTitle")).Text.Contains("当前在线"), "recovered online title missing");
+            Assert(((TextBlock)Find(settings, "NpepStatusTitle")).Text.Contains("学校已收到设备状态"), "recovered online title missing");
             Assert(!((TextBlock)Find(onboarding, "NpepError")).IsVisible, "recovered error still visible");
             Assert(requests.All(r => r.Capability == "npep.status" && r.Npep is null), "rendering or refreshing sent a mutation");
             Checks.Add("Shared bindings refresh pause/suspension/Host loss/recovery; existing buttons remain consistent; reads never create commands");
@@ -144,7 +144,7 @@ internal static partial class Program
                 accessDenied = false; state = state with { Revision = 3, Connection = "ONLINE", ReportingPaused = false };
                 Assert(session.RefreshAsync().GetAwaiter().GetResult(), "read-only refresh after access denial failed"); window.UpdateLayout();
                 foreach (var view in new[] { settings, onboarding })
-                    Assert(((TextBlock)Find(view, "NpepStatusTitle")).Text.Contains("当前在线") &&
+                    Assert(((TextBlock)Find(view, "NpepStatusTitle")).Text.Contains("学校已收到设备状态") &&
                         OpenPauseAction(view).IsEnabled, "fresh status failed to restore both shared views");
                 Assert(requests.All(r => r.Capability == "npep.status" && r.Npep is null), "access recovery replayed a school mutation");
                 Checks.Add("Access-denied real refresh event does not crash; both shared views become unknown and recover on read-only status without losing the draft or replaying commands");
@@ -209,8 +209,8 @@ internal static partial class Program
             state = state with { Error = null };
             session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
             CheckSchoolFirstScreen(view, scroll, expectError: false);
-            Assert(((TextBlock)Find(view, "NpepStatusTitle")).Text == "等待学校新回执" &&
-                ((TextBlock)Find(view, "NpepNextAction")).Text.Contains("无需操作"), "expiry without a network failure looked like a connection fault");
+            Assert(((TextBlock)Find(view, "NpepStatusTitle")).Text == "等待学校确认设备状态" &&
+                ((TextBlock)Find(view, "NpepNextAction")).Text.Contains("后台会继续上报，无需重新配对"), "expiry without a network failure looked like a connection fault");
             Snapshot(window, "school-settings-waiting.png");
             state = state with { State = "UNPAIRED", Connection = "WAITING", Origin = null, Error = null, LastReceivedAt = null };
             session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();

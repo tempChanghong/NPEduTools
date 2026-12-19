@@ -94,7 +94,7 @@ public partial class MainWindow
         WorkspaceBrand.Margin = compact ? new Thickness(0) : new Thickness(8, 0, 0, 0);
         WorkspaceCommonGroupLabel.Visibility = WorkspaceClassroomGroupLabel.Visibility = WorkspaceConfigurationGroupLabel.Visibility =
             compact ? Visibility.Collapsed : Visibility.Visible;
-        string action = compact ? "展开导航栏" : "折叠导航栏";
+        string action = compact ? "展开左侧导航" : "折叠左侧导航";
         WorkspaceFoldNavigation.ToolTip = action;
         AutomationProperties.SetName(WorkspaceFoldNavigation, action);
         foreach (var (button, label, icon) in _workspaceNavigation)

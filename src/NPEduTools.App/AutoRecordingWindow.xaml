@@ -85,13 +85,15 @@
           </WrapPanel>
         </Grid>
 
+        <TextBlock x:Name="StopScope" Text="「停止并保存」只结束本场，后续自动录课安排不变。" Visibility="Collapsed"
+                   Style="{DynamicResource SettingsHint}" TextWrapping="Wrap"/>
         <!-- 压低视觉层级的次要辅助行 -->
         <WrapPanel Margin="0,2,0,0" VerticalAlignment="Center">
           <Button x:Name="RealSkipDay" Content="跳过今天的自动录课" Style="{DynamicResource TeacherQuiet}" Click="RealSkipDayClicked"
                   AutomationProperties.AutomationId="AutoRealSkipDay" Padding="10,4" Margin="0,0,4,0" />
           <Button Content="录制设置" Style="{DynamicResource TeacherQuiet}" Click="RecordingSettingsClicked"
                   AutomationProperties.AutomationId="AutoRecordingSettings" Padding="10,4" Margin="0,0,4,0" />
-          <Button Content="录制余量" Style="{DynamicResource TeacherQuiet}" Click="RecordingMarginsClicked"
+          <Button Content="课前与课后时长" Style="{DynamicResource TeacherQuiet}" Click="RecordingMarginsClicked"
                   AutomationProperties.AutomationId="AutoRecordingMargins" Padding="10,4" Margin="0,0,4,0" />
           <Expander x:Name="AutoSourceDetails" Header="课表与时间" Style="{DynamicResource TeacherExpander}" FontSize="13"
                     VerticalAlignment="Center" AutomationProperties.Name="学校课表与时间详情" />
@@ -164,7 +166,7 @@
                          AutomationProperties.AutomationId="AutoDayOverrideFeedback" AutomationProperties.LiveSetting="Polite">
                 <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers></Style></TextBlock.Style>
               </TextBlock>
-              <TextBlock Text="选中课程后保存当天安排；采用当前每周规则的课前/课后余量，不会开启自动录课。" FontSize="12" TextWrapping="Wrap"
+              <TextBlock Text="选中课程后保存当天安排；采用当前每周规则的课前与课后时长，不会开启自动录课。" FontSize="12" TextWrapping="Wrap"
                          Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,0,0,6" />
               <CheckBox x:Name="OnlyExplicit" Content="这天只录手动安排的课程和时段（不使用每周安排）" Click="OnlyExplicitClicked"
                         Margin="0,0,0,6" AutomationProperties.AutomationId="AutoOnlyExplicit" />
@@ -180,7 +182,7 @@
                     <Button Content="保存时段" Style="{DynamicResource TeacherButton}" Click="SaveDatedClicked" Padding="10,5" Margin="0,0,6,4" AutomationProperties.AutomationId="AutoSaveDated" />
                     <Button Content="删除选中时段" Style="{DynamicResource TeacherQuiet}" Click="DeleteDatedClicked" Padding="10,5" Margin="0,0,0,4" AutomationProperties.AutomationId="AutoDeleteDated" />
                   </WrapPanel>
-                  <TextBlock Text="固定时段按输入时间录制，不加课前/课后余量、不按科目排除。" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" />
+                  <TextBlock Text="固定时段按输入时间录制，不提前、不续录，也不按科目排除。" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" />
                 </StackPanel>
               </Expander>
             </StackPanel>
@@ -194,15 +196,15 @@
             <TextBlock Text="每周重复执行；保存后还需开启上方总开关。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,0,0,8" />
             <ComboBox x:Name="RuleList" SelectionChanged="RuleSelected" AutomationProperties.AutomationId="AutoRuleList" />
             <Border x:Name="RecordingMargins" Style="{DynamicResource SettingsGroupSurface}" Padding="12,8" Margin="0,10" AutomationProperties.AutomationId="AutoMarginsPanel">
-              <Expander x:Name="RecordingMarginsDetails" Header="本机录课时间余量" Style="{DynamicResource TeacherExpander}" AutomationProperties.Name="本机录课时间余量">
+              <Expander x:Name="RecordingMarginsDetails" Header="课前与课后时长" Style="{DynamicResource TeacherExpander}" AutomationProperties.Name="课前与课后时长">
                 <StackPanel Margin="0,4,0,0">
                   <TextBlock Text="用于上方选中的每周安排，仅保存在本机。0 表示按上课或下课时间录制。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,2,0,10" />
                   <WrapPanel>
-                    <StackPanel Width="220" Margin="0,0,12,8"><TextBlock Text="提前几分钟开始录课" Margin="0,0,0,6" /><ComboBox x:Name="LeadMinutes" AutomationProperties.Name="提前录课分钟数" AutomationProperties.AutomationId="AutoLeadMinutes" /></StackPanel>
-                    <StackPanel Width="220" Margin="0,0,12,8"><TextBlock Text="下课后至多录制几分钟" Margin="0,0,0,6" /><ComboBox x:Name="TailMinutes" AutomationProperties.Name="课后至多录课分钟数" AutomationProperties.AutomationId="AutoTailMinutes" /></StackPanel>
-                    <Button x:Name="SaveMargins" Content="只保存录制余量" Style="{DynamicResource TeacherButton}" Click="SaveMarginsClicked" VerticalAlignment="Bottom" Margin="0,0,0,8" AutomationProperties.AutomationId="AutoSaveMargins" />
+                    <StackPanel Width="220" Margin="0,0,12,8"><TextBlock Text="提前录制（分钟）" Margin="0,0,0,6" /><ComboBox x:Name="LeadMinutes" AutomationProperties.Name="提前录课分钟数" AutomationProperties.AutomationId="AutoLeadMinutes" /></StackPanel>
+                    <StackPanel Width="220" Margin="0,0,12,8"><TextBlock Text="课后最多续录（分钟）" Margin="0,0,0,6" /><ComboBox x:Name="TailMinutes" AutomationProperties.Name="课后至多录课分钟数" AutomationProperties.AutomationId="AutoTailMinutes" /></StackPanel>
+                    <Button x:Name="SaveMargins" Content="仅保存时长" Style="{DynamicResource TeacherButton}" Click="SaveMarginsClicked" VerticalAlignment="Bottom" Margin="0,0,0,8" AutomationProperties.AutomationId="AutoSaveMargins" />
                   </WrapPanel>
-                  <TextBlock Text="相邻课程自动缩短余量，下一节优先。固定时段不加余量；单日覆盖使用自己的余量。进行中的录课截止只缩短、不延长。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" />
+                  <TextBlock Text="相邻课程优先录制下一节，必要时缩短课前或课后时长。固定时段不提前、不续录。单日安排使用当天保存的时长。修改后，本场结束时间只能提前，不能推迟。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" />
                 </StackPanel>
               </Expander>
             </Border>
@@ -221,7 +223,7 @@
                   <TextBlock Text="完整录制时段（学校时间 HH:mm）" Margin="0,0,0,4" />
                   <TextBox x:Name="RuleStart" Text="10:00" AutomationProperties.AutomationId="AutoRuleStart" />
                   <TextBox x:Name="RuleEnd" Text="10:40" Margin="0,4" AutomationProperties.AutomationId="AutoRuleEnd" />
-                  <TextBlock Text="按时间执行，不叠加课前课后余量，不使用科目排除。跨午夜请拆为两条。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" />
+                  <TextBlock Text="按指定时间录制，不提前、不续录，也不按科目排除。跨午夜请拆为两条。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" />
                 </StackPanel>
                 <CheckBox x:Name="UseExclusions" Content="使用默认排除名单" IsChecked="True" Margin="0,8" AutomationProperties.AutomationId="AutoUseExclusions" />
                 <TextBlock Text="生效星期" Margin="0,10,0,6" />
@@ -436,11 +438,14 @@
                             <WrapPanel>
                               <Button Content="打开视频" Style="{DynamicResource TeacherButton}" Click="OpenRecordVideoClicked" MinHeight="56" Margin="0,0,4,4"
                                       Visibility="{Binding HasVideo, Converter={StaticResource RecordingLocationVisibility}}" />
-                              <Button Content="导出分享副本" Style="{DynamicResource TeacherButton}" Click="ExportShareCopyClicked" MinHeight="56" Margin="0,0,4,4"
-                                      Visibility="{Binding CanExportShare, Converter={StaticResource RecordingLocationVisibility}}"
-                                      IsEnabled="{Binding Tag.CanExport, RelativeSource={RelativeSource AncestorType=ListBox}, FallbackValue=False}"
-                                      ToolTip="保留原片，另存上限为 500 MB 的分享副本，保留原帧率与音频"
-                                      AutomationProperties.Name="{Binding ShareActionName}" AutomationProperties.HelpText="保留原片，另存上限为 500 MB 的分享副本" />
+                              <StackPanel Visibility="{Binding CanExportShare, Converter={StaticResource RecordingLocationVisibility}}">
+                                <Button Content="导出分享副本" Style="{DynamicResource TeacherButton}" Click="ExportShareCopyClicked" MinHeight="56" Margin="0,0,4,4"
+                                        IsEnabled="{Binding Tag.CanExport, RelativeSource={RelativeSource AncestorType=ListBox}, FallbackValue=False}"
+                                        ToolTip="保留原片，另存上限为 500 MB 的分享副本，保留原帧率与音频"
+                                        AutomationProperties.Name="{Binding ShareActionName}" AutomationProperties.HelpText="保留原片，另存上限为 500 MB 的分享副本" />
+                                <TextBlock Text="另存副本，保留原片" Style="{DynamicResource SettingsHint}" />
+                                <TextBlock Text="最大 500 MB" Style="{DynamicResource SettingsHint}" Margin="0,0,0,6"/>
+                              </StackPanel>
                               <Button Content="{Binding FolderAction}" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordFolderClicked" MinHeight="56" Margin="0,0,4,4"
                                       Visibility="{Binding HasFolder, Converter={StaticResource RecordingLocationVisibility}}" />
                               <Button Content="检查保存位置" Style="{DynamicResource TeacherQuiet}" Click="RecheckExecutionClicked" MinHeight="56" Margin="0,0,4,4"

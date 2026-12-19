@@ -17,7 +17,7 @@ public static class RemoteExamPresentation
         string target = entry.Target switch { "Exam" => "进入考试", "Daily" => "返回日常", _ => "目标模式待核实" };
         string outcome = entry.Outcome switch
         {
-            "SUCCEEDED" => "切换成功（历史回执）", "REJECTED" => "请求未执行", "PARTIAL" => "切换未完成",
+            "SUCCEEDED" => "切换成功（历史操作结果）", "REJECTED" => "请求未执行", "PARTIAL" => "切换未完成",
             "UNKNOWN" => "结果未知", "CHECKING" => "正在检查", "RUNNING" => "正在执行",
             "WAITING_LOCAL" => "等待现场处理", "RECEIVED" => "请求已收到", _ => "结果待核实"
         };

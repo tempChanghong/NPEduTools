@@ -414,7 +414,7 @@
           <TextBlock Text="本机名称" FontWeight="SemiBold" Margin="0,0,0,6"/>
           <TextBox Style="{StaticResource TeacherInput}" Text="{Binding DeviceName, UpdateSourceTrigger=PropertyChanged}"
                    IsEnabled="{Binding CanEdit}" MaxLength="64" AutomationProperties.AutomationId="NpepDeviceName" AutomationProperties.Name="本机名称"/>
-          <TextBlock Text="网页配对码可从本班 NPClassworks 的「课堂工具」获取。" Style="{StaticResource Caption}" Margin="0,8,0,8" />
+          <TextBlock Text="请在 NPClassworks 网页端打开本班的「课堂工具」，获取配对码。" Style="{StaticResource Caption}" Margin="0,8,0,8" />
           <TextBox Style="{StaticResource TeacherInput}" Text="{Binding UserCode, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEdit}"
                    MaxLength="16" AutomationProperties.Name="网页生成的8位配对码" AutomationProperties.AutomationId="NpepWebPairingCode" />
           <Button Content="使用网页配对码" Click="ClaimClicked" Style="{StaticResource TeacherPrimary}" HorizontalAlignment="Left"
@@ -444,16 +444,16 @@
           <TextBlock Text="当前服务地址：" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,4,0"/>
           <TextBox Text="{Binding BoundOrigin, Mode=OneWay}" IsReadOnly="True" BorderThickness="0" Background="Transparent" Padding="0,2"
                    VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13"
-                   AutomationProperties.AutomationId="NpepCurrentOrigin" AutomationProperties.Name="当前服务提供商地址"/>
+                   AutomationProperties.AutomationId="NpepCurrentOrigin" AutomationProperties.Name="当前学校服务地址"/>
         </DockPanel>
         <Expander Header="归属核对编号" Style="{StaticResource Disclosure}" Margin="0,6,0,4" Visibility="{Binding ShowBindingManagement, Converter={StaticResource VisibleWhenTrue}}">
           <TextBlock Text="{Binding BindingIdentity}" Style="{StaticResource Caption}"/>
         </Expander>
-        <TextBlock Style="{StaticResource Caption}" Text="暂停会保留本机配对。更换服务提供商需要先解除当前绑定，再填写新地址。"
-                   Visibility="{Binding ShowActive, Converter={StaticResource VisibleWhenTrue}}" Margin="0,6,0,4"/>
+        <TextBlock Style="{StaticResource Caption}" Text="{Binding ServiceChangeHint}"
+                   Visibility="{Binding ShowUnpair, Converter={StaticResource VisibleWhenTrue}}" Margin="0,6,0,4"/>
         <WrapPanel Margin="0,2,0,0">
           <Button Content="{Binding PauseLabel}" Click="PauseClicked" Visibility="{Binding ShowActive, Converter={StaticResource VisibleWhenTrue}}" IsEnabled="{Binding CanPause}" Style="{StaticResource TeacherButton}" MinHeight="52" Margin="0,6,8,0" AutomationProperties.AutomationId="NpepPause"/>
-          <Button Content="更换服务提供商…" Click="ChangeProviderClicked" Visibility="{Binding ShowChangeProvider, Converter={StaticResource VisibleWhenTrue}}" IsEnabled="{Binding CanUnpair}" Style="{StaticResource TeacherButton}" MinHeight="52" Margin="0,6,8,0" AutomationProperties.AutomationId="NpepChangeProvider"/>
+          <Button Content="更换学校服务…" Click="ChangeProviderClicked" Visibility="{Binding ShowChangeProvider, Converter={StaticResource VisibleWhenTrue}}" IsEnabled="{Binding CanUnpair}" Style="{StaticResource TeacherButton}" MinHeight="52" Margin="0,6,8,0" AutomationProperties.AutomationId="NpepChangeProvider"/>
           <Button Content="{Binding UnpairLabel}" Click="UnpairClicked" IsEnabled="{Binding CanUnpair}" Style="{StaticResource SchoolRemovalAction}" MinHeight="52" Margin="0,6,0,0" AutomationProperties.AutomationId="NpepUnpair"/>
         </WrapPanel>
       </StackPanel>

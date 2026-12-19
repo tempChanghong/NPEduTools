@@ -103,9 +103,10 @@
                            AutomationProperties.AutomationId="StudyReportCoverage" />
               </StackPanel>
               <StackPanel Style="{StaticResource StudyReportMetric}" Margin="0,0,0,2">
-                <TextBlock Text="提醒次数" />
+                <TextBlock Text="提醒触发次数" />
                 <TextBlock Text="{Binding ReminderCount}" Style="{StaticResource StudyReportMetricValue}"
                            AutomationProperties.AutomationId="StudyReportReminderCount" />
+                <TextBlock Text="触发不代表已播放" />
               </StackPanel>
             </WrapPanel>
           </Border>

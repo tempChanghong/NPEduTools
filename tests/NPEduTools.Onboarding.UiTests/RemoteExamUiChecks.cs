@@ -32,7 +32,7 @@ internal static partial class Program
             var blocks = Descendants<TextBlock>(view).Where(x => x.IsVisible).Select(x => x.Text).ToArray();
             Assert(blocks.Any(x => x.Contains("切换未完成")), "partial title not rendered");
             Assert(blocks.Any(x => x.Contains("登录自启动设置尚未得到确认")), "reason not rendered");
-            Assert(blocks.Any(x => x.Contains("返回日常") && x.Contains("历史回执")), "daily receipt not rendered");
+            Assert(blocks.Any(x => x.Contains("返回日常") && x.Contains("历史操作结果")), "daily receipt not rendered");
             var expanders = Descendants<Expander>(view).ToArray();
             Assert(expanders.Length == 2 && expanders.All(x => !x.IsExpanded), "technical details open by default");
             Assert(!Descendants<TextBox>(view).Any(x => x.IsVisible), "raw detail visible without expanding");

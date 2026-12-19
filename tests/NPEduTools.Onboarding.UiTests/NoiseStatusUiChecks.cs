@@ -55,7 +55,7 @@ internal static partial class Program
                 Assert(Text("SummaryText").Contains("29.6") && Button(owner, "StopButton").IsEnabled, "fresh snapshot did not restore state and controls");
                 Assert(Text("SummaryTitle").Contains("累计"), "active summary lacks accumulation label");
                 string sourceHint = Text("SummaryHint");
-                Assert(sourceHint.Contains("本机采样统计") && sourceHint.Contains("上传状态") && sourceHint.Contains("NPClassworks") && !sourceHint.Contains("已上传"),
+                Assert(sourceHint.Contains("本机采样统计") && sourceHint.Contains("核对上传结果") && sourceHint.Contains("NPEduConsole") && sourceHint.Contains("学校自习") && !sourceHint.Contains("已上传"),
                     "sampling summary lost the distinction between local statistics and a school receipt");
                 ((TextBlock)owner.FindName("MessageText")).Text = "本次操作被拒绝，请刷新后再试。";
                 Show(active);

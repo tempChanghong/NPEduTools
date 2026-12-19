@@ -101,7 +101,7 @@ internal static partial class Program
             var visibleStudy = schoolWindow?.IsVisible == true ? schoolWindow : manualWindow?.IsVisible == true ? manualWindow : null;
             if (visibleStudy?.Content is StudySurface surface)
             {
-                Assert(((System.Windows.Controls.TextBlock)surface.FindName("SyncText")).Text == "学校互联正常", "display loop discarded piggybacked connection status");
+                Assert(((System.Windows.Controls.TextBlock)surface.FindName("SyncText")).Text == "学校已收到设备状态", "display loop discarded piggybacked connection status");
                 Assert(((System.Windows.Controls.TextBlock)surface.FindName("CalibrationText")).Text == "未校准", "display loop discarded compact calibration state");
             }
             if (!scenario.StartsWith("delayed-school", StringComparison.Ordinal)) Assert(reportReads == 1, "fixture did not exercise manual report polling");

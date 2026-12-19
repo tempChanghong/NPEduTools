@@ -223,7 +223,7 @@
         </StackPanel>
         <TextBlock Grid.Column="1" HorizontalAlignment="Left" Margin="0,0,36,0" TextTrimming="CharacterEllipsis" x:Name="PageBreadcrumb" Text="主页" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" VerticalAlignment="Center" IsHitTestVisible="False" />
         <StackPanel Grid.Column="2" HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button Style="{DynamicResource TeacherQuiet}" Height="44" MinHeight="44" MinWidth="44" Padding="10,0" Click="CollapseToSideRailClicked" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="隐藏主窗，只留下屏边入口" AutomationProperties.AutomationId="CollapseToSideRail" AutomationProperties.Name="收起到屏边">
+          <Button x:Name="CollapseToEdgeButton" Style="{DynamicResource TeacherQuiet}" Height="44" MinHeight="44" MinWidth="44" Padding="10,0" Click="CollapseToSideRailClicked" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="隐藏主窗，只留下屏边入口" AutomationProperties.AutomationId="CollapseToSideRail" AutomationProperties.Name="{Binding Text, ElementName=CollapseToEdgeLabel}">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
               <TextBlock Text="&#xE89F;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" />
               <TextBlock x:Name="CollapseToEdgeLabel" Text="收起到屏边" FontSize="12" VerticalAlignment="Center" />
@@ -247,7 +247,7 @@
               </Style>
             </Button.Style>
           </Button>
-          <Button Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets" FontSize="11" ToolTip="关闭窗口，保留侧边栏" Style="{DynamicResource TeacherQuiet}" Width="44" Height="44" MinHeight="44" Padding="0" Click="CloseClicked" WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.AutomationId="CloseWindow" AutomationProperties.Name="关闭主窗口" />
+          <Button Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets" FontSize="11" ToolTip="关闭主窗口，后台继续运行" Style="{DynamicResource TeacherQuiet}" Width="44" Height="44" MinHeight="44" Padding="0" Click="CloseClicked" WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.AutomationId="CloseWindow" AutomationProperties.Name="关闭主窗口" />
         </StackPanel>
       </Grid>
       <StackPanel Grid.Row="1">
@@ -338,12 +338,12 @@
                                   Visibility="Collapsed" Focusable="True" IsTabStop="False" FocusVisualStyle="{x:Null}"
                                   AutomationProperties.Name="{Binding Content.Title, RelativeSource={RelativeSource Self}, StringFormat='{}{0}采样详情'}"
                                   AutomationProperties.AutomationId="WorkspaceReportDetails" />
-                  <TextBlock Text="学校已上传的报告，请在 NPEduConsole 的「学校自习」选班查看。"
+                  <TextBlock Text="请在学校管理后台（NPEduConsole）的「学校自习」中选择班级，查看已上传的报告。"
                              Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,10" />
                   <Border x:Name="WorkspaceReportTools" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,6">
                     <WrapPanel>
                       <Button x:Name="ReportDevicesButton" Content="查看设备" Click="WorkspaceDevicesClicked" Style="{DynamicResource TeacherQuiet}" Margin="0,0,8,0"/>
-                      <Button x:Name="ReportCalibrationButton" Content="联机校准 (Beta) →" Click="WorkspaceCalibrationClicked" Style="{DynamicResource TeacherQuiet}"/>
+                      <Button x:Name="ReportCalibrationButton" Content="USB 声级计校准 (Beta)" Click="WorkspaceCalibrationClicked" Style="{DynamicResource TeacherQuiet}"/>
                     </WrapPanel>
                   </Border>
                 </StackPanel>
@@ -603,9 +603,9 @@
             </DockPanel>
             <Border x:Name="HomeShortcutEmpty" Style="{DynamicResource SettingsGroupSurface}" Padding="16,8" Margin="0,0,0,12">
               <DockPanel>
-                <Button DockPanel.Dock="Right" Content="添加快捷" MinHeight="56" Style="{DynamicResource TeacherButton}" IsEnabled="{Binding IsEnabled, ElementName=AddShortcutButton}"
+                <Button DockPanel.Dock="Right" Content="添加快捷项" MinHeight="56" Style="{DynamicResource TeacherButton}" IsEnabled="{Binding IsEnabled, ElementName=AddShortcutButton}"
                         Click="AddShortcutClicked" AutomationProperties.AutomationId="HomeAddShortcut" Margin="12,0,0,0" />
-                <TextBlock Text="添加常用软件、课件或网址" Style="{StaticResource HomeDetail}" VerticalAlignment="Center" />
+                <TextBlock Text="应用、文件或网址" Style="{StaticResource HomeDetail}" VerticalAlignment="Center" />
               </DockPanel>
             </Border>
             <ItemsControl x:Name="HomeShortcutItems" Margin="0,0,-10,0">
@@ -806,10 +806,10 @@
                       <StackPanel>
                         <TextBlock x:Name="RemoteExamBinding" Text="正在读取当前学校绑定…" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}"/>
                         <TextBlock x:Name="RemoteExamRuntimeMessage" Text="正在读取本地考试状态…" TextWrapping="Wrap" FontSize="17" FontWeight="SemiBold" Margin="0,6,0,0"/>
-                        <TextBlock Text="此处仅显示录课暂停状态。请到「课堂模式」查看软件运行情况，考试结束后先返回日常，再核实并解除暂停。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,6,0,0"/>
+                        <TextBlock Text="考试结束后，请先在「课堂模式」返回日常，再核对暂停状态。此操作仅解除学校本次暂停。是否录课仍取决于开关、计划和课堂模式。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,6,0,0"/>
                         <WrapPanel Margin="0,4,0,0">
                           <Button x:Name="RemoteExamCheckButton" Content="检查考试环境" Click="RemoteExamCheckClicked" MinHeight="56" Margin="0,8,10,0" Style="{DynamicResource TeacherPrimary}" AutomationProperties.AutomationId="RemoteExamPreflight"/>
-                          <Button x:Name="RemoteExamEndButton" Content="解除本次远程录课暂停" Click="RemoteExamEndClicked" IsEnabled="False" MinHeight="56" Margin="0,8,0,0" Style="{DynamicResource TeacherButton}" AutomationProperties.AutomationId="RemoteExamEndLocal"/>
+                          <Button x:Name="RemoteExamEndButton" Content="解除本次自动录课暂停" Click="RemoteExamEndClicked" IsEnabled="False" MinHeight="56" Margin="0,8,0,0" Style="{DynamicResource TeacherButton}" AutomationProperties.AutomationId="RemoteExamEndLocal"/>
                         </WrapPanel>
                         <TextBlock x:Name="RemoteExamCheckMessage" Text="检查后台权限、程序位置、录制状态和软件连接。检查不会切换软件、更改自启动或授权学校。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,10,0,0" AutomationProperties.LiveSetting="Polite"/>
                       </StackPanel>
@@ -830,7 +830,7 @@
                         <TextBlock x:Name="RemoteExamPolicyMessage" Text="正在检查远程考试权限…" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" />
                       </StackPanel>
                     </Expander>
-                    <Expander Header="最近操作记录（历史回执）" Margin="0,8,0,0"><local:RemoteExamHistoryView x:Name="RemoteExamHistory" /></Expander>
+                    <Expander Header="历史操作结果" Margin="0,8,0,0"><local:RemoteExamHistoryView x:Name="RemoteExamHistory" /></Expander>
                   </StackPanel>
                 </StackPanel>
               </Expander>
@@ -886,12 +886,12 @@
                 <Border Height="1" Background="{DynamicResource SettingsLine}" />
                 <local:SettingsRow Style="{StaticResource SettingsRow}" Icon="M2,12 C4.6,7.6 8.1,5.5 12,5.5 C15.9,5.5 19.4,7.6 22,12 C19.4,16.4 15.9,18.5 12,18.5 C8.1,18.5 4.6,16.4 2,12 Z M3.5,3.5 L20.5,20.5">
                   <local:SettingsRow.Header><StackPanel>
-                    <TextBlock Text="桌面侧边栏" Style="{StaticResource SettingsLabel}" />
+                    <TextBlock Text="屏边入口" Style="{StaticResource SettingsLabel}" />
                     <TextBlock x:Name="SidebarVisibilityHint" Text="隐藏后可重新打开 NPEduTools，在这里恢复。"
                                Style="{StaticResource SettingsHint}" AutomationProperties.LiveSetting="Polite"
                                AutomationProperties.AutomationId="SidebarVisibilityHint" />
                   </StackPanel></local:SettingsRow.Header>
-                  <Button x:Name="SidebarVisibilityButton" Style="{DynamicResource TeacherButton}" Content="隐藏侧边栏"
+                  <Button x:Name="SidebarVisibilityButton" Style="{DynamicResource TeacherButton}" Content="隐藏屏边入口"
                           MinWidth="112" MinHeight="44" IsEnabled="False" Click="SidebarVisibilityClicked"
                           AutomationProperties.AutomationId="SidebarVisibilityButton" />
                 </local:SettingsRow>
@@ -921,7 +921,7 @@
               <StackPanel>
                 <TextBlock Text="PowerPoint 触摸翻页" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12" />
                 <CheckBox x:Name="AutoTouchAtLaunch" Style="{StaticResource Switch}" Content="启动时开启触摸翻页" Checked="StartupPreferenceChanged" Unchecked="StartupPreferenceChanged" AutomationProperties.AutomationId="AutoTouchAtLaunch" />
-                <TextBlock Text="后台就绪后开启 PowerPoint 辅助，可随时从贴边入口暂停或停止。" Foreground="#7B8991" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
+                <TextBlock Text="后台就绪后开启 PowerPoint 辅助，可随时从屏边入口暂停或停止。" Foreground="#7B8991" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
                 <Border Height="1" Background="#EEF2F3" Margin="0,16" />
                 <CheckBox x:Name="TouchCompatibility" Style="{StaticResource Switch}" Content="兼容未标记的触摸" Checked="TouchCompatibilityChanged" Unchecked="TouchCompatibilityChanged" AutomationProperties.AutomationId="TouchCompatibility" />
                 <TextBlock Text="仅在轻点无效时尝试。开启后也会响应普通鼠标。" Foreground="#7B8991" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />

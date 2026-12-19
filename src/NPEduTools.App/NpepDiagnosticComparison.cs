@@ -66,7 +66,7 @@ public static class NpepDiagnosticComparison
         string? localOrigin = Origin(Text(connection, "origin")), schoolOrigin = Origin(Text(school, "backendOrigin"));
         if (localOrigin is null || schoolOrigin is null)
         {
-            Add("ORIGIN_UNAVAILABLE", "缺少有效的服务地址。请检查当前服务提供商，并让管理员重新导出学校摘要。");
+            Add("ORIGIN_UNAVAILABLE", "缺少有效的服务地址。请检查当前学校服务地址，并让管理员重新导出学校摘要。");
             return Finish("资料不足，暂时无法核对服务");
         }
         if (!string.Equals(localOrigin, schoolOrigin, StringComparison.OrdinalIgnoreCase))

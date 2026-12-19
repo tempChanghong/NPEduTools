@@ -444,7 +444,7 @@ public partial class StudySeatingUploadWindow : Window
     {
         ShowCompletion(true);
         ScopeText.Text = $"{saved.ClassName} · 已保存版本 {saved.Revision}";
-        ShowFeedback("已保存到本班", "服务器已保存。下载完成后可点「查看新版」，也可关闭座位表后重新打开。", "TeacherSuccessBrush");
+        ShowFeedback("已保存到本班", "学校已保存。新图下载完成后可切换版本，下次打开座位表也会显示新图。", "TeacherSuccessBrush");
     }
 
     private void ShowPending()

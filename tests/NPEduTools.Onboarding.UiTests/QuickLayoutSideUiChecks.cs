@@ -381,7 +381,7 @@ internal static partial class Program
                     reveal.BringIntoView();
                     Pause(100);
                     bool trayAbsent = typeof(MainWindow).GetField("_tray", fields)!.GetValue(main) is null;
-                    Assert(reveal.IsVisible && reveal.IsEnabled && Equals(reveal.Content, "显示侧边栏") && trayAbsent,
+                    Assert(reveal.IsVisible && reveal.IsEnabled && Equals(reveal.Content, "显示屏边入口") && trayAbsent,
                         $"the no-tray settings did not offer recovery (visible {reveal.IsVisible}, enabled {reveal.IsEnabled}, action {reveal.Content}, no tray {trayAbsent})");
                     quick.SetAutoHidden(true);
                     Click(main, "SidebarVisibilityButton");

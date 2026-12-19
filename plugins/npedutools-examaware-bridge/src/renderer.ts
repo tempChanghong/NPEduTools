@@ -21,7 +21,7 @@ export default defineRendererPlugin({ activate(ctx) {
     }
   }));
   ctx.scope.add(ctx.api.ui.home.register({
-    id: 'npedutools-unpair', label: '断开 NPEduTools', icon: 'close-circle', order: 101, hint: '清除本插件保存的配对信息。',
+    id: 'npedutools-unpair', label: '清除本插件的配对信息', icon: 'close-circle', order: 101, hint: '清除后，重新连接 NPEduTools 需要再次导入配对文件。',
     async action() { await ctx.api.settings.replace({}); }
   }));
 } });

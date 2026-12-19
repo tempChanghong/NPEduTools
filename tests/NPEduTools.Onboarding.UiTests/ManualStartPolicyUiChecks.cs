@@ -135,7 +135,7 @@ internal static partial class Program
                 window.Height = 480;
                 verification.ManagementPassword.Password = "short";
                 Press(verification.SubmitManagement);
-                Assert(verification.ManagementError.Text.Contains("8 至 128") && writes.IsEmpty, "short password reached Host");
+                Assert(verification.ManagementError.Text.Contains("8–128 个字符") && writes.IsEmpty, "short password reached Host");
                 PumpUntil(() => wait.Elapsed.TotalSeconds >= 5.3, "verification wait did not elapse", 8);
                 verification.ManagementPassword.Password = "isolated-classroom-pass";
                 Press(verification.SubmitManagement);

@@ -30,13 +30,13 @@ public partial class NpepConnectionControl
             : pending
                 ? "将清除本机的配对申请和凭据。若学校服务无法连接，请联系管理员核对申请状态。"
                 : "解绑后将停止学校通知、远程操作和状态上报，并删除本机配对凭据。若学校服务无法连接，可能还需要管理员撤销登记。";
-        if (changeProvider) effect += "\n完成后需填写新地址并重新配对。";
+        if (changeProvider) effect += "\n完成后请填写并核对新地址，再重新配对。";
         RemovalReview.CancelButton.Content = pending ? "保留申请" : "保留绑定";
         string label = target.Label.Length > 0 ? target.Label : session.Stage;
         string detail = target.Origin.Length > 0 ? $"当前服务　{target.Origin}" : "当前服务地址未记录";
         if (!string.IsNullOrWhiteSpace(target.Device)) detail += $"\n申请设备　{target.Device}";
         RemovalReview.Open(source, ConnectionOverview,
-            new(changeProvider ? "更换服务提供商" : action, label, detail, effect, action),
+            new(changeProvider ? "更换学校服务" : action, label, detail, effect, action),
             () => ReferenceEquals(_session, session) && session.Removal == target,
             () => ManagementFeedback.Text = "学校连接或申请已变化，本次操作未提交，请重新核对。",
             async () =>

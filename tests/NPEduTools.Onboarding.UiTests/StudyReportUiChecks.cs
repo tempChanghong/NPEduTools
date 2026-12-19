@@ -64,7 +64,7 @@ internal static partial class Program
             Enumerable.Range(0, 150).Where(i => i is < 70 or > 76).Select(i => new StudyReportPoint(i * 60, 60, -43 + Math.Sin(i / 8d) * 10, -18)).ToArray(), 8640);
         var estimated = new StudyReportChannel("estimated-dB(A)", 7800, 57, 78, 7800, 390, 60,
             Enumerable.Range(0, 130).Select(i => new StudyReportPoint(i * 60, 60, 54 + Math.Sin(i / 8d) * 10, 78)).ToArray(), 7800);
-        var notes = new[] { "参考已失效或不可用；估算数据仅包含有效参考期间。", "超限时长按采样时生效的阈值统计；中线以上包含高线以上。未判定时段不记作未超限。" };
+        var notes = new[] { "参考已失效或不可用；估算数据仅包含有效参考期间。", "中线以上时长已包含高线以上时长，请勿相加。按采样时的阈值统计，未判定时段不计入达标时间。" };
         var data = new StudyReportData(range, 9000, 8640, .96, .03, 86400, 4, raw, estimated, true, notes);
         var state = new StudyReportState(Guid.NewGuid(), "fixture-version", true, "Report", 300, data);
         try

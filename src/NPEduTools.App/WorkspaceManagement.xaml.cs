@@ -61,7 +61,7 @@ public partial class WorkspaceManagement : UserControl
             {
                 edit.Original = state;
                 Heading.Text = state.Configured ? "修改本机管理口令" : "设置本机管理口令";
-                Hint.Text = "用于本机监测管理和校准。请输入 8–128 个字符，不含控制字符。";
+                Hint.Text = "用于本机监测管理和校准。请勿使用学校 PIN 或 Windows 密码。请输入 8–128 个字符，不含控制字符。";
                 CurrentField.Visibility = state.Configured ? Visibility.Visible : Visibility.Collapsed;
                 Fields.Visibility = Save.Visibility = Visibility.Visible;
                 Fields.IsEnabled = Save.IsEnabled = true;

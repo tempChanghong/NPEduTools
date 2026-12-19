@@ -193,7 +193,7 @@ public partial class NpepConnectionControl : UserControl
         if (RequestedClass.SelectedValue is not string binding)
             ClassInputMessage.Text = "请先选择要连接的班级与大屏。";
         else if (secret is not null && !NoiseManagementContract.SecretValid(secret))
-            ClassInputMessage.Text = "请输入 8 至 128 位管理口令。";
+            ClassInputMessage.Text = "本班管理口令须为 8–128 个字符，不含控制字符。";
         else if (!await session.ConnectClassAsync(binding, secret) && revision == _classInputRevision)
             ClassInputMessage.Text = session.Message;
     }
@@ -205,7 +205,7 @@ public partial class NpepConnectionControl : UserControl
         ClearReplacementInput();
         if (!NoiseManagementContract.SecretValid(secret))
         {
-            ReplacementMessage.Text = "请输入 8 至 128 位班级管理口令。";
+            ReplacementMessage.Text = "本班管理口令须为 8–128 个字符，不含控制字符。";
             ReplacementSecret.Focus();
             return;
         }

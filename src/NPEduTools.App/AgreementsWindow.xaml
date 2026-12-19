@@ -10,7 +10,7 @@
                 DockPanel.Dock="Right" AutomationProperties.AutomationId="AgreementBack" MinHeight="56" Margin="12,0,0,0" />
         <TextBlock Text="服务与隐私" FontSize="27" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
       </DockPanel>
-      <TextBlock x:Name="Introduction" Text="请阅读并分别确认三份协议。勾选不会自动开启学校互联、录制、麦克风或登录自启动。" TextWrapping="Wrap" Foreground="#657C70" Margin="0,10,0,0" LineHeight="24" />
+      <TextBlock x:Name="Introduction" Text="请分别确认三份协议。开源许可证可直接查阅，无需勾选。勾选不会自动开启学校互联、录制、麦克风或登录自启动。" TextWrapping="Wrap" Foreground="#657C70" Margin="0,10,0,0" LineHeight="24" />
     </StackPanel>
     <Grid Grid.Row="1"><Grid.ColumnDefinitions><ColumnDefinition Width="240" /><ColumnDefinition Width="18" /><ColumnDefinition /></Grid.ColumnDefinitions>
       <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly"><StackPanel x:Name="DocumentList">

@@ -132,7 +132,7 @@ public partial class SoundMeterWindow : Window
                     } : device).ToArray();
                 }
                 Devices.ItemsSource = devices;
-                Message.Text = (_access?.ManagementSource == "School" ? "学校" : "本机") + "管理口令验证通过；" + response.Message;
+                Message.Text = (_access?.ManagementSource == "School" ? "本班" : "本机") + "管理口令验证通过；" + response.Message;
                 if (_previousMeter is { } previous && _workspaceChanged is not null)
                 {
                     Devices.SelectedItem = devices.FirstOrDefault(device => device.Path == previous.Path);

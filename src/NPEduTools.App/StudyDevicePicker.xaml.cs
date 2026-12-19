@@ -230,8 +230,8 @@ public partial class StudyDevicePicker : UserControl
                 : !Idle ? "当前正在采集或释放设备。结束后请刷新，再选择麦克风。"
                 : !alternative ? "学校已锁定采集设备，当前没有其他可用麦克风。"
                 : chosen ? (_deviceWorkspace ? "更换后请核对新麦克风的校准状态。" :
-                    "核对所选麦克风后，输入班级管理口令确认本次更换。新麦克风可能需要单独校准。")
-                : "请选择另一支可用麦克风，再用班级管理口令确认更换。摄像头继续锁定。";
+                    "核对所选麦克风后，输入本班管理口令确认本次更换。新麦克风可能需要单独校准。")
+                : "请选择另一支可用麦克风，再用本班管理口令确认更换。摄像头继续锁定。";
         SaveMicrophone.IsEnabled = editable && !locked && !micAwaiting && StudyMicrophone.SelectedValue is string mic &&
             _microphones.Any(d => d.Id == mic) && (!_deviceWorkspace || mic != _noise?.SelectedDeviceId);
         SaveCamera.IsEnabled = editable && !locked && !cameraAwaiting && _camera is { Error: null } &&
@@ -335,7 +335,7 @@ public partial class StudyDevicePicker : UserControl
         "EQUIPMENT_UNAVAILABLE" => "所选设备已断开或清单不可用，请刷新后重新选择。",
         "EQUIPMENT_STORE_UNAVAILABLE" => "本机无法保存设备设置，请刷新核对后再试。",
         "EQUIPMENT_CHANGE_UNCONFIRMED" => "更换请求已记录，当前麦克风仍待确认，请刷新核对。",
-        "MANAGEMENT_SECRET_INVALID" or "INVALID_MANAGEMENT_SECRET" => "班级管理口令不正确，请核对后重新输入。",
+        "MANAGEMENT_SECRET_INVALID" or "INVALID_MANAGEMENT_SECRET" => "本班管理口令不正确，请核对后重新输入。",
         "MANAGEMENT_RATE_LIMITED" => "验证次数过多，请稍后再试。",
         "MANAGEMENT_NOT_CONFIGURED" or "MANAGEMENT_STORE_UNAVAILABLE" or "SCHOOL_MANAGEMENT_REQUIRED" => "本班管理口令暂不可用，请核对学校互联和班级配置。",
         "StudyDevicesBusy" or "NoiseBusy" => "当前有采集或设备尚未释放，不能更换设备；请等待结束后刷新。",
@@ -367,7 +367,7 @@ public partial class StudyDevicePicker : UserControl
         EquipmentSecret.Clear();
         if (!NoiseManagementContract.SecretValid(secret))
         {
-            DeviceMessage.Text = "请输入 8 至 128 位班级管理口令。"; EquipmentSecret.Focus(); return;
+            DeviceMessage.Text = "本班管理口令须为 8–128 个字符，不含控制字符。"; EquipmentSecret.Focus(); return;
         }
         var instance = _noise.InstanceId;
         var token = Begin(); long generation = _generation;

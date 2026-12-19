@@ -243,7 +243,7 @@
        </Grid>
       </Expander.Header>
       <StackPanel Margin="16,4,16,12">
-       <TextBlock x:Name="PlanReadinessHint" Text="日常放映可直接打开 ExamAware2 本体；需本机校验后投递时可在此操作，已有放映不会被替换。"
+       <TextBlock x:Name="PlanReadinessHint" Text="日常放映可直接打开 ExamAware2；需本机校验后投递时可在此操作，已有放映不会被替换。"
                   TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,0,0,6"/>
        <TextBlock x:Name="PlayerStateText" Text="放映状态：未知" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8"
                   AutomationProperties.AutomationId="ExamAwarePlayerState" AutomationProperties.LiveSetting="Polite"/>

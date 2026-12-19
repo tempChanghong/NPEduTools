@@ -55,10 +55,11 @@ internal static partial class Program
         {
             Exercise(window, owner =>
             {
-                Assert(owner.Title.Contains("联机校准 (Beta)"), "Beta label missing");
+                Assert(owner.Title.Contains("USB 声级计校准 (Beta)"), "Beta label missing");
                 Assert(backend.Enumerations == 0 && backend.Opens == 0, "window load touched hardware");
-                PumpUntil(() => ((TextBlock)owner.FindName("ManagementLabel")).Text.Contains("学校"), "school credential source was not displayed");
-                Assert(((TextBlock)owner.FindName("ManagementHint")).Text.Contains("7"), "school credential revision missing");
+                PumpUntil(() => ((TextBlock)owner.FindName("ManagementLabel")).Text == "本班管理口令", "school credential source was not displayed");
+                Assert(((TextBlock)owner.FindName("ManagementHint")).Text.Contains("由学校为本班设置，原本机口令已停用") &&
+                    ((TextBlock)owner.FindName("ManagementHint")).Text.Contains("版本 7"), "school credential revision missing");
                 Assert(!Button(owner, "ConfigureManagement").IsEnabled, "school credential could be overwritten locally");
                 var secret = (PasswordBox)owner.FindName("ManagementSecret"); secret.Password = "wrong-password";
                 Click(owner, "ListDevices");
@@ -67,7 +68,7 @@ internal static partial class Program
                 Checks.Add("WPF/private Host pipe: Beta label, no startup enumeration, denied management never touches backend");
                 secret.Password = "fixture-admin"; Click(owner, "ListDevices");
                 var list = (ComboBox)owner.FindName("Devices"); PumpUntil(() => list.Items.Count == 1, "fake device list missing");
-                Assert(((TextBlock)owner.FindName("Message")).Text.Contains("学校管理口令验证通过"), "successful school verification had no explicit feedback");
+                Assert(((TextBlock)owner.FindName("Message")).Text.Contains("本班管理口令验证通过"), "successful school verification had no explicit feedback");
                 Assert(backend.Opens == 0, "enumeration opened a device"); list.SelectedIndex = 0;
                 Assert(!((Expander)owner.FindName("DiagnosticDetails")).IsExpanded && Button(owner, "OpenReference").IsVisible, "diagnostics crowd the default connection workflow");
                 ((Expander)owner.FindName("DiagnosticDetails")).IsExpanded = true;

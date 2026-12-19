@@ -61,7 +61,7 @@ internal static class ClassroomActionAccess
                 : "本场定时监测正在运行。请先到「自习」的「学校定时自习」核对并停止本场监测，再切换课堂模式。",
         "default" when state.Protected && !state.Configured => state.ManagementSource == "School"
             ? "本班管理口令尚未同步或不可用。请在 NPEduConsole 核对本班口令，并检查学校互联。"
-            : "本机管理口令尚未配置。请在没有定时监测时打开「自习」的「学校定时自习」，进入「联机校准」设置管理口令。",
+            : "本机管理口令尚未配置。请在没有定时监测时打开「自习」的「学校定时自习」，进入「USB 声级计校准 (Beta)」设置管理口令。",
         "password" or "both" when !state.Configured => "本班管理口令尚未同步或不可用，请联系学校管理员。",
         "default" or "allow" or "password" or "usb" or "either" or "both" => null,
         _ => Describe(mode)

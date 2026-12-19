@@ -97,7 +97,7 @@ public sealed class RemoteExamPresentationTests
         var entry = Entry("SUCCEEDED", "Verify", null, "Daily");
         var item = RemoteExamPresentation.History(entry);
         Assert.Contains("返回日常", item.Title);
-        Assert.Contains("历史回执", item.Title);
+        Assert.Contains("历史操作结果", item.Title);
         Assert.Contains("不代表软件此刻", item.Message);
         Assert.Contains(entry.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"), item.Title);
         Assert.Contains("取决于原开关、计划及课堂模式", RemoteExamPresentation.Runtime(State()));

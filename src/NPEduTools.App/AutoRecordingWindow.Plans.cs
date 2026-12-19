@@ -98,7 +98,7 @@ public partial class AutoRecordingWindow
         { ErrorText.Text = "请选择课前和课后分钟数。"; return; }
         bool saved = ChangeBook(b => b with { Recurring = b.Recurring.Select(r => r.Id == selected.Id
             ? r with { Filter = r.Filter with { BeforeMinutes = before, AfterMinutes = after } } : r).ToArray() },
-            $"本机“{selected.Name}”余量已保存：提前 {before} 分钟，课后至多 {after} 分钟。其他草稿未保存。");
+            $"本机“{selected.Name}”课前与课后时长已保存：提前 {before} 分钟，课后至多 {after} 分钟。其他草稿未保存。");
         if (saved) RefreshRuleList(selected.Id, preserveEditor: true);
     }
     private static TimeOnly ParseTime(string text) => TimeOnly.TryParseExact(text.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)

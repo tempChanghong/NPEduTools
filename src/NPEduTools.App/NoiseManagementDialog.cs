@@ -45,8 +45,8 @@ internal sealed class NoiseManagementDialog : Window
             "host.stop" when forLocalUpgrade => "更新 NPEduTools · 管理验证",
             "host.stop" => "退出后台 · 管理验证",
             "manual.study.command" => target.ManualStudy?.StartUtc is null ? "开始手动自习 · 管理验证" : "预约手动自习 · 管理验证",
-            "study.banjian.edit" or "manual.study.banjian.edit" => "编辑作业 · 班级口令",
-            "study.banjian" or "manual.study.banjian" => "打开班笺 · 班级口令",
+            "study.banjian.edit" or "manual.study.banjian.edit" => "编辑作业 · 本班管理口令",
+            "study.banjian" or "manual.study.banjian" => "查看班笺 · 本班管理口令",
             "recording.command" => "开始手动录课 · 管理验证",
             "classroom.set" or "classroom.retry" => target.ClassroomMode?.Target == "Exam" ? "切换到考试模式 · 管理验证" : "切换到日常模式 · 管理验证",
             "classroom.restore" => "恢复课堂模式配置 · 管理验证",
@@ -58,7 +58,7 @@ internal sealed class NoiseManagementDialog : Window
         Topmost = forLocalUpgrade || hiddenExitOwner || Owner.Topmost;
         ShowInTaskbar = false;
         Background = System.Windows.Media.Brushes.White; FontFamily = new("Microsoft YaHei UI"); FontSize = 14;
-        string secretName = state.ManagementSource == "School" ? "学校管理口令" : "本机管理口令";
+        string secretName = state.ManagementSource == "School" ? "本班管理口令" : "本机管理口令";
         string sourceHint = state.ManagementSource == "School"
             ? "使用学校管理员为本班设置的口令，原本机口令已停用。" : "";
         var reservationStart = target?.ManualStudy?.StartUtc;
@@ -71,7 +71,7 @@ internal sealed class NoiseManagementDialog : Window
         if (recordingSources is not null)
             body.Children.Add(new TextBlock { Text = recordingSources.Summary, TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 12) });
         _message.Text = target is null
-            ? "用于本机停止定时监测和维护退出，与学校 PIN 分开。请使用 8–128 字符口令；Host 只保存加盐摘要。"
+            ? "用于停止定时监测和退出后台。请设置本机管理口令，勿使用学校 PIN 或 Windows 密码。须为 8–128 个字符，不含控制字符。"
             : $"本场定时监测正在运行。请输入{secretName}。{sourceHint}本次验证只授权当前会话的这一项操作，关闭窗口不会停止采集。";
         body.Children.Add(_message);
         if (_mode != "default") _message.Text = ClassroomActionAccess.Describe(_mode);
@@ -151,7 +151,7 @@ internal sealed class NoiseManagementDialog : Window
                 ? new NoiseManagementCommand("configure", _state.Configured ? _old.Password : null, _new.Password)
                 : ClassroomActionAccess.AuthorizeCommand(_state, _target, _mode,
                     _mode == "usb" || _usbChoice.IsChecked == true ? null : _old.Password);
-            if (!NoiseManagementContract.Valid(command) && _exit is null) { _message.Text = "请输入 8–128 字符口令，不含控制字符。"; return; }
+            if (!NoiseManagementContract.Valid(command) && _exit is null) { _message.Text = "管理口令须为 8–128 个字符，不含控制字符。"; return; }
             var reply = await Request(_pipe, new(Protocol.Version, Guid.NewGuid(), "noise.management.command", NoiseManagement: command));
             _old.Clear(); _new.Clear(); _confirm.Clear();
             // Cancel may close the modal while the bounded request is in flight.
@@ -289,7 +289,7 @@ internal sealed class NoiseManagementDialog : Window
         if (reply.NoiseProtection is not { } state || reply.Outcome != "Succeeded")
         { MessageBox.Show(owner, reply.Message, "无法读取管理设置"); return; }
         if (state.ManagementSource == "School")
-        { MessageBox.Show(owner, CalibrationAccess.Hint(state) + "\n学校口令由学校管理员在 NPEduConsole 设置，本机不能覆盖。", "学校管理口令"); return; }
+        { MessageBox.Show(owner, CalibrationAccess.Hint(state) + "\n学校口令由学校管理员在 NPEduConsole 设置，本机不能覆盖。", "本班管理口令"); return; }
         if (state.Protected && !state.Configured)
         { MessageBox.Show(owner, ClassroomActionAccess.Blocked(state, "default")!, "本机管理口令"); return; }
         new NoiseManagementDialog(owner, pipe, state, null).ShowDialog();

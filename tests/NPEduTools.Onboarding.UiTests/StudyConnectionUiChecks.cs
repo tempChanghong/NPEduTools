@@ -21,7 +21,7 @@ internal static partial class Program
             {
                 void Apply(NpepState? connection, StudyHostState? study = null) => surface.Apply(study ?? state, null, connection: connection);
                 Apply(online); w.UpdateLayout();
-                Assert(Element<TextBlock>("SyncText").Text == "学校互联正常", "receipt not shown on study surface");
+                Assert(Element<TextBlock>("SyncText").Text == "学校已收到设备状态", "receipt not shown on study surface");
                 Assert(Element<TextBlock>("SyncText").ActualWidth < 450 && Element<TextBlock>("SyncText").FontSize < 24, "connection label dominates or clips the header");
                 var position = Element<Grid>("SchoolSync").TranslatePoint(new Point(), Element<Canvas>("LayoutCanvas"));
                 Assert(position.Y + Element<Grid>("SchoolSync").ActualHeight < Canvas.GetTop((UIElement)Element<TextBlock>("PhaseText").Parent), "connection overlaps phase card");
@@ -50,7 +50,7 @@ internal static partial class Program
                 var manual = state with { Manual = new(Guid.NewGuid(), 1, state.Execution!.SessionId, "Active", null, null, null, true, 600) };
                 Apply(online with { State = "UNPAIRED", Connection = "DISABLED" }, manual);
                 Assert(Element<TextBlock>("SyncText").Text == "仅本机自习", "local manual study falsely promises school sync");
-                Apply(online, manual); Assert(Element<TextBlock>("SyncText").Text == "学校互联正常", "manual study connection missing");
+                Apply(online, manual); Assert(Element<TextBlock>("SyncText").Text == "学校已收到设备状态", "manual study connection missing");
                 Snapshot(w, "study-sync-manual.png");
                 Checks.Add("Study connection: real WPF normal/retry/stop/pause/stale/old-Host/local-manual states, seating mirror and 1280x720 logical layout; no capture/network changes");
                 w.Close();

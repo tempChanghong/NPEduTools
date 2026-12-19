@@ -54,7 +54,14 @@ internal static partial class Program
             Click(quick, "RecordingPause"); Assert(pauses == 1, "late queued click controls unconfirmed recording");
             quick.UpdateRecording(active with { Phase = "Saving" });
             Click(quick, "RecordingPause"); Assert(pauses == 1, "busy recording accepts a queued pause");
-            quick.UpdateRecording(active); quick.UpdateRecording(active with { Phase = "Paused" });
+            var uncertain = new SidebarStop(active.Control!, SidebarStopPhase.Unconfirmed, Stopwatch.GetTimestamp());
+            quick.UpdateRecording(active, false, uncertain);
+            Assert(Control<TextBlock>("RecordingStatus").Text.Contains("无法确认"), "offline status claimed a live recording");
+            quick.UpdateRecording(active, true, uncertain);
+            Assert(Control<TextBlock>("RecordingStatus").Text == "本场仍在录制", "fresh recording hidden behind old stop uncertainty");
+            quick.UpdateRecording(active with { Phase = "Paused" }, true, uncertain);
+            Assert(Control<TextBlock>("RecordingStatus").Text.StartsWith("本场已暂停"), "paused session reported as recording");
+            quick.UpdateRecording(active with { Phase = "Paused" });
             Assert(Control<Button>("RecordingPause").Content.ToString() == "继续", "pause/resume label does not recover");
             Checks.Add("Current tasks precede tools, open controls never move under input, study navigation collapses, recording pause/recovery remain independent");
 
@@ -116,6 +123,29 @@ internal static partial class Program
             Checks.Add("Sidebar skip cancels on hide or session change, binds one request to the reviewed recording and reports failure in place");
 
             typeof(MainWindow).GetField("_quick", flags)!.SetValue(main, quick);
+            var collapse = (Button)main.FindName("CollapseToEdgeButton");
+            var caption = (TextBlock)main.FindName("CollapseToEdgeLabel");
+            void RefreshEntry() => typeof(MainWindow).GetMethod("RefreshSidebarVisibility", flags)!.Invoke(main, null);
+            quick.EntryVisibilityChanged += RefreshEntry;
+            try
+            {
+                RefreshEntry();
+                Assert(caption.Text == "收起到屏边" && System.Windows.Automation.AutomationProperties.GetName(collapse) == caption.Text,
+                    "caption and accessible name disagree about the visible rail");
+                quick.SetAutoHidden(true);
+                Assert(caption.Text == "收起主窗" && collapse.ToolTip.ToString()!.Contains("保持打开"),
+                    "an unavailable rail or missing tray was advertised");
+                typeof(MainWindow).GetField("_canRestoreWithLaunch", flags)!.SetValue(main, true);
+                RefreshEntry();
+                Assert(collapse.ToolTip.ToString()!.Contains("重新打开 NPEduTools"), "the launch-only return path was omitted");
+                quick.SetAutoHidden(false);
+                Assert(caption.Text == "收起到屏边", "rail restoration did not restore the collapse caption");
+            }
+            finally
+            {
+                quick.EntryVisibilityChanged -= RefreshEntry;
+                typeof(MainWindow).GetField("_canRestoreWithLaunch", flags)!.SetValue(main, false);
+            }
             var school = StudyFixture("Active", 10) with { Execution = new("Schedule", "Active", Guid.NewGuid(), "", true, null, null, true) };
             void MainInvoke(string method, object? state) => typeof(MainWindow).GetMethod(method, flags)!.Invoke(main, [state]);
             MainInvoke("UpdateStudyHome", school);

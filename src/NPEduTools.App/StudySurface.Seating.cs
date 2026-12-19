@@ -60,7 +60,7 @@ public partial class StudySurface
         SeatingVersion.Text = $"当前版本 {_seatingRevision}";
         UpdateVersionAction();
         UpdateSeatingEditor();
-        SeatingStatus.Text = _seatingImage is null ? "自习座位表暂不可用" : _pendingSeating is not null ? "新图就绪 · 关闭后切换" : $"自习座位表 · 版本 {_seatingRevision}";
+        SeatingStatus.Text = _seatingImage is null ? "自习座位表暂不可用" : _pendingSeating is not null ? "下次打开会显示新图" : $"自习座位表 · 版本 {_seatingRevision}";
     }
     private void OpenSeatingClicked(object sender, RoutedEventArgs e)
     {
@@ -139,10 +139,10 @@ public partial class StudySurface
 
     private void UpdateVersionAction()
     {
-        SeatingUpdate.Text = _pendingSeating is null ? "" : _compactSeating ? "查看新版" : $"查看新版 · v{_pendingSeatingRevision}";
+        SeatingUpdate.Text = _pendingSeating is null ? "" : _compactSeating ? "切换新版" : $"切换到版本 {_pendingSeatingRevision}";
         if (_pendingSeating is not null)
         {
-            string label = $"当前版本 {_seatingRevision}，查看版本 {_pendingSeatingRevision}";
+            string label = $"当前版本 {_seatingRevision}，切换到版本 {_pendingSeatingRevision}。下次打开会显示新图。";
             ShowNewSeating.ToolTip = label;
             System.Windows.Automation.AutomationProperties.SetName(ShowNewSeating, label);
         }

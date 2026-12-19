@@ -102,7 +102,7 @@ internal static partial class Program
                     var surface = (StudySurface)display.Content;
                     Assert(display.PresentationPulse() is null && ((TextBlock)surface.FindName("Remaining")).Text == "—" &&
                         ((TextBlock)surface.FindName("PhaseText")).Text == (scenario == "sync-clock" ? "学校时间待同步" : "自习安排待同步") &&
-                        ((TextBlock)surface.FindName("SyncText")).Text == (scenario == "sync-clock" ? "学校互联正常" : "学校正在重连") &&
+                        ((TextBlock)surface.FindName("SyncText")).Text == (scenario == "sync-clock" ? "学校已收到设备状态" : "学校正在重连") &&
                         !((Button)surface.FindName("HoldButton")).IsEnabled && !((Button)surface.FindName("SeatingButton")).IsEnabled,
                         "the waiting window still advertised a confirmed class or enabled classroom actions");
                     if (scenario == "sync-timeout")

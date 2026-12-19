@@ -102,7 +102,7 @@ internal static partial class Program
             var stopPoint = CenterOnPanel(stopButton);
             Tap(stopButton);
             PumpUntil(() => confirm.IsVisible, "first stop tap did not open the in-card confirmation");
-            Assert(prompt.Text.Contains("后续自动录课照常") && GeometryIsReachable(confirm) && GeometryIsReachable(back) &&
+            Assert(prompt.Text.Contains("只结束本场，后续安排不变") && GeometryIsReachable(confirm) && GeometryIsReachable(back) &&
                 !RelativeBounds(confirm, quick).IntersectsWith(stopBounds) &&
                 RelativeBounds(back, quick).Contains(stopBounds.Location) && ppt.PointToScreen(new Point()) == pptPosition,
                 $"confirmation misplaced: stop={stopBounds}, confirm={RelativeBounds(confirm, quick)}, back={RelativeBounds(back, quick)}, " +

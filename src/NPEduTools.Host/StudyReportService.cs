@@ -226,7 +226,7 @@ public sealed partial class StudyReportService : IAsyncDisposable
         if (_referenceListTruncated) notes.Add("本次校准参考说明较多，仅列出部分；此列表不影响已确认采样的统计。");
         bool unresolved = _sessionOverflow || _deferredSession is not null;
         if (unresolved) notes.Add("部分采集会话尾段未能确认，报告可能不完整；未补造缺失数据。");
-        notes.Add("超限时长按采样时生效的阈值统计；中线以上包含高线以上。未判定时段不记作未超限。");
+        notes.Add("中线以上时长已包含高线以上时长，请勿相加。按采样时的阈值统计，未判定时段不计入达标时间。");
         return new(window, expected, raw.SampledSeconds, Math.Clamp(raw.SampledSeconds / expected, 0, 1),
             raw.SampledSeconds > 0 ? 100 * sessions.Sum(x => x.Report.ClippedSeconds) / raw.SampledSeconds : 0,
             sessions.Sum(x => x.Report.Frames), sessions.Sum(x => x.Report.DisciplineReminders), raw, estimated,

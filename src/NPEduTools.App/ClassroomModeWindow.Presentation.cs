@@ -73,7 +73,7 @@ public partial class ClassroomModeWindow
         if (DailyRuntimePreview is null || ExamRuntimePreview is null) return;
         bool running = SwitchRunning.IsChecked == true;
         SwitchHint.Text = running ? "会按下方顺序启动和退出软件。切换前请先保存工作。" :
-            "只更新设置，当前软件不会自动退出。核实登记时可能打开考试看板。";
+            "将修改登录自启动设置。应用考试设置还会暂停自动录课，原计划保留。当前软件不会自动退出，检查时可能打开考试看板。";
         DailyRuntimePreview.Visibility = ExamRuntimePreview.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
         DailyRuntimePreview.Text = running ? "先保存并关闭编辑器、结束放映。正常退出考试看板后启动 ClassIsland。" : "";
         ExamRuntimePreview.Text = running ? "先处理未保存内容与弹窗。准备好考试看板后正常退出 ClassIsland。" : "";

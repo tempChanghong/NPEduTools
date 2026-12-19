@@ -32,7 +32,7 @@ public partial class AutoRecordingWindow
         public bool CanRecheck => RecheckSession.HasValue;
         public string RecoveryActionName => $"仅恢复可用片段，{TimeAndSubject}";
         public string ShareActionName => $"导出分享副本，{TimeAndSubject}";
-        public string RecheckActionName => $"重新核对，{TimeAndSubject}";
+        public string RecheckActionName => $"检查保存位置，{TimeAndSubject}";
         public string FolderAction => Video is not null ? "打开文件夹" : Outcome is "录课中断" or "结果待核对" ? "检查保留片段" : "打开保留片段";
         public override string ToString() => string.Join("\n", TimeAndSubject, Outcome, Reason, Location);
     }
@@ -86,6 +86,8 @@ public partial class AutoRecordingWindow
         OpenLatestVideo.IsEnabled = result.HasVideo;
         OpenLatestFolder.IsEnabled = result.HasFolder;
         OpenLatestFolder.Content = result.Recovery is not null ? "打开保留片段" : "打开文件夹";
+        StopScope.Visibility = _realRecording.StateAvailable && state.Active && state.Control?.Owner == "Automatic"
+            ? Visibility.Visible : Visibility.Collapsed;
         StopCurrent.Visibility = state.Active ? Visibility.Visible : Visibility.Collapsed;
         StopCurrent.IsEnabled = _realRecording.StateAvailable && state.Active && !state.Busy;
         if (_realRecording.StateAvailable && state.Active) CancelShareExport(nextRecording: true);
@@ -119,7 +121,7 @@ public partial class AutoRecordingWindow
 
         RecoveryReview.Open(source, HistoryOverview,
             new("仅恢复可用片段", row.TimeAndSubject, $"保留位置　{directory}",
-                "可读片段将另存为新视频。缺失或损坏的片段会被跳过，恢复的视频可能不完整。", "确认恢复"),
+                "可读片段将另存为新视频。缺失或损坏的片段会被跳过，恢复的视频可能不完整。", "另存恢复视频"),
             Current, Invalidated, () => RecoverRecordingAsync(directory));
     }
 
@@ -186,13 +188,13 @@ public partial class AutoRecordingWindow
         _recheckSession = sessionId;
         UpdateMediaActionAvailability();
         RecoveryFeedback.ToolTip = null;
-        RecoveryFeedback.Text = "正在请求后台重新核对…";
+        RecoveryFeedback.Text = "正在请求检查保存位置…";
         try
         {
             if (await _realRecording.RecheckExecutionAsync(sessionId) && !_shutdown)
-                RecoveryFeedback.Text = "已请求重新核对；正在检查保存位置，请稍候查看最新结果。";
+                RecoveryFeedback.Text = "正在检查保存位置，请稍后查看结果。";
         }
-        catch (OperationCanceledException) { if (!_shutdown) RecoveryFeedback.Text = "重新核对已取消。"; }
+        catch (OperationCanceledException) { if (!_shutdown) RecoveryFeedback.Text = "已取消检查保存位置。"; }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
             System.ComponentModel.Win32Exception or InvalidOperationException or JsonException or ArgumentException or NotSupportedException)
         { if (!_shutdown) RecoveryFeedback.Text = error.Message; }

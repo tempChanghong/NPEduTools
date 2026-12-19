@@ -300,7 +300,7 @@ public partial class MainWindow
         HomePage.Visibility = Visibility.Collapsed;
         HomeNav.Tag = null;
         StudyNav.Tag = "active";
-        PageBreadcrumb.Text = "自习 / 手动声级计参考";
+        PageBreadcrumb.Text = "自习 / 手动输入声级计读数";
         if (_workspaceManualReferenceController is null)
         {
             var controller = new NoiseReferenceWindow(_pipe);
@@ -330,7 +330,7 @@ public partial class MainWindow
     {
         if (WorkspaceCalibration.IsVisible) { RestoreWindow(); return; }
         SelectPage(false); HomePage.Visibility = Visibility.Collapsed;
-        HomeNav.Tag = null; StudyNav.Tag = "active"; PageBreadcrumb.Text = "自习 / 联机校准 (Beta)";
+        HomeNav.Tag = null; StudyNav.Tag = "active"; PageBreadcrumb.Text = "自习 / USB 声级计校准 (Beta)";
         WorkspaceCalibration.Visibility = Visibility.Visible;
         UpdateCalibrationReturn();
         WorkspaceUsbBack.Content = _workspaceTab switch
@@ -389,7 +389,7 @@ public partial class MainWindow
         if (_workspaceCalibrationController is null) { ShowStudyWorkspace(_workspaceTab); return; }
         SelectPageCore(false, keepCalibration: true);
         HomePage.Visibility = Visibility.Collapsed;
-        HomeNav.Tag = null; StudyNav.Tag = "active"; PageBreadcrumb.Text = "自习 / 联机校准 (Beta)";
+        HomeNav.Tag = null; StudyNav.Tag = "active"; PageBreadcrumb.Text = "自习 / USB 声级计校准 (Beta)";
         WorkspaceCalibration.Visibility = Visibility.Visible;
         UpdateCalibrationReturn();
     }

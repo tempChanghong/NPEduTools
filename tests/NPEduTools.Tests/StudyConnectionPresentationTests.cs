@@ -13,7 +13,7 @@ public sealed class StudyConnectionPresentationTests
     public void Online_receipt_is_not_an_upload_receipt_and_ages_with_local_snapshot()
     {
         var label = StudyConnectionPresentation.Describe(Study(), Online, true);
-        Assert.Equal("学校互联正常", label.Text); Assert.Equal("Normal", label.Tone);
+        Assert.Equal("学校已收到设备状态", label.Text); Assert.Equal("Normal", label.Tone);
         Assert.Contains("不代表本次报告或照片已上传", label.Detail);
         Assert.Equal("后台状态待确认", StudyConnectionPresentation.Describe(Study(), Online, false).Text);
     }
@@ -33,7 +33,7 @@ public sealed class StudyConnectionPresentationTests
         Assert.Equal("Muted", StudyConnectionPresentation.Describe(Study(), state, false).Tone);
     }
     [Theory]
-    [InlineData("OFFLINE", "学校回执待确认 · 本次继续")]
+    [InlineData("OFFLINE", "等待学校确认设备状态 · 本次继续")]
     [InlineData("STOPPED", "学校连接已停止 · 本次继续")]
     [InlineData("ONLINE", "安排待同步 · 本次继续")]
     public void Continuing_window_is_distinguished_from_connection_and_policy_recovery(string connection, string text)

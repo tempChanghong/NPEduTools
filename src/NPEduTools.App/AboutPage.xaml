@@ -26,13 +26,12 @@
               <TextBlock Text="让课堂操作更顺手" Style="{StaticResource AboutBody}" Margin="0,6,0,0" />
             </StackPanel>
           </Grid>
-          <TextBlock Text="常驻侧边栏、微课录制、课堂软件联动与学校互联，把日常教学需要的操作放在一起。" Style="{StaticResource AboutBody}" Margin="0,20,0,14" />
+          <TextBlock Text="在教室大屏上管理录课、自习和点名，接收学校通知。" Style="{StaticResource AboutBody}" Margin="0,20,0,14" />
           <WrapPanel>
             <Border Background="#D8EBE1" CornerRadius="8" Padding="10,6" Margin="0,0,8,8"><TextBlock x:Name="VersionBadge" Foreground="#1C604D" FontSize="12" AutomationProperties.AutomationId="AboutVersion" /></Border>
             <Border Background="White" CornerRadius="8" Padding="10,6" Margin="0,0,8,8"><TextBlock Text="Windows · WPF" Foreground="#526B5D" FontSize="12" /></Border>
             <Border Background="White" CornerRadius="8" Padding="10,6" Margin="0,0,8,8"><TextBlock Text="GPL-3.0" Foreground="#526B5D" FontSize="12" /></Border>
           </WrapPanel>
-          <TextBlock x:Name="ReleaseStatus" Style="{StaticResource AboutBody}" FontSize="12" Margin="0,0,0,12" />
           <WrapPanel>
             <Button Content="星火动力官网  ↗" Tag="https://novark.ink/" Click="OpenLinkClicked" Style="{StaticResource Primary}" Margin="0,0,8,8" AutomationProperties.AutomationId="AboutWebsite" />
             <Button Content="项目源代码  ↗" Tag="https://github.com/tempChanghong/NPEduTools" Click="OpenLinkClicked" Margin="0,0,8,8" AutomationProperties.AutomationId="AboutRepository" />
@@ -41,25 +40,9 @@
           </WrapPanel>
         </StackPanel>
       </Border>
-      <UniformGrid Columns="3" Margin="0,0,0,16">
-        <Border Background="White" BorderBrush="#E0E9E3" BorderThickness="1" CornerRadius="14" Padding="16" Margin="0,0,8,0"><StackPanel>
-          <TextBlock Text="随手开启" FontSize="16" FontWeight="SemiBold" Foreground="#203D32" />
-          <TextBlock Text="常驻侧栏快速打开应用、课件与教学工具。" Style="{StaticResource AboutBody}" FontSize="13" Margin="0,8,0,0" />
-        </StackPanel></Border>
-        <Border Background="White" BorderBrush="#E0E9E3" BorderThickness="1" CornerRadius="14" Padding="16" Margin="0,0,8,0"><StackPanel>
-          <TextBlock Text="服务课堂" FontSize="16" FontWeight="SemiBold" Foreground="#203D32" />
-          <TextBlock Text="录制微课，安排自动录课，联动日常与考试环境。" Style="{StaticResource AboutBody}" FontSize="13" Margin="0,8,0,0" />
-        </StackPanel></Border>
-        <Border Background="White" BorderBrush="#E0E9E3" BorderThickness="1" CornerRadius="14" Padding="16"><StackPanel>
-          <TextBlock Text="连接学校" FontSize="16" FontWeight="SemiBold" Foreground="#203D32" />
-          <TextBlock Text="通过 NPEP 连接 NPClassworks，接收通知与学校安排。" Style="{StaticResource AboutBody}" FontSize="13" Margin="0,8,0,0" />
-        </StackPanel></Border>
-      </UniformGrid>
       <Border Style="{StaticResource AboutCard}"><StackPanel>
         <TextBlock Text="由星火动力维护" FontSize="20" FontWeight="SemiBold" Foreground="#203D32" />
         <TextBlock Text="NOVARK POWER" FontFamily="Segoe UI" FontSize="12" Foreground="#147D68" Margin="0,6,0,14" />
-        <TextBlock Text="从真实校园场景出发，把想法做成能长期使用的工具。我们重视创作者的作品归属，也重视从制作到维护的完整过程。" Style="{StaticResource AboutBody}" />
-        <TextBlock Text="NPEduTools 与 NPClassworks 通过 NPEP 互补：网页负责学校与班级的协作，桌面应用提供本机设备与课堂软件能力。" Style="{StaticResource AboutBody}" Margin="0,10,0,14" />
         <WrapPanel>
           <Button Content="NPClassworks  ↗" Tag="https://github.com/tempChanghong/NPClassworks" Click="OpenLinkClicked" Style="{StaticResource Quiet}" Padding="0,8" Margin="0,0,20,0" />
           <Button Content="NPClassworksKV  ↗" Tag="https://github.com/tempChanghong/NPClassworksKV" Click="OpenLinkClicked" Style="{StaticResource Quiet}" Padding="0,8" />

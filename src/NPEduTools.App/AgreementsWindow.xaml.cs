@@ -66,9 +66,12 @@ public partial class AgreementsWindow : Window
 
     private void SelectDocument(string id)
     {
-        if (_returnToPage is null) return;
         foreach (var button in DocumentList.Children.OfType<Button>().Where(b => b.Tag is string))
-            button.Style = (Style)FindResource(Equals(button.Tag, id) ? "TeacherPrimary" : "TeacherQuiet");
+        {
+            bool selected = Equals(button.Tag, id);
+            button.Style = (Style)FindResource(selected ? "TeacherPrimary" : "TeacherQuiet");
+            System.Windows.Automation.AutomationProperties.SetItemStatus(button, selected ? "正在阅读" : "");
+        }
     }
 
     private void AcceptanceChanged(object sender, RoutedEventArgs e)
@@ -79,11 +82,11 @@ public partial class AgreementsWindow : Window
     private void ReadClicked(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string id }) return;
-        SelectDocument(id);
         ShowDocument(id == "gpl-3.0" ? AgreementCatalog.License : _agreements.Single(a => a.Id == id));
     }
     private void ShowDocument(AgreementDefinition agreement)
     {
+        SelectDocument(agreement.Id);
         DocumentVersion.Text = agreement.Id == "gpl-3.0"
             ? "GNU GPL · 第三版\n保障许可证授予的使用、修改及再分发权利，不另行要求服务同意。"
             : $"协议版本 {AgreementDefinition.Version}\n生效：{DateOnly.ParseExact(AgreementDefinition.EffectiveDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).ToString("yyyy年M月d日", System.Globalization.CultureInfo.InvariantCulture)}";
