@@ -5,7 +5,8 @@
  <UserControl.Resources>
   <Style x:Key="Unit" TargetType="RadioButton">
    <Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="MinHeight" Value="44"/>
+   <Setter Property="MinHeight" Value="48"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
    <Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}"/>
    <Setter Property="Template">
     <Setter.Value>
@@ -18,7 +19,6 @@
        <Trigger Property="IsChecked" Value="True">
         <Setter TargetName="Surface" Property="Background" Value="{DynamicResource TeacherAccentBrush}"/>
         <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}"/>
-        <Setter Property="FontWeight" Value="SemiBold"/>
        </Trigger>
        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource TeacherTextBrush}"/></Trigger>
       </ControlTemplate.Triggers>
@@ -27,8 +27,8 @@
    </Setter>
   </Style>
   <Style x:Key="Move" TargetType="Button">
-   <Setter Property="MinHeight" Value="44"/>
-   <Setter Property="MinWidth" Value="46"/>
+   <Setter Property="MinHeight" Value="48"/>
+   <Setter Property="MinWidth" Value="48"/>
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}"/>
    <Setter Property="Template">
@@ -49,7 +49,7 @@
   </Style>
  </UserControl.Resources>
  <StackPanel>
-  <DockPanel Margin="0,0,0,8">
+  <DockPanel x:Name="TrendHeader" Margin="0,0,0,8">
    <Border x:Name="Switch" DockPanel.Dock="Right" Background="{DynamicResource TeacherPageBrush}" CornerRadius="11" Padding="2" Margin="6,0,0,0">
     <StackPanel Orientation="Horizontal" KeyboardNavigation.DirectionalNavigation="Cycle">
      <RadioButton x:Name="Raw" Content="dBFS" Style="{StaticResource Unit}" Checked="UnitChanged" AutomationProperties.Name="原始电平 dBFS"/>
@@ -70,11 +70,13 @@
     <Canvas x:Name="Chart" Height="138" SizeChanged="ChartResized" ClipToBounds="True" IsHitTestVisible="False"/>
     <Canvas IsHitTestVisible="False">
      <Border x:Name="Marker" Width="2" Background="{DynamicResource TeacherTextBrush}" Height="{Binding ActualHeight, ElementName=Chart}" Visibility="Collapsed"/>
+     <Ellipse x:Name="SelectedPoint" Width="13" Height="13" Fill="{DynamicResource TeacherAccentBrush}" Stroke="{DynamicResource TeacherPageBrush}" StrokeThickness="2" Visibility="Collapsed"/>
     </Canvas>
     <TextBlock x:Name="Empty" Text="没有有效趋势数据" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TeacherMutedBrush}"/>
    </Grid>
   </Border>
-  <Grid Margin="44,0,4,8" TextElement.Foreground="{DynamicResource TeacherMutedBrush}">
+  <Grid Margin="46,0,8,8" TextElement.Foreground="{DynamicResource TeacherMutedBrush}">
+   <Canvas x:Name="TimeTicks" IsHitTestVisible="False"/>
    <TextBlock x:Name="Start" HorizontalAlignment="Left"/>
    <TextBlock x:Name="End" HorizontalAlignment="Right"/>
   </Grid>

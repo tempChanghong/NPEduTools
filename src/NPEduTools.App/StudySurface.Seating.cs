@@ -125,7 +125,11 @@ public partial class StudySurface
     private void CloseSeatingClicked(object sender, RoutedEventArgs e) { _autoSeating.ManualChoice(); CloseSeatingView(); }
     private void SeatingHeaderResized(object sender, SizeChangedEventArgs e)
     {
-        _compactSeating = e.NewSize.Width < 710;
+        _compactSeating = e.NewSize.Width < 800;
+        Grid.SetColumnSpan(SeatingSync, _compactSeating ? 2 : 1);
+        Grid.SetRowSpan(ShowNewSeating, _compactSeating ? 1 : 2);
+        SeatingConnection.FontSize = _compactSeating ? 15 : 16;
+        SeatingTitleRow.MinHeight = _compactSeating ? 50 : 0;
         SeatingTitle.FontSize = _compactSeating ? 19 : 25;
         SeatingClock.FontSize = _compactSeating ? 24 : 34;
         CloseSeating.Width = _compactSeating ? 92 : 114;

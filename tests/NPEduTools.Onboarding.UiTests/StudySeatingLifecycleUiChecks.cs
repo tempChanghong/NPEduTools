@@ -140,7 +140,7 @@ internal static partial class Program
                     var viewer = surface.SeatingViewer;
                     SizeFixtureWindow(owner, new Size(540, 700));
                     Assert(surface.SeatingClock.IsVisible && viewer.Map.TranslatePoint(new Point(0, viewer.Map.ActualHeight), viewer).Y <=
-                        viewer.ZoomBar.TranslatePoint(new Point(), viewer).Y + 1, "clock hidden or floating controls obscured the fitted chart");
+                        viewer.ZoomBar.TranslatePoint(new Point(), viewer).Y + 1, "clock hidden or controls obscured the fitted chart");
                     Snapshot(owner, "seating-map-compact.png");
                     CheckButtonCenters(owner, surface.SeatingMore, surface.CloseSeating, viewer.Larger);
                     SizeFixtureWindow(owner, new Size(840, 600));
@@ -227,8 +227,11 @@ internal static partial class Program
             Tap(10); Tap(210);
             PumpUntil(() => viewer.ScaleLabel.Text == "200%" && viewer.VerticalThumb.IsVisible && viewer.HorizontalThumb.IsVisible,
                 "double tap did not reveal the zoomed map and both scroll indicators");
-            Assert(viewer.ZoomBar.TranslatePoint(new Point(0, viewer.ZoomBar.ActualHeight), viewer).Y + 6 <=
-                viewer.HorizontalThumb.TranslatePoint(new Point(), viewer).Y, "floating controls overlap the horizontal scroll indicator");
+            double toolbarTop = viewer.ZoomBar.TranslatePoint(new Point(), viewer).Y;
+            Assert(viewer.Scroll.TranslatePoint(new Point(0, viewer.Scroll.ActualHeight), viewer).Y + 5 <= toolbarTop &&
+                viewer.HorizontalThumb.TranslatePoint(new Point(0, viewer.HorizontalThumb.ActualHeight), viewer).Y <= toolbarTop,
+                "zoomed viewport or scroll indicator extends underneath the toolbar");
+            CheckButtonCenters(owner, viewer.Smaller, viewer.Larger, viewer.Fit);
             Tap(500); Tap(650);
             PumpUntil(() => viewer.ScaleLabel.Text == "100%" && !viewer.VerticalThumb.IsVisible, "double tap did not restore fit");
             first.MoveTo(new Point(350, 190));
@@ -244,7 +247,8 @@ internal static partial class Program
             Touch(first, UIElement.PreviewTouchUpEvent, 1200);
             PumpUntil(() => viewer.Scroll.VerticalOffset == viewer.Scroll.ScrollableHeight, "single-finger pan after pinch failed");
             Assert(!viewer.Scroll.TouchesCaptured.Any() && viewer.Map.TranslatePoint(new Point(0, viewer.Map.ActualHeight), viewer).Y <=
-                viewer.ZoomBar.TranslatePoint(new Point(), viewer).Y + 1, "capture retained or last row never clears the floating controls");
+                viewer.ZoomBar.TranslatePoint(new Point(), viewer).Y + 1, "capture retained or last row hidden by controls");
+            Snapshot(owner, "seating-panned-end.png");
             Checks.Add("Routed WPF touches: double-tap, pinch, single-finger handoff, bottom row above controls, capture release");
         }
         finally { first.Stop(); second.Stop(); }

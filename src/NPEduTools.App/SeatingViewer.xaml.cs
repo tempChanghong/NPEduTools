@@ -14,7 +14,7 @@ public partial class SeatingViewer : UserControl
     private double _startScale, _distance;
     private bool _canTap;
     private (Point Point, int Time)? _lastTap;
-    private Point Centre => new(Scroll.ActualWidth / 2, Math.Max(1, Scroll.ActualHeight - Frame.Padding.Bottom) / 2);
+    private Point Centre => new(Scroll.ActualWidth / 2, Scroll.ActualHeight / 2);
 
     public SeatingViewer()
     {
@@ -33,7 +33,7 @@ public partial class SeatingViewer : UserControl
     private void ResizeImage(object sender, SizeChangedEventArgs e)
     {
         CancelGesture();
-        var oldCentre = new Point(e.PreviousSize.Width / 2, Math.Max(1, e.PreviousSize.Height - Frame.Padding.Bottom) / 2);
+        var oldCentre = new Point(e.PreviousSize.Width / 2, e.PreviousSize.Height / 2);
         Frame.MinWidth = e.NewSize.Width;
         Frame.MinHeight = e.NewSize.Height;
         SetZoom(_scale, ImagePoint(oldCentre), Centre);
@@ -53,7 +53,7 @@ public partial class SeatingViewer : UserControl
         static double Anchor(double offset, double point, double viewport, double size) =>
             size > 0 ? Math.Clamp((offset + point - Math.Max(0, (viewport - size) / 2)) / size, 0, 1) : .5;
         return new Point(Anchor(Scroll.HorizontalOffset, origin.X, Frame.ActualWidth, Map.ActualWidth),
-            Anchor(Scroll.VerticalOffset, origin.Y, Frame.ActualHeight - Frame.Padding.Bottom, Map.ActualHeight));
+            Anchor(Scroll.VerticalOffset, origin.Y, Frame.ActualHeight, Map.ActualHeight));
     }
 
     private void SetZoom(double scale, Point? anchor = null, Point? to = null)
@@ -61,11 +61,12 @@ public partial class SeatingViewer : UserControl
         _scale = Math.Round(Math.Clamp(scale, 1, 4), 2);
         if (Map.Source is not BitmapSource source || Scroll.ActualWidth <= 0 || Scroll.ActualHeight <= 0) return;
         Point imagePoint = anchor ?? ImagePoint(Centre), target = to ?? Centre;
-        // The bottom padding lets the last row travel above the controls.
         double fit = Math.Min((Scroll.ActualWidth - 1) / source.PixelWidth,
-            (Scroll.ActualHeight - Frame.Padding.Bottom - 1) / source.PixelHeight);
+            (Scroll.ActualHeight - 1) / source.PixelHeight);
         Map.Width = Math.Max(1, Math.Floor(source.PixelWidth * fit * _scale));
         Map.Height = Math.Max(1, Math.Floor(source.PixelHeight * fit * _scale));
+        GestureHint.Visibility = Scroll.ActualWidth >= 760 ? Visibility.Visible : Visibility.Collapsed;
+        GestureHint.Text = _scale > 1 ? "拖动或按方向键移动" : "双击或双指缩放";
         ScaleLabel.Text = $"{_scale * 100:0}%";
         bool focusLarger = _scale == 1 && (Smaller.IsKeyboardFocused || Fit.IsKeyboardFocused);
         bool focusSmaller = _scale == 4 && Larger.IsKeyboardFocused;

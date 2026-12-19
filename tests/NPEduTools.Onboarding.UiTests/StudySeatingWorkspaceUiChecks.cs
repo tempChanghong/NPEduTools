@@ -115,9 +115,9 @@ internal static partial class Program
                     "the first available step is not emphasized");
                 LoadDraft();
                 var image = preview.Source;
-                Capture(1040, 760, "seating-preview-wide.png");
+                Capture(1040, StudyWideHeight, "seating-preview-wide.png");
                 Capture(840, 600, "seating-preview-narrow.png");
-                Checks.Add("Original school-study seating key uses one native main window and its three caption controls; real 1040×760 / 840×600 bounds fit target, preview and upload");
+                Checks.Add($"Original school-study seating key uses one native main window and its three caption controls; real 1040×{StudyWideHeight} / 840×600 bounds fit target, preview and upload");
 
                 Click(page, "InspectDraft");
                 PumpUntil(() => page.Inspection.IsVisible && page.CloseInspectionButton.IsKeyboardFocused, "draft inspection did not receive focus");
@@ -154,7 +154,7 @@ internal static partial class Program
                 Assert(sent.Length == 3 && sent[1] == sent[2] && publications == 1 &&
                     sent[1].UploadId != sent[0].UploadId && sent[1].ExpectedRevision == 4,
                     "recovery duplicated the publication or changed the request evidence");
-                Capture(1040, 760, "seating-saved-wide.png");
+                Capture(1040, StudyWideHeight, "seating-saved-wide.png");
                 Checks.Add("A real Host seating service saved once before its named-pipe reply was dropped; reopening and retry use the same upload ID, ticket, revision and hash");
 
                 LoadDraft();
@@ -217,7 +217,7 @@ internal static partial class Program
                     scroll.ScrollToTop();
                     main.UpdateLayout();
                     PumpUntil(() => Math.Abs(main.ActualWidth - width) < 2 && Math.Abs(main.ActualHeight - height) < 2 &&
-                        Grid.GetColumn(page.SeatingForm) == (width == 1040 ? 1 : 0), "window or seating layout did not adopt the requested width");
+                        Grid.GetColumn(page.SeatingForm) == (width == 1040 ? 1 : 0), $"requested {width}×{height}, actual {main.ActualWidth:0.#}×{main.ActualHeight:0.#}, form column {Grid.GetColumn(page.SeatingForm)}, work area {SystemParameters.WorkArea}");
                     var previewPosition = previewPane.TranslatePoint(new Point(), scroll);
                     var targetPosition = page.SeatingScopePane.TranslatePoint(new Point(), scroll);
                     var actionsPosition = actionPane.TranslatePoint(new Point(), scroll);

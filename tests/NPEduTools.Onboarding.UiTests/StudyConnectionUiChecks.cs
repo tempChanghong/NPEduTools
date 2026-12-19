@@ -34,7 +34,9 @@ internal static partial class Program
                 Element<Button>("SeatingButton").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); w.UpdateLayout();
                 var seatingLabel = Element<StackPanel>("SeatingSync").Children.OfType<TextBlock>().Single();
                 PumpUntil(() => seatingLabel.Text == Element<TextBlock>("SyncText").Text, "seating label did not mirror connection");
-                Assert(Element<StackPanel>("SeatingSync").ActualWidth < 570, "seating connection overlaps center clock");
+                Assert(seatingLabel.FontSize >= 15 && seatingLabel.Foreground is SolidColorBrush { Color.R: >= 190 } &&
+                    seatingLabel.TranslatePoint(new Point(seatingLabel.ActualWidth, 0), w).X <
+                    surface.SeatingClock.TranslatePoint(new Point(), w).X, "seating connection is dim or overlaps center clock");
                 Snapshot(w, "study-sync-seating.png");
                 Element<Button>("CloseSeating").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 Apply(online with { Connection = "STOPPED" });

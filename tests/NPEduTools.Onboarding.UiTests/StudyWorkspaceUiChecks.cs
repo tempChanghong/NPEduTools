@@ -10,6 +10,10 @@ using NPEduTools.Host;
 
 internal static partial class Program
 {
+    // At 200% scaling a 1440p screen has only 680 DIP of usable height.
+    // Retain the two layout widths and allow 8 DIP above and below the native window.
+    private static int StudyWideHeight => Math.Clamp((int)SystemParameters.WorkArea.Height - 16, 600, 760);
+
     private static void RunStudyWorkspaceChecks()
     {
         RunSchoolStudyOverviewChecks();
@@ -82,11 +86,18 @@ internal static partial class Program
             {
                 Assert(Find(owner, "StudyTab") is Button && Find(owner, "HomeStudyPrimary") is Button, "unified entry missing");
                 var fold = (Button)Find(owner, "FoldWorkspaceSidebar");
-                fold.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); main.UpdateLayout();
-                Assert(((ColumnDefinition)main.FindName("WorkspaceNavColumn")).Width.Value == 64 &&
-                    ((Button)Find(owner, "StudyTab")).ToolTip?.ToString() == "自习", "compact navigation lost its label or did not fold");
-                fold.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); main.UpdateLayout();
-                Assert(((ColumnDefinition)main.FindName("WorkspaceNavColumn")).Width.Value == 164, "navigation did not restore");
+                var nav = (ColumnDefinition)main.FindName("WorkspaceNavColumn");
+                bool compact = main.ActualWidth < 900;
+                Assert(nav.Width.Value == (compact ? 64 : 164), "initial navigation did not match the native window width");
+                for (int i = 0; i < 2; i++)
+                {
+                    fold.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    main.UpdateLayout();
+                    compact = !compact;
+                    Assert(nav.Width.Value == (compact ? 64 : 164) &&
+                        ((Button)Find(owner, "StudyTab")).ToolTip?.ToString() == "自习",
+                        $"single click did not toggle navigation or retain the study label at {main.ActualWidth:0.#} DIP");
+                }
                 typeof(MainWindow).GetField("_workspaceSidebarChoice", flags)!.SetValue(main, null);
                 Snapshot(owner, "workspace-home.png");
                 Invoke("ShowStudyWorkspace", "Manual");
@@ -147,7 +158,7 @@ internal static partial class Program
                         bounds.Right <= scroll.ViewportWidth + 1 && bounds.Bottom <= scroll.ViewportHeight + 1,
                         $"{control.Name} is clipped in the manual workspace at {main.Width}x{main.Height}: {bounds.Bottom:0}/{scroll.ViewportHeight:0}");
                 }
-                foreach (var (width, height) in new[] { (1040, 760), (840, 600) })
+                foreach (var (width, height) in new[] { (1040, StudyWideHeight), (840, 600) })
                 {
                     Resize(width, height);
                     Snapshot(owner, $"manual-reservation-draft-{width}-{height}.png");
@@ -236,15 +247,15 @@ internal static partial class Program
                     booking.Contains("计划结束") && booking.Contains("尚未开始采集"), "cross-day reservation mislabels the scheduled period or capture status");
                 Snapshot(owner, "workspace-manual-reservation.png");
                 Snapshot(owner, "manual-reservation-confirmed-840-600.png");
-                Resize(1040, 760);
+                Resize(1040, StudyWideHeight);
                 Assert(Grid.GetColumn((FrameworkElement)panel.FindName("ManualSidePanel")) == 0,
                     "the confirmed reservation left an empty form column in the wide window");
                 InViewport((TextBlock)panel.FindName("ManualStatus"));
                 InViewport((TextBlock)panel.FindName("LevelText"));
-                Snapshot(owner, "manual-reservation-confirmed-1040-760.png");
+                Snapshot(owner, $"manual-reservation-confirmed-1040-{StudyWideHeight}.png");
                 Resize(840, 600);
                 Checks.Add("Draft preview distinguishes the following day and hides during incomplete edits, pending confirmation and confirmed reservations. Tabs and save target remain at least 44 DIP.");
-                Checks.Add("Manual study at 1040x760/840x600: time fields, signal and temporary-use entry fit the first viewport inside the main window. A real cross-midnight reservation survives a dropped reply, repeated failed reads and navigation, with exactly one start write.");
+                Checks.Add($"Manual study at 1040x{StudyWideHeight}/840x600: time fields, signal and temporary-use entry fit the first viewport inside the main window. A real cross-midnight reservation survives a dropped reply, repeated failed reads and navigation, with exactly one start write.");
                 devicesGroup.IsExpanded = true;
                 Click(panel, "ManualDeviceLink");
                 var schoolPanel = Field<StudyMonitoringWindow>("_studyMonitoringWindow");
@@ -272,7 +283,7 @@ internal static partial class Program
                     "cancelled reservation exposed an internal reason or suggested it generated a report");
                 Checks.Add("Actual WPF/private Host: one study entry, progressive manual form, real future reservation/cancel, tab switching preserves session and controller; zero formal capture");
 
-                foreach (var size in new[] { new Size(1040, 760), new Size(840, 580), new Size(760, 520) })
+                foreach (var size in new[] { new Size(1040, StudyWideHeight), new Size(840, 580), new Size(760, 520) })
                 {
                     main.MinWidth = main.MinHeight = 0; main.Width = size.Width; main.Height = size.Height; main.UpdateLayout();
                     var action = (Button)panel.FindName("StartButton");

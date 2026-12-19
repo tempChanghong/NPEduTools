@@ -20,6 +20,8 @@ public partial class StudyReportWindow : Window
     public StudyReportWindow()
     {
         InitializeComponent();
+        Trend.DockSwitch(UnitSlot);
+        Trend.Switch.Background = (System.Windows.Media.Brush)ReportRoot.FindResource("TeacherHoverBrush");
         Trend.ChannelChanged += ShowOverview;
         Closing += (_, e) => { if (_shutdown) return; e.Cancel = true; _dismissed = _current; HideDisplay(); };
         _timer.Tick += (_, _) => Countdown();
@@ -49,10 +51,11 @@ public partial class StudyReportWindow : Window
             Sampled.Text = d.SampledSeconds > 0 ? Duration(d.SampledSeconds) : "—";
             ReminderCount.Text = d.DisciplineReminders.ToString(CultureInfo.InvariantCulture);
             RawValues.Text = Values(d.Raw);
-            RawThresholds.Text = Thresholds(d.Raw);
+            RawThresholds.ItemsSource = Thresholds(d.Raw);
             RawQuality.Text = d.SampledSeconds <= 0 ? "没有有效采样，不能据此判断教室安静。" : $"削波时间占比 {d.ClippedPercent:0.00}% · {d.Frames:N0} 帧统计";
             EstimatedValues.Text = d.Estimated is { SampledSeconds: > 0 } a ? Values(a) : "— / —";
-            EstimatedThresholds.Text = d.Estimated is { SampledSeconds: > 0 } estimated ? Thresholds(estimated) : "没有有效外部参考数据";
+            EstimatedThresholds.ItemsSource = d.Estimated is { SampledSeconds: > 0 } estimated
+                ? Thresholds(estimated) : [new ThresholdRow("判定数据", "没有有效外部参考数据")];
             EstimatedQuality.Text = d.Estimated is { SampledSeconds: > 0 } ea && d.ExpectedSeconds > 0 ? $"有效估算覆盖 {ea.SampledSeconds / d.ExpectedSeconds * 100:0.0}% · 仅包含参考有效时段" : "未将 dBFS 当作实际声压级。";
             Notes.Text = string.Join("\n", d.Notes);
             // Keep important Host notices visible even with the technical breakdown folded.
@@ -94,17 +97,19 @@ public partial class StudyReportWindow : Window
         long wholeSeconds = (long)Math.Round(seconds);
         return $"{wholeSeconds / 60} 分 {wholeSeconds % 60} 秒";
     }
-    private static string Thresholds(StudyReportChannel c)
+    internal sealed record ThresholdRow(string Label, string Value);
+
+    private static ThresholdRow[] Thresholds(StudyReportChannel c)
     {
-        if (c.SampledSeconds <= 0 || c.ThresholdSampledSeconds <= 0 && c.MediumThresholdSampledSeconds <= 0) return "本单位没有有效阈值判定数据";
-        string high = c.ThresholdSampledSeconds > 0 ? $"高线以上  {Duration(c.HighSeconds)}" : "高线没有有效判定数据";
-        string medium = c.MediumThresholdSampledSeconds > 0 ? $"中线以上  {Duration(c.MediumSeconds)}" : "中线没有有效判定数据";
-        if (c.MediumThresholdSampledSeconds > 0 && c.MediumThresholdSampledSeconds != c.ThresholdSampledSeconds)
-        {
-            if (c.ThresholdSampledSeconds > 0) high += $"（判定采样 {Duration(c.ThresholdSampledSeconds)}）";
-            return $"{high}\n{medium}（判定采样 {Duration(c.MediumThresholdSampledSeconds)}）";
-        }
-        return $"{high}\n{medium}\n阈值有效采样  {Duration(c.ThresholdSampledSeconds)}";
+        if (c.SampledSeconds <= 0 || c.ThresholdSampledSeconds <= 0 && c.MediumThresholdSampledSeconds <= 0)
+            return [new("判定数据", "本单位没有有效阈值判定数据")];
+
+        bool separate = c.MediumThresholdSampledSeconds > 0 && c.MediumThresholdSampledSeconds != c.ThresholdSampledSeconds;
+        string Value(double seconds, double sampled) => sampled <= 0 ? "未判定"
+            : separate ? $"{Duration(seconds)}（判定采样 {Duration(sampled)}）" : Duration(seconds);
+        ThresholdRow high = new("高线以上", Value(c.HighSeconds, c.ThresholdSampledSeconds));
+        ThresholdRow medium = new("中线以上", Value(c.MediumSeconds, c.MediumThresholdSampledSeconds));
+        return separate ? [high, medium] : [high, medium, new("阈值有效采样", Duration(c.ThresholdSampledSeconds))];
     }
     private void Countdown()
     {
@@ -116,6 +121,8 @@ public partial class StudyReportWindow : Window
     {
         RawActive.Visibility = !estimated && channel.SampledSeconds > 0 ? Visibility.Visible : Visibility.Collapsed;
         EstimatedActive.Visibility = estimated ? Visibility.Visible : Visibility.Collapsed;
+        StatisticsPanel.SetResourceReference(Border.BorderBrushProperty, RawActive.Visibility == Visibility.Visible ? "TeacherAccentBrush" : "TeacherLineBrush");
+        EstimatePanel.SetResourceReference(Border.BorderBrushProperty, estimated ? "TeacherAccentBrush" : "TeacherLineBrush");
         UnitCoverage.Text = estimated && _data is { ExpectedSeconds: > 0 } d
             ? $"有效估算覆盖 {channel.SampledSeconds / d.ExpectedSeconds * 100:0.0}%" : "";
         UnitCoverage.Visibility = UnitCoverage.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -146,7 +153,13 @@ public partial class StudyReportWindow : Window
         Heading.FontSize = small ? 23 : 32 * scale;
         Remaining.FontSize = small ? 22 : 30 * scale;
         Grid.SetRowSpan(Commands, small ? 1 : 2);
-        Grid.SetColumnSpan(SessionTime, small ? 2 : 1);
+        Grid.SetColumnSpan(SessionTime, small ? 3 : 1);
+        bool separateSwitch = width < 970;
+        Grid.SetRow(UnitSlot, separateSwitch ? 2 : 0);
+        Grid.SetRowSpan(UnitSlot, separateSwitch ? 1 : 2);
+        Grid.SetColumn(UnitSlot, separateSwitch ? 0 : 1);
+        Grid.SetColumnSpan(UnitSlot, separateSwitch ? 3 : 1);
+        UnitSlot.Margin = separateSwitch ? new Thickness(0, 6, 0, 0) : new Thickness(10, 0, 32, 0);
         Completion.FontSize = small ? 13 : Math.Round(15 * scale);
         Grid.SetColumn(EstimatePanel, stack ? 0 : 1);
         Grid.SetRow(EstimatePanel, stack ? 1 : 0);
@@ -160,7 +173,7 @@ public partial class StudyReportWindow : Window
         RawValues.FontSize = EstimatedValues.FontSize = 36 * scale;
         RawTitle.FontSize = EstimatedTitle.FontSize = OverviewTitle.FontSize = Trend.TrendTitle.FontSize = 20 * scale;
         Coverage.FontSize = Sampled.FontSize = ReminderCount.FontSize = 19 * scale;
-        Trend.Chart.Height = Math.Clamp(height - (490 * scale + 86), 118, 400);
+        Trend.Chart.Height = Math.Clamp(height - (490 * scale + 70), 118, 400);
     }
 
     private void ToggleDetails(object sender, RoutedEventArgs e) => SetDetails(!Details.IsVisible);

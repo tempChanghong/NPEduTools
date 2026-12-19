@@ -11,6 +11,7 @@ public partial class StudyReportTrend : UserControl
     private const double LeftInset = 44;
     private int? _minute;
     private int _count;
+    private double _axisHigh, _axisStep;
     private bool _setting;
     private bool _estimated;
     private double PlotWidth => Math.Max(1, Chart.ActualWidth - LeftInset - 6);
@@ -27,6 +28,14 @@ public partial class StudyReportTrend : UserControl
     }
 
     public StudyReportTrend() => InitializeComponent();
+
+    // The classroom report keeps its channel selector in the fixed header.
+    // The embedded workspace chart retains the same controls beside its title.
+    internal void DockSwitch(ContentControl host)
+    {
+        TrendHeader.Children.Remove(Switch);
+        host.Content = Switch;
+    }
 
     internal void Present(StudyReportData data, bool newSession)
     {
@@ -87,6 +96,7 @@ public partial class StudyReportTrend : UserControl
     {
         Chart.Children.Clear();
         if (Report is not { } data) return;
+        DrawTimeTicks(data);
         var points = (Channel.Trend ?? []).Where(p => p is { SampledSeconds: > 0, Seconds: >= 0, Mean: { } mean }
             && double.IsFinite(mean) && p.Seconds < data.ExpectedSeconds).ToArray();
         bool hasTrend = _count > 0 && Channel.SampledSeconds > 0 && points.Length > 0;
@@ -95,17 +105,18 @@ public partial class StudyReportTrend : UserControl
         Inspector.Visibility = hasTrend ? Visibility.Visible : Visibility.Collapsed;
         if (!hasTrend)
         {
-            Marker.Visibility = Visibility.Collapsed;
+            Marker.Visibility = SelectedPoint.Visibility = Visibility.Collapsed;
             _minute = null;
             return;
         }
-        ShowMinute(_minute);
-        if (Chart.ActualWidth <= LeftInset || Chart.ActualHeight <= 32) return;
         double low = Math.Floor((points.Min(p => p.Mean!.Value) - 2) / 5) * 5;
         double high = Math.Ceiling((points.Max(p => p.Mean!.Value) + 2) / 5) * 5;
         if (!_estimated) high = Math.Min(0, high);
         double step = Math.Max(5, Math.Ceiling((high - low) / 20) * 5);
-        low = high - step * 4;
+        _axisHigh = high;
+        _axisStep = step;
+        ShowMinute(_minute);
+        if (Chart.ActualWidth <= LeftInset || Chart.ActualHeight <= 32) return;
         double h = Chart.ActualHeight - 30;
         for (int i = 0; i <= 4; i++)
         {
@@ -121,12 +132,35 @@ public partial class StudyReportTrend : UserControl
         // Draw each aggregate at its actual time. Never interpolate across an empty bucket.
         foreach (var p in points)
         {
-            double y = 15 + h * Math.Clamp((high - p.Mean!.Value) / (high - low), 0, 1);
+            double y = Y(p.Mean!.Value);
             var line = new Line { X1 = X(p.Seconds), X2 = X(p.Seconds + 60), Y1 = y, Y2 = y, StrokeThickness = 4 };
             line.SetResourceReference(Shape.StrokeProperty, "TeacherAccentBrush");
             Chart.Children.Add(line);
         }
     }
+
+    private void DrawTimeTicks(StudyReportData data)
+    {
+        TimeTicks.Children.Clear();
+        if (_count == 0 || PlotWidth < 340) return;
+
+        // Align labels with the classroom clock, leaving room for both exact endpoints.
+        double intervals = Math.Clamp(Math.Floor(PlotWidth / 150), 2, 5);
+        double minutes = data.ExpectedSeconds / 60;
+        int step = new[] { 1, 2, 5, 10, 15, 30, 45, 60, 90 }.FirstOrDefault(m => m * intervals >= minutes, 90);
+        double start = data.Window.Start.TimeOfDay.TotalMinutes;
+        for (double tick = Math.Floor(start / step) * step + step; tick < start + minutes; tick += step)
+        {
+            double x = PlotWidth * (tick - start) / minutes;
+            if (x < 120 || PlotWidth - x < (End.Text.Length > 8 ? 190 : 120)) continue;
+            var label = new TextBlock { Text = data.Window.Start.Date.AddMinutes(tick).ToString("HH:mm"),
+                Width = 100, TextAlignment = TextAlignment.Center };
+            Canvas.SetLeft(label, x - label.Width / 2);
+            TimeTicks.Children.Add(label);
+        }
+    }
+
+    private double Y(double mean) => 15 + (Chart.ActualHeight - 30) * Math.Clamp((_axisHigh - mean) / (4 * _axisStep), 0, 1);
 
     private double X(double seconds) => LeftInset + PlotWidth * Math.Clamp(seconds / Report!.ExpectedSeconds, 0, 1);
 
@@ -136,7 +170,7 @@ public partial class StudyReportTrend : UserControl
         if (minute is null)
         {
             _minute = null;
-            Marker.Visibility = Visibility.Collapsed;
+            Marker.Visibility = SelectedPoint.Visibility = Visibility.Collapsed;
             Readout.Text = "每分钟能量均值 · 缺失时段留空";
             Detail.Text = "点按图表或用左右方向键逐分钟查看";
             return;
@@ -146,7 +180,15 @@ public partial class StudyReportTrend : UserControl
         double start = index * 60, end = Math.Min(start + 60, data.ExpectedSeconds);
         var p = Channel.Trend.FirstOrDefault(item => item is not null && item.Seconds == start);
         Marker.Visibility = Visibility.Visible;
-        Canvas.SetLeft(Marker, X((start + end) / 2) - 1);
+        double x = X((start + end) / 2);
+        Canvas.SetLeft(Marker, x - Marker.Width / 2);
+        SelectedPoint.Visibility = Visibility.Collapsed;
+        if (p is { SampledSeconds: > 0, Mean: { } mean } && double.IsFinite(mean))
+        {
+            Canvas.SetLeft(SelectedPoint, x - SelectedPoint.Width / 2);
+            Canvas.SetTop(SelectedPoint, Y(mean) - SelectedPoint.Height / 2);
+            SelectedPoint.Visibility = Visibility.Visible;
+        }
         string time = $"{data.Window.Start.AddSeconds(start):HH:mm:ss}–{data.Window.Start.AddSeconds(end):HH:mm:ss}";
         Readout.Text = time + " · " + Unit;
         static string Number(double? n) => n is { } v && double.IsFinite(v) ? $"{v:0.0}" : "—";

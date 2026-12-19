@@ -210,6 +210,8 @@ public partial class StudySurface : UserControl
     private static readonly Brush SyncWarning = FrozenBrush(209, 162, 101);
     private static readonly Brush SyncMuted = FrozenBrush(105, 120, 131);
     private static readonly Brush SyncWarningText = FrozenBrush(199, 177, 146);
+    private static readonly Brush SeatingStatusText = FrozenBrush(195, 215, 204);
+    private static readonly Brush SeatingWarningText = FrozenBrush(255, 218, 145);
     private static readonly Brush SyncMutedText = FrozenBrush(147, 160, 169);
     private static Brush FrozenBrush(byte r, byte g, byte b)
     { var brush = new SolidColorBrush(Color.FromRgb(r, g, b)); brush.Freeze(); return brush; }
@@ -218,6 +220,7 @@ public partial class StudySurface : UserControl
         var label = StudyConnectionPresentation.Describe(state, _connection, fresh);
         SyncText.Text = label.Text; SchoolSync.ToolTip = label.Detail;
         SyncDot.Fill = label.Tone switch { "Normal" => SyncNormal, "Warning" => SyncWarning, _ => SyncMuted };
+        SeatingConnection.Foreground = label.Tone == "Warning" ? SeatingWarningText : SeatingStatusText;
         SyncText.Foreground = label.Tone switch { "Normal" => Muted, "Warning" => SyncWarningText, _ => SyncMutedText };
     }
     private void RenderProgress(StudyHostState state, bool fresh)

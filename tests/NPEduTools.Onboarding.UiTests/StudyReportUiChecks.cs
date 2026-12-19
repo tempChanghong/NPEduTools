@@ -92,6 +92,8 @@ internal static partial class Program
             Assert(!visuals.OfType<TextBlock>().Any(b => b.Text.Contains("摄像头画面") || b.Text.Contains("验证失败")), "private camera/verification data leaked into classroom report");
             SnapshotReportViewport(window, new Size(1280, 720), "study-report-1280.png");
             var trend = window.Trend;
+            static string Threshold(ItemsControl list, string label) =>
+                list.Items.Cast<StudyReportWindow.ThresholdRow>().Single(r => r.Label == label).Value;
             void ReportKey(UIElement element, Key key)
             {
                 var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, key)
@@ -104,14 +106,18 @@ internal static partial class Program
             Assert(trend.Switch.IsVisible && trend.Estimate.IsChecked == true && window.EstimatedActive.Visibility == Visibility.Visible &&
                 window.RawActive.Visibility == Visibility.Collapsed, "valid reference was not selectable");
             Assert(window.Body.ScrollableHeight < 1, $"standard 720p report hid notes by {window.Body.ScrollableHeight} DIP");
+            Assert(trend.TimeTicks.Children.OfType<TextBlock>().Select(t => t.Text).SequenceEqual(["19:30", "20:00", "20:30", "21:00"]) &&
+                new FrameworkElement[] { trend.Raw, trend.Estimate, trend.Next, trend.Previous, trend.Reset, window.DetailsToggle }
+                .All(b => b.ActualHeight >= 48 && b.ActualWidth >= 48), "timeline labels or touch targets too small");
+            var switchTop = trend.Switch.TranslatePoint(new(), window);
             ReportKey(trend.Plot, Key.Home);
-            Assert(trend.Readout.Text.StartsWith("19:00:00") && trend.Detail.Text.Contains("54.0"), "wrong first minute");
+            Assert(trend.Readout.Text.StartsWith("19:00:00") && trend.Detail.Text.Contains("54.0") && trend.SelectedPoint.IsVisible, "wrong first minute");
             for (int i = 0; i < 70; i++) ReportKey(trend.Plot, Key.Right);
             Assert(trend.Readout.Text.Contains("20:10:00") && trend.Marker.IsVisible, "keyboard did not reach minute 70");
             trend.Raw.IsChecked = true;
             window.UpdateLayout();
             Assert(window.UnitCoverage.Visibility == Visibility.Collapsed && window.ReportWarning.IsVisible && window.PrimaryMean.Text == "-35.0" && window.MaximumCaption.Text == "数字信号峰值" &&
-                trend.Readout.Text.Contains("20:10:00") && trend.Detail.Text.Contains("无有效采样") &&
+                trend.Readout.Text.Contains("20:10:00") && trend.Detail.Text.Contains("无有效采样") && !trend.SelectedPoint.IsVisible &&
                 trend.TrendTitle.Text.EndsWith("dBFS"), "changing units filled a gap, moved the minute or kept estimated statistics");
             Snapshot(window, "study-report-gap.png");
             double chartHeight = trend.Chart.ActualHeight;
@@ -121,6 +127,15 @@ internal static partial class Program
                 window.Notes.IsVisible && trend.Chart.ActualHeight == chartHeight, "details dropped the unit, notes or chart height");
             Assert(statistics.DesiredSize.Height <= panel.ActualHeight - 2, $"statistics overflow right panel: desired {statistics.DesiredSize.Height:0.0}, actual {statistics.ActualHeight:0.0}, available {panel.ActualHeight - 2:0.0}");
             Snapshot(window, "study-report-expanded.png");
+            Assert(window.Body.VerticalOffset > 0 && switchTop == trend.Switch.TranslatePoint(new(), window),
+                "unit switch scrolled away with the chart");
+            trend.Estimate.IsChecked = true;
+            window.UpdateLayout();
+            Assert(window.EstimatedActive.IsVisible && !window.RawActive.IsVisible && trend.SelectedPoint.IsVisible &&
+                trend.Readout.Text.Contains("20:10:00") && window.Details.IsVisible, "details changed the selected minute or lost its unit");
+            trend.Raw.IsChecked = true;
+            window.UpdateLayout();
+            Checks.Add("Pinned unit switch, aligned time labels and 48 DIP targets, no point on a missing minute");
             ReportKey(window.DetailsToggle, Key.Escape);
             window.UpdateLayout();
             Assert(!window.Details.IsVisible && window.IsVisible && trend.Marker.IsVisible && trend.Readout.Text.Contains("20:10:00"),
@@ -132,10 +147,16 @@ internal static partial class Program
             window.Apply(state with { Data = data with { DisciplineReminders = 5 } }, TimeSpan.Zero);
             Assert(trend.Raw.IsChecked == true && trend.Readout.Text.Contains("21:28:00") && window.ReminderCount.Text == "5",
                 "same-session correction lost the channel or minute selection");
+            SizeFixtureWindow(window, new Size(1280, 680));
+            Assert(window.Body.ScrollableHeight < 1, $"short report scrolls by {window.Body.ScrollableHeight} DIP");
+            Snapshot(window, "study-report-short.png");
             SizeFixtureWindow(window, new Size(540, 840));
 
             CheckButtonCenters(window, window.CloseReport, trend.Previous, trend.Next);
             var headerTop = window.CloseReport.TranslatePoint(new(), window);
+            Assert(trend.TimeTicks.Children.Count <= 1 && trend.Switch.TranslatePoint(new Point(), window).Y >=
+                window.SessionTime.TranslatePoint(new Point(0, window.SessionTime.ActualHeight), window).Y,
+                "compact time ticks crowded the axis or unit switch overlaps session time");
             Snapshot(window, "study-report-compact.png");
             Press(window.DetailsToggle);
             window.UpdateLayout();
@@ -167,7 +188,7 @@ internal static partial class Program
             Assert(((TextBlock)window.FindName("PrimaryMean")).Text == "60.0" &&
                 ((TextBlock)window.FindName("PrimaryMaximum")).Text == "80.0" &&
                 ((TextBlock)window.FindName("RawValues")).Text.StartsWith("-30.0") &&
-                ((TextBlock)window.FindName("RawThresholds")).Text.Contains("1 分 30 秒") &&
+                Threshold(window.RawThresholds, "高线以上") == "1 分 30 秒" &&
                 ((TextBlock)window.FindName("SessionTime")).Text.Contains("手动自习"), "report correction with unchanged frame/sample counters did not refresh actual content");
             Assert(!ReferenceEquals(first, chart.Children[^1]), "changed trend retained the old graph");
             var correctedChart = chart.Children[^1];
@@ -184,10 +205,10 @@ internal static partial class Program
                     MediumSeconds = 179.8, HighSeconds = 119.8, Trend = [] } };
             window.Apply(state with { Data = fractional }, TimeSpan.Zero);
             Assert(((TextBlock)window.FindName("Sampled")).Text == "4 分 0 秒", "sampled time rounded its seconds to 60 without carrying the minute");
-            foreach (string field in new[] { "RawThresholds", "EstimatedThresholds" })
+            foreach (var list in new[] { window.RawThresholds, window.EstimatedThresholds })
             {
-                string text = ((TextBlock)window.FindName(field)).Text;
-                Assert(text.Contains("高线以上  2 分 0 秒") && text.Contains("中线以上  3 分 0 秒") && text.Contains("阈值有效采样  4 分 0 秒"),
+                Assert(Threshold(list, "高线以上") == "2 分 0 秒" && Threshold(list, "中线以上") == "3 分 0 秒" &&
+                    Threshold(list, "阈值有效采样") == "4 分 0 秒",
                     "threshold durations rounded seconds independently of their minute component");
             }
             window.Apply(state, TimeSpan.Zero);
@@ -236,8 +257,8 @@ internal static partial class Program
             };
             window.Apply(shortSession, TimeSpan.Zero);
             window.UpdateLayout();
-            Assert(trend.Start.Text == "23:59:15" && trend.End.Text == "次日 00:00:30" && !trend.Switch.IsVisible && window.RawThresholds.Text.Contains("判定采样 1 秒") &&
-                window.RawThresholds.Text.Contains("判定采样 1 分 15 秒"), $"overnight or distinct threshold coverage was lost: {trend.End.Text} / {window.RawThresholds.Text}");
+            Assert(trend.Start.Text == "23:59:15" && trend.End.Text == "次日 00:00:30" && !trend.Switch.IsVisible && Threshold(window.RawThresholds, "中线以上").Contains("判定采样 1 秒") &&
+                Threshold(window.RawThresholds, "高线以上").Contains("判定采样 1 分 15 秒"), $"overnight or distinct threshold coverage was lost: {trend.End.Text}");
             Assert(window.HighSeconds.Text == "0" && window.HighCaption.Text == "高线以上时长",
                 "zero high threshold duration was mislabeled as unclassified");
             trend.InspectAt(trend.Chart.ActualWidth * .72);
