@@ -100,6 +100,12 @@ public partial class QuickAccessWindow : Window
         try { _densityPreference = DesktopDensity.Read(endpoint); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) { }
         InitializeComponent();
+        // Keep placement based on the regular rail, independent of short-frame spacing.
+        _handleHeight = RailControlHeight(EdgeHandle) + Rail.Padding.Top + Rail.Padding.Bottom +
+            Rail.BorderThickness.Top + Rail.BorderThickness.Bottom;
+        _toolsHeight = RailControlHeight(RailTools) + RailControlHeight(RailShortcuts) +
+            RailControlHeight(RailSecRandom) + RailControlHeight(RailSeparator) + RailControlHeight(RailSettings);
+        SidebarContent.SizeChanged += (_, _) => FitRail();
         WireDrawTouch();
         InitializePptStrip();
         InitializeRecordingControls();
@@ -252,6 +258,9 @@ public partial class QuickAccessWindow : Window
         uint dpi = GetDpiForWindow(_handle);
         return dpi > 0 ? dpi / 96.0 : 1;
     }
+
+    private readonly double _handleHeight, _toolsHeight;
+    private double _railBottomGap;
     private double _densityPreference;
     private System.Drawing.Rectangle _desktopSurface;
 
@@ -338,13 +347,8 @@ public partial class QuickAccessWindow : Window
             double padding = 6 * scale;
             bool temporaryRail = _placement.Compact && FullRailVisible;
             double railBottom = anchorEnd - padding;
-            double railHeight = RailControlHeight(EdgeHandle) + Rail.Padding.Top + Rail.Padding.Bottom +
-                Rail.BorderThickness.Top + Rail.BorderThickness.Bottom;
-            double toolsHeight = FullRailVisible
-                ? RailControlHeight(RailTools) + RailControlHeight(RailShortcuts) + RailControlHeight(RailSecRandom) +
-                    RailControlHeight(RailSeparator) + RailControlHeight(RailSettings) +
-                    (_placement.Compact ? 0 : RailControlHeight(RailFold))
-                : 0;
+            double railHeight = _handleHeight;
+            double toolsHeight = FullRailVisible ? _toolsHeight + (_placement.Compact ? 0 : RailControlHeight(RailFold)) : 0;
             double above = Math.Max(0, railBottom - railHeight * railScale - (area.Top + padding));
             double below = Math.Max(0, area.Bottom - padding - railBottom);
             double requested = toolsHeight * railScale;
@@ -376,8 +380,9 @@ public partial class QuickAccessWindow : Window
             Grid.SetColumn(PanelSurface, _placement.LeftSide ? 1 : 0);
             Grid.SetColumn(MoveHint, _placement.LeftSide ? 1 : 0);
             Grid.SetColumn(DrawReceiptCard, _placement.LeftSide ? 1 : 0);
-            Rail.Height = Math.Min(railHeight + extension / railScale, Math.Max(0, (railBottom - (area.Top + padding)) / railScale));
-            Rail.Margin = new Thickness(0, 0, 0, Math.Max(0, (bottom - padding - railBottom) / scale));
+            Rail.MaxHeight = Math.Min(railHeight + extension / railScale, Math.Max(0, (railBottom - (area.Top + padding)) / railScale));
+            _railBottomGap = Math.Max(0, (bottom - padding - railBottom) / scale);
+            FitRail();
             if (DockPanel.GetDock(EdgeHandle) != (opensUp ? Dock.Bottom : Dock.Top))
                 DockPanel.SetDock(EdgeHandle, opensUp ? Dock.Bottom : Dock.Top);
             UpdateTransientRailEntrance(temporaryRail);
@@ -397,6 +402,28 @@ public partial class QuickAccessWindow : Window
             CollapseButton.Content = _placement.LeftSide ? "‹" : "›";
         }
         finally { _positioning = false; }
+    }
+
+    private void FitRail()
+    {
+        // The overlay can be shorter than the monitor. Margins are in the parent
+        // grid's units, while the rail has its own minimum touch scale.
+        if (SidebarContent.ActualHeight <= 0 || Rail.LayoutTransform is not ScaleTransform scale) return;
+        double available = SidebarContent.ActualHeight;
+        double gap = Math.Min(_railBottomGap, Math.Max(0, available - Rail.MaxHeight * scale.ScaleY));
+        Rail.Margin = new Thickness(0, 0, 0, gap);
+
+        // Leave the handle docked. Only the tool list scrolls if the buttons
+        // still don't fit after reclaiming the decorative spacing.
+        double shortfall = _placement.Compact ? 0 :
+            _handleHeight + _toolsHeight + RailControlHeight(RailFold) - available / scale.ScaleY;
+        // Trim the four edges around the rail and separator first (up to 20 DIP).
+        double trim = Math.Clamp(Math.Ceiling(shortfall / 4), 0, 5);
+        Rail.Padding = new Thickness(6, 8 - trim, 6, 8 - trim);
+        RailSeparator.Margin = new Thickness(10, 6 - trim, 10, 6 - trim);
+        double spacing = shortfall > 20 ? 1 : 2;
+        RailTools.Margin = RailShortcuts.Margin = RailSecRandom.Margin = RailSettings.Margin =
+            new Thickness(0, spacing, 0, spacing);
     }
 
     private static double RailControlHeight(FrameworkElement control) => control.Height + control.Margin.Top + control.Margin.Bottom;

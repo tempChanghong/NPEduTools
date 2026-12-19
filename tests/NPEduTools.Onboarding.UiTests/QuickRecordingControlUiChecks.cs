@@ -103,6 +103,7 @@ internal static partial class Program
                 foreach (int height in heights)
                 {
                     CapHeight(height);
+                    CheckRail(height);
                     Assert(GeometryIsReachable(stopButton) && GeometryIsReachable(pause), $"clipped initial controls at {height} DIP");
                     var originalBounds = RelativeBounds(stopButton, quick);
                     var pptBefore = ppt.PointToScreen(new Point());
@@ -117,6 +118,17 @@ internal static partial class Program
                     PumpUntil(() => stopButton.IsVisible, "short-panel cancel did not restore stop");
                     Assert(stops == 0, "a repeat tap submitted the short-panel review");
                 }
+                foreach (bool left in new[] { true, false })
+                {
+                    quick.SetSide(left);
+                    Click(quick, "EdgeHandle");
+                    CapHeight(300);
+                    CheckRail(300);
+                    if (left) Snapshot(quick, "rail-left-300.png");
+                    CapHeight(240);
+                    CheckRailOverflow();
+                }
+                Checks.Add("Both rail sides fit all six targets at 300 DIP and keep the handle fixed when the tool list scrolls at 240 DIP");
                 Checks.Add($"Recording and confirmation fit without moving PPT or shifting stop away from return at {string.Join(", ", heights)} DIP");
             }
             CapHeight();
@@ -238,6 +250,44 @@ internal static partial class Program
                 Tap(stopButton);
                 PumpUntil(() => confirm.IsVisible, "ordinary stop did not offer confirmation");
                 Tap(confirm);
+            }
+
+            void CheckRail(int height)
+            {
+                var railBounds = RelativeBounds((Border)quick.FindName("Rail"), quick);
+                var viewport = RelativeBounds((ScrollViewer)quick.FindName("RailToolsViewport"), quick);
+                var window = new Rect(quick.RenderSize);
+                var handle = RelativeBounds(Button(quick, "EdgeHandle"), quick);
+                File.AppendAllText(Path.Combine(_output, "rail-bounds.txt"),
+                    $"height={height} left={quick.LeftSide} rail={railBounds} handle={handle} tools={viewport}\n");
+                Assert(window.Contains(railBounds), $"rail clipped at {height} DIP: {railBounds} in {window}");
+                foreach (string name in new[] { "EdgeHandle", "RailTools", "RailShortcuts", "RailSecRandom", "RailSettings", "RailFold" })
+                {
+                    var button = Button(quick, name);
+                    var bounds = RelativeBounds(button, quick);
+                    var visible = name == "EdgeHandle" ? railBounds : viewport;
+                    visible.Inflate(.01, .01);
+                    Assert(button.IsVisible && visible.Contains(bounds) && bounds.Height >= 43.99 && bounds.Width >= 43.99,
+                        $"{name} at {height} DIP: {bounds} outside {visible} or too small");
+                }
+            }
+
+            void CheckRailOverflow()
+            {
+                var viewport = (ScrollViewer)quick.FindName("RailToolsViewport");
+                var edge = Button(quick, "EdgeHandle");
+                var before = RelativeBounds(edge, quick);
+                var fold = Button(quick, "RailFold");
+                Assert(new Rect(quick.RenderSize).Contains(before) && viewport.ScrollableHeight > 0,
+                    $"compact rail overflow clipped the handle or disabled scrolling: {before}");
+                fold.BringIntoView();
+                quick.UpdateLayout();
+                var bounds = RelativeBounds(viewport, quick);
+                bounds.Inflate(.01, .01);
+                Assert(bounds.Contains(RelativeBounds(fold, quick)) && before == RelativeBounds(edge, quick),
+                    "scrolling to the final tool displaced the handle or clipped the action");
+                viewport.ScrollToTop();
+                quick.UpdateLayout();
             }
 
             void CapHeight(int? logicalHeight = null)

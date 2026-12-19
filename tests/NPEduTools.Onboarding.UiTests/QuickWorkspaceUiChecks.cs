@@ -232,7 +232,36 @@ internal static partial class Program
                     $"touch target is too small or clipped at the selected density: {name}, bounds={start} to {end}");
             }
 
-            quick.SetCompact(true); quick.SetSide(System.Windows.Forms.Cursor.Position.X > System.Windows.Forms.Screen.PrimaryScreen!.Bounds.Width / 2); quick.UpdateLayout();
+            quick.SetCompact(true);
+            foreach (bool left in new[] { true, false })
+            {
+                quick.SetSide(left);
+                quick.UpdateLayout();
+                var area = System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(quick).Handle).WorkingArea;
+                foreach (int y in new[] { area.Top, area.Top + area.Height / 2, area.Bottom })
+                {
+                    var start = quick.PointToScreen(QuickHandleCenter(quick));
+                    Invoke("BeginHandlePress", start);
+                    Invoke("TrackHandlePress", new Point(start.X, y));
+                    Invoke("FinishHandlePress");
+                    quick.UpdateLayout();
+                    var anchor = quick.PointToScreen(QuickHandleCenter(quick));
+                    Assert(Math.Abs(anchor.Y - start.Y) > 10 && !panel.IsVisible && !Button(quick, "RailTools").IsVisible,
+                        "handle drag did not move the compact anchor or triggered a click");
+                    Click(quick, "EdgeHandle");
+                    quick.UpdateLayout();
+                    CheckTouchTarget("EdgeHandle");
+                    Assert(Button(quick, "RailTools").IsVisible && !panel.IsVisible &&
+                        (quick.PointToScreen(QuickHandleCenter(quick)) - anchor).Length <= 2,
+                        "opening the compact rail moved the main handle");
+                    Click(quick, "EdgeHandle");
+                    quick.UpdateLayout();
+                    Assert(!Button(quick, "RailTools").IsVisible && (quick.PointToScreen(QuickHandleCenter(quick)) - anchor).Length <= 2,
+                        "closing the compact rail moved the main handle");
+                }
+            }
+            Checks.Add("Left and right compact handles drag and toggle at the top, middle and bottom without moving the anchor");
+            quick.SetSide(System.Windows.Forms.Cursor.Position.X > System.Windows.Forms.Screen.PrimaryScreen!.Bounds.Width / 2); quick.UpdateLayout();
             Field("_handleActivity", Stopwatch.GetTimestamp() - 5 * Stopwatch.Frequency);
             PumpUntil(() => Control<Border>("Rail").Opacity == .6, "idle timer did not fade compact handle");
             Assert(Control<Border>("Rail").Opacity == .6, "idle compact handle is not translucent");
