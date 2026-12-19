@@ -82,6 +82,7 @@ public partial class MainWindow
         HomeRecordingPresentation.ShowMark(HomeRecordingPhaseMark, phase.Mark, phase.Brush);
         RecordingHomeTitle.Text = HomeRecordingPresentation.Title(state, _recording.StateAvailable);
         RecordingHomeStatus.Text = HomeRecordingPresentation.Detail(state, _recording.StateAvailable, includeOwner: state.Phase != "Recording");
+        SetTaskEmphasis(RecordingHomeButton, _recording.StateAvailable && state.Active);
         RecordingHomeAction.Text = HomeRecordingPresentation.Action(state, _recording.StateAvailable);
         _quick?.UpdateRecording(state, _recording.StateAvailable, _recording.StopFromSidebar);
     }
@@ -98,6 +99,9 @@ public partial class MainWindow
         HomeRecordingNext.Visibility = notice is null ? Visibility.Visible : Visibility.Collapsed;
         HomeRecordingPlan.Visibility = notice?.NeedsAction == true ? Visibility.Collapsed : Visibility.Visible;
         HomeRecordingNoticeAction.Visibility = notice?.NeedsAction == true ? Visibility.Visible : Visibility.Collapsed;
-        HomeRecordingNext.Text = notice is null ? HomeRecordingPresentation.Next(state, confirmed) : string.Empty;
+        var next = notice is null ? HomeRecordingPresentation.ConfirmedNext(state) : null;
+        _homeRecordingStart = next?.Start.DateTime;
+        ShowHomeSchedule(HomeRecordingNext, notice is null ? HomeRecordingPresentation.Next(state, confirmed) : "", _homeRecordingStart);
+        UpdateHomeTimeline();
     }
 }

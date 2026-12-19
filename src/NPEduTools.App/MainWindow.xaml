@@ -437,14 +437,13 @@
             </TextBlock>
 
             <UniformGrid x:Name="HomeCurrentTasks" Columns="2" Margin="0,0,-12,0">
-              <Border Style="{StaticResource HomeTaskSurface}" BorderThickness="0" Padding="19,17" Background="{DynamicResource TeacherAccentBrush}"
-                      TextElement.Foreground="{DynamicResource TeacherOnAccentBrush}">
+              <Border Style="{StaticResource HomeTaskSurface}">
                 <Grid>
                   <Grid.RowDefinitions><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                   <StackPanel Margin="0,0,0,16">
                     <TextBlock x:Name="WorkspaceTaskTitle" Text="自习状态待确认" Style="{StaticResource HomeTaskTitle}" />
                     <TextBlock x:Name="StudyHomeStatus" Text="正在读取后台状态" Style="{StaticResource HomeDetail}"
-                               Foreground="{DynamicResource TeacherOnAccentBrush}" Margin="0,5,0,0" AutomationProperties.AutomationId="StudyHomeStatus" />
+                               Margin="0,5,0,0" AutomationProperties.AutomationId="StudyHomeStatus" />
                   </StackPanel>
                   <Grid Grid.Row="1">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
@@ -511,28 +510,39 @@
             <TextBlock Text="接下来的安排" Style="{StaticResource HomeSection}" AutomationProperties.HeadingLevel="Level2" />
             <Border Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherShellLineBrush}"
                     CornerRadius="12" BorderThickness="1" Margin="0,0,0,14" Padding="16,0,4,0">
-              <StackPanel>
-                <DockPanel MinHeight="60">
-                  <Button DockPanel.Dock="Right" Content="查看 ›" Click="OpenStudyMonitoringClicked" Style="{StaticResource HomeAction}"
+              <Grid KeyboardNavigation.TabNavigation="Local">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid IsHitTestVisible="False">
+                  <Grid.RowDefinitions><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                  <Border Grid.Row="1" Width="2" Background="{DynamicResource TeacherShellLineBrush}" HorizontalAlignment="Left" Margin="5,0,0,0" />
+                  <Ellipse Grid.RowSpan="2" Width="12" Height="12" Fill="{DynamicResource TeacherSurfaceBrush}" Stroke="{DynamicResource TeacherMutedBrush}" StrokeThickness="2" HorizontalAlignment="Left" />
+                  <Ellipse x:Name="HomeNextMarker" Grid.RowSpan="2" Width="12" Height="12" Visibility="Collapsed"
+                           Fill="{DynamicResource TeacherAccentBrush}" HorizontalAlignment="Left" />
+                </Grid>
+                <Grid Grid.Row="1" IsHitTestVisible="False">
+                  <Grid.RowDefinitions><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                  <Border Width="2" Background="{DynamicResource TeacherShellLineBrush}" HorizontalAlignment="Left" Margin="5,0,0,0" />
+                  <Ellipse Grid.RowSpan="2" Width="12" Height="12" Fill="{DynamicResource TeacherSurfaceBrush}" Stroke="{DynamicResource TeacherMutedBrush}" StrokeThickness="2" HorizontalAlignment="Left" />
+                </Grid>
+                <DockPanel x:Name="HomeStudyRow" Grid.Column="1" MinHeight="60">
+                  <Button x:Name="HomeStudyPlan" TabIndex="0" DockPanel.Dock="Right" Content="查看自习 ›" Click="OpenStudyMonitoringClicked" Style="{StaticResource HomeAction}"
                           MinHeight="56" MinWidth="56" VerticalAlignment="Center" AutomationProperties.Name="查看学校自习安排" />
-                  <StackPanel x:Name="HomeStudyLabel" Orientation="Horizontal" Width="120" VerticalAlignment="Center" HorizontalAlignment="Left">
-                    <TextBlock Text="&#xE787;" Style="{StaticResource HomeIcon}" Foreground="{DynamicResource TeacherAccentBrush}" />
+                  <StackPanel x:Name="HomeStudyLabel" Orientation="Horizontal" Width="94" VerticalAlignment="Center" HorizontalAlignment="Left">
                     <TextBlock Text="学校自习" Style="{DynamicResource SettingsLabel}" />
                   </StackPanel>
                   <TextBlock x:Name="StudyHomeNext" Text="学校安排待确认" Style="{StaticResource HomeDetail}"
                              Margin="0,6,8,6" AutomationProperties.AutomationId="StudyHomeNext" />
                 </DockPanel>
-                <Border Height="1" Background="{DynamicResource TeacherShellLineBrush}" Margin="0,0,12,0" />
-                <DockPanel MinHeight="60">
-                  <Button x:Name="HomeRecordingPlan" DockPanel.Dock="Right" Content="查看 ›" Click="OpenRecordingPlanClicked"
+                <DockPanel x:Name="HomeRecordingRow" Grid.Column="1" Grid.Row="1" MinHeight="60">
+                  <Button x:Name="HomeRecordingPlan" TabIndex="1" DockPanel.Dock="Right" Content="查看录课 ›" Click="OpenRecordingPlanClicked"
                           Style="{StaticResource HomeAction}" MinHeight="56" MinWidth="56" VerticalAlignment="Center"
                           AutomationProperties.AutomationId="HomeRecordingPlan" AutomationProperties.Name="查看自动录课安排" />
-                  <Button x:Name="HomeRecordingNoticeAction" DockPanel.Dock="Right" Style="{DynamicResource TeacherButton}"
+                  <Button x:Name="HomeRecordingNoticeAction" TabIndex="1" DockPanel.Dock="Right" Style="{DynamicResource TeacherButton}"
                           Margin="6,6,10,6" Padding="10,4" MinHeight="56" VerticalAlignment="Center" Content="核对安排 ›"
                           Click="OpenRecordingPlanClicked" AutomationProperties.Name="核对自动录课安排"
                           AutomationProperties.AutomationId="HomeRecordingNoticeAction" Visibility="Collapsed" />
-                  <StackPanel x:Name="HomeRecordingLabel" Orientation="Horizontal" Width="120" VerticalAlignment="Center" HorizontalAlignment="Left">
-                    <TextBlock Text="&#xE714;" Style="{StaticResource HomeIcon}" Foreground="{DynamicResource TeacherAccentBrush}" />
+                  <StackPanel x:Name="HomeRecordingLabel" Orientation="Horizontal" Width="94" VerticalAlignment="Center" HorizontalAlignment="Left">
                     <TextBlock Text="自动录课" Style="{DynamicResource SettingsLabel}" />
                   </StackPanel>
                   <Grid Margin="0,6,8,6" VerticalAlignment="Center">
@@ -562,13 +572,13 @@
                     </Border>
                   </Grid>
                 </DockPanel>
-              </StackPanel>
+              </Grid>
             </Border>
 
-            <Grid Margin="0,0,0,12">
+            <Grid Margin="0,0,0,8">
               <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
               <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-              <Border x:Name="ClassroomModeCard" BorderBrush="{DynamicResource TeacherShellLineBrush}" BorderThickness="0,1,0,1">
+              <Border x:Name="ClassroomModeCard">
                 <DockPanel Margin="0,0,8,0">
                   <Button DockPanel.Dock="Right" Content="管理模式 ›" Style="{StaticResource HomeAction}" Click="OpenClassroomModeClicked"
                           MinHeight="56" VerticalAlignment="Top" AutomationProperties.AutomationId="HomeClassroomMode" />
@@ -583,7 +593,7 @@
                   </Expander>
                 </DockPanel>
               </Border>
-              <Border x:Name="HomeSchoolRow" Grid.Column="1" BorderBrush="{DynamicResource TeacherShellLineBrush}" BorderThickness="0,1,0,1">
+              <Border x:Name="HomeSchoolRow" Grid.Column="1">
                 <Button Style="{StaticResource HomeAction}" Margin="0" HorizontalContentAlignment="Stretch" VerticalAlignment="Top" MinHeight="56"
                         Click="HomeSchoolConnectionClicked" AutomationProperties.AutomationId="HomeSchoolConnection" AutomationProperties.Name="学校互联"
                         AutomationProperties.HelpText="{Binding Text, ElementName=HomeSchoolStatus}">
@@ -610,13 +620,13 @@
               <DockPanel>
                 <Button DockPanel.Dock="Right" Content="添加快捷项" MinHeight="56" Style="{DynamicResource TeacherButton}" IsEnabled="{Binding IsEnabled, ElementName=AddShortcutButton}"
                         Click="AddShortcutClicked" AutomationProperties.AutomationId="HomeAddShortcut" Margin="12,0,0,0" />
-                <TextBlock Text="应用、文件或网址" Style="{StaticResource HomeDetail}" VerticalAlignment="Center" />
+                <TextBlock Text="添加常用应用、课件或网站，主页和屏边都能打开。" Style="{StaticResource HomeDetail}" VerticalAlignment="Center" />
               </DockPanel>
             </Border>
             <ItemsControl x:Name="HomeShortcutItems" Margin="0,0,-10,0">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2" Loaded="HomeShortcutsLoaded" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate><DataTemplate>
-                <Button Content="{Binding}" ContentTemplate="{StaticResource ShortcutContent}" Style="{DynamicResource TeacherButton}" HorizontalContentAlignment="Stretch" Margin="0,0,10,10" Padding="12" MinHeight="64" ToolTip="{Binding Tip}" Click="OpenShortcutClicked" AutomationProperties.AutomationId="{Binding OpenId}" AutomationProperties.Name="{Binding Name}" />
+                <Button Content="{Binding}" ContentTemplate="{StaticResource ShortcutContent}" Style="{DynamicResource TeacherButton}" BorderThickness="0" HorizontalContentAlignment="Stretch" AutomationProperties.HelpText="{Binding Target}" Margin="0,0,10,10" Padding="12" MinHeight="64" ToolTip="{Binding Tip}" Click="OpenShortcutClicked" AutomationProperties.AutomationId="{Binding OpenId}" AutomationProperties.Name="{Binding Name}" />
               </DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
             <DockPanel>
@@ -731,7 +741,7 @@
                       <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                       <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ShortcutContent}" HorizontalContentAlignment="Stretch"
                        VerticalAlignment="Center" Margin="0,0,12,0" />
-                      <Button Grid.Column="1" Content="打开" MinWidth="76" MinHeight="55" Padding="12,5" Style="{StaticResource TeacherButton}" Click="OpenShortcutClicked"
+                      <Button Grid.Column="1" Content="打开" MinWidth="76" MinHeight="55" Padding="12,5" Style="{StaticResource TeacherQuiet}" Click="OpenShortcutClicked"
                        AutomationProperties.AutomationId="{Binding OpenId}" AutomationProperties.Name="{Binding Name, StringFormat='打开 {0}'}" VerticalAlignment="Center" />
                     </Grid>
                   </DataTemplate></ListBox.ItemTemplate>

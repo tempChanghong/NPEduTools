@@ -68,6 +68,37 @@ internal static partial class Program
                     Element<TextBlock>("HomeRecordingNext").IsVisible, "confirmed class did not replace the notice");
                 Checks.Add("Automatic plan warnings keep both task actions in place and replace the schedule and action until recovery");
                 Snapshot(main, "home-two-active-tasks.png");
+
+                void CheckOrder(bool recordingFirst)
+                {
+                    main.UpdateLayout();
+                    var studyLink = Element<Button>("HomeStudyPlan");
+                    var planLink = Element<Button>("HomeRecordingPlan");
+                    Assert((planLink.TranslatePoint(new Point(), main).Y < studyLink.TranslatePoint(new Point(), main).Y) == recordingFirst &&
+                        (planLink.TabIndex < studyLink.TabIndex) == recordingFirst, "visual and keyboard timeline order disagree");
+                }
+
+                CheckOrder(true); // today's recording precedes tomorrow's study period
+                Invoke("UpdateStudyHome", school);
+                CheckOrder(false);
+                Invoke("UpdateStudyHome", school with { Next = new(at.AddMinutes(50), at.AddMinutes(90)) });
+                CheckOrder(false);
+                Invoke("UpdateStudyHome", school with { ClockReady = false });
+                CheckOrder(true);
+                Assert(!Element<TextBlock>("StudyHomeNext").Text.Contains("19:15"), "stale study time after clock loss");
+                Invoke("UpdateStudyHome", school with { Reason = "EXAM_PAUSED" });
+                CheckOrder(true);
+                Assert(Element<TextBlock>("StudyHomeNext").Text.Contains("暂停"), "paused study lost its notice");
+                Invoke("UpdateStudyHome", activeSchool);
+                Recording(recording, upcoming with { NextState = "ClockPending" });
+                CheckOrder(false);
+                Invoke("UpdateStudyHome", school with { ClockReady = false });
+                Assert(!Element<FrameworkElement>("HomeNextMarker").IsVisible, "an unconfirmed plan was highlighted as next");
+                Invoke("UpdateStudyHome", activeSchool);
+                Recording(recording, upcoming);
+                Assert(Element<FrameworkElement>("HomeNextMarker").IsVisible, "confirmed timeline marker did not return");
+                CheckOrder(true);
+                Checks.Add("Home timeline orders confirmed starts across dates, preserves ties and removes pending or paused times from ranking");
                 var wide = WideFixtureViewport();
                 foreach (var size in new[] { wide, new Size(1024, 540), new Size(760, 520) })
                 {

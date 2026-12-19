@@ -9,9 +9,41 @@ namespace NPEduTools.App;
 public sealed record ShortcutEntry(Guid Id, string Name, string Kind, string Target)
 {
     [JsonIgnore] public string KindLabel => Kind switch { "app" => "应用", "file" => "文件", _ => "网址" };
-    [JsonIgnore] public string Glyph => Kind switch { "app" => "\uECAA", "file" => "\uE8A5", _ => "\uE774" };
-    [JsonIgnore] public string Tint => Kind switch { "app" => "#EEEAF8", "file" => "#FFF0E8", _ => "#E7F4F0" };
-    [JsonIgnore] public string Ink => Kind switch { "app" => "#7968A3", "file" => "#BC724C", _ => "#147D68" };
+    [JsonIgnore] public string IconKind => Kind != "file" ? Kind : Path.GetExtension(Target).ToLowerInvariant() switch
+    {
+        ".ppt" or ".pptx" or ".pptm" or ".pps" or ".ppsx" => "PPT",
+        ".pdf" => "PDF",
+        ".xls" or ".xlsx" or ".xlsm" => "XLS",
+        ".doc" or ".docx" or ".docm" => "DOC",
+        ".mp4" or ".mkv" or ".mov" or ".avi" or ".wmv" or ".webm" or ".m4v" => "video",
+        ".mp3" or ".m4a" or ".wav" or ".aac" or ".ogg" or ".wma" or ".flac" => "audio",
+        _ => "file"
+    };
+    [JsonIgnore] public string Glyph => IconKind switch
+    {
+        "app" => "\uECAA", "url" => "\uE774", "video" => "\uE714", "audio" => "\uE8D6",
+        "PPT" or "PDF" or "XLS" or "DOC" => IconKind,
+        _ => "\uE8A5"
+    };
+
+    // Keep custom names intact. Only move an automatically repeated extension to the caption.
+    [JsonIgnore] public string DisplayName => Kind != "url" &&
+        Name.Equals(Path.GetFileName(Target), StringComparison.OrdinalIgnoreCase) &&
+        Path.GetFileNameWithoutExtension(Name) is { Length: > 0 } stem ? stem : Name;
+
+    [JsonIgnore] public string Caption
+    {
+        get
+        {
+            if (Kind == "url") return CompactTarget;
+            if (!DisplayName.Equals(Path.GetFileNameWithoutExtension(Target), StringComparison.OrdinalIgnoreCase))
+                return CompactTarget;
+            string extension = Path.GetExtension(Target).TrimStart('.');
+            string type = Kind == "app" || extension.Length is 0 or > 8 ? KindLabel : extension.ToUpperInvariant();
+            string? folder = Path.GetFileName(Path.GetDirectoryName(Target));
+            return string.IsNullOrEmpty(folder) ? type : $"{type} · {folder}";
+        }
+    }
     [JsonIgnore] public string OpenId => "ShortcutOpen_" + Id.ToString("N");
     [JsonIgnore] public string Tip => Name + "\n" + Target;
     [JsonIgnore] public string CompactTarget

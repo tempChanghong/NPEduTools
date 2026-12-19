@@ -26,6 +26,9 @@ internal static partial class Program
             PumpUntil(() => main.IsActive, "shortcut keyboard owner could not get foreground");
             var list = (ListBox)main.FindName("ShortcutList");
             var editor = (ShortcutEditorView)main.FindName("ShortcutEditor");
+            main.UpdateLayout();
+            Assert(Descendants<ShortcutIcon>(list).Count() == 2, "shortcut management did not use the shared icon");
+            Snapshot(main, "shortcut-list.png");
             nint hwnd = new WindowInteropHelper(main).Handle;
             list.SelectedItem = first;
             main.UpdateLayout();
@@ -86,6 +89,16 @@ internal static partial class Program
             Click(main, "ReloadShortcutsButton");
             main.UpdateLayout();
             Snapshot(main, "shortcut-library.png");
+            Click(main, "HomeNav");
+            main.UpdateLayout();
+            var homePage = (ScrollViewer)main.FindName("HomePage");
+            homePage.ScrollToEnd();
+            main.UpdateLayout();
+            Assert(Descendants<ShortcutIcon>((ItemsControl)main.FindName("HomeShortcutItems")).Count() == 6,
+                "home lost its six shared shortcut icons");
+            Snapshot(main, "home-shortcuts.png");
+            Click(main, "ShortcutNav");
+            main.UpdateLayout();
             try
             {
                 App.SetTeacherContrast(Application.Current.Resources, true);

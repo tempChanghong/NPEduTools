@@ -161,12 +161,10 @@
     </Style>
     <DataTemplate x:Key="QuickShortcutContent">
       <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
-        <Border Background="{DynamicResource TeacherPageBrush}" Width="30" Height="30" CornerRadius="8" Margin="0,0,7,0" VerticalAlignment="Center">
-          <TextBlock Text="{Binding Glyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" Foreground="{DynamicResource TeacherAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-        </Border>
+        <local:ShortcutIcon Width="36" Height="36" Margin="0,0,8,0" VerticalAlignment="Center" />
         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-          <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="19" LineStackingStrategy="BlockLineHeight" MaxHeight="38" TextTrimming="CharacterEllipsis" />
-          <TextBlock Text="{Binding CompactTarget}" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+          <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" LineHeight="19" LineStackingStrategy="BlockLineHeight" MaxHeight="38" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding Caption}" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
         </StackPanel>
       </Grid>
     </DataTemplate>
@@ -530,7 +528,7 @@
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid x:Name="ShortcutGrid" Columns="2" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate><DataTemplate>
               <Button Content="{Binding}" ContentTemplate="{StaticResource QuickShortcutContent}" HorizontalContentAlignment="Stretch"
-                      VerticalContentAlignment="Center" Style="{DynamicResource TeacherButton}" Padding="8,7" Margin="0,0,6,7" MinHeight="74"
+                      VerticalContentAlignment="Center" Style="{DynamicResource TeacherButton}" BorderThickness="0" Padding="8,7" Margin="0,0,8,8" MinHeight="74"
                       ToolTip="{Binding Tip}" Click="ShortcutClicked" AutomationProperties.AutomationId="{Binding OpenId}"
                       AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{Binding CompactTarget}" />
             </DataTemplate></ItemsControl.ItemTemplate>

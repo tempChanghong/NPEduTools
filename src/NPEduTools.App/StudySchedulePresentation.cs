@@ -15,8 +15,12 @@ internal static class StudySchedulePresentation
         _ => null
     };
 
-    public static string Next(StudyHostState? state, bool includeLabel = true)
+    public static string Next(StudyHostState? state, bool includeLabel = true) =>
+        Next(state, out _, includeLabel);
+
+    internal static string Next(StudyHostState? state, out SchoolNoiseWindow? scheduled, bool includeLabel)
     {
+        scheduled = null;
         string title = includeLabel ? "下一次定时自习：" : "";
         if (state is null || state.PolicyState != "APPLIED") return title + Unavailable(state);
         if (state.Reason == "OFFLINE_CONTINUING") return title + "学校连接正在恢复，本次自习继续；后续安排待同步";
@@ -26,6 +30,7 @@ internal static class StudySchedulePresentation
         if (!state.ClockReady || state.SchoolNow is null) return title + mode + "时间待确认（学校安排已收到）";
         if (state.Reason == "INVALID_STUDY_CALENDAR") return title + "学校安排无效，请联系管理员";
         if (state.Next is not { } next) return title + mode + "没有后续时段";
+        if (state.Reason != "EXAM_PAUSED" && next.End > next.Start) scheduled = next;
         string source = state.ClockSource == "Windows" ? "Windows 时间" : "ClassIsland 时间";
         return title + $"{Span(next)} · {mode} · {source}" +
             (state.Reason == "EXAM_PAUSED" ? "（当前暂停，尚不会执行）" : "");

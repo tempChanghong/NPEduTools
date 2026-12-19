@@ -44,6 +44,7 @@ public partial class MainWindow
         WorkspaceTaskTitle.Text = school ? _workspaceSchool!.PolicyState != "APPLIED" || !_workspaceSchool.ClockReady ? "学校自习状态待确认" : (_workspaceSchool!.Phase == "Active" ? "学校自习时段" : "学校自习即将开始") :
             manual ? _workspaceManual!.State switch { "Waiting" => "已有手动自习预约", "Preparing" => "手动自习即将开始", "Starting" => "手动自习启动中", "Stopping" => "正在结束手动自习", _ => "手动自习进行中" } :
             _workspaceSchool is null || _workspaceManual is null ? "自习状态待确认" : "当前没有自习任务";
+        SetTaskEmphasis(WorkspacePrimary, school || manual);
         WorkspacePrimary.Content = school ? "查看学校自习" : manual ? "管理手动自习" :
             _workspaceSchool is null || _workspaceManual is null ? "检查自习状态" : "开始自习";
         StudyHomeStatus.Text = school ? _workspaceSchool!.PolicyState != "APPLIED" ? "学校安排尚未应用，采集状态请在自习页核对" : !_workspaceSchool.ClockReady ? "学校时间待确认，采集状态请在自习页核对" : _workspaceSchool.Phase == "Preparing" ? "准备自习，到点后才开始采集" :

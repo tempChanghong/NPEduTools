@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using NPEduTools.Contracts;
 
 namespace NPEduTools.App;
@@ -8,8 +9,48 @@ namespace NPEduTools.App;
 public partial class MainWindow
 {
     private UniformGrid? _homeShortcutGrid;
+    private DateTime? _homeStudyStart, _homeRecordingStart;
     private readonly StudyDisplayReturn _homeSchoolDisplay = new(), _homeManualDisplay = new();
     private bool _homeSchoolPresentationPriority, _homeHomeworkBusy;
+
+    private static void SetTaskEmphasis(Button action, bool active)
+    {
+        if (action.Tag is bool previous && previous == active) return;
+        action.Tag = active;
+        action.SetResourceReference(StyleProperty, active ? "TeacherPrimary" : "TeacherButton");
+    }
+
+    private static void ShowHomeSchedule(TextBlock label, string summary, DateTime? start)
+    {
+        if (label.Text == summary) return;
+        // Reset even an empty placeholder before switching between plain status and formatted runs.
+        label.Text = summary;
+        if (start is null) return;
+
+        // Only typography depends on formatting. Preserve the full summary for assistive technology.
+        int source = summary.LastIndexOf(" · ", StringComparison.Ordinal);
+        if (source < 0) return;
+        var main = new Run(summary[..source]) { FontWeight = FontWeights.SemiBold };
+        main.SetResourceReference(TextElement.ForegroundProperty, "TeacherTextBrush");
+        label.Inlines.Clear();
+        label.Inlines.Add(main);
+        label.Inlines.Add(new Run(summary[source..]) { FontSize = 13 });
+    }
+
+    private void UpdateHomeTimeline()
+    {
+        // These are school wall clocks. Never convert them to the PC's local time.
+        HomeNextMarker.Visibility = _homeRecordingStart.HasValue || _homeStudyStart.HasValue
+            ? Visibility.Visible : Visibility.Collapsed;
+        bool recordingFirst = _homeRecordingStart.HasValue &&
+            (!_homeStudyStart.HasValue || _homeRecordingStart < _homeStudyStart);
+        int recordingRow = recordingFirst ? 0 : 1;
+        if (Grid.GetRow(HomeRecordingRow) == recordingRow) return;
+        Grid.SetRow(HomeRecordingRow, recordingRow);
+        Grid.SetRow(HomeStudyRow, 1 - recordingRow);
+        HomeRecordingPlan.TabIndex = HomeRecordingNoticeAction.TabIndex = recordingRow;
+        HomeStudyPlan.TabIndex = 1 - recordingRow;
+    }
 
     private void HomeLayoutSizeChanged(object sender, SizeChangedEventArgs e)
     {

@@ -16,6 +16,26 @@ public sealed class ShortcutTests : IDisposable
         Assert.Contains(entry.Target, entry.Tip);
     }
 
+    [Theory]
+    [InlineData("PPTX", "PPT")]
+    [InlineData("pdf", "PDF")]
+    [InlineData("xlsx", "XLS")]
+    [InlineData("docx", "DOC")]
+    [InlineData("mp4", "video")]
+    [InlineData("mp3", "audio")]
+    [InlineData("dat", "file")]
+    public void FileLabelsKeepTheOriginalAndAvoidRepeatingTheTitle(string extension, string icon)
+    {
+        string file = $"复习课.{extension}";
+        var entry = new ShortcutEntry(Guid.NewGuid(), file, "file", Path.Combine(_directory, file));
+        Assert.Equal(icon, entry.IconKind);
+        Assert.Equal("复习课", entry.DisplayName);
+        Assert.StartsWith(extension.ToUpperInvariant() + " · ", entry.Caption);
+        Assert.DoesNotContain("复习课", entry.Caption);
+        Assert.Equal(file, entry.Name);
+        Assert.Contains(file, (entry with { Name = "课后练习" }).Caption);
+    }
+
     [Fact]
     public void RoundTripPreservesIdsNamesAndOrderIncludingMissingFiles()
     {

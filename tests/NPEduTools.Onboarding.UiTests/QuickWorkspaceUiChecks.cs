@@ -296,7 +296,7 @@ internal static partial class Program
 
             const string longName = "课堂课件与教学资料汇总";
             quick.SetShortcuts([
-                new(Guid.NewGuid(), "课堂白板", "app", "Whiteboard.exe"),
+                new(Guid.NewGuid(), "文件资源管理器", "app", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")),
                 new(Guid.NewGuid(), "本周课表", "file", "课表.xlsx"),
                 new(Guid.NewGuid(), longName, "file", "教学资料.pdf"),
                 new(Guid.NewGuid(), "班级主页", "url", "https://class.example/"),
@@ -310,6 +310,12 @@ internal static partial class Program
             var label = Descendants<TextBlock>(grid).Single(t => t.Text == longName);
             Assert(label.ActualHeight >= 2 * label.LineHeight - 1 && label.ActualHeight <= 2 * label.LineHeight + 1,
                 "long shortcut title did not use two lines");
+            var icons = Descendants<ShortcutIcon>(grid).ToArray();
+            Assert(icons.Length == 8, "shortcuts did not all use the shared icon");
+            PumpUntil(() => icons.Any(icon => ((Image)icon.FindName("NativeIcon")).Source is { IsFrozen: true }),
+                "local app did not load its native icon");
+            Assert(icons.Count(icon => ((Border)icon.FindName("TypeTile")).IsVisible) == 7, "native icon obscured another shortcut");
+            Checks.Add("Loaded a local Windows application icon without opening the program; shared file and web icons remained visible");
             Snapshot(quick, "quick-shortcuts.png", Control<Grid>("SidebarFrame"));
             CheckSelection("我的快捷", "RailShortcuts");
             Control<ItemsControl>("ShortcutItems").Width = 250; quick.UpdateLayout(); Invoke("RefreshShortcutColumns");
