@@ -74,13 +74,26 @@
 | P3 · 12 | [协议目录](../src/NPEduTools.App/AgreementsWindow.xaml.cs) | 前轮已改。首次阅读和只读模式均标记「正在阅读」。 | 切换长文档时选中标记、同意状态各自独立。 |
 | P3 · 13 | [设备消息](../src/NPEduTools.App/StudyDevicePicker.xaml)与[报告读数](../src/NPEduTools.App/StudyReportTrend.xaml.cs) | 本轮为设备和仪表消息添加非打断式播报属性，分钟读数包含采样详情或缺失原因。 | 讲述人逐分钟导航，确认不漏读、不重复读。 |
 
-## 本轮验证和保留项
+## 本机验证和保留项
 
 - 工作树 Release 构建通过。界面回归在独立桌面上运行，使用临时目录和隔离的本机数据路径。模拟录课、设备及学校状态，仅验证界面与请求流程。
 - 录课和通知覆盖 [四级预览与显式演示](../tests/NPEduTools.Onboarding.UiTests/NotificationWorkspaceUiChecks.cs)、[取消和确认停止](../tests/NPEduTools.Onboarding.UiTests/RecordingWorkspaceUiChecks.cs)、[自动录课换场](../tests/NPEduTools.Onboarding.UiTests/AutomaticRecordingUiChecks.cs)及[屏边截止时间和拒绝原因](../tests/NPEduTools.Onboarding.UiTests/QuickWorkspaceUiChecks.cs)。
 - 设置和自习覆盖 [840 × 600 校准布局](../tests/NPEduTools.Onboarding.UiTests/QuickCalibrationWorkspaceUiChecks.cs)、[声级计选择](../tests/NPEduTools.Onboarding.UiTests/SoundMeterUiChecks.cs)、[趋势图读数](../tests/NPEduTools.Onboarding.UiTests/StudyReportUiChecks.cs)及[启动策略文案](../tests/NPEduTools.Onboarding.UiTests/ManagedLoginTaskUiChecks.cs)。
 - `managed-login-startup` 在访问 Windows 任务计划程序时返回 `0x80070003`，未完成系统集成验证。单独的 `managed-login-copy` 使用模拟状态覆盖学校托管、退出方式待确认和后台离线，不登记实际任务。
-- 未在新一轮中操作 Windows 10 来宾、实体触摸屏、声级计、投影或讲述人。上表的实机项目保留待验。
+- 实体触摸屏、真实声级计、双屏投影和讲述人仍待现场验证。
+
+## 14b2ead 的 Windows 10 来宾复测
+
+Windows 10 专业版 19045，单屏 192 DPI，工作区 1280 × 680 DIP。在独立桌面运行，使用模拟课堂数据。原始测试 16 组，11 组完整通过，共 223 条通过记录。此前受阻的 Windows 任务计划程序集成测试在来宾中 8 项通过。原有四个计划任务的名称和状态在验证前后一致。
+
+| 原始失败组 | 测量与补测 | 结论 |
+| --- | --- | --- |
+| 学校通知 | 760 宽时动作区仍有 684.5，超过 680 的换行阈值。745 到 770 双向逐档测量，有列表和空列表共 104 次。 | 临界点布局稳定。窄窗 680 和宽窗 1040 × 664 补测通过。 |
+| 快捷编辑 | 840 宽时编辑页仍有 865，支持分栏。缩到 730 后切换单栏。 | 草稿保留。两种布局各连续发送 6 个 Esc 重复事件，确认区稳定。 |
+| 快速校准和 USB 校准 | 请求高度 760 超过工作区，实际只得到 735。 | 宽窗改测 1040 × 664，保留 840 × 600 窄窗，两组均通过。 |
+| 屏边录课 | 原用例限制为 600 物理像素，对应 300 DIP。固定 PPT 卡片下的确认行底部为 308.4，滚动视口下沿为 283.6。 | 300 和 320 DIP 高时按钮首屏显示不全，滚动后可见。325、330、350、400、450、600 和 680 DIP 下可见。 |
+
+补测只调整独立测试副本，未改产品文件。另测得主窗折叠左栏在 80% 应用密度下按钮为 40.8 × 44 DIP，自动密度下约为 43.48 × 44.34 DIP。下一轮应同时核对点击区域的宽高和极矮窗口的确认位置，确保连续点击原停止位置只会返回。
 
 **保留的行为**　主窗通过 [WorkspacePanel](../src/NPEduTools.App/WorkspacePanel.cs) 承载录课和校准。屏边主按钮保留单击收放与拖动区分。正式课堂通知、座位表底栏、报告单位切换、红底警告十种语言原文和异常恢复静默行为保持不变。
 
