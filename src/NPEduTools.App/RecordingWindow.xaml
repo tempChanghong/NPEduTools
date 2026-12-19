@@ -270,7 +270,9 @@
       </StackPanel>
     </ScrollViewer>
     <Border x:Name="RecordingCommandBar" Grid.Row="2" Visibility="{Binding Visibility, ElementName=RecordingBodyScroll}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="4,8,4,0">
-      <DockPanel>
+      <Grid>
+      <local:WorkspaceReview x:Name="StopReview" AutomationProperties.AutomationId="RecordingStopReview"/>
+      <DockPanel x:Name="RecordingActions">
         <TextBlock x:Name="RecordingStartRefusal" DockPanel.Dock="Top" Foreground="{DynamicResource TeacherErrorBrush}"
          FontSize="14" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite"
          AutomationProperties.AutomationId="RecordingStartRefusal">
@@ -304,6 +306,7 @@
           <Button Content="返回主页" Style="{DynamicResource TeacherQuiet}" Click="HideClicked" AutomationProperties.AutomationId="RecordingHide" Margin="0,0,0,4" />
         </WrapPanel>
       </DockPanel>
+      </Grid>
     </Border>
     <local:WorkspaceVerification Grid.RowSpan="3" x:Name="StartVerification" Margin="0,0,0,8" AutomationProperties.AutomationId="RecordingStartVerification"/>
   </Grid>

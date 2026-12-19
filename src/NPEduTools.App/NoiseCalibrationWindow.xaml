@@ -22,7 +22,7 @@
                       Foreground="{TemplateBinding Foreground}"
                       IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
                       AutomationProperties.Name="{Binding (AutomationProperties.Name), RelativeSource={RelativeSource TemplatedParent}}"
-                      MinHeight="34" Cursor="Hand" HorizontalContentAlignment="Stretch">
+                      MinHeight="{DynamicResource WorkspaceTouchHeight}" Cursor="Hand" HorizontalContentAlignment="Stretch">
          <ToggleButton.Template>
           <ControlTemplate TargetType="ToggleButton">
            <Border x:Name="Frame" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
@@ -67,7 +67,7 @@
     <!-- Compact header: active microphone, calibration status, and refresh -->
     <DockPanel Margin="0,0,0,6">
      <Button Style="{StaticResource TeacherQuiet}" x:Name="RefreshStatus" DockPanel.Dock="Right"
-             Content="刷新状态" Click="RefreshClicked" MinHeight="34" Padding="10,4" FontSize="13.5"
+             Content="刷新状态" Click="RefreshClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="10,4" FontSize="13.5"
              VerticalAlignment="Center" Margin="10,0,0,0" AutomationProperties.Name="刷新状态"/>
      <StackPanel VerticalAlignment="Center">
       <TextBlock x:Name="DeviceStatus" Text="正在读取设备…" FontSize="14.5" FontWeight="SemiBold"
@@ -86,11 +86,11 @@
                   AutomationProperties.HelpText="请保持麦克风位置、Windows 输入音量和增强设置不变。改动后请重新校准。">
        <WrapPanel VerticalAlignment="Center">
         <TextBlock x:Name="ManagementLabel" Text="管理口令" VerticalAlignment="Center" Margin="0,0,10,4"/>
-        <PasswordBox Style="{StaticResource TeacherInput}" x:Name="ManagementSecret" Width="210" MinHeight="36"
+        <PasswordBox Style="{StaticResource TeacherInput}" x:Name="ManagementSecret" Width="210" MinHeight="{DynamicResource WorkspaceTouchHeight}"
                      MaxLength="128" Margin="0,0,10,4"
                      AutomationProperties.AutomationId="CalibrationSecret" AutomationProperties.Name="管理口令"/>
         <Button Style="{StaticResource TeacherButton}" x:Name="ConfigureManagement" Content="设置管理口令"
-                Click="ManagementClicked" MinHeight="44" Padding="12,4" Margin="0,0,0,4"/>
+                Click="ManagementClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="12,4" Margin="0,0,0,4"/>
        </WrapPanel>
        <TextBlock x:Name="ManagementHint" TextWrapping="Wrap" FontSize="12.5"
                   Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,4,0,0"/>
@@ -116,10 +116,10 @@
     <!-- Narrow-mode task switcher (managed by C# in CalibrationLayoutChanged) -->
     <UniformGrid x:Name="CompactTabs" Columns="2" Visibility="Collapsed" Margin="0,0,0,6">
      <Button Style="{StaticResource TeacherTab}" x:Name="SamplingTab" Content="采样" Tag="active"
-             Click="SamplingTabClicked" MinHeight="36" Padding="10,5" Margin="0,0,4,0"
+             Click="SamplingTabClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="10,5" Margin="0,0,4,0"
              AutomationProperties.Name="采样"/>
      <Button Style="{StaticResource TeacherTab}" x:Name="ThresholdTab" Content="阈值复核"
-             Click="ThresholdTabClicked" MinHeight="36" Padding="10,5" Margin="4,0,0,0"
+             Click="ThresholdTabClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="10,5" Margin="4,0,0,0"
              AutomationProperties.Name="阈值复核"/>
     </UniformGrid>
 
@@ -135,7 +135,7 @@
       <StackPanel>
        <DockPanel Margin="0,0,0,8">
         <Button Style="{StaticResource TeacherQuiet}" x:Name="BeginDraft" DockPanel.Dock="Right"
-                Content="新建草稿" Click="BeginClicked" MinHeight="32" Padding="10,4" FontSize="13"
+                Content="新建草稿" Click="BeginClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="10,4" FontSize="13"
                 AutomationProperties.Name="新建校准草稿"/>
         <TextBlock Text="场景采样" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
        </DockPanel>
@@ -149,22 +149,22 @@
         <StackPanel Grid.Column="0">
          <TextBlock Text="现场场景" FontSize="12.5" Foreground="{DynamicResource TeacherMutedBrush}"/>
          <ComboBox Style="{DynamicResource SettingsChoice}" x:Name="SceneChoice" DisplayMemberPath="Name"
-                   SelectedValuePath="Id" MinHeight="36" Margin="0,4,0,0" AutomationProperties.Name="现场场景"
+                   SelectedValuePath="Id" MinHeight="{DynamicResource WorkspaceTouchHeight}" Margin="0,4,0,0" AutomationProperties.Name="现场场景"
                    ToolTip="每段只保存电平统计。场景由管理员判断，不识别说话者。"/>
         </StackPanel>
         <StackPanel Grid.Column="2">
          <TextBlock Text="管理员希望如何处理" FontSize="12.5" Foreground="{DynamicResource TeacherMutedBrush}"/>
          <ComboBox Style="{DynamicResource SettingsChoice}" x:Name="LabelChoice" DisplayMemberPath="Name"
-                   SelectedValuePath="Id" MinHeight="36" Margin="0,4,0,0" AutomationProperties.Name="管理员希望如何处理"/>
+                   SelectedValuePath="Id" MinHeight="{DynamicResource WorkspaceTouchHeight}" Margin="0,4,0,0" AutomationProperties.Name="管理员希望如何处理"/>
         </StackPanel>
        </Grid>
 
        <WrapPanel Margin="0,10,0,6">
         <Button Style="{StaticResource TeacherPrimary}" x:Name="StartSample" Content="采样 15 秒"
-                Click="StartClicked" MinHeight="38" Padding="16,5"
+                Click="StartClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="16,5"
                 AutomationProperties.AutomationId="CalibrationStart" AutomationProperties.Name="采样 15 秒"/>
         <Button Style="{StaticResource TeacherButton}" x:Name="CancelSample" Content="取消本段"
-                Click="CancelClicked" MinHeight="38" Padding="14,5" Margin="8,0,0,0"
+                Click="CancelClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="14,5" Margin="8,0,0,0"
                 AutomationProperties.Name="取消本段采样"/>
        </WrapPanel>
 
@@ -191,9 +191,9 @@
                   AutomationProperties.AutomationId="CalibrationSamples" AutomationProperties.Name="已采样本列表"/>
          <WrapPanel Margin="0,8,0,0">
           <Button Style="{StaticResource TeacherButton}" x:Name="RelabelSample" Content="按当前选择重新标记"
-                  Click="RelabelClicked" MinHeight="34" Padding="10,4" FontSize="13"/>
+                  Click="RelabelClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="10,4" FontSize="13"/>
           <Button Style="{StaticResource TeacherQuiet}" x:Name="RemoveSample" Content="删除所选样本"
-                  Click="RemoveClicked" MinHeight="34" Padding="10,4" FontSize="13" Margin="8,0,0,0"/>
+                  Click="RemoveClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="10,4" FontSize="13" Margin="8,0,0,0"/>
          </WrapPanel>
         </StackPanel>
        </Expander>
@@ -205,22 +205,18 @@
       <StackPanel>
        <TextBlock x:Name="ThresholdHeading" Text="阈值复核" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,8"/>
 
-       <!-- 1. Currently applied (read-only) -->
-       <Border Background="{DynamicResource TeacherPageBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
-               BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,6">
-        <StackPanel>
-         <TextBlock Text="当前生效（本机）" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}"/>
-         <TextBlock x:Name="AppliedValues" Text="尚未应用本机阈值" FontSize="13.5" FontWeight="SemiBold"
-                    TextWrapping="Wrap" Margin="0,2,0,0" AutomationProperties.Name="当前生效本机阈值"/>
-        </StackPanel>
-       </Border>
+       <DockPanel Margin="0,0,0,6">
+        <TextBlock Text="本机当前阈值" FontSize="12.5" Margin="0,0,10,0" VerticalAlignment="Center" Foreground="{DynamicResource TeacherMutedBrush}"/>
+        <TextBlock x:Name="AppliedValues" Text="尚未应用本机阈值" FontSize="13.5" FontWeight="SemiBold"
+                   TextWrapping="Wrap" AutomationProperties.Name="当前生效本机阈值"/>
+       </DockPanel>
 
        <!-- 2. System suggestion (directly shown; button only populates inputs) -->
        <Border Background="{DynamicResource TeacherSelectedBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
                BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,10">
         <DockPanel>
          <Button Style="{StaticResource TeacherButton}" x:Name="UseSuggestion" DockPanel.Dock="Right"
-                 Content="填入建议值" Click="SuggestionClicked" MinHeight="32" Padding="10,4" FontSize="13"
+                 Content="填入建议值" Click="SuggestionClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="10,4" FontSize="13"
                  VerticalAlignment="Center" Margin="8,0,0,0"
                  ToolTip="仅将建议值填入下方输入框，不会立即保存或生效"
                  AutomationProperties.Name="将系统建议值填入输入框"/>
@@ -236,7 +232,6 @@
        </Border>
 
        <!-- 3. Pending dual-threshold inputs to save -->
-       <TextBlock Text="待保存阈值（dBFS）" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,6"/>
        <Grid>
         <Grid.ColumnDefinitions>
          <ColumnDefinition Width="*"/>
@@ -244,14 +239,14 @@
          <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
         <StackPanel Grid.Column="0">
-         <TextBlock Text="视觉提醒阈值" FontSize="12.5" Foreground="{DynamicResource TeacherMutedBrush}"/>
-         <TextBox Style="{StaticResource TeacherInput}" x:Name="MediumThreshold" MinHeight="38" Margin="0,4,0,0"
+         <TextBlock Text="视觉提醒阈值（dBFS）" FontSize="12.5" Foreground="{DynamicResource TeacherMutedBrush}"/>
+         <TextBox Style="{StaticResource TeacherInput}" x:Name="MediumThreshold" MinHeight="{DynamicResource WorkspaceTouchHeight}" Margin="0,4,0,0"
                   Padding="8,5" AutomationProperties.AutomationId="CalibrationMedium"
                   AutomationProperties.Name="视觉提醒阈值，较低，单位 dBFS"/>
         </StackPanel>
         <StackPanel Grid.Column="2">
-         <TextBlock Text="纪律提醒阈值" FontSize="12.5" Foreground="{DynamicResource TeacherMutedBrush}"/>
-         <TextBox Style="{StaticResource TeacherInput}" x:Name="HighThreshold" MinHeight="38" Margin="0,4,0,0"
+         <TextBlock Text="纪律提醒阈值（dBFS）" FontSize="12.5" Foreground="{DynamicResource TeacherMutedBrush}"/>
+         <TextBox Style="{StaticResource TeacherInput}" x:Name="HighThreshold" MinHeight="{DynamicResource WorkspaceTouchHeight}" Margin="0,4,0,0"
                   Padding="8,5" AutomationProperties.AutomationId="CalibrationHigh"
                   AutomationProperties.Name="纪律提醒阈值，较高，单位 dBFS"/>
         </StackPanel>
@@ -259,10 +254,10 @@
 
        <DockPanel Margin="0,10,0,0">
         <Button Style="{StaticResource TeacherQuiet}" x:Name="ClearThresholds" DockPanel.Dock="Right"
-                Content="恢复学校阈值" Click="ClearClicked" MinHeight="38" Padding="10,5" FontSize="13"
+                Content="恢复学校阈值" Click="ClearClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="10,5" FontSize="13"
                 Margin="8,0,0,0" AutomationProperties.Name="恢复学校阈值"/>
         <Button Style="{StaticResource TeacherPrimary}" x:Name="ConfirmThresholds"
-                Content="确认并保存本机阈值" Click="ConfirmClicked" MinHeight="38" Padding="14,5"
+                Content="确认并保存本机阈值" Click="ConfirmClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="14,5"
                 HorizontalAlignment="Left"
                 AutomationProperties.AutomationId="CalibrationConfirm" AutomationProperties.Name="确认并保存本机阈值"/>
        </DockPanel>

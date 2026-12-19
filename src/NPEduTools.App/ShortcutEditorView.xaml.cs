@@ -111,6 +111,7 @@ public partial class ShortcutEditorView : UserControl
         }
         if (e.Key != Key.Escape || KindBox.IsDropDownOpen) return;
         e.Handled = true;
+        if (e.IsRepeat) return;
         if (DiscardReview.IsVisible) KeepEditing();
         else Cancel();
     }

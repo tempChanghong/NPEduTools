@@ -62,6 +62,11 @@ internal static partial class Program
                     [new HostResponse(Protocol.Version, Guid.NewGuid(), "Succeeded", null, "隔离回执",
                         Automatic: active, Recording: new("Paused", "已暂停", Control: target))]);
                 Recording(control);
+                Click(owner, "StopCurrent");
+                Assert(review.IsVisible && review.Detail.Text.Contains("后续自动录课安排不变"), "stop omitted scope");
+                Recording(control with { SessionId = Guid.NewGuid() });
+                Assert(!review.IsVisible && Text("AutomaticFeedbackText").Contains("未提交"), "stop review survived a session change");
+                Recording(control);
                 Click(owner, "RealSkipDay");
                 Assert(review.IsVisible && review.Detail.Text.Contains("今天余下") && review.Notice.Text.Contains("立即停止") && Equals(review.AcceptButton.Content, "结束并跳过"),
                     "paused automatic recording skipped without a same-page review");

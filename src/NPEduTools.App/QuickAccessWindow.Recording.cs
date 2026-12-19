@@ -204,11 +204,15 @@ public partial class QuickAccessWindow
             SidebarStopPhase.Rejected => "本次停止未获准",
             _ => HomeRecordingPresentation.Detail(state, stateAvailable)
         };
-        if (result is null && active && state.Control is { Owner: "Automatic", HardDeadline: > 0 } automatic)
-            RecordingStatus.Text += $" · 至多剩余 {TimeSpan.FromSeconds(Math.Max(0, RecorderDeadline.SecondsUntil(automatic.HardDeadline))):hh\\:mm\\:ss}";
-        RecordingStatus.ToolTip = (result is SidebarStopPhase.Rejected or SidebarStopPhase.Failed) && !string.IsNullOrWhiteSpace(state.Error)
-            ? RecordingStatus.Text + "\n" + state.Error : RecordingStatus.Text;
-        RecordingButton.Content = !stateAvailable || state.Busy ? "查看" : active ? "控制" : "录制";
+        RecordingDeadline.Text = active && state.Control is { Owner: "Automatic", HardDeadline: > 0 } automatic
+            ? $"最多还能录制 {TimeSpan.FromSeconds(Math.Max(0, RecorderDeadline.SecondsUntil(automatic.HardDeadline))):hh\\:mm\\:ss}" : "";
+        RecordingDeadline.Visibility = RecordingDeadline.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        bool failed = result is SidebarStopPhase.Rejected or SidebarStopPhase.Failed ||
+            (result is null && stateAvailable && state.Phase == "Failed");
+        RecordingProblem.Text = failed && !string.IsNullOrWhiteSpace(state.Error) ? state.Error : "";
+        RecordingProblem.Visibility = RecordingProblem.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        RecordingStatus.ToolTip = RecordingStatus.Text;
+        RecordingButton.Content = !stateAvailable || state.Busy || failed ? "查看" : active ? "控制" : "录制";
         RecordingPause.Content = state.Phase == "Paused" ? "继续" : "暂停";
         RecordingPause.IsEnabled = RecordingStop.IsEnabled = next is not null;
 

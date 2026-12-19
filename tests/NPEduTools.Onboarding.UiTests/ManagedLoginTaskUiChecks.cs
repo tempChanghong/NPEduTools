@@ -13,6 +13,40 @@ using NPEduTools.Core;
 
 internal static partial class Program
 {
+    // Exercise the policy states without registering any Windows tasks.
+    private static void RunManagedLoginCopyChecks()
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var window = IsolatedMainWindow("NPEduTools.Test.login-copy." + Guid.NewGuid().ToString("N"));
+        Exercise(window, owner =>
+        {
+            owner.Width = 840;
+            owner.Height = 600;
+            window.HomePage.Visibility = Visibility.Collapsed;
+            window.SettingsPage.Visibility = window.GeneralSettingsPanel.Visibility = Visibility.Visible;
+            void Refresh(bool reachable, bool pending)
+            {
+                typeof(MainWindow).GetField("_managedStartupReachable", flags)!.SetValue(window, reachable);
+                typeof(MainWindow).GetField("_managedStartup", flags)!.SetValue(window, (true, pending));
+                typeof(MainWindow).GetMethod("RefreshLoginStartup", flags)!.Invoke(window, null);
+                owner.UpdateLayout();
+            }
+            Refresh(true, true);
+            Assert(window.LoginStartupMessage.Text.Contains("退出方式待确认") && !window.LoginStartupToggle.IsVisible,
+                "pending policy implied a confirmed exit rule or a personal startup choice");
+            Refresh(true, false);
+            Assert(window.LoginStartupMessage.Text.Contains("由学校设置决定") && window.ManagedLoginTaskDetails.IsVisible,
+                "school policy omitted the distinction between a requirement and task status");
+            window.LoginStartupMessage.BringIntoView();
+            Snapshot(owner, "startup-policy.png");
+            Refresh(false, false);
+            Assert(window.LoginStartupMessage.Text.Contains("待核对") && !window.ManagedLoginTaskDetails.IsVisible,
+                "offline startup kept the confirmed policy");
+            Checks.Add("Managed, pending and offline startup copy with simulated policy and no Windows task changes");
+            owner.Close();
+        });
+    }
+
     private static void RunManagedLoginTaskChecks()
     {
         string pipe = "NPEduTools.Test.managed-login." + Guid.NewGuid().ToString("N");
@@ -164,7 +198,10 @@ internal static partial class Program
                 if (folder is not null) Marshal.FinalReleaseComObject(folder);
                 Marshal.FinalReleaseComObject(scheduler);
                 foreach (string name in new[] { "stop.json", "registration.json" })
-                    File.Delete(Path.Combine(GuardFiles.DataDirectory(pipe), "guard", name));
+                {
+                    var path = Path.Combine(GuardFiles.DataDirectory(pipe), "guard", name);
+                    if (File.Exists(path)) File.Delete(path);
+                }
                 window.Close();
                 SynchronizationContext.SetSynchronizationContext(previous);
             }

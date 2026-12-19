@@ -66,9 +66,12 @@ internal static partial class Program
                 PumpUntil(() => ((TextBlock)owner.FindName("Message")).Text.Contains("验证未通过"), "management failure missing");
                 Assert(backend.Enumerations == 0, "unauthorized list enumerated devices");
                 Checks.Add("WPF/private Host pipe: Beta label, no startup enumeration, denied management never touches backend");
-                secret.Password = "fixture-admin"; Click(owner, "ListDevices");
+                secret.Password = "fixture-admin"; Button(owner, "ListDevices").Focus(); Click(owner, "ListDevices");
                 var list = (ComboBox)owner.FindName("Devices"); PumpUntil(() => list.Items.Count == 1, "fake device list missing");
                 Assert(((TextBlock)owner.FindName("Message")).Text.Contains("本班管理口令验证通过"), "successful school verification had no explicit feedback");
+                Assert(((TextBlock)owner.FindName("Message")).Text.Contains("请选择") && list.SelectedIndex < 0,
+                    "lookup skipped the explicit device choice");
+                Assert(!owner.IsActive || list.IsKeyboardFocusWithin, "lookup did not move keyboard focus to the instrument list");
                 Assert(backend.Opens == 0, "enumeration opened a device"); list.SelectedIndex = 0;
                 Assert(!((Expander)owner.FindName("DiagnosticDetails")).IsExpanded && Button(owner, "OpenReference").IsVisible, "diagnostics crowd the default connection workflow");
                 ((Expander)owner.FindName("DiagnosticDetails")).IsExpanded = true;

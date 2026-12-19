@@ -206,7 +206,7 @@ public partial class MainWindow
             var item = new Button
             {
                 Content = row, Style = (Style)FindResource("SidebarNavigation"), Tag = button.Tag,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 50,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, MinHeight = 55,
                 Margin = new Thickness(0, 2, 0, 0), Padding = new Thickness(14, 4, 12, 4)
             };
             item.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled)) { Source = button });

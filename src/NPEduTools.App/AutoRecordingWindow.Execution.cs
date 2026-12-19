@@ -252,7 +252,11 @@ public partial class AutoRecordingWindow
         catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception or ArgumentException)
         { RecordsError.Text = "无法打开该位置，请检查文件是否已移动。"; }
     }
-    private async void StopCurrentClicked(object sender, RoutedEventArgs e) => await _realRecording.SendAsync("stop");
+    private void StopCurrentClicked(object sender, RoutedEventArgs e)
+    {
+        SetAutomaticFeedback(null);
+        AutomaticRecordingReview.ReviewStop(AutomaticReview, StopCurrent, AutomaticActions, _realRecording, message => SetAutomaticFeedback(message));
+    }
     private void AutomaticChanged(AutomaticRecordingState state)
     {
         bool confirmed = _realRecording.AutomaticAvailable;

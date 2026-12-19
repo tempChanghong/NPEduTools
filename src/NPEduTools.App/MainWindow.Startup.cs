@@ -138,8 +138,8 @@ public partial class MainWindow
                 LoginStartupToggle.ToolTip = "集控设备的登录启动由学校管理。";
                 LoginStartupMessage.Text = _managedStartup switch
                 {
-                    { PolicyPending: true } => "学校要求 · 随教室账号登录启动。退出方式待确认。",
-                    { Managed: true } => "学校要求 · 随教室账号登录启动。退出后台按学校策略办理。",
+                    { PolicyPending: true } => "学校要求登录教室账号时自动启动。退出方式待确认。",
+                    { Managed: true } => "学校要求登录教室账号时自动启动。能否退出后台由学校设置决定。",
                     _ => "正在核对后台的启动管理状态。"
                 };
                 return;
@@ -158,7 +158,7 @@ public partial class MainWindow
             LoginStartupToggle.IsEnabled = state != "Conflict";
             LoginStartupMessage.Text = state switch
             {
-                "Registered" => "已登记当前用户的登录启动项。启动时需允许 Windows 管理员授权，取消则不运行；若启动项被禁用，请到 Windows“启动应用”启用。",
+                "Registered" => "已添加到当前账号的启动应用。登录时请允许 Windows 管理员授权，取消后本次不会启动。若仍未启动，请在 Windows「启动应用」中检查是否已启用。",
                 "Conflict" => "同名启动项指向其他位置。请先在原位置关闭自启动，再使用此处设置。",
                 _ => "尚未设置登录启动。开启后，从当前程序位置启动。"
             };

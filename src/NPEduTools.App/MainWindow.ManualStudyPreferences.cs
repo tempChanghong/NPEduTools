@@ -10,7 +10,7 @@ public partial class MainWindow
     {
         try { ManualDisplayLead.Text = (new ManualStudyPreferencesStore(ManualStudyPreferencesStore.PathFor(_pipe)).Read().DisplayLeadSeconds / 60.0).ToString("0.##", CultureInfo.InvariantCulture); }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) {
-            ManualDisplayLead.Text = ""; ManualDisplayLeadMessage.Text = "设置无法读取，原文件已保留；请重新确认提前时间。";
+            ManualDisplayLead.Text = ""; ManualDisplayLeadMessage.Text = "无法读取提前时间。原文件已保留，请重新设置。";
         }
     }
     private void SaveManualDisplayLead(object sender, RoutedEventArgs e)
@@ -21,7 +21,7 @@ public partial class MainWindow
         }
         try {
             new ManualStudyPreferencesStore(ManualStudyPreferencesStore.PathFor(_pipe)).Save(new(DisplayLeadSeconds: (int)Math.Round(minutes * 60)));
-            ManualDisplayLeadMessage.Text = "已保存，适用于新建的手动自习；已有预约保持原提前时间。";
+            ManualDisplayLeadMessage.Text = "已保存。仅新建的手动自习使用这个提前时间，已有预约不变。";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ManualDisplayLeadMessage.Text = "保存失败，请检查设置目录的访问权限。"; }
     }

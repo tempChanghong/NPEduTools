@@ -98,10 +98,16 @@ public partial class SoundMeterWindow : Window
         if (_busy || _lifetime.IsCancellationRequested) return;
         var selected = Devices.SelectedItem as SoundMeterDevice;
         var command = new SoundMeterCommand(action, ManagementSecret.Password, action == "read" ? selected?.Path : null);
-        if (!SoundMeterContract.Valid(command)) { ClearReading("请填写管理口令，并选择声级计；已连接 NPEP 时使用学校口令。"); return; }
+        if (!SoundMeterContract.Valid(command))
+        {
+            ClearReading(action == "list" ? $"请输入{ManagementLabel.Text}，再查找仪表。" : "请核对管理口令并选择仪表后重试。");
+            return;
+        }
+        bool followLookup = action == "list" && (ListDevices.IsKeyboardFocusWithin || ManagementSecret.IsKeyboardFocusWithin);
         long stamp = _order.Advance();
-        _busy = true; ListDevices.IsEnabled = ReadMeter.IsEnabled = OpenReference.IsEnabled = Devices.IsEnabled = ConfigureManagement.IsEnabled = false;
         ClearReading(); Message.Text = "正在核对设备…";
+        if (followLookup) Message.Focus();
+        _busy = true; ListDevices.IsEnabled = ReadMeter.IsEnabled = OpenReference.IsEnabled = Devices.IsEnabled = ConfigureManagement.IsEnabled = false;
         if (action == "list") { _catalogVerified = false; Devices.ItemsSource = null; }
         _workspaceChanged?.Invoke();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token); deadline.CancelAfter(5000);
@@ -132,12 +138,13 @@ public partial class SoundMeterWindow : Window
                     } : device).ToArray();
                 }
                 Devices.ItemsSource = devices;
-                Message.Text = (_access?.ManagementSource == "School" ? "本班" : "本机") + "管理口令验证通过；" + response.Message;
+                Message.Text = (_access?.ManagementSource == "School" ? "本班" : "本机") + "管理口令验证通过。" +
+                    (devices.Count == 0 ? "未找到仪表。请检查 USB 连接后重新查找。" : $"找到 {devices.Count} 台仪表。请选择要使用的仪表。");
                 if (_previousMeter is { } previous && _workspaceChanged is not null)
                 {
                     Devices.SelectedItem = devices.FirstOrDefault(device => device.Path == previous.Path);
                     if (Devices.SelectedItem is null)
-                        Message.Text = "未找到上次仪表。可插回原仪表后重新查找，也可明确选择另一支；原草稿暂时保留。";
+                        Message.Text = "未找到上次使用的仪表。请接回后重新查找，或选择其他仪表。原草稿已保留。";
                 }
                 if (response.SoundMeter?.Devices is { Count: > 0 })
                 { CredentialsPanel.Visibility = Visibility.Collapsed; ResetVerification.Visibility = Visibility.Visible; }
@@ -158,6 +165,14 @@ public partial class SoundMeterWindow : Window
             _busy = false;
             if (!_lifetime.IsCancellationRequested) { ListDevices.IsEnabled = Devices.IsEnabled = true; ConfigureManagement.IsEnabled = _access?.ManagementSource != "School"; ReadMeter.IsEnabled = OpenReference.IsEnabled = Devices.SelectedItem is SoundMeterDevice; }
             _workspaceChanged?.Invoke();
+            // Only follow the lookup if the teacher hasn't moved on to another control.
+            if (followLookup && _order.Current(stamp) && !_lifetime.IsCancellationRequested &&
+                Devices.IsVisible && Window.GetWindow(Devices)?.IsActive == true &&
+                Message.IsKeyboardFocused)
+            {
+                Control next = !_catalogVerified ? ManagementSecret : Devices.HasItems ? Devices : ListDevices;
+                if (next.IsVisible && next.IsEnabled) next.Focus();
+            }
         }
     }
     private async void ListClicked(object sender, RoutedEventArgs e) => await ExecuteAsync("list");

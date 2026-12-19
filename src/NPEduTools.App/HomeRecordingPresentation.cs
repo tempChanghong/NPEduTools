@@ -20,7 +20,7 @@ internal static partial class HomeRecordingPresentation
         _ => ("状态未知", "?", "TeacherMutedBrush")
     };
 
-    private static string Owner(RecordingState state) => state.Control?.Owner switch
+    internal static string Owner(RecordingState state) => state.Control?.Owner switch
     {
         "Automatic" => "自动录课", "Manual" => "手动录课", _ => "来源待确认"
     };

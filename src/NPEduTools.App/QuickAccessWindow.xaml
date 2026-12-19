@@ -409,6 +409,11 @@
                           Style="{DynamicResource TeacherButton}" Click="RecordingCancelStopClicked" AutomationProperties.AutomationId="QuickRecordingCancelStop" />
                 </WrapPanel>
               </Grid>
+              <TextBlock x:Name="RecordingDeadline" Margin="0,6,0,0" Visibility="Collapsed" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TeacherMutedBrush}" AutomationProperties.AutomationId="QuickRecordingDeadline"/>
+              <TextBlock x:Name="RecordingProblem" Margin="0,6,0,0" Visibility="Collapsed" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TeacherErrorBrush}" AutomationProperties.LiveSetting="Polite"
+                         AutomationProperties.AutomationId="QuickRecordingProblem"/>
               <Expander x:Name="AutomaticRecordingDetails" FontSize="14" Style="{DynamicResource TeacherExpander}" IsExpanded="False"
                         Margin="0,6,0,0" Header="自动录课与计划" AutomationProperties.AutomationId="QuickAutomaticRecordingDetails">
                 <StackPanel>

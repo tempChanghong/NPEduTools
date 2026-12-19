@@ -336,6 +336,13 @@ internal static partial class Program
                 PumpUntil(Available, "fresh polling did not recover controls", 8);
                 Click(main, "RecordingManualTab");
                 Click(manual, "RecordStop");
+                var stopReview = (WorkspaceReview)manual.FindName("StopReview");
+                Assert(state.Active && stopReview.IsVisible, "manual stop bypassed review");
+                Snapshot(main, "manual-stop-review.png");
+                stopReview.CancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Assert(state.Active && Button(manual, "RecordStop").IsVisible, "cancel ended the recording");
+                Click(manual, "RecordStop");
+                stopReview.AcceptButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 PumpUntil(() => state.Phase == "Saved" && !Button(manual, "RecordStop").IsVisible, "bound stop did not reconcile both views");
                 Invoke("HomeNavClicked", main, new RoutedEventArgs());
                 Click(main, "RecordingHomeButton");

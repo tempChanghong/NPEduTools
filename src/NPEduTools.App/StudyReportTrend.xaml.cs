@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Shapes;
@@ -173,6 +175,7 @@ public partial class StudyReportTrend : UserControl
             Marker.Visibility = SelectedPoint.Visibility = Visibility.Collapsed;
             Readout.Text = "每分钟能量均值 · 缺失时段留空";
             Detail.Text = "点按图表或用左右方向键逐分钟查看";
+            UpdateAccessibleReadout();
             return;
         }
         int index = Math.Clamp(minute.Value, 0, _count - 1);
@@ -199,6 +202,16 @@ public partial class StudyReportTrend : UserControl
         Detail.Text = p is { SampledSeconds: > 0 }
             ? $"均值 {Number(p.Mean)}　{(_estimated ? "最大" : "峰值")} {Number(p.Maximum)}　采样 {(p.SampledSeconds < .01 ? "不足 0.01" : p.SampledSeconds.ToString("0.##"))} 秒"
             : "本分钟无有效采样";
+        UpdateAccessibleReadout();
+    }
+
+    private void UpdateAccessibleReadout()
+    {
+        string name = $"{Readout.Text}，{Detail.Text}";
+        if (AutomationProperties.GetName(Readout) == name) return;
+        AutomationProperties.SetName(Readout, name);
+        if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+            UIElementAutomationPeer.FromElement(Readout)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     internal bool ClearSelection()

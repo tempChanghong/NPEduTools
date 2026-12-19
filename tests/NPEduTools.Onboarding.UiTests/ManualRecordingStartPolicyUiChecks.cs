@@ -153,7 +153,10 @@ internal static partial class Program
                 Volatile.Write(ref mode, "deny"); int priorReads = Volatile.Read(ref reads);
                 Click(window, "RecordPause"); PumpUntil(() => Label("RecordingPhase") == "已暂停", "pause unavailable");
                 Click(window, "RecordPause"); PumpUntil(() => Label("RecordingPhase") == "录制中", "resume unavailable");
-                Click(window, "RecordStop"); PumpUntil(() => Label("RecordingPhase") == "已保存", "stop unavailable");
+                Click(window, "RecordStop");
+                Assert(window.StopReview.IsVisible, "stop bypassed inline review");
+                window.StopReview.AcceptButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => Label("RecordingPhase") == "已保存", "stop unavailable");
                 var controls = writes.TakeLast(3).ToArray();
                 Assert(controls.Select(r => r.Recording?.Action).SequenceEqual(["pause", "resume", "stop"]) &&
                     controls.All(r => r.NoiseAuthorization is null && r.Recording?.Control?.SessionId == controls[0].Recording?.Control?.SessionId) &&
@@ -194,6 +197,8 @@ internal static partial class Program
                     { Recording: { } usbStart, NoiseAuthorization: { } usbTicket }] && usbTarget == usbStart && usbTicket == ticket,
                     "USB recording sent a password or did not use its own target and grant");
                 Click(window, "RecordStop");
+                Assert(window.StopReview.IsVisible, "stop bypassed inline review");
+                window.StopReview.AcceptButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 PumpUntil(() => Label("RecordingPhase") == "已保存", "USB recording did not stop");
                 Checks.Add("Switching to teacher USB clears the typed password and authorizes exactly the displayed recording sources.");
                 Volatile.Write(ref mode, "old"); int before = writes.Count; Start();

@@ -157,7 +157,15 @@ internal static partial class Program
                     var hint = ((TextBlock)main.FindName("NotificationPreviewHint")).Text;
                     bool cover = priority >= SchoolNotificationPriority.Normal;
                     Assert(hint.Contains("自习展示") && hint.Contains("所有屏幕") == cover &&
-                        Equals(previewButton.Content, cover ? "全屏预览" : "预览通知"), "preview impact did not follow priority");
+                        Equals(previewButton.Content, cover ? "在所有屏幕演示" : "演示通知窗口"), "preview impact did not follow priority");
+                    var example = (Border)main.FindName("NotificationSample");
+                    example.BringIntoView();
+                    main.UpdateLayout();
+                    Assert(example.IsVisible && Equals(example.DataContext, SchoolNotificationStyle.For(priority)) &&
+                        ((TextBlock)main.FindName("NotificationSampleBody")).Text.Contains("无需行动") &&
+                        VisibleNotices() == 0 && NoticeField<SchoolNotificationWindow>(main, "_notificationPreview") is null,
+                        "changing the inline example opened a real presentation or left a stale sample");
+                    if (priority == SchoolNotificationPriority.Normal) Snapshot(main, "inline-notification.png");
                     Click(main, "NotificationPreviewButton");
                     var notice = NoticeField<SchoolNotificationWindow>(main, "_notificationPreview")!;
                     Assert(notice.IsVisible && notice.Notification is { IsPreview: true } && notice.Notification.Priority == priority && notice.Notification.Body.Contains("无需行动") &&

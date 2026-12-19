@@ -446,7 +446,8 @@ public partial class RecordingWindow : Window
         ReadyFormat.Text = CaptureSummary.Text;
     }
     private async void PauseClicked(object sender, RoutedEventArgs e) => await _client.SendAsync(_client.State.Phase == "Paused" ? "resume" : "pause");
-    private async void StopClicked(object sender, RoutedEventArgs e) => await _client.SendAsync("stop");
+    private void StopClicked(object sender, RoutedEventArgs e) =>
+        AutomaticRecordingReview.ReviewStop(StopReview, RecordStop, RecordingActions, _client, message => RecordingStartRefusal.Text = message);
     private void Apply(RecordingState state)
     {
         bool available = _client.StateAvailable;
@@ -454,6 +455,7 @@ public partial class RecordingWindow : Window
         bool phaseChanged = visiblePhase != _lastVisiblePhase;
         _lastVisiblePhase = visiblePhase;
         if (phaseChanged && available && state.Active) RecordingStartRefusal.Text = "";
+        StopReview.Revalidate();
         if (_preparingStart && (!available || state.Active))
         {
             _startGeneration++;

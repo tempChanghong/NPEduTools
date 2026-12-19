@@ -128,7 +128,7 @@
       </Grid>
      </StackPanel>
     </StackPanel>
-    <TextBlock x:Name="DeviceMessage" Style="{StaticResource OptionalAlertText}" Margin="0,8,0,0" AutomationProperties.AutomationId="StudyDeviceMessage"/>
+    <TextBlock x:Name="DeviceMessage" AutomationProperties.LiveSetting="Polite" Style="{StaticResource OptionalAlertText}" Margin="0,8,0,0" AutomationProperties.AutomationId="StudyDeviceMessage"/>
    </StackPanel>
   </Border>
 

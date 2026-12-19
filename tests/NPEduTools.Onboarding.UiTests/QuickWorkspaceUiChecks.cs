@@ -54,8 +54,17 @@ internal static partial class Program
             Click(quick, "RecordingPause"); Assert(pauses == 1, "late queued click controls unconfirmed recording");
             quick.UpdateRecording(active with { Phase = "Saving" });
             Click(quick, "RecordingPause"); Assert(pauses == 1, "busy recording accepts a queued pause");
+            var timed = active with { Control = active.Control! with { Owner = "Automatic", HardDeadline = 1 } };
+            quick.UpdateRecording(timed);
+            Assert(Control<TextBlock>("RecordingDeadline").Visibility == Visibility.Visible &&
+                Control<TextBlock>("RecordingDeadline").Text.Contains("最多还能录制"), "automatic cutoff hidden in a tooltip");
+            quick.UpdateRecording(active with { Error = "本场不能停止" }, true,
+                new SidebarStop(active.Control!, SidebarStopPhase.Rejected, Stopwatch.GetTimestamp()));
+            Assert(Control<TextBlock>("RecordingProblem").Text == "本场不能停止" &&
+                Control<TextBlock>("RecordingDeadline").Visibility == Visibility.Collapsed, "stop rejection lost its reason or kept a stale cutoff");
             var uncertain = new SidebarStop(active.Control!, SidebarStopPhase.Unconfirmed, Stopwatch.GetTimestamp());
             quick.UpdateRecording(active, false, uncertain);
+            Assert(Control<TextBlock>("RecordingProblem").Visibility == Visibility.Collapsed, "stale failure retained");
             Assert(Control<TextBlock>("RecordingStatus").Text.Contains("无法确认"), "offline status claimed a live recording");
             quick.UpdateRecording(active, true, uncertain);
             Assert(Control<TextBlock>("RecordingStatus").Text == "本场仍在录制", "fresh recording hidden behind old stop uncertainty");

@@ -24,13 +24,22 @@ public partial class MainWindow
         }
     }
 
-    private void NotificationPreviewPriorityChanged(object sender, SelectionChangedEventArgs e)
+    private void NotificationPreviewExpanded(object sender, RoutedEventArgs e) => UpdateNotificationExample();
+    private void NotificationPreviewPriorityChanged(object sender, SelectionChangedEventArgs e) => UpdateNotificationExample();
+
+    private void UpdateNotificationExample()
     {
-        if (NotificationPreviewButton is null || sender is not ComboBox { SelectedItem: ComboBoxItem { Tag: string tag } } ||
+        if (NotificationPreviewButton is null || NotificationPreviewPriority is not ComboBox { SelectedItem: ComboBoxItem { Tag: string tag } } ||
             !Enum.TryParse<SchoolNotificationPriority>(tag, out var priority)) return;
         bool coversScreens = SchoolNotificationWindow.CoversScreens(priority);
-        NotificationPreviewButton.Content = coversScreens ? "全屏预览" : "预览通知";
-        NotificationPreviewHint.Text = coversScreens ? "仅在本机预览。自习展示会暂时收起，所有屏幕都会被遮住。" : "仅在本机预览。自习展示会暂时收起。";
+        var style = SchoolNotificationStyle.For(priority);
+        NotificationSample.DataContext = style;
+        NotificationSampleTitle.Text = "预览 · " + style.Label;
+        NotificationSampleBody.Text = SchoolNotification.Preview(priority).Body;
+        NotificationPreviewButton.Content = coversScreens ? "在所有屏幕演示" : "演示通知窗口";
+        NotificationPreviewHint.Text = coversScreens
+            ? "演示会暂时遮住所有屏幕，收起自习展示和报告。"
+            : "演示会弹出通知窗口，暂时收起自习展示和报告。";
     }
 
     private void NotificationPreviewClicked(object sender, RoutedEventArgs e)
@@ -50,7 +59,7 @@ public partial class MainWindow
         {
             reservation = NPEduTools.Core.RuntimeOperationFile.TryAcquire(false);
             if (reservation is null)
-            { NotificationPreviewMessage.Text = "正在切换运行环境，请在完成后预览通知。"; return; }
+            { NotificationPreviewMessage.Text = "正在切换运行环境，请稍后再演示。"; return; }
             var preview = new SchoolNotificationWindow(SchoolNotification.Preview(priority));
             _notificationPreview = preview;
             var visibleReservation = reservation;
@@ -70,7 +79,7 @@ public partial class MainWindow
             reservation = null;
         }
         catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException)
-        { NotificationPreviewMessage.Text = "暂时无法保留通知展示位置，请检查本地配置目录权限。"; }
+        { NotificationPreviewMessage.Text = "无法演示通知。请检查本机配置目录的访问权限。"; }
         finally { reservation?.Dispose(); }
     }
 }

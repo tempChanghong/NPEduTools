@@ -118,7 +118,8 @@ internal static partial class Program
             trend.Raw.IsChecked = true;
             window.UpdateLayout();
             Assert(window.UnitCoverage.Visibility == Visibility.Collapsed && window.ReportWarning.IsVisible && window.PrimaryMean.Text == "-35.0" && window.MaximumCaption.Text == "数字信号峰值" &&
-                trend.Readout.Text.Contains("20:10:00") && trend.Detail.Text.Contains("无有效采样") && !trend.SelectedPoint.IsVisible &&
+                trend.Readout.Text.Contains("20:10:00") && trend.Detail.Text.Contains("无有效采样") &&
+                System.Windows.Automation.AutomationProperties.GetName(trend.Readout) == $"{trend.Readout.Text}，{trend.Detail.Text}" && !trend.SelectedPoint.IsVisible &&
                 trend.TrendTitle.Text.EndsWith("dBFS"), "changing units filled a gap, moved the minute or kept estimated statistics");
             Snapshot(window, "study-report-gap.png");
             double chartHeight = trend.Chart.ActualHeight;

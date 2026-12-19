@@ -38,6 +38,7 @@ public partial class MainWindow
         var dpi = VisualTreeHelper.GetDpi(this);
         double width = area.Width / dpi.DpiScaleX, height = area.Height / dpi.DpiScaleY;
         double scale = DesktopDensity.Resolve(_densityPreference, width, height);
+        Resources["WorkspaceTouchHeight"] = Math.Ceiling(44 / scale);
         ((FrameworkElement)Content).LayoutTransform = new ScaleTransform(scale, scale);
         // Match the unscaled native caption hit area and keep its touch targets full size.
         WorkspaceCaption.LayoutTransform = new ScaleTransform(1 / scale, 1 / scale);
