@@ -154,9 +154,13 @@ internal static partial class Program
                 foreach (var priority in Enum.GetValues<SchoolNotificationPriority>())
                 {
                     combo.SelectedIndex = (int)priority;
+                    var hint = ((TextBlock)main.FindName("NotificationPreviewHint")).Text;
+                    bool cover = priority >= SchoolNotificationPriority.Normal;
+                    Assert(hint.Contains("自习展示") && hint.Contains("所有屏幕") == cover &&
+                        Equals(previewButton.Content, cover ? "全屏预览" : "预览通知"), "preview impact did not follow priority");
                     Click(main, "NotificationPreviewButton");
                     var notice = NoticeField<SchoolNotificationWindow>(main, "_notificationPreview")!;
-                    Assert(notice.IsVisible && notice.Notification is { IsPreview: true } && notice.Notification.Priority == priority &&
+                    Assert(notice.IsVisible && notice.Notification is { IsPreview: true } && notice.Notification.Priority == priority && notice.Notification.Body.Contains("无需行动") &&
                         notice.Backdrops.Count == (notice.RequiresResponse ? DesktopScreenCount() : 0) && VisibleNotices() == 1,
                         $"actual preview action did not show one {priority} window with the correct backdrops");
                     var body = (ScrollViewer)notice.FindName("MessageScroll");
@@ -240,7 +244,7 @@ internal static partial class Program
             Click(window, "DismissButton");
             var retry = (TextBlock)window.FindName("NotificationCloseStatus");
             Assert(window.IsVisible && close.IsEnabled && Equals(close.Content, "重试关闭") &&
-                AutomationProperties.GetName(close) == "重试关闭" && retry.IsVisible && retry.Text.Contains("关闭回执"),
+                AutomationProperties.GetName(close) == "重试关闭" && retry.IsVisible && retry.Text.Contains("关闭记录"),
                 "close failure did not keep a visible retry action with a matching accessible name");
             Snapshot(window, "detail-compact-retry.png");
             window.InvalidateNotice("学校已撤回这条通知。");

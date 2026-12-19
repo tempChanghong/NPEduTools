@@ -18,7 +18,8 @@ public partial class SchoolNotificationWindow : Window
     public Brush ToneMiddle { get; }
     public Brush ToneLight { get; }
     public Brush TonePale { get; }
-    public bool RequiresResponse => Notification.Priority >= SchoolNotificationPriority.Normal;
+    internal static bool CoversScreens(SchoolNotificationPriority priority) => priority >= SchoolNotificationPriority.Normal;
+    public bool RequiresResponse => CoversScreens(Notification.Priority);
     public string PriorityNumber => Notification.Priority switch
     {
         SchoolNotificationPriority.Minor => "01",
@@ -220,7 +221,7 @@ public partial class SchoolNotificationWindow : Window
             {
                 if (!_invalidated)
                 {
-                    NotificationCloseStatus.Text = "暂时无法保存关闭回执。请重试关闭。";
+                    NotificationCloseStatus.Text = "未能保存关闭记录，通知仍在显示。";
                     NotificationCloseStatus.Visibility = Visibility.Visible;
                     SetDismissCaption("重试关闭");
                 }

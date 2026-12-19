@@ -1,7 +1,7 @@
 <Window x:Class="NPEduTools.App.ScheduledNoiseWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="定时噪音监测 · 原生备用展示" WindowStyle="None" ResizeMode="NoResize"
+        Title="定时自习监测 · NPEduTools" WindowStyle="None" ResizeMode="NoResize"
         Background="#F3F7F6" Foreground="#183B35" Topmost="True" ShowInTaskbar="False"
         FontFamily="Microsoft YaHei UI" MinWidth="760" MinHeight="500">
     <Grid Margin="56,40">
@@ -38,7 +38,7 @@
         </Border>
         <StackPanel Grid.Row="3">
             <TextBlock x:Name="MessageText" FontSize="18" TextWrapping="Wrap"/>
-            <TextBlock Text="NPEduTools 原生备用展示 · 仅分析并上传统计，不保存或上传原音频。返回作业板后监测继续。"
+            <TextBlock Text="收起后监测继续。声音只上传统计，不保存或上传原音频。"
                        FontSize="16" Foreground="#647B76" Margin="0,10,0,0" TextWrapping="Wrap"/>
         </StackPanel>
     </Grid>

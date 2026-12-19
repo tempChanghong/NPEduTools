@@ -71,6 +71,7 @@ internal static partial class Program
         {
             window.Apply(state, TimeSpan.Zero); window.UpdateLayout();
             Assert(window.IsVisible, "fresh report did not show");
+            Assert(window.Completion.Text == "本机报告 · 统计完成", "missing completion label");
             Assert(((TextBlock)window.FindName("Coverage")).Text == "96.0%", "coverage missing");
             Assert(((TextBlock)window.FindName("ReminderCount")).Text == "4", "discipline count missing");
             Assert(((TextBlock)window.FindName("RawValues")).Text == "-35.0 / -18.0", "raw mean/peak changed");
@@ -232,12 +233,13 @@ internal static partial class Program
             window.Apply(nextManual, TimeSpan.Zero);
             Assert(!window.IsVisible, "fresh polling reopened the dismissed next session");
             Checks.Add("Report dismissal is session-specific: the same Host instance can present a new manual version, while polling never reopens that session after closing");
-            state = state with { InstanceId = Guid.NewGuid(), Data = data with { SampledSeconds = 0, Coverage = 0,
+            state = state with { InstanceId = Guid.NewGuid(), Data = data with { Complete = false, SampledSeconds = 0, Coverage = 0,
                 Frames = 0, ClippedPercent = 0, DisciplineReminders = 0, Estimated = null,
                 Notes = ["未取得有效采样；没有数据不代表安静。", "采集覆盖不足；空白时段未记作安静。"],
                 Raw = raw with { SampledSeconds = 0, EnergyMean = null, Maximum = null,
                     ThresholdSampledSeconds = 0, MediumThresholdSampledSeconds = 0, MediumSeconds = 0, HighSeconds = 0, Trend = [] } } };
             window.Apply(state, TimeSpan.Zero); Assert(((TextBlock)window.FindName("RawValues")).Text == "— / —", "no data displayed fake zero");
+            Assert(window.Completion.Text == "本机报告 · 统计未完成", "incomplete statistics appeared final or promised an update");
             Assert(((TextBlock)window.FindName("PrimaryMean")).Text == "—", "primary no-data value displayed fake zero");
             Assert(window.HighCaption.Text == "高线未判定" && window.Coverage.Text == "—" && window.Sampled.Text == "—" && window.ReminderCount.Text == "0" &&
                 !trend.Inspector.IsVisible && !trend.Switch.IsVisible && trend.Empty.IsVisible, "empty report showed zero samples or stale controls");
@@ -262,10 +264,10 @@ internal static partial class Program
             Assert(window.HighSeconds.Text == "0" && window.HighCaption.Text == "高线以上时长",
                 "zero high threshold duration was mislabeled as unclassified");
             trend.InspectAt(trend.Chart.ActualWidth * .72);
-            Assert(trend.Readout.Text.StartsWith("23:59:15") && trend.Detail.Text.Contains("-42.0"),
+            Assert(trend.Readout.Text.StartsWith("23:59:15–次日 00:00:15") && trend.Detail.Text.Contains("-42.0"),
                 "short final minute was stretched to half of the time axis");
             trend.InspectAt(trend.Chart.ActualWidth);
-            Assert(trend.Readout.Text.StartsWith("00:00:15–00:00:30") && trend.Detail.Text.Contains("15 秒"),
+            Assert(trend.Readout.Text.StartsWith("次日 00:00:15–00:00:30") && trend.Detail.Text.Contains("15 秒"),
                 "last partial minute used a full minute or crossed the end");
             ReportKey(window.CloseReport, Key.Escape);
             Assert(window.IsVisible && !trend.Marker.IsVisible, "changing focus lost two-step Escape");

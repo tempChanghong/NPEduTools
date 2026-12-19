@@ -15,8 +15,8 @@ public sealed record SchoolNotification(string Title, string Body, string Source
     }
 
     public static SchoolNotification Preview(SchoolNotificationPriority priority) => new(
-        "下节课调整至实验楼 203",
-        "请携带综合实践学习单和笔，到实验楼二层集合。下课后返回原教室。",
+        "学校通知样式预览",
+        "这是一条示例通知，无需行动。",
         "NPEduTools · 本地预览", DateTimeOffset.Now, priority, true);
 }
 

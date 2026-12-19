@@ -196,6 +196,9 @@
           <TextBlock Text="确认后，学校可接收状态、投递通知、管理课堂模式（含登录自启动）与放映，并下发自习安排、设备和 Edge 网站规则。噪音只上传统计，启用照片策略时可上传单张照片。"
                      TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,8,0,4" />
           <TextBlock Text="{Binding Expiry}" Style="{StaticResource Caption}" Visibility="{Binding ShowRequestExpiry, Converter={StaticResource VisibleWhenTrue}}" />
+          <TextBlock Text="确认后，本机接管这块大屏，旧机将断开学校连接。" TextWrapping="Wrap" Margin="0,4"
+                     Visibility="{Binding ReplacementCandidate, Converter={StaticResource VisibleWhenTrue}}"
+                     Foreground="{DynamicResource TeacherWarningBrush}" AutomationProperties.AutomationId="NpepReplacementImpact"/>
           <CheckBox IsChecked="{Binding BindingConfirmed}" IsEnabled="{Binding CanReviewBinding}" Style="{StaticResource Switch}" Margin="0,4,0,10" AutomationProperties.AutomationId="NpepBindingConfirmed">
             <TextBlock Text="我已核对学校、班级、大屏归属与上述权限，同意本地确认连接" TextWrapping="Wrap" />
           </CheckBox>

@@ -136,7 +136,7 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
     }
     public bool HasCurrentRequestTarget => CurrentRequestTarget.Length > 0;
     public bool ShowRequestSummary => !ShowReplacementRequest && !ShowConfirm && (HasCurrentRequestTarget || ShowRequestExpiry);
-    public string ConfirmLabel => ReplacementCandidate ? "确认交接并启用本机" : "确认连接";
+    public string ConfirmLabel => ReplacementCandidate ? "确认换机" : "确认连接";
     public bool ShowConnectionAdvice => _state is null || _feedback is not null || _state.Error is not null ||
         _state.ReportingPaused || (!ShowCreate && _state.Connection != "ONLINE") || _state.State == "STORE_UNAVAILABLE";
     public bool ShowCode => _state?.State == "PENDING" && _state.PairingSource is not ("SCREEN" or "REPLACEMENT");

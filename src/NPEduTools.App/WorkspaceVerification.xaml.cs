@@ -141,7 +141,7 @@ public partial class WorkspaceVerification : UserControl
         // During a timed exit the Host must observe every attempt, even malformed input.
         if (!TimedExit && (!NoiseManagementContract.Valid(command) || !UsbOnly && !NoiseManagementContract.SecretValid(command.Secret)))
         {
-            ManagementError.Text = "请输入 8 至 128 位管理口令，不含控制字符。";
+            ManagementError.Text = "管理口令须为 8–128 个字符，不含控制字符。";
             ManagementPassword.Focus();
             return;
         }

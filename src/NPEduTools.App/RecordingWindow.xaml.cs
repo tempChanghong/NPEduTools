@@ -480,7 +480,7 @@ public partial class RecordingWindow : Window
         var phase = HomeRecordingPresentation.Phase(state.Phase, available);
         RecordingPhase.Text = phase.Text;
         HomeRecordingPresentation.ShowMark(RecordingPhaseMark, phase.Mark, phase.Brush);
-        RecordingMessage.Text = available ? state.Message : "录制后台未确认当前状态，等待重新连接；不能据此判断录制已经停止。";
+        RecordingMessage.Text = available ? state.Message : "正在重新连接，暂时无法确认录课是否已停止。";
         if (state.Error is not null) RecordingError.Text = state.Error;
         else if (phaseChanged && (state.Active || state.Phase == "Saved") ||
             _stateError is not null && RecordingError.Text == _stateError) RecordingError.Text = "";

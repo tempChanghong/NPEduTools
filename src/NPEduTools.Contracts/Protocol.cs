@@ -335,7 +335,8 @@ public static class Protocol
             if (request.Automatic is not { } cmd || cmd.ClientId == Guid.Empty ||
                 cmd.Action is not ("enable" or "disable" or "lease" or "skip-day" or "resume-day" or "skip-next" or "skip-upcoming"
                     or "recheck" or RecordingContract.SkipPlannedUpcoming or RecordingContract.SetBitrateBudgetAction) ||
-                (cmd.Action == "recheck" ? cmd.SessionId is not { } sessionId || sessionId == Guid.Empty : cmd.SessionId is not null) ||
+                (cmd.Action == "recheck" ? cmd.SessionId is not { } sessionId || sessionId == Guid.Empty :
+                    cmd.Action is not ("disable" or "skip-day") && cmd.SessionId is not null) ||
                 (cmd.Action == RecordingContract.SkipPlannedUpcoming ? !RecordingContract.IsUpcomingTarget(cmd.ExpectedOccurrence) : cmd.ExpectedOccurrence is not null) ||
                 (cmd.Action == RecordingContract.SetBitrateBudgetAction
                     ? cmd.MaximumMegabytesPerHour is not { } budget || !RecordingContract.IsRecordingBudget(budget)

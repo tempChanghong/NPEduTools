@@ -17,6 +17,7 @@ public sealed record RecorderControl(string Owner, Guid SessionId, string Occurr
     public bool Matches(RecorderControl? other) => other is not null && Owner == other.Owner && SessionId == other.SessionId && OccurrenceId == other.OccurrenceId;
 }
 public sealed record RecorderCommand(string Action, RecordingOptions? Options = null, RecorderControl? Control = null, Guid? ClientId = null);
+// For disable/skip-day, SessionId pins the reviewed automatic recording. Empty means none, null is an unguarded legacy command.
 public sealed record AutomaticRecordingCommand(string Action, Guid ClientId, RecordingOptions? Options = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExpectedOccurrence = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MaximumMegabytesPerHour = null,

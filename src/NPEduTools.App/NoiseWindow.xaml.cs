@@ -117,7 +117,7 @@ public partial class NoiseWindow : Window
                     {
                         StateText.Text = "状态读取较慢，当前监测状态未知。";
                         DisplayStatusText.Text = "展示状态待确认；等待后台最新状态。";
-                        SummaryText.Text = "尚未取得新鲜状态，暂不展示旧统计；不能据此判断后台监测已停止。";
+                        SummaryText.Text = "正在更新监测状态。请勿重复启动。";
                     }
                     if (signalFresh && response.Noise is not null)
                         DisplayStatusText.Text = response.NoiseDisplay is { } display
@@ -254,11 +254,11 @@ public partial class NoiseWindow : Window
             DisplayStatusText.Text = "网页与备用展示状态未知，等待后台重新连接。";
             LevelText.Text = "—"; LevelBar.Value = -100; QualityText.Text = "未知";
             LevelHintText.Text = "";
-            StateHintText.Text = "旧读数不代表当前状态。恢复连接后可查询或停止，请勿重复启动。";
+            StateHintText.Text = "恢复连接后可查询或停止监测，请勿重复启动。";
             StateHintText.Visibility = _manualResultUnconfirmed ? Visibility.Collapsed : Visibility.Visible;
             if (!_manualResultUnconfirmed) MessageText.Text = "";
             SummaryTitle.Text = "监测统计（状态未知）";
-            SummaryText.Text = "后台连接中断，暂不展示旧统计。恢复连接后重新读取；不能据此判断监测已经停止。";
+            SummaryText.Text = "暂时无法确认监测是否已停止。连接恢复后将更新统计。";
             EstimateText.Text = "估算状态待确认";
             TrendCanvas.Children.Clear(); UpdateButtons();
             return;

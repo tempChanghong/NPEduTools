@@ -83,7 +83,7 @@ public partial class SoundMeterWindow : Window
     public SoundMeterWindow(string pipe)
     {
         _pipe = pipe; InitializeComponent(); DesktopDialogSizing.Attach(this, pipe);
-        _expiry.Tick += (_, _) => { if (_received is { } at && Stopwatch.GetElapsedTime(at).TotalSeconds >= 3) ClearReading("读数已过期，请显式重新读取。"); };
+        _expiry.Tick += (_, _) => { if (_received is { } at && Stopwatch.GetElapsedTime(at).TotalSeconds >= 3) ClearReading("本次诊断读数已隐藏。需要时可重新读取。"); };
         Loaded += async (_, _) => { _expiry.Start();
             if (_busy) return; // The explicit lookup already reads the access state.
             long stamp = _order.Advance(); using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token); deadline.CancelAfter(3500);

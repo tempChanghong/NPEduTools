@@ -56,6 +56,26 @@ internal static partial class Program
                 Show(active);
                 Assert(Button(owner, "ToggleReal").IsEnabled && Button(owner, "RealSkip").IsEnabled && Button(owner, "RealSkipDay").IsEnabled,
                     "fresh automatic snapshot did not restore controls");
+                var review = (WorkspaceReview)owner.FindName("AutomaticReview");
+                var control = new RecorderControl("Automatic", Guid.NewGuid(), "one", 0, 0);
+                void Recording(RecorderControl target) => apply.Invoke(client,
+                    [new HostResponse(Protocol.Version, Guid.NewGuid(), "Succeeded", null, "隔离回执",
+                        Automatic: active, Recording: new("Paused", "已暂停", Control: target))]);
+                Recording(control);
+                Click(owner, "RealSkipDay");
+                Assert(review.IsVisible && review.Detail.Text.Contains("今天余下") && review.Notice.Text.Contains("立即停止") && Equals(review.AcceptButton.Content, "结束并跳过"),
+                    "paused automatic recording skipped without a same-page review");
+                review.CancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Assert(!review.IsVisible && Button(owner, "RealSkipDay").IsVisible, "cancel did not restore plan actions");
+                Click(owner, "ToggleReal");
+                Assert(review.IsVisible && review.Detail.Text.Contains("重新开启"), "disable omitted the persistent effect");
+                Snapshot(owner, "automatic-disable-review.png");
+                Recording(control with { SessionId = Guid.NewGuid() });
+                Assert(!review.IsVisible && Text("AutomaticFeedbackText").Contains("未提交"), "new session retained stale disable review");
+                Click(owner, "RealSkipDay");
+                clientType.GetMethod("MarkUnavailable", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(client, [null, null]);
+                Assert(!review.IsVisible && !Button(owner, "RealSkipDay").IsEnabled, "disconnect retained day-skip review");
+                Checks.Add("Day skip and disable review a paused automatic session, cancel and invalidate on replacement or disconnect");
                 Show(active with { Next = active.Next! with { SkipTarget = null } });
                 Assert(Button(owner, "ToggleReal").IsEnabled && !Button(owner, "RealSkip").IsEnabled &&
                     Button(owner, "RealSkipDay").IsEnabled && Text("NextPlanOverview").Contains("旧服务不支持定点跳过"),

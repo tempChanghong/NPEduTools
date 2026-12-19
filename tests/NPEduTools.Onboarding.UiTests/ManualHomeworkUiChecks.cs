@@ -77,7 +77,7 @@ internal static partial class Program
                 Assert(((FrameworkElement)surface.FindName("SeatingButton")).Visibility == Visibility.Collapsed, "manual homework exposed seating");
                 Assert(!study.Snapshot().ClockReady && study.Snapshot().Phase == "Blocked", "fixture accidentally used a scheduled window/clock");
                 Publish("更新手动作业", 2); Refresh();
-                PumpUntil(() => ((TextBlock)surface.FindName("WorkUpdateLabel")).Text.Contains("本页读完"), "manual update did not reach the reading boundary queue");
+                PumpUntil(() => ((TextBlock)surface.FindName("WorkUpdateLabel")).Text.Contains("下次轮换时更新"), "manual update did not reach the reading boundary queue");
                 Assert(Shown().Contains("原手动作业") && !Shown().Contains("更新手动作业"), "update interrupted the current page");
                 // The real network task refreshes unchanged content every 30s;
                 // keep that cache fresh while the page finishes its 60s interval.

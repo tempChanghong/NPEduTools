@@ -311,6 +311,14 @@ public sealed partial class RecordingService : IAsyncDisposable
                 var command = request.Automatic!;
                 if (_enabled && command.Action != "enable" && command.ClientId != _client)
                     throw new InvalidOperationException("自动录制的管理会话已变化，请重新连接。");
+                // Check under the recorder gate, before changing either the day ledger or the master switch.
+                if (command.Action is "disable" or "skip-day" && command.SessionId is { } reviewed)
+                {
+                    var active = State is { Active: true, Control.Owner: "Automatic" } live ? live.Control.SessionId : Guid.Empty;
+                    if (active != reviewed)
+                        return new(Protocol.Version, request.RequestId, "Rejected", "RecordingChanged",
+                            "录课场次已变化，未执行操作。请重新核对。", Recording: State, Automatic: Automatic);
+                }
                 switch (command.Action)
                 {
                     case "enable":

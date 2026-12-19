@@ -128,6 +128,7 @@ public partial class QuickAccessWindow
         }
         if (button == RecordingStop)
         {
+            AutomaticReview.Dismiss();
             _recordingConfirmation = target;
             RecordingConfirmationText.Text = target.Control.Owner == "Automatic" ? "结束本场？后续自动录课照常" : "结束本场录课？";
             RecordingConfirmationText.ToolTip = RecordingConfirmationText.Text;
@@ -173,6 +174,8 @@ public partial class QuickAccessWindow
             (operation.Target.Matches(state.Control) || state.Control is null && operation.Phase == SidebarStopPhase.Unconfirmed)
             ? operation.Phase : null;
         if (!stateAvailable && result == SidebarStopPhase.Saving) result = SidebarStopPhase.Unconfirmed;
+        _currentRecording = stateAvailable ? state : null;
+        RefreshSkipDay();
         bool active = stateAvailable && state.Active;
         var next = active && !state.Busy && state.Control is { } control && result != SidebarStopPhase.Requesting
             ? new RecordingTarget(control, state.Phase) : null;
@@ -195,7 +198,7 @@ public partial class QuickAccessWindow
             SidebarStopPhase.Saving => "正在保存本场录课…",
             SidebarStopPhase.Saved => "本场录课已保存",
             SidebarStopPhase.Failed => "本场录课未完成",
-            SidebarStopPhase.Unconfirmed => active ? "停止结果待核实 · 本场未结束" : "停止结果待核实",
+            SidebarStopPhase.Unconfirmed => "暂时无法确认录课是否已停止",
             SidebarStopPhase.Rejected => "本次停止未获准",
             _ => HomeRecordingPresentation.Detail(state, stateAvailable)
         };

@@ -17,13 +17,14 @@ public partial class StudySurface : UserControl
     public void ApplyPhotos(StudyPhotoState? photos)
     {
         string text = photos is null ? "摄像头状态待确认" : photos.State switch {
-            "Capturing" => "正在处理单张照片",
-            "Ready" => "单张取图策略已启用 · 不连续录制",
-            "WaitingPermission" => "正在等待服务器照片许可",
+            "Capturing" => "正在处理照片",
+            "Ready" => "按规则拍照 · 只拍单张照片，不连续录像",
+            "WaitingPermission" => "正在等待学校允许拍照",
             "Faulted" => "照片功能暂不可用 · 噪音采样继续",
-            _ => "当前无需单张取图"
+            _ => "当前无需拍照"
         };
         if (photos is { Pending: > 0 }) text += $" · 待上传 {photos.Pending} 张";
+        PhotoSummary.Text = text;
         bool reviewPending = photos?.Reason == "PHOTO_QUEUE_REVIEW";
         if (reviewPending) text += " · 有照片待核对，原文件已保留";
         string? storageStatus = photos?.Reason switch
@@ -238,7 +239,7 @@ public partial class StudySurface : UserControl
             ProgressFill.Visibility = Visibility.Collapsed;
         }
         ProgressInfo.Visibility = ProgressTrack.Visibility = Visibility.Visible;
-        ProgressCaption.Text = fresh ? "已完成" : "进度暂停";
+        ProgressCaption.Text = fresh ? "时间进度" : "时间待同步 · 上次进度";
         ProgressInfo.ToolTip = fresh ? "本次自习的时间进度" : "时间待同步，保留最近一次确认的进度";
         ProgressInfo.Opacity = ProgressFill.Opacity = fresh ? 1 : .6;
         if (fresh)

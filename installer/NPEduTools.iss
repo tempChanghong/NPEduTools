@@ -148,7 +148,7 @@ begin
              (Path = InstallPrefix + 'app\host\npedutools.host.exe') then Continue;
         end;
         Result := 'NPEduTools 组件仍在运行：' + Name + #13#10 +
-          '请先停止并保存录课／监测，在托盘选择“停止后台并退出”，然后重试。仅关闭主窗口不会退出后台。';
+          '请先停止并保存录课，结束本场监测，再从系统托盘选择“退出后台…”后重试。仅关闭主窗口不会退出后台。';
         Exit;
       end;
       if Name = 'svchost.exe' then begin

@@ -42,6 +42,8 @@
     <!-- 一、紧凑总览表头：状态徽标、下一节摘要、总开关与靠近摘要的跳过／停止操作 -->
     <Border x:Name="AutoOverview" Style="{DynamicResource SettingsGroupSurface}" Padding="12,6" Margin="0,0,0,6">
       <StackPanel>
+        <local:WorkspaceReview x:Name="AutomaticReview" AutomationProperties.AutomationId="AutomaticReview"/>
+        <StackPanel x:Name="AutomaticActions">
         <Grid x:Name="AutoSummaryGrid">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
@@ -78,14 +80,14 @@
           <WrapPanel x:Name="AutoPrimaryActions" Grid.Row="0" Grid.Column="1" VerticalAlignment="Center">
             <Button x:Name="ToggleReal" Content="开启自动录课" Style="{DynamicResource TeacherPrimary}" Click="ToggleRealClicked"
                     AutomationProperties.AutomationId="AutoToggleReal" Margin="0,0,6,2" />
-            <Button x:Name="StopCurrent" Content="停止当前录制" Style="{DynamicResource TeacherQuiet}" Click="StopCurrentClicked"
+            <Button x:Name="StopCurrent" Content="停止并保存" Style="{DynamicResource TeacherQuiet}" Click="StopCurrentClicked"
                     AutomationProperties.AutomationId="AutoStopCurrent" Margin="0,0,0,2" />
           </WrapPanel>
         </Grid>
 
         <!-- 压低视觉层级的次要辅助行 -->
         <WrapPanel Margin="0,2,0,0" VerticalAlignment="Center">
-          <Button x:Name="RealSkipDay" Content="今天不再录制" ToolTip="今天不再自动录制，并结束正在进行的自动录课。" Style="{DynamicResource TeacherQuiet}" Click="RealSkipDayClicked"
+          <Button x:Name="RealSkipDay" Content="跳过今天的自动录课" Style="{DynamicResource TeacherQuiet}" Click="RealSkipDayClicked"
                   AutomationProperties.AutomationId="AutoRealSkipDay" Padding="10,4" Margin="0,0,4,0" />
           <Button Content="录制设置" Style="{DynamicResource TeacherQuiet}" Click="RecordingSettingsClicked"
                   AutomationProperties.AutomationId="AutoRecordingSettings" Padding="10,4" Margin="0,0,4,0" />
@@ -95,6 +97,7 @@
                     VerticalAlignment="Center" AutomationProperties.Name="学校课表与时间详情" />
         </WrapPanel>
 
+        </StackPanel>
         <TextBlock x:Name="AutomaticFeedbackText" TextWrapping="Wrap" Foreground="{DynamicResource TeacherErrorBrush}" FontSize="13" Margin="0,4,0,0"
                    Visibility="Collapsed" AutomationProperties.AutomationId="AutoOperationFeedback" AutomationProperties.LiveSetting="Polite" />
 
@@ -238,7 +241,7 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
           <StackPanel Margin="6">
             <TextBlock Text="默认不录的科目" FontSize="16" FontWeight="SemiBold" />
-            <TextBlock Text="每行一个完整科目名称。某天手动选择“这天录制”，可以覆盖此名单。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,4,0,8" />
+            <TextBlock Text="每行一个完整科目名称。选择「当天录制这节课」可覆盖排除名单。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,4,0,8" />
             <TextBox x:Name="ExcludedNames" AcceptsReturn="True" Height="200" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" AutomationProperties.AutomationId="AutoExcludedNames" />
             <Button Content="保存排除名单" Style="{DynamicResource TeacherButton}" Click="ExclusionsClicked" HorizontalAlignment="Left" Margin="0,8" AutomationProperties.AutomationId="AutoSaveExclusions" />
             <TextBlock Text="选中课程后，可以长期允许或排除这个科目（同一课表档案内改名后仍保留）。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,8,0,6" />
@@ -262,7 +265,7 @@
           <Border Style="{DynamicResource SettingsGroupSurface}" Padding="12" Margin="0,0,0,8">
             <StackPanel>
               <TextBlock Text="试运行不会生成视频" FontSize="16" FontWeight="SemiBold" />
-              <TextBlock Text="用于检查计划到点后会怎样执行。按当前 ClassIsland 时间模拟，不会加速时间。日常录课无需先试运行；此处的启停和跳过不影响实际录制。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,4,0,6" />
+              <TextBlock Text="按 ClassIsland 当前时间模拟，不会加速。试运行中的启停和跳过不影响实际录课。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,4,0,6" />
               <TextBlock Text="{Binding Text, ElementName=DateStatus}" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,4" />
               <TextBlock x:Name="PreviewStatus" Text="试运行未启动" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.AutomationId="AutoPreviewStatus" />
             </StackPanel>
@@ -440,7 +443,7 @@
                                       AutomationProperties.Name="{Binding ShareActionName}" AutomationProperties.HelpText="保留原片，另存上限为 500 MB 的分享副本" />
                               <Button Content="{Binding FolderAction}" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordFolderClicked" MinHeight="56" Margin="0,0,4,4"
                                       Visibility="{Binding HasFolder, Converter={StaticResource RecordingLocationVisibility}}" />
-                              <Button Content="重新核对" Style="{DynamicResource TeacherQuiet}" Click="RecheckExecutionClicked" MinHeight="56" Margin="0,0,4,4"
+                              <Button Content="检查保存位置" Style="{DynamicResource TeacherQuiet}" Click="RecheckExecutionClicked" MinHeight="56" Margin="0,0,4,4"
                                       Visibility="{Binding CanRecheck, Converter={StaticResource RecordingLocationVisibility}}"
                                       IsEnabled="{Binding Tag.CanRecheck, RelativeSource={RelativeSource AncestorType=ListBox}, FallbackValue=False}"
                                       ToolTip="立即让后台重新检查这段录课的保存位置；不会重新录制"

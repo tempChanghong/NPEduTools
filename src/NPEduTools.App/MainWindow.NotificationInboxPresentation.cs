@@ -34,7 +34,7 @@ public partial class MainWindow
 
         if (_inboxOffset > 0 && _inboxOffset >= inbox.Total)
         {
-            SetNotificationInboxPage(scope, 0, null, null, online && !empty ? "正在重新读取首页…" : status, "");
+            SetNotificationInboxPage(scope, 0, null, null, online && !empty ? "正在加载通知第一页…" : status, "");
             return;
         }
 

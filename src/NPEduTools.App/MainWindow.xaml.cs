@@ -115,7 +115,7 @@ public partial class MainWindow : Window
                 ShowClassroomModeState(null);
                 _model.Disconnected(ex switch
                 {
-                    FileNotFoundException => "后台程序缺失，请重新构建或补齐应用目录。",
+                    FileNotFoundException => "缺少后台程序。请联系管理员，用完整安装包修复。",
                     UnauthorizedAccessException => "连接被拒绝，请检查当前用户与进程权限。",
                     InvalidDataException or JsonException => "后台协议不兼容，请关闭旧版后台后重新打开。",
                     _ => "后台未连接，正在重试连接；若未自动恢复，请检查故障后重新打开应用。"

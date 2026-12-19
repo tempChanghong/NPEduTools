@@ -244,16 +244,16 @@
          <ColumnDefinition Width="*"/>
         </Grid.ColumnDefinitions>
         <StackPanel Grid.Column="0">
-         <TextBlock Text="第二阈值 · 视觉提醒" FontSize="12.5" Foreground="{DynamicResource TeacherMutedBrush}"/>
+         <TextBlock Text="视觉提醒阈值" FontSize="12.5" Foreground="{DynamicResource TeacherMutedBrush}"/>
          <TextBox Style="{StaticResource TeacherInput}" x:Name="MediumThreshold" MinHeight="38" Margin="0,4,0,0"
                   Padding="8,5" AutomationProperties.AutomationId="CalibrationMedium"
-                  AutomationProperties.Name="第二阈值 视觉提醒 dBFS"/>
+                  AutomationProperties.Name="视觉提醒阈值，较低，单位 dBFS"/>
         </StackPanel>
         <StackPanel Grid.Column="2">
-         <TextBlock Text="第一阈值 · 纪律提醒" FontSize="12.5" Foreground="{DynamicResource TeacherMutedBrush}"/>
+         <TextBlock Text="纪律提醒阈值" FontSize="12.5" Foreground="{DynamicResource TeacherMutedBrush}"/>
          <TextBox Style="{StaticResource TeacherInput}" x:Name="HighThreshold" MinHeight="38" Margin="0,4,0,0"
                   Padding="8,5" AutomationProperties.AutomationId="CalibrationHigh"
-                  AutomationProperties.Name="第一阈值 纪律提醒 dBFS"/>
+                  AutomationProperties.Name="纪律提醒阈值，较高，单位 dBFS"/>
         </StackPanel>
        </Grid>
 
@@ -266,8 +266,8 @@
                 HorizontalAlignment="Left"
                 AutomationProperties.AutomationId="CalibrationConfirm" AutomationProperties.Name="确认并保存本机阈值"/>
        </DockPanel>
-       <TextBlock Text="纪律阈值须高于视觉阈值至少 1 dB。仅保存本机 dBFS 阈值，不生成 dB(A)。"
-                  ToolTip="dBFS 越接近 0，信号越强。提醒持续时间和限频由学校配置决定。"
+       <TextBlock Text="dBFS 越接近 0，信号越强。纪律阈值须比视觉阈值至少高 1 dB。仅保存本机 dBFS 阈值，不生成 dB(A)。"
+                  ToolTip="提醒持续时间和限频由学校配置决定。"
                   TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,8,0,0"/>
       </StackPanel>
      </Border>

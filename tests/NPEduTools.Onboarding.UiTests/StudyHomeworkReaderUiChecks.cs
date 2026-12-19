@@ -176,7 +176,7 @@ internal static partial class Program
             state = state with { Homework = state.Homework! with { SnapshotId = supersedingId } };
             Apply();
             surface.ApplyHomework(updatedId, superseded);
-            Assert(!newer.IsVisible && !Element<TextBlock>("WorkUpdateLabel").Text.Contains("作业已更新"),
+            Assert(!newer.IsVisible && !Element<TextBlock>("WorkUpdateLabel").Text.Contains("有新作业"),
                 "the reader offered a superseded revision while the current assignment was downloading");
             Activate(newer);
             Activate(pick);
@@ -189,7 +189,7 @@ internal static partial class Program
             Assert(body.Position?.ItemId == "b" && !newer.IsVisible && Pages().SelectMany(p => p.Items).Any(p => p.Item.Id == "lab"),
                 "adopting the update in the reader also replaced the overview");
             surface.Apply(state, null, TimeSpan.FromSeconds(2));
-            Assert(reader.IsVisible && Element<TextBlock>("ReaderStatus").Text.Contains("最近作业"),
+            Assert(reader.IsVisible && Element<TextBlock>("ReaderStatus").Text.Contains("上次同步的作业"),
                 "short loss of transport removed still-eligible cached work or failed to label it");
             Apply();
             Press(back, Key.Escape);

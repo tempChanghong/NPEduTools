@@ -143,11 +143,11 @@ internal static partial class Program
                 PumpUntil(() => requests.Count == 2, "original upload did not reach the fixture");
                 Assert(!back.IsEnabled && !save.IsEnabled, "active socket write did not protect local navigation");
                 releaseWrite.SetResult();
-                PumpUntil(() => back.IsEnabled && save.IsEnabled && result.Text == "等待确认", "lost reply did not preserve same-request confirmation");
+                PumpUntil(() => back.IsEnabled && save.IsEnabled && result.Text == "上传结果待确认", "lost reply did not preserve same-request confirmation");
                 Capture(840, 600, "seating-unconfirmed-narrow.png");
                 Return();
                 Click(school, "SchoolSeatingButton");
-                PumpUntil(() => save.IsEnabled && result.Text == "等待确认", "same binding did not recover original confirmation on reopening");
+                PumpUntil(() => save.IsEnabled && result.Text == "上传结果待确认", "same binding did not recover original confirmation on reopening");
                 Click(page, "SaveImage");
                 PumpUntil(() => result.Text == "已保存到本班", "original receipt could not be recovered");
                 var sent = requests.ToArray();
@@ -164,7 +164,7 @@ internal static partial class Program
                 releaseWrite.SetResult();
                 Volatile.Write(ref loseWrite, 1);
                 Click(page, "SaveImage");
-                PumpUntil(() => requests.Count == 4 && result.Text == "等待确认", "second original operation was not left pending");
+                PumpUntil(() => requests.Count == 4 && result.Text == "上传结果待确认", "second original operation was not left pending");
                 Return();
 
                 int priorReads = Volatile.Read(ref readCount);

@@ -194,6 +194,8 @@
     <Border x:Name="CalibrationBadge" Canvas.Left="1000" Canvas.Top="941" Background="#0E1921" CornerRadius="5" Padding="8,3">
      <TextBlock x:Name="CalibrationText" Text="校准状态待确认" FontSize="16" Foreground="{StaticResource Muted}" AutomationProperties.AutomationId="StudyCalibrationStatus"/>
     </Border>
+    <TextBlock x:Name="PhotoSummary" Canvas.Right="40" Canvas.Top="944" FontSize="18" Foreground="#C8D9D3"
+     AutomationProperties.AutomationId="StudyPhotoSummary" AutomationProperties.LiveSetting="Polite"/>
     <Grid Canvas.Left="1000" Canvas.Top="975" Width="880" Height="67">
      <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition/><ColumnDefinition Width="260"/></Grid.ColumnDefinitions>
      <StackPanel VerticalAlignment="Center"><TextBlock x:Name="NoiseStatus" Text="监测状态待确认" FontSize="24"/><TextBlock x:Name="NoiseDetail" Text="dBFS · 数字信号电平" FontSize="16" Foreground="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap"/></StackPanel>

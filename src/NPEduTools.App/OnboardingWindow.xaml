@@ -89,32 +89,32 @@
             </DockPanel>
           </StackPanel>
           <StackPanel x:Name="PreferencesPage" Visibility="Collapsed">
-            <TextBlock Style="{StaticResource Hint}" Text="可在使用偏好中调整侧边栏位置和登录启动方式。调整后点顶部的“返回初始设置”继续，也可以保留默认值。" />
-            <Button Style="{StaticResource TeacherButton}" Content="打开使用偏好" Click="PreferencesClicked" HorizontalAlignment="Left" AutomationProperties.AutomationId="OobePreferences" />
+            <TextBlock Style="{StaticResource Hint}" Text="在「设备与连接」的「常规」中调整屏边入口位置和登录启动方式，也可保留默认设置。" />
+            <Button Style="{StaticResource TeacherButton}" Content="打开常规设置" Click="PreferencesClicked" HorizontalAlignment="Left" AutomationProperties.AutomationId="OobePreferences" />
             <TextBlock x:Name="PreferencesText" Style="{StaticResource Hint}" AutomationProperties.AutomationId="OobePreferencesStatus" />
             <TextBlock Style="{StaticResource Hint}" Text="应用以管理员权限启动，用于后台和课堂软件管理；Windows 会按需请求授权。管理员权限与是否随 Windows 登录启动是两项不同的设置。" />
             <StackPanel x:Name="ShortcutHelp"><TextBlock Style="{StaticResource Hint}" Text="把常用应用、课件和网站添加到快捷启动，保存后会同步到侧边栏。" /><Button Style="{StaticResource TeacherButton}" Content="整理我的快捷启动" Click="ShortcutsClicked" HorizontalAlignment="Left" /></StackPanel>
-            <TextBlock x:Name="TouchHelp" Style="{StaticResource Hint}" Text="触摸翻页：在概览或侧边栏点击“开启辅助”，然后进入 PowerPoint 放映进行检查。只有你确认需要时，再在偏好中勾选启动时开启辅助。" />
+            <TextBlock x:Name="TouchHelp" Style="{StaticResource Hint}" Text="在主页或屏边快捷面板选择「开启辅助」，再用 PowerPoint 放映测试触摸翻页。需要每次启动时开启，可在「设备与连接」中设置。" />
           </StackPanel>
           <StackPanel x:Name="SecRandomPage" Visibility="Collapsed">
             <TextBlock Style="{StaticResource Hint}" Text="先安装 SecRandom V3，在其中完成首次设置及名单准备。NPEduTools 只负责打开点名页、控制浮窗与闪抽，不需要额外桥接插件。" />
             <WrapPanel><Button Style="{StaticResource TeacherButton}" Content="打开点名配置" Click="SecRandomClicked" Margin="0,0,8,8" AutomationProperties.AutomationId="OobeSecRandomSettings" /><Button Content="重新检查已保存的位置" Click="RefreshPreparationClicked" Style="{StaticResource TeacherQuiet}" Margin="0,0,0,8" AutomationProperties.AutomationId="OobeCheckSecRandom" /></WrapPanel>
             <TextBlock x:Name="SecRandomText" Style="{StaticResource Hint}" Text="尚未读取点名配置。" AutomationProperties.AutomationId="OobeSecRandomStatus" />
-            <TextBlock Style="{StaticResource Hint}" Text="在点名页点击“从 URL 登记查找”或浏览选择 SecRandomLauncher.exe／SecRandom.Desktop.exe，核对后保存位置。返回这里继续；没有安装时可以跳过。" />
-            <TextBlock Style="{StaticResource Hint}" Text="侧栏“抽”会执行一次真实闪抽，使用 SecRandom 当前名单与规则并写入历史。准备阶段不会试抽；收到结果待核实时先查看 SecRandom 历史，避免重复抽取。" />
+            <TextBlock Style="{StaticResource Hint}" Text="在课堂点名页选择「查找已登记的程序」，或浏览选择 SecRandomLauncher.exe 或 SecRandom.Desktop.exe，核对后保存位置。未安装时可跳过。" />
+            <TextBlock Style="{StaticResource Hint}" Text="屏边「闪抽」会按 SecRandom 当前名单和规则抽取一人，并记入历史。准备阶段不会试抽。结果待核实时，先查看抽取历史，避免重复抽取。" />
           </StackPanel>
           <StackPanel x:Name="ClassIslandPage" Visibility="Collapsed">
             <TextBlock Style="{StaticResource Hint}" Text="自动录课需要 ClassIsland 的学校日期、时间与课表。请把下方学校时间与铃声核对；本程序不会用系统时间替代。" />
             <Button Style="{StaticResource TeacherButton}" Content="配置路径 / 打开 ClassIsland 管理" Click="ClassIslandClicked" HorizontalAlignment="Left" AutomationProperties.AutomationId="OobeClassIslandSettings" />
             <TextBlock x:Name="PathText" Style="{StaticResource Hint}" Text="程序路径：等待检查" AutomationProperties.AutomationId="OobeClassIslandPath" />
-            <TextBlock x:Name="ConnectionText" Style="{StaticResource Hint}" Text="本体：等待检查" AutomationProperties.AutomationId="OobeConnection" />
+            <TextBlock x:Name="ConnectionText" Style="{StaticResource Hint}" Text="ClassIsland：等待检查" AutomationProperties.AutomationId="OobeConnection" />
             <TextBlock x:Name="BridgeText" TextWrapping="Wrap" Text="桥接：等待检查" AutomationProperties.AutomationId="OobeBridge" />
             <TextBlock x:Name="ClockText" Style="{StaticResource Hint}" Text="学校时间：等待检查" AutomationProperties.AutomationId="OobeClock" />
             <CheckBox x:Name="ConfirmClock" Content="已核对学校日期，时间与铃声一致" IsEnabled="False" AutomationProperties.AutomationId="OobeConfirmClock" />
             <TextBlock Style="{StaticResource Hint}" Text="安装桥接：在 ClassIsland 的“设置 → 插件 → 更多设置 → 从本地安装”中选择发行包 ClassIsland-plugin 文件夹内的 NPEduTools.ClassIsland.Bridge.cipx，启用“NPEduTools 时间与课表桥接”并重启 ClassIsland。尚未准备好时可跳过。" />
           </StackPanel>
           <StackPanel x:Name="RecordingPage" Visibility="Collapsed">
-            <TextBlock Style="{StaticResource Hint}" Text="打开录制设置，选择屏幕、画质、声音和保存目录，并点击“保存设置”。回到这里检查实际保存的配置。完整程序包会检查随包录制组件；如果缺失或损坏，请重新完整解压程序包。" />
+            <TextBlock Style="{StaticResource Hint}" Text="选择屏幕、画质、声音和保存位置，选择「保存录制设置」后返回检查。若录制组件缺失或损坏，请重新完整解压程序包。" />
             <WrapPanel><Button Style="{StaticResource TeacherButton}" Content="打开录制设置 / 试录" Click="RecordingClicked" Margin="0,0,8,8" AutomationProperties.AutomationId="OobeRecordingSettings" /><Button Style="{StaticResource TeacherButton}" x:Name="CheckRecordingButton" Content="检查已保存的设置" Click="CheckRecordingClicked" Margin="0,0,0,8" AutomationProperties.AutomationId="OobeCheckRecording" /></WrapPanel>
             <TextBlock x:Name="RecordingText" Style="{StaticResource Hint}" Text="尚未检查。设备探测不会开始录制。" AutomationProperties.AutomationId="OobeRecordingStatus" />
             <TextBlock Style="{StaticResource Hint}" Text="建议在录课中心做一次短试录。停止并保存后，用“打开视频”检查画面和声音。试录可以稍后进行。" />
@@ -167,7 +167,7 @@
               <TextBlock Style="{StaticResource Hint}" Text="返回作业板后，正在运行的监测继续。定时自习默认在连续十分钟无操作后恢复展示，手动自习可以调整或关闭自动返回。" />
               <TextBlock Style="{StaticResource Hint}" Text="手动自习可在手动页结束。定时监测期间，停止本场或退出后台须通过管理验证。本场停止后保留后续排程，异常退出后后台可能恢复。" />
               <TextBlock Style="{StaticResource Hint}" Text="学校锁定设备后，只有学校允许现场换麦时，才可用本班口令更换这台屏的麦克风。摄像头仍按学校设置运行。" />
-              <TextBlock Style="{StaticResource Hint}" Text="学校照片只有 OWNER 与第二管理员可查看；默认保留 30 天、最多 180 天，备份期限待运营者确认。首次执行及照片上传需要在目标设备验收。" />
+              <TextBlock Style="{StaticResource Hint}" Text="仅 OWNER 与第二管理员可查看学校照片。&#x0a;照片默认保留 30 天，最多 180 天。备份保留期限待运营者确认。" />
               <Button Content="查看服务与隐私协议" Click="AgreementsClicked" Style="{StaticResource TeacherQuiet}" HorizontalAlignment="Left" />
             </StackPanel></Expander>
           </StackPanel>

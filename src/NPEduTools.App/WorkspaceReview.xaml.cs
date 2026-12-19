@@ -16,6 +16,14 @@ public partial class WorkspaceReview : UserControl
         IsVisibleChanged += (_, _) => { if (!IsVisible) Dismiss(); };
     }
 
+    internal void UseCompactLayout()
+    {
+        Heading.FontSize = 19;
+        CancelButton.MinWidth = 88;
+        AcceptButton.MinWidth = 124;
+        CancelButton.Padding = AcceptButton.Padding = new Thickness(8, 0, 8, 0);
+    }
+
     internal void Open(Button source, FrameworkElement overview, Copy copy, Func<bool> current, Action invalidated, Func<Task> accept)
     {
         if (_pending is not null || !source.IsVisible || !source.IsEnabled) return;
@@ -41,7 +49,7 @@ public partial class WorkspaceReview : UserControl
         pending.Invalidated();
     }
 
-    private void Dismiss(bool restoreFocus = false)
+    internal void Dismiss(bool restoreFocus = false)
     {
         if (_pending is not { } pending) return;
         _pending = null;

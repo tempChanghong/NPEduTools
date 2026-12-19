@@ -78,7 +78,7 @@ internal static partial class Program
                 Assert(((TextBlock)owner.FindName("Message")).Text.Contains("未自动填入"), "reading claimed calibration complete");
                 Snapshot(owner, "sound-meter-beta-reading.png");
                 Checks.Add("WPF/private Host pipe: explicit exact-device read, A/Slow mode, one-shot release; reading never claims calibration success");
-                PumpUntil(() => ((TextBlock)owner.FindName("Message")).Text.Contains("已过期"), "cached reading never expired");
+                PumpUntil(() => ((TextBlock)owner.FindName("Message")).Text.Contains("本次诊断读数已隐藏"), "cached reading never expired");
                 Assert(((TextBlock)owner.FindName("Reading")).Text == "—", "stale reading remains visible");
                 backend.Flags = 0xF0; Click(owner, "ReadMeter");
                 PumpUntil(() => ((TextBlock)owner.FindName("Reading")).Text.Contains("dB(C)"), "C reading silently relabelled");

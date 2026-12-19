@@ -154,7 +154,7 @@ public partial class MainWindow
         ExitFeedback.Visibility = Visibility.Collapsed;
         OpenDecision(new(ExitButton, () => _ = StopHostAsync(reviewed: true), null), "退出后台？",
             "本场自习监测将停止，后续排程保留",
-            "自动录课会关闭，当前录制将尝试保存。只想隐藏主窗，请点「收起到屏边」。",
-            "下一步会核对退出权限，可能按学校设置拍照。若进入限时验证，倒计时开始后无法取消。", "取消", "继续退出", destructive: true);
+            "自动录课会关闭，当前录制将尝试保存。如需保留后台任务，请取消并收起主窗口。",
+            "下一步核对退出权限，学校可能按设置拍照。限时验证开始后无法取消。", "取消", "继续退出", destructive: true);
     }
 }

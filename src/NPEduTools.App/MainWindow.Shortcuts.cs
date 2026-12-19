@@ -99,7 +99,7 @@ public partial class MainWindow
         ShortcutEmptyGlyph.Text = !_shortcutsReadable ? "\uE7BA" : SearchingShortcuts ? "\uE721" : "\uE8A7";
         ShortcutEmptyTitle.Text = !_shortcutsReadable ? "无法读取快捷项" : SearchingShortcuts ? "没有匹配的快捷项" : "添加第一个快捷项";
         ShortcutEmptyHint.Text = !_shortcutsReadable ? "修复配置后，点「重新读取」。"
-            : SearchingShortcuts ? "换个关键词，或清除搜索查看全部。" : "点「添加快捷」，把常用软件、课件或网址放在这里。";
+            : SearchingShortcuts ? "换个关键词，或清除搜索查看全部。" : "可添加应用、文件或网址。";
         RefreshShortcutControls();
     }
 
@@ -138,7 +138,7 @@ public partial class MainWindow
         AddShortcutButton.Visibility = ShortcutToolbar.Visibility = browsing ? Visibility.Visible : Visibility.Collapsed;
         ShortcutActions.Visibility = index >= 0 ? Visibility.Visible : Visibility.Collapsed;
         ShortcutSelectionText.Text = ShortcutList.SelectedItem is ShortcutEntry selected ? selected.Name :
-            SearchingShortcuts ? "选择一项即可编辑，清除搜索后可排序" : "选择一项即可编辑或调整顺序";
+            SearchingShortcuts ? "清除搜索后可排序" : "选择一项即可编辑或调整顺序";
         ShortcutSelectionText.Visibility = ShortcutList.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         MoveShortcutUp.Visibility = MoveShortcutDown.Visibility = SearchingShortcuts ? Visibility.Collapsed : Visibility.Visible;
         MoveShortcutUp.IsEnabled = editable && !SearchingShortcuts && index > 0;

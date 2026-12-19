@@ -188,7 +188,7 @@ internal static partial class Program
                 else failure = picker.RefreshAsync();
                 PumpUntil(() => failure.IsCompleted, "device protocol failure did not settle"); failure.GetAwaiter().GetResult();
                 Assert(!((Button)picker.FindName("SaveMicrophone")).IsEnabled && picker.Summary.Contains("待刷新"), "invalid device reply retains stale save permissions");
-                Assert(((TextBlock)picker.FindName("DeviceMessage")).Text.Contains(stage == "study.devices.microphone" ? "未确认" : "不可用"), "device protocol failure has no retry feedback");
+                Assert(((TextBlock)picker.FindName("DeviceMessage")).Text.Contains(stage == "study.devices.microphone" ? "未确认" : "刷新后再保存"), "device protocol failure has no retry feedback");
                 Volatile.Write(ref broken, 0);
                 read = picker.RefreshAsync(); PumpUntil(() => read.IsCompleted, "device retry did not settle"); read.GetAwaiter().GetResult();
                 Assert(((Button)picker.FindName("SaveMicrophone")).IsEnabled, "valid retry cannot recover device controls");

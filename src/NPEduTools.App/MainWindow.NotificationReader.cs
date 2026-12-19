@@ -95,7 +95,7 @@ public partial class MainWindow
         var target = new NotificationReaderTarget(scope, _inboxNavigationVersion, summary, NotificationListScroll.VerticalOffset);
         _notificationReaderTarget = target;
         _notificationReaderNotice = null;
-        SetNotificationReaderText("正在在线核对通知…");
+        SetNotificationReaderText("正在核对通知…");
         LayoutNotificationWorkspace(NotificationWorkspace.ActualWidth);
         NotificationReaderScroll.ScrollToTop();
         await ReadNotificationBodyAsync(target, initial: true);

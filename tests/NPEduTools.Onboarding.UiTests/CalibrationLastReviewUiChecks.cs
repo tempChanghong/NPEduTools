@@ -52,7 +52,7 @@ internal static partial class Program
         {
             Read(); Assert(Text("ProfileStatus").Contains("已联机校准 (Beta)") && Text("MeterStatus").Contains("60.0"), "reference fixture did not seed live facts");
             Volatile.Write(ref phase, 1); Read();
-            Assert(Text("ProfileStatus").Contains("待确认") && Text("SamplingStatus").Contains("待确认") && Text("MeterStatus").Contains("待确认"),
+            Assert(Text("ProfileStatus").Contains("待确认") && Text("SamplingStatus").Contains("无法确认采样是否停止") && Text("MeterStatus").Contains("待确认"),
                 "failed reference query retained calibration, sampling or USB claims");
             Assert(!Button(window, "StartSample").IsEnabled && !Button(window, "ConfirmProfile").IsEnabled && !Button(window, "CancelSample").IsEnabled,
                 "unconfirmed reference state still allows mutation");

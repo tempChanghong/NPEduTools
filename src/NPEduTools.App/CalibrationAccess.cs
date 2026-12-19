@@ -25,7 +25,7 @@ internal static class CalibrationAccess
         "MANAGEMENT_SECRET_INVALID" => "管理验证未通过：" + (state?.ManagementSource == "School"
             ? "请输入学校后台为本班设置的管理口令，旧本机口令已停用。" : "本机管理口令不正确。"),
         "MANAGEMENT_NOT_CONFIGURED" => Hint(state),
-        "MANAGEMENT_RATE_LIMITED" => "管理验证未通过：尝试过于频繁，请等待一分钟后重试；正确口令也不能跳过限流。",
+        "MANAGEMENT_RATE_LIMITED" => "尝试次数过多，请等 1 分钟再试。",
         "MANAGEMENT_STORE_UNAVAILABLE" => "管理验证未通过：口令配置无法读取或保存，请联系管理员；未连接声级计。",
         "InvalidNoiseManagementCommand" => "请输入 8–128 字符的管理口令，不含控制字符；本次尚未验证。",
         _ => fallback

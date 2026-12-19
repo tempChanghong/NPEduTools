@@ -189,7 +189,11 @@ public partial class StudyReportTrend : UserControl
             Canvas.SetTop(SelectedPoint, Y(mean) - SelectedPoint.Height / 2);
             SelectedPoint.Visibility = Visibility.Visible;
         }
-        string time = $"{data.Window.Start.AddSeconds(start):HH:mm:ss}–{data.Window.Start.AddSeconds(end):HH:mm:ss}";
+        var from = data.Window.Start.AddSeconds(start);
+        var to = data.Window.Start.AddSeconds(end);
+        string firstDay = from.Date == data.Window.Start.Date ? "" : "次日 ";
+        string lastDay = from.Date == to.Date ? "" : "次日 ";
+        string time = $"{firstDay}{from:HH:mm:ss}–{lastDay}{to:HH:mm:ss}";
         Readout.Text = time + " · " + Unit;
         static string Number(double? n) => n is { } v && double.IsFinite(v) ? $"{v:0.0}" : "—";
         Detail.Text = p is { SampledSeconds: > 0 }

@@ -149,7 +149,7 @@
      <Button Style="{StaticResource TeacherButton}" x:Name="SaveCamera" Grid.Column="1" Content="保存摄像头" Click="SaveCameraClicked" Margin="10,0,0,0" Padding="12,7" AutomationProperties.AutomationId="StudySaveCamera" AutomationProperties.Name="保存摄像头"/>
     </Grid>
     <TextBlock x:Name="CameraMessage" Style="{StaticResource OptionalAlertText}" Margin="0,6,0,0" AutomationProperties.AutomationId="StudyCameraMessage"/>
-    <TextBlock Text="仅枚举与保存固定设备，准备时不采集或打开摄像头；拔掉后不自动改用他机，单张取图仅在有效自习监测中按学校配置执行。" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" FontSize="12" Margin="0,8,0,0"/>
+    <TextBlock Text="这里只保存设备选择，不会启动采集或打开摄像头。设备断开后不会自动换用其他设备。仅在有效自习监测期间按学校设置拍摄单张照片。" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" FontSize="12" Margin="0,8,0,0"/>
    </StackPanel>
   </Border>
  </Grid>

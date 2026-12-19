@@ -43,8 +43,8 @@ public partial class ExamAwareWindow
         VerifyStepBody.Visibility = StepVisibility(step == ConnectionStep.Verify);
 
         PathStepState.Text = hasPath ? "已保存" : "待保存";
-        PluginStepState.Text = connected ? "桥接已响应" : "在本体操作";
-        PairingStepState.Text = connected ? "已认证" : _pairingExported ? "待在本体导入" : "待核对";
+        PluginStepState.Text = connected ? "桥接已响应" : "在 ExamAware2 中操作";
+        PairingStepState.Text = connected ? "已认证" : _pairingExported ? "等待在 ExamAware2 导入" : "待核对";
         VerifyStepState.Text = state?.BridgeState == "UnsupportedVersion" ? "版本不支持" :
             connected ? "已连接" : _pairingExported ? "等待回报" : "待核对";
 

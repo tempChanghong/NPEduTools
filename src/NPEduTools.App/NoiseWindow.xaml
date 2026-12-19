@@ -83,7 +83,7 @@
                 <TextBlock Margin="0,2,0,0">
                   <TextBlock.Style>
                     <Style TargetType="TextBlock" BasedOn="{StaticResource ManualStudyHint}">
-                      <Setter Property="Text" Value="手动结束最长 3 小时，学校定时自习优先。" />
+                      <Setter Property="Text" Value="选择手动结束时，最多采集 3 小时。学校定时自习优先。" />
                       <Style.Triggers>
                         <DataTrigger Binding="{Binding IsChecked, ElementName=UseEnd}" Value="True">
                           <Setter Property="Text" Value="按 Windows 时间执行，最长 3 小时。学校定时自习优先。" />

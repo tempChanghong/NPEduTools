@@ -98,8 +98,12 @@ public partial class StudySeatingUploadWindow : Window
                 FinishButton.Visibility != Visibility.Visible ? "TeacherPrimary" : "TeacherButton");
         RefreshScope.IsEnabled = idle && (!_uncertain || Embedded && !_bindingVerified);
         SaveImage.IsEnabled = idle && _draft is not null && _scope is not null && (!Embedded || _bindingVerified);
-        SaveImage.Content = _uncertain ? "重试确认" : _scope?.Revision > 0 ? $"确认覆盖版本 {_scope.Revision}" : "确认上传";
+        SaveImage.Content = _uncertain ? "重试本次上传" : _scope?.Revision > 0 ? "确认替换" : "确认上传";
     }
+
+    private static string DraftNotice(StudySeatingUploadState scope) => scope.Revision > 0
+        ? $"将替换{scope.ClassName}的座位表（当前版本 {scope.Revision}）。请核对图片和班级。"
+        : $"将上传到{scope.ClassName}。请核对图片和班级。";
 
     private void ShowFeedback(string heading, string detail, string brush = "TeacherTextBrush")
     {
@@ -280,7 +284,7 @@ public partial class StudySeatingUploadWindow : Window
             else if (_draft is null)
                 ShowFeedback("选择座位表图片", "选择 PNG 或 JPEG 文件，预览后可确认上传。");
             else
-                ShowFeedback("草稿待确认", "已核对当前版本，请核对图片后确认上传。");
+                ShowFeedback("草稿待确认", DraftNotice(state));
         }
         catch (Exception e) when (TransportFailure(e))
         {
@@ -305,7 +309,7 @@ public partial class StudySeatingUploadWindow : Window
         ScopeText.Text = "当前班级及版本未确认";
         if (_uncertain)
         {
-            ShowFeedback("上传结果待确认", "原申请已保留。核对当前绑定后才能重试确认。" + detail, "TeacherWarningBrush");
+            ShowFeedback("上传结果待确认", "已保留原申请。核对当前绑定后可重试本次上传。" + detail, "TeacherWarningBrush");
             return;
         }
         ShowFeedback("无法核对当前版本", detail, "TeacherWarningBrush");
@@ -338,7 +342,7 @@ public partial class StudySeatingUploadWindow : Window
             if (_scope is null) ScopeText.Text = "当前班级及版本未确认";
             ShowFeedback("草稿待确认", _scope is null
                 ? "请核对图片，再点击“核对当前版本”确认上传到哪个班级。"
-                : "请核对图片和班级，确认后才会上传。");
+                : DraftNotice(_scope));
         }
         catch (Exception e) when (TransportFailure(e) || e is NotSupportedException or ArgumentException or FileFormatException)
         {
@@ -360,7 +364,7 @@ public partial class StudySeatingUploadWindow : Window
         IsWriting = true;
         WriteStateChanged?.Invoke(true);
         UpdateButtons();
-        if (_uncertain) ShowFeedback("正在确认上传结果", "正在向服务器核对同一次上传。");
+        if (_uncertain) ShowFeedback("正在重试本次上传", "已沿用原申请，正在等待学校确认。");
         else ShowFeedback("正在上传", $"正在提交到{scope.ClassName}，请等待服务器确认。");
 
         bool sent = false;
@@ -447,7 +451,7 @@ public partial class StudySeatingUploadWindow : Window
     {
         _uncertain = true;
         if (_scope is { } scope) ScopeText.Text = $"{scope.ClassName} · 提交时版本 {scope.Revision}";
-        ShowFeedback("等待确认", "尚未收到保存确认。点击“重试确认”继续同一次上传。", "TeacherWarningBrush");
+        ShowFeedback("上传结果待确认", "尚未确认学校是否已保存这张图。重试会沿用原申请，请勿另建上传。", "TeacherWarningBrush");
     }
 
     private static string Message(string? code) => code switch

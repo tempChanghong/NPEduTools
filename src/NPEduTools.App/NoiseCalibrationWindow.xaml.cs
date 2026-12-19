@@ -187,7 +187,7 @@ public partial class NoiseCalibrationWindow : Window
             "采集占用或运行保护生效 · 暂不可校准" : state.Profile is null ? "未校准 · 尚未确认本机阈值" : invalidProfile ?
             "校准已失效 · 麦克风或学校配置已变化，请重新校准" : state.Applied ?
             "已快速校准 · 本机阈值适用" :
-            "已快速校准 · 结果已保存；当前设备、学校配置或采集设置尚未匹配，暂不应用";
+            "校准结果已保存，尚未应用。请核对设备、学校配置和采集设置。";
         SamplingProgress.Value = state.ProgressSeconds;
         SamplingStatus.Text = state.State == "Sampling" ? $"采样中 · {state.ProgressSeconds:F1} / 15 秒。返回后仍可核对本段。" :
             state.State == "Busy" ? "当前采集占用或运行保护生效（准备／自习／考试、暂停或状态未确认），暂不可校准。已有样本和阈值保留。" :
@@ -244,7 +244,7 @@ public partial class NoiseCalibrationWindow : Window
         if (!_connected)
         {
             ProfileStatus.Text = "校准状态待确认 · 旧信息不能证明当前已应用";
-            SamplingStatus.Text = "采样状态待确认，请刷新核对；未宣称后台采样已停止。";
+            SamplingStatus.Text = "暂时无法确认采样是否停止。请刷新状态。";
             AppliedValues.Text = "待核对";
             SuggestedValues.Text = "连接恢复后核对";
         }
@@ -377,7 +377,7 @@ public partial class NoiseCalibrationWindow : Window
     {
         if (!double.TryParse(MediumThreshold.Text, out double medium) || !double.TryParse(HighThreshold.Text, out double high) ||
             !NoiseCalibrationContract.Thresholds(medium, high))
-        { OperationMessage.Text = "请输入 -120 至 0 的有限值；第一阈值须高于第二阈值至少 1 dB。"; return; }
+        { OperationMessage.Text = "请输入 −120 至 0 dBFS 的数值。纪律提醒阈值须比视觉提醒阈值至少高 1 dB。"; return; }
         await SendAsync("confirm", medium: medium, high: high);
     }
     private void ClearClicked(object sender, RoutedEventArgs e)

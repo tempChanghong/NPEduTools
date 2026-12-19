@@ -24,6 +24,15 @@ public partial class MainWindow
         }
     }
 
+    private void NotificationPreviewPriorityChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (NotificationPreviewButton is null || sender is not ComboBox { SelectedItem: ComboBoxItem { Tag: string tag } } ||
+            !Enum.TryParse<SchoolNotificationPriority>(tag, out var priority)) return;
+        bool coversScreens = SchoolNotificationWindow.CoversScreens(priority);
+        NotificationPreviewButton.Content = coversScreens ? "全屏预览" : "预览通知";
+        NotificationPreviewHint.Text = coversScreens ? "仅在本机预览。自习展示会暂时收起，所有屏幕都会被遮住。" : "仅在本机预览。自习展示会暂时收起。";
+    }
+
     private void NotificationPreviewClicked(object sender, RoutedEventArgs e)
     {
         if (_notificationOpening)

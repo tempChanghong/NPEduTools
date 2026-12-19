@@ -35,7 +35,7 @@ public partial class StudyReportWindow : Window
         _received = Stopwatch.GetTimestamp();
         _remaining = Math.Max(0, state.RemainingSeconds - Math.Max(0, roundTrip.TotalSeconds));
         if (state.Data is not { } d) { HideDisplay(); return; }
-        Completion.Text = d.Complete ? "统计已收尾 · 本机报告" : "统计收尾中 · 暂存数据";
+        Completion.Text = d.Complete ? "本机报告 · 统计完成" : "本机报告 · 统计未完成";
         if (newSession || _data is null || !SameData(_data, d))
         {
             _data = d;
@@ -64,7 +64,6 @@ public partial class StudyReportWindow : Window
             else if (d.Raw.EnergyMean is null or <= -100) warnings.Add("输入接近静音，请检查麦克风");
             if (d.Notes.Any(n => n.Contains("参考已失效"))) warnings.Add("参考已失效或不可用");
             if (d.Notes.Any(n => n.Contains("采集覆盖不足"))) warnings.Add("采集覆盖不足");
-            if (!d.Complete) warnings.Add("统计未完成");
             ReportWarning.Text = string.Join(" · ", warnings);
             ReportWarning.Visibility = warnings.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             Trend.Present(d, newSession);

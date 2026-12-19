@@ -64,7 +64,7 @@ internal static partial class Program
             void AssertInlineError(string reason) =>
                 Assert(Control("LayoutOptions").Visibility == Visibility.Visible &&
                     rail.FindName("LayoutShapeError") is TextBlock { Visibility: Visibility.Visible } error &&
-                    error.Text.Contains("未能保存"), reason);
+                    error.Text.Contains("侧边栏样式未保存，仍使用原样式"), reason);
 
             OpenLayout();
             using (File.Open(path + ".tmp", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
@@ -114,7 +114,7 @@ internal static partial class Program
                     Control("ShortcutsPage").Visibility == Visibility.Visible &&
                     Control("MoveHint").Visibility == Visibility.Collapsed &&
                     Control("SidebarHeaderError") is TextBlock { Visibility: Visibility.Visible } header &&
-                    header.Text.Contains("未能保存") && File.ReadAllText(path) == previous,
+                    header.Text.Contains("侧边栏样式未保存，仍使用原样式") && File.ReadAllText(path) == previous,
                     "expanded fold failure did not keep the current page and report beneath its header");
                 if (visible)
                 {
@@ -135,7 +135,7 @@ internal static partial class Program
                 ClickRail("RailFold");
                 AssertShape(compact: false);
                 Assert(Control("MoveHint").Visibility == Visibility.Visible &&
-                    ((TextBlock)Control("MoveHintTitle")).Text == "形态未保存" &&
+                    ((TextBlock)Control("MoveHintTitle")).Text == "侧边栏样式未保存" &&
                     File.ReadAllText(path) == previous, "the rail fold button falsely indicated success or hid the failure");
                 Capture("quick-shape-direct-write-failed.png");
             }

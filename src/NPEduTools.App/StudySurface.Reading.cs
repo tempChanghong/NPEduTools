@@ -176,7 +176,7 @@ public partial class StudySurface
         bool cached = _timeline.State?.Reason == "OFFLINE_CONTINUING" || !_timeline.Fresh;
         int count = ReaderBody.PageCount;
         int page = ReaderBody.PageIndex;
-        ReaderStatus.Text = cached ? "状态待同步 · 显示最近作业" :
+        ReaderStatus.Text = cached ? "正在显示上次同步的作业" :
             update ? "作业已更新" : !loading && ReaderBody.Position is null ? "今日暂无作业" :
             _readingLayout == HomeworkReadingLayout.OnePage && ReaderBody.IsDense ? "内容较密，建议切换合适布局" : "";
         ReaderUpdate.Visibility = update ? Visibility.Visible : Visibility.Collapsed;

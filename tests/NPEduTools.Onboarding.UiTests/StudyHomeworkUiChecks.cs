@@ -27,7 +27,7 @@ internal static partial class Program
                 clock.Ms+=59000; Apply(); Assert(pager.Page==0,"homework changed before one minute");
                 state=state with { Homework=state.Homework with { SnapshotId=new string('b',64) } }; Apply();
                 surface.ApplyHomework(state.Homework.SnapshotId!,new(state.Version!,"2026-10-12",[Work("updated","更新后的作业。" )]));
-                Assert(Element<TextBlock>("WorkUpdateLabel").Text.Contains("本页读完"),"update did not wait for current page");
+                Assert(Element<TextBlock>("WorkUpdateLabel").Text.Contains("下次轮换时更新"),"update did not wait for current page");
                 clock.Ms+=1000; Apply(); Assert(Element<TextBlock>("PageLabel").Text=="" && Element<Grid>("HomeworkGrid").Children.Count==1,"pending update did not commit at reading boundary");
                 state=state with { Homework=state.Homework with { SnapshotId=new string('c',64) } }; Apply();
                 string longText=string.Concat(Enumerable.Repeat("完成实验题：分析现象并说明原因，列出条件。\n",65));

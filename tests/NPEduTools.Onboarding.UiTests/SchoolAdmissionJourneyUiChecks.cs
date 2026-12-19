@@ -274,7 +274,8 @@ internal static partial class Program
             window.UpdateLayout();
             var confirmButton = (Button)Find(view, "NpepConfirm");
             Assert(!confirmButton.IsEnabled && !restored.CanFinish && !commands.Contains("confirm") &&
-                ((TextBlock)Find(view, "NpepBinding")).Text.Contains(room) && Equals(confirmButton.Content, "确认交接并启用本机"),
+                ((TextBlock)Find(view, "NpepBinding")).Text.Contains(room) && Equals(confirmButton.Content, "确认换机") &&
+                ((TextBlock)Find(view, "NpepReplacementImpact")).Text.Contains("旧机将断开学校连接"),
                 "opening the wizard implicitly confirmed or failed to present replacement approval");
             ((CheckBox)Find(view, "NpepBindingConfirmed")).IsChecked = true;
             ClickVisible(confirmButton);

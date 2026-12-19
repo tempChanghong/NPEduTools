@@ -172,12 +172,10 @@ public partial class OnboardingWindow : Window
         StepTitle.Text = Label(_state.Step);
         StepTitle.Visibility = _state.Step == "welcome" ? Visibility.Collapsed : Visibility.Visible;
         StepSubtitle.Text = _state.Step switch {
-            "welcome" => "",
             "preferences" => "核对常用偏好，默认设置也可以直接保留。",
-            "school" => "",
             "noise" => "选择并保存麦克风。摄像头、实测与校准可以稍后准备。",
             "review" => "检查已保存的内容和待办项，完成后进入工作台。",
-            _ => "先完成本页的主要操作，其他说明可按需查看。" };
+            _ => "" };
         StepSubtitle.Visibility = StepSubtitle.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         PageScroll.ScrollToTop();
         RefreshProgress(_state);
@@ -226,7 +224,7 @@ public partial class OnboardingWindow : Window
         {
             var settings = new StartupPreferencesStore(StartupPreferencesStore.PathFor(_endpoint)).Read();
             _preferencesReadable = true;
-            PreferencesText.Text = $"当前保存的偏好：登录后{(settings.EdgeOnlyAtLogin ? "仅显示侧栏" : "显示主窗口")}；启动时{(settings.EnableTouchOnLaunch ? "开启" : "不开启")}触摸辅助。\n侧栏位置与 Windows 登录启动请在偏好页查看。";
+            PreferencesText.Text = $"随 Windows 登录启动时，{(settings.EdgeOnlyAtLogin ? "仅显示屏边入口" : "显示主窗口")}；启动时{(settings.EnableTouchOnLaunch ? "开启" : "不开启")}触摸辅助。\n屏边位置和登录启动开关可在「设备与连接」的「常规」中查看。";
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         { _preferencesReadable = false; PreferencesText.Text = "现有偏好无法读取，请在偏好页查看提示。可暂时跳过此项。"; }
@@ -249,7 +247,7 @@ public partial class OnboardingWindow : Window
         if (_state.Step == "classisland")
         {
             if (!_connected || !_scheduleReady || !_clock.Read(_elapsed.Elapsed).CanStart || ConfirmClock.IsChecked != true)
-            { _clockValidationFailed = true; ErrorText.Text = "请等待本体、桥接和课表检查通过，并核对学校日期与铃声；也可以跳过此项。"; return; }
+            { _clockValidationFailed = true; ErrorText.Text = "请先检查 ClassIsland、时间桥接插件和课表，再核对学校日期与铃声。也可跳过此项。"; return; }
         }
         if (_state.Step == "recording")
         {
@@ -329,12 +327,12 @@ public partial class OnboardingWindow : Window
             if (!CurrentVisit()) return;
             string? path = config.Launch?.Settings.ExecutablePath;
             PathText.Text = config.Outcome != "Succeeded" || config.Launch?.StorageWarning is not null ? "程序路径：暂时无法读取配置"
-                : string.IsNullOrWhiteSpace(path) ? "程序路径：尚未保存。若 ClassIsland 已连接，可继续；路径用于以后启动本体。"
+                : string.IsNullOrWhiteSpace(path) ? "程序路径：尚未保存。ClassIsland 已连接时可继续。保存路径后可从这里启动 ClassIsland。"
                 : File.Exists(path) ? "程序路径：文件存在 · " + path : "程序路径：文件不存在，请重新选择";
             var connection = await RequestAsync("classisland.status");
             if (!CurrentVisit()) return;
             _connected = connection.Outcome == "Succeeded" && connection.Status is not null;
-            ConnectionText.Text = _connected ? "本体：已连接" : "本体：未连接，请从管理窗口检查并启动 ClassIsland";
+            ConnectionText.Text = _connected ? "ClassIsland：已连接" : "ClassIsland 未连接，请检查程序是否已启动。";
             var start = _elapsed.Elapsed;
             var response = await RequestAsync("classisland.school-clock");
             if (!CurrentVisit()) return;
@@ -358,7 +356,7 @@ public partial class OnboardingWindow : Window
             if (!CurrentVisit()) return;
             _connected = false; _scheduleReady = false; _clock.Unavailable("连接失败，等待重新检查", _elapsed.Elapsed);
             ConfirmClock.IsChecked = false; ConfirmClock.IsEnabled = false;
-            ConnectionText.Text = "本体：暂时无法检查，请确认后台与 ClassIsland 已启动";
+            ConnectionText.Text = "暂时无法检查 ClassIsland，请确认后台和 ClassIsland 已启动。";
             BridgeText.Text = "桥接：尚未确认"; ClockText.Text = "学校时间：暂不可用";
         }
         finally

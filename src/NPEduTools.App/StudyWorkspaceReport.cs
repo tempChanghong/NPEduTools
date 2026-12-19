@@ -32,7 +32,7 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
 
         // Available controls the classroom popup. The teacher can still read a returned report.
         return new(title, data.Complete ? WorkspaceReportState.Complete : WorkspaceReportState.Partial,
-            data.Complete ? "会话完整" : "会话不完整")
+            data.Complete ? "统计完成" : "统计未完成")
         {
             WindowText = StudySchedulePresentation.Span(data.Window),
             HasValidSamples = hasSamples,

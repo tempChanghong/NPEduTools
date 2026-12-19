@@ -134,8 +134,8 @@ internal static partial class Program
                     {
                         Click(window, "RefreshScope");
                         WaitForScope(scope);
-                        Assert(save.IsVisible && save.IsEnabled && save.Content is string label && label.Contains("覆盖") &&
-                            label.Contains($"版本 {scope.Revision}"), "Ready scope did not offer confirmation to overwrite");
+                        Assert(save.IsVisible && save.IsEnabled && Equals(save.Content, "确认替换") &&
+                            ((TextBlock)window.FindName("ResultText")).Text.Contains($"替换{scope.ClassName}的座位表（当前版本 {scope.Revision}）"), "Ready scope did not offer confirmation to overwrite");
                     }
                     void LoadDraft(bool scopeReady = true)
                     {
@@ -147,7 +147,7 @@ internal static partial class Program
                     void WaitForRetry(StudySeatingUploadState submitted)
                     {
                         PumpUntil(() => save.IsEnabled, "uncertain upload did not settle");
-                        Assert(heading.IsVisible && heading.Text == "等待确认" && save.IsVisible && Equals(save.Content, "重试确认") &&
+                        Assert(heading.IsVisible && heading.Text == "上传结果待确认" && save.IsVisible && Equals(save.Content, "重试本次上传") &&
                             !choose.IsEnabled && !refresh.IsEnabled, "uncertain upload did not expose a dedicated retry state");
                         Assert(info.Text.Contains(submitted.ClassName) && info.Text.Contains($"提交时版本 {submitted.Revision}") &&
                             !info.Text.Contains("当前版本"), "uncertain upload did not label the submitted revision as historical");

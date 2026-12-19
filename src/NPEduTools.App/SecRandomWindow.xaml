@@ -158,17 +158,17 @@
                 <TextBlock x:Name="OperationText" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource TeacherMutedBrush}"
                            Margin="0,2,0,0" AutomationProperties.AutomationId="SecRandomOperation" AutomationProperties.LiveSetting="Polite" />
                 <WrapPanel Orientation="Horizontal">
-                  <Button MinHeight="56" x:Name="CheckSidebarDrawButton" Style="{StaticResource TeacherPrimary}" Content="核实本次结果"
+                  <Button MinHeight="56" x:Name="CheckSidebarDrawButton" Style="{StaticResource TeacherPrimary}" Content="查询本次结果"
                           Visibility="Collapsed" Click="CheckSidebarDrawClicked" Margin="0,8,8,0"
                           AutomationProperties.AutomationId="SecRandomCheckSidebarDraw" />
-                  <Button MinHeight="56" x:Name="AcknowledgeButton" Style="{StaticResource TeacherButton}" Content="已核实，解除待核实状态"
+                  <Button MinHeight="56" x:Name="AcknowledgeButton" Style="{StaticResource TeacherButton}" Content="已查过历史，解除限制"
                           Visibility="Collapsed" Click="AcknowledgeClicked" Margin="0,8,0,0"
                           AutomationProperties.AutomationId="SecRandomAcknowledge" />
                 </WrapPanel>
               </StackPanel>
               <StackPanel x:Name="ConfirmReceiptPanel" Visibility="Collapsed">
-                <TextBlock Text="已核实上次操作？" FontSize="16" FontWeight="SemiBold" />
-                <TextBlock Text="请先核对 SecRandom 窗口和抽取历史。解除后可发起新操作，不会重试上次请求。"
+                <TextBlock Text="已核对上次抽取结果？" FontSize="16" FontWeight="SemiBold" />
+                <TextBlock Text="请先查看 SecRandom 窗口和抽取历史。解除后可再次闪抽，不会自动重抽。"
                            TextWrapping="Wrap" FontSize="14" Margin="0,4,0,8" />
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>

@@ -153,7 +153,7 @@ public partial class StudyDevicePicker : UserControl
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or TimeoutException or System.Text.Json.JsonException)
         {
             if (generation != _generation) return;
-            _connected = false; DeviceMessage.Text = "设备状态暂不可用，请检查后台连接后刷新；旧列表不能用于保存。";
+            _connected = false; DeviceMessage.Text = "暂时无法读取设备状态。请检查后台连接，刷新后再保存。";
             CalibrationStatus.Text = "校准状态待确认"; CalibrationStatus.ToolTip = null;
             MicrophoneStatus.Text = "麦克风状态待重新读取"; CameraStatus.Text = "摄像头状态待重新读取";
         }

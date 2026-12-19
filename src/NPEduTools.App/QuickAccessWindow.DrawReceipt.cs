@@ -197,7 +197,7 @@ public partial class QuickAccessWindow
         DrawReceiptCard.Visibility = Visibility.Visible;
         var (title, action) = receipt.State switch
         {
-            SidebarDrawState.Pending => ("闪抽待核实", "核实"),
+            SidebarDrawState.Pending => ("闪抽待核实", "查看结果"),
             SidebarDrawState.SetupRequired => ("先配置课堂点名", "去配置"),
             _ => ("闪抽未完成", "打开课堂点名")
         };

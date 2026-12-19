@@ -174,6 +174,7 @@ public partial class AutoRecordingWindow
         if (_today != date || _bridgeInstance != frame.BridgeInstanceId)
         {
             _today = date; _bridgeInstance = frame.BridgeInstanceId; _forecast = null; _calendarGeneration++;
+            RefreshAutomaticControls();
             if (_followToday || _viewDate is null || _viewDate < date || _viewDate > date.AddDays(30)) SetViewDate(date, true);
         }
         if (_viewDate is null) SetViewDate(date, true);

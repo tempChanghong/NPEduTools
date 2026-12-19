@@ -295,7 +295,7 @@ internal sealed class RecordingClient : IAsyncDisposable
         }
         return null;
     }
-    public async Task SetAutomaticAsync(string action, RecordingOptions? options = null, string? expectedOccurrence = null)
+    public async Task SetAutomaticAsync(string action, RecordingOptions? options = null, string? expectedOccurrence = null, Guid? reviewedSession = null)
     {
         if (_closing) return;
         await _commands.WaitAsync(_lifetime.Token);
@@ -303,7 +303,9 @@ internal sealed class RecordingClient : IAsyncDisposable
         {
             if (_closing) return;
             _generation++; _sending = true;
-            var response = await RequestAsync("recording.automatic", automatic: new(action, _client, options, expectedOccurrence));
+            var response = await RequestAsync("recording.automatic", automatic: new(action, _client, options, expectedOccurrence, SessionId: reviewedSession));
+            if (reviewedSession.HasValue && response.ErrorCode == "InvalidAutomaticCommand")
+                throw new InvalidOperationException("后台不支持核对当前录课，请更新后台后再操作。");
             if (_closing) return;
             if (action == RecordingContract.SkipPlannedUpcoming && response.ErrorCode == "InvalidAutomaticCommand")
                 throw new InvalidOperationException("旧服务不支持定点跳过，本次未跳过。");
@@ -314,7 +316,7 @@ internal sealed class RecordingClient : IAsyncDisposable
         }
         catch (Exception error) when (error is IOException or InvalidDataException or OperationCanceledException or TimeoutException or JsonException or UnauthorizedAccessException)
         {
-            string message = "自动录课操作未确认；" + error.Message;
+            string message = "暂时无法确认操作结果。请先核对自动录课安排和本场状态。";
             if (!_closing) MarkUnavailable(error: message);
             // The Host may have applied the command. Reconcile through polling, never replay it here.
             throw new IOException(message, error);

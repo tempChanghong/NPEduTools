@@ -63,7 +63,7 @@ public partial class MainWindow
     }
     private void ConfigureQuickRecording() =>
         _quick?.SetRecordingActions(ShowRecording, (action, target, phase) => _ = _recording.SendFromSidebarAsync(action, target, phase),
-            ShowRecordingPlan, SkipAutomaticToday);
+            ShowRecordingPlan, session => _recording.SetAutomaticAsync("skip-day", reviewedSession: session));
     private void OpenRecordingClicked(object sender, RoutedEventArgs e) => ShowRecordingSettings();
     private void ShowRecording() => ShowRecordingWorkspace("Manual");
     private void ShowRecordingSettings() { ShowRecording(); _recordingWindow?.ShowSettingsPanel(); }
@@ -99,10 +99,5 @@ public partial class MainWindow
         HomeRecordingPlan.Visibility = notice?.NeedsAction == true ? Visibility.Collapsed : Visibility.Visible;
         HomeRecordingNoticeAction.Visibility = notice?.NeedsAction == true ? Visibility.Visible : Visibility.Collapsed;
         HomeRecordingNext.Text = notice is null ? HomeRecordingPresentation.Next(state, confirmed) : string.Empty;
-    }
-    private async void SkipAutomaticToday()
-    {
-        try { await _recording.SetAutomaticAsync("skip-day"); }
-        catch (Exception error) when (error is not OutOfMemoryException) { HomeMessage.Text = error.Message; ShowRecordingPlan(); }
     }
 }

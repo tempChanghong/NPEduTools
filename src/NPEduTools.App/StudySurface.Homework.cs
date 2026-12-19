@@ -140,8 +140,8 @@ public partial class StudySurface
         if (_pager.Advance(fresh && authorized && _loadedHomework is not null && !ReaderCovered && !ReaderOpen, canAdopt))
         { if (canAdopt) CommitHomework(_pendingHomework!); _drawnPage = -1; }
         bool usingCachedHomework = authorized && (!fresh || state.Reason == "OFFLINE_CONTINUING");
-        WorkUpdateLabel.Text = usingCachedHomework && _loadedHomework is not null ? "状态待同步 · 显示最近作业" :
-            _pendingHomework is not null ? "作业已更新 · 本页读完后切换" : "";
+        WorkUpdateLabel.Text = usingCachedHomework && _loadedHomework is not null ? "正在显示上次同步的作业" :
+            _pendingHomework is not null ? "有新作业，下次轮换时更新" : "";
         Previous.Visibility = Next.Visibility = _pages.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
         PageLabel.Text = _pages.Length > 1 ? $"{_pager.Page + 1} / {_pages.Length}" : "";
         RotationLabel.Text = _pages.Length > 1 ? $"每 {_pager.IntervalSeconds} 秒轮换" : "";

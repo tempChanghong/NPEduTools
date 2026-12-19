@@ -312,7 +312,7 @@ public partial class NoiseReferenceWindow : Window
             ReferenceHealth.Text = "后台连接待确认 · 旧状态不能用于保存";
             ReferenceHealth.ToolTip = null;
             ProfileStatus.Text = "校准状态待确认 · 旧信息不能证明当前已应用";
-            SamplingStatus.Text = "采样状态待确认，请刷新核对；不能据此判断后台采样已停止。";
+            SamplingStatus.Text = "暂时无法确认采样是否停止。请刷新状态。";
             MeterStatus.Text = "仪表读数待确认 · 不沿用旧 USB 读数";
         }
         UpdateSteps();

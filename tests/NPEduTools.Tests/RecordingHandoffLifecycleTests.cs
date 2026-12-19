@@ -13,6 +13,34 @@ public sealed partial class RecordingHandoffLifecycleTests
     private static readonly DateTimeOffset Now = new(Date.ToDateTime(new(12, 15)), TimeSpan.Zero);
 
     [Theory]
+    [InlineData("skip-day")]
+    [InlineData("disable")]
+    public async Task StaleReviewCannotStopANewAutomaticRecordingOrChangeItsSchedule(string action)
+    {
+        await using var f = await Fixture.Open();
+        var client = Guid.NewGuid();
+        f.Enable();
+        f.Set("_client", client);
+        var live = new RecorderControl("Automatic", Guid.NewGuid(), "next", 0, 0);
+        var idle = f.Service.State;
+        try
+        {
+            f.Set("_last", new RecordingState("Recording", "fixture", Control: live));
+            foreach (var reviewed in new[] { Guid.Empty, Guid.NewGuid() })
+            {
+                var request = new HostRequest(Protocol.Version, Guid.NewGuid(), "recording.automatic",
+                    Automatic: new(action, client, SessionId: reviewed));
+                Assert.Null(Protocol.Validate(request));
+                var response = await f.Service.HandleAsync(request);
+                Assert.Equal("RecordingChanged", response.ErrorCode);
+                Assert.True(f.Service.Automatic.Enabled);
+                Assert.Null(f.Ledger.Document.SkipDate);
+            }
+        }
+        finally { f.Set("_last", idle); }
+    }
+
+    [Theory]
     [InlineData(false)] [InlineData(true)]
     public async Task WorkerCleanupTimeoutKeepsTheSchedulerEnabledAndTheNextCourseUnclaimed(bool failed)
     {

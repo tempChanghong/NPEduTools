@@ -25,7 +25,7 @@ internal static partial class Program
         {
             quick.Show(); quick.UpdateLayout();
             quick.SetStudyAction(() => studies++);
-            quick.SetRecordingActions(() => { }, (action, _, _) => { if (action == "pause") pauses++; }, () => { }, () => { });
+            quick.SetRecordingActions(() => { }, (action, _, _) => { if (action == "pause") pauses++; }, () => { }, _ => Task.CompletedTask);
             var active = new RecordingState("Recording", "录制进行中", Seconds: 120, Control: new("Manual", Guid.NewGuid(), "", 0, 0));
             quick.UpdateStudy("当前没有自习任务", "可开始手动自习", "下次学校自习 · 时间待确认", "开始自习", false);
             quick.UpdateClassroomMode(new("日常模式", "自动录课按原有启用状态与计划判断。", "日常", false));
@@ -57,6 +57,63 @@ internal static partial class Program
             quick.UpdateRecording(active); quick.UpdateRecording(active with { Phase = "Paused" });
             Assert(Control<Button>("RecordingPause").Content.ToString() == "继续", "pause/resume label does not recover");
             Checks.Add("Current tasks precede tools, open controls never move under input, study navigation collapses, recording pause/recovery remain independent");
+
+            var sends = new List<Guid>();
+            var pendingSkip = new TaskCompletionSource();
+            quick.SetRecordingActions(() => { }, (_, _, _) => { }, () => { }, session =>
+            {
+                sends.Add(session);
+                return pendingSkip.Task;
+            });
+            var schedule = new AutomaticRecordingState(true, Guid.NewGuid(), "自动录课已开启", null, [], NextState: "Ready");
+            var automatic = active with { Control = new("Automatic", Guid.NewGuid(), "auto", 0, 0) };
+            quick.UpdateAutomaticRecording(schedule, true);
+            quick.UpdateRecording(automatic);
+            quick.OpenPanel();
+            var details = Control<Expander>("AutomaticRecordingDetails");
+            details.IsExpanded = true;
+            quick.UpdateLayout();
+            var review = Control<WorkspaceReview>("AutomaticReview");
+            Click(quick, "AutomaticSkipDay");
+            Assert(review.IsVisible && sends.Count == 0, "sidebar sent skip-day before confirmation");
+            Click(quick, "ShortcutsTab");
+            Assert(!review.IsVisible && Control<ScrollViewer>("ShortcutsPage").IsVisible && sends.Count == 0,
+                "switching tabs retained a recording confirmation");
+            Click(quick, "ToolsTab");
+            Click(quick, "AutomaticSkipDay");
+            review.CancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert(!review.IsVisible && Control<Border>("PptQuickStrip").IsVisible &&
+                Control<Button>("AutomaticSkipDay").IsVisible && sends.Count == 0, "cancel did not restore tools");
+            Click(quick, "AutomaticSkipDay");
+            Assert(review.IsVisible, "cancel prevented a fresh confirmation");
+            quick.Collapse(false);
+            Assert(review.Visibility == Visibility.Collapsed, "hidden sidebar retained review");
+            quick.OpenPanel(); details.IsExpanded = true; quick.UpdateLayout();
+            Click(quick, "AutomaticSkipDay");
+            quick.UpdateRecording(active);
+            Assert(!review.IsVisible && sends.Count == 0, "manual session inherited automatic confirmation");
+            quick.UpdateRecording(automatic);
+            Click(quick, "AutomaticSkipDay");
+            quick.UpdateLayout();
+            Assert(!Control<ScrollViewer>("ToolsPage").IsVisible && !Control<Border>("PptQuickStrip").IsVisible &&
+                review.CancelButton.TranslatePoint(new Point(), review).Y == review.AcceptButton.TranslatePoint(new Point(), review).Y &&
+                review.AcceptButton.TranslatePoint(new Point(review.AcceptButton.ActualWidth, review.AcceptButton.ActualHeight), quick).Y <= quick.ActualHeight,
+                "skip review overlaps classroom tools or actions wrapped outside the panel");
+            Snapshot(quick, "quick-skip-review.png", Control<Grid>("SidebarFrame"));
+            review.AcceptButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Click(quick, "AutomaticSkipDay");
+            Assert(sends.SequenceEqual(new[] { automatic.Control!.SessionId }), "duplicate or unbound skip command");
+            pendingSkip.SetException(new InvalidOperationException("提交结果待核对"));
+            PumpUntil(() => Control<TextBlock>("AutomaticFeedback").Text.Contains("待核对"), "lost local feedback");
+            quick.UpdateAutomaticRecording(schedule with { NextState = "SkippedToday" }, true);
+            Assert(!Control<Button>("AutomaticSkipDay").IsVisible && !Control<TextBlock>("AutomaticFeedback").IsVisible, "skip or old error still visible after receipt");
+            quick.UpdateAutomaticRecording(schedule, true);
+            quick.UpdateRecording(active);
+            Click(quick, "AutomaticSkipDay");
+            Assert(sends.Count == 2 && sends.Last() == Guid.Empty && !review.IsVisible, "manual recording treated as stop target");
+            details.IsExpanded = false;
+            quick.Collapse(false);
+            Checks.Add("Sidebar skip cancels on hide or session change, binds one request to the reviewed recording and reports failure in place");
 
             typeof(MainWindow).GetField("_quick", flags)!.SetValue(main, quick);
             var school = StudyFixture("Active", 10) with { Execution = new("Schedule", "Active", Guid.NewGuid(), "", true, null, null, true) };

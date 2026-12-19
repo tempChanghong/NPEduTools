@@ -70,7 +70,11 @@ public partial class QuickAccessWindow : Window
     private bool _studyTask, _recordingTask, _taskOrderDirty;
     private bool _recordingControlSlot, _studyNextSlot;
     private Action? _study;
-    private Action? _openRecording, _openRecordingPlan, _skipAutomaticToday;
+    private Action? _openRecording, _openRecordingPlan;
+    private Func<Guid, Task>? _skipAutomaticToday;
+    private bool _skipPending, _canSkipDay;
+    private Guid _automaticOwner;
+    private RecordingState? _currentRecording;
 
     public QuickAccessWindow(string endpoint, Action power, Action pause, Action startClassIsland, Action settings,
         Action<ShortcutEntry> openShortcut, Action manageShortcuts, Action repairShortcut, bool canRestoreHiddenSidebar = false)
@@ -99,6 +103,7 @@ public partial class QuickAccessWindow : Window
         WireDrawTouch();
         InitializePptStrip();
         InitializeRecordingControls();
+        AutomaticReview.UseCompactLayout();
         InitializeLayoutOptions();
         InitializeNavigationTouch();
         HideSidebarHeader.IsEnabled = HideSidebarLayout.IsEnabled = CanHideManually;
@@ -186,6 +191,7 @@ public partial class QuickAccessWindow : Window
                 AbortHandleGesture();
                 CloseLayoutOptions(refocus: true);
             }
+            else if (AutomaticReview.IsVisible) AutomaticReview.Dismiss(restoreFocus: true);
             else if (!DismissRecordingConfirmation(refocus: true)) Collapse();
             e.Handled = true;
         };
@@ -688,14 +694,14 @@ public partial class QuickAccessWindow : Window
             if (_expanded)
             {
                 var feedback = IsLayoutOpen ? LayoutShapeError : SidebarHeaderError;
-                feedback.Text = "未能保存侧边栏形态，已保留原形态。请重试。";
+                feedback.Text = "侧边栏样式未保存，仍使用原样式。";
                 feedback.Visibility = Visibility.Visible;
                 if (IsLayoutOpen) feedback.BringIntoView();
             }
             else
             {
                 DismissDrawReceipt();
-                ShowPlacementFailure("形态未保存", "已保留原形态，请重试。");
+                ShowPlacementFailure("侧边栏样式未保存", "仍使用原样式。");
                 HandleActivity();
                 Position();
             }
@@ -794,15 +800,57 @@ public partial class QuickAccessWindow : Window
     }
 
     public void ShowEntry() { if (CanShowEntry) { if (!IsVisible) Show(); Position(); } }
-    public void SetRecordingActions(Action open, Action<string, RecorderControl, string> command, Action plan, Action skipToday)
+    public void SetRecordingActions(Action open, Action<string, RecorderControl, string> command, Action plan, Func<Guid, Task> skipToday)
     { _openRecording = open; _recordingAction = command; _openRecordingPlan = plan; _skipAutomaticToday = skipToday; }
     public void UpdateAutomaticRecording(AutomaticRecordingState state, bool stateAvailable)
     {
+        if (stateAvailable && (state.NextState == "SkippedToday" || state.ClientId != _automaticOwner)) SkipFeedback(null);
         AutomaticStatus.Text = state.Message;
-        AutomaticSkipDay.Visibility = state.Enabled && stateAvailable ? Visibility.Visible : Visibility.Collapsed;
-        AutomaticSkipDay.IsEnabled = stateAvailable;
+        _automaticOwner = state.ClientId;
+        _canSkipDay = stateAvailable && state.Enabled && state.NextState != "SkippedToday" &&
+            !(state.SuspendedByMode && state.SkipDate is not null);
+        RefreshSkipDay();
     }
-    private void AutomaticSkipDayClicked(object sender, RoutedEventArgs e) { if (AutomaticSkipDay.IsEnabled && AutomaticSkipDay.Visibility == Visibility.Visible) _skipAutomaticToday?.Invoke(); }
+
+    private void RefreshSkipDay()
+    {
+        AutomaticSkipDay.IsEnabled = _canSkipDay && !_skipPending && _currentRecording is not null;
+        AutomaticReview.Revalidate();
+        AutomaticSkipDay.Visibility = _canSkipDay
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SkipFeedback(string? text)
+    {
+        AutomaticFeedback.Text = text ?? "";
+        AutomaticFeedback.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async void AutomaticSkipDayClicked(object sender, RoutedEventArgs e)
+    {
+        if (!AutomaticSkipDay.IsVisible || !AutomaticSkipDay.IsEnabled || _currentRecording is null) return;
+        var owner = _automaticOwner;
+        SkipFeedback(null);
+        DismissRecordingConfirmation(refocus: false);
+        await AutomaticRecordingReview.RequestAsync(AutomaticReview, AutomaticSkipDay, ToolsPage, "skip-day",
+            _currentRecording, () => _expanded && !_closing && !_shortcutsSelected && _moveOrigin is null &&
+                AutomaticSkipDay.IsEnabled && owner == _automaticOwner,
+            () => _currentRecording, SkipFeedback, SkipDayAsync);
+    }
+
+    private async Task SkipDayAsync(Guid session)
+    {
+        if (_skipPending || _skipAutomaticToday is null) return;
+        _skipPending = true;
+        RefreshSkipDay();
+        SkipFeedback("正在提交跳过请求…");
+        try { await _skipAutomaticToday(session); SkipFeedback(null); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            SkipFeedback(error.Message);
+        }
+        finally { _skipPending = false; RefreshSkipDay(); }
+    }
     private void RecordingClicked(object sender, RoutedEventArgs e) { Collapse(false); _openRecording?.Invoke(); }
     private void RecordingPlanClicked(object sender, RoutedEventArgs e) { Collapse(false); _openRecordingPlan?.Invoke(); }
     private void RailToolsClicked(object sender, RoutedEventArgs e) { SelectShortcutPage(false); OpenPanel(); }
@@ -842,6 +890,7 @@ public partial class QuickAccessWindow : Window
     private void SelectShortcutPage(bool shortcuts)
     {
         CancelNavigationPress();
+        AutomaticReview.Dismiss();
         CloseLayoutOptions();
         if (_shortcutsSelected != shortcuts)
         {

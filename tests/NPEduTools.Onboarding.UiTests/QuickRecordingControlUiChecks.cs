@@ -175,7 +175,7 @@ internal static partial class Program
             CapHeight();
             Snapshot(quick, "03-recording-saving-short.png");
             Publish(Volatile.Read(ref backend) with { Phase = "Saved", Message = "曾称已保存" });
-            PumpUntil(() => status.Text.Contains("待核实"), "Saved without an output path was reported as a verified save");
+            PumpUntil(() => status.Text.Contains("无法确认录课是否已停止"), "Saved without an output path was reported as a verified save");
             var verifiedOutput = Path.Combine(_output, "fixture-output.mp4");
             Publish(Volatile.Read(ref backend) with { OutputFile = verifiedOutput });
             PumpUntil(() => status.Text == "本场录课已保存", "verified completion for the bound session was not shown");
@@ -190,14 +190,14 @@ internal static partial class Program
             Checks.Add("Requesting, backend Saving, missing output and confirmed Saved were distinguished. Two stale reads could not replace the later live recording.");
 
             StartStop();
-            PumpUntil(() => Volatile.Read(ref stops) == 2 && status.Text.Contains("待核实"), "a lost stop response did not show a result to verify");
+            PumpUntil(() => Volatile.Read(ref stops) == 2 && status.Text.Contains("无法确认录课是否已停止"), "a lost stop response did not show a result to verify");
             Assert(!pause.IsEnabled && !stopButton.IsEnabled, "disconnect enabled unsafe writes");
             quick.Collapse();
             if (nativeInput) PumpUntil(() => QuickForeground() == slide, "collapse did not return to PowerPoint");
             quick.OpenPanel();
             CapHeight();
             var taskStack = (Panel)quick.FindName("TaskStack");
-            Assert(status.Text.Contains("待核实") && stops == 2 &&
+            Assert(status.Text.Contains("无法确认录课是否已停止") && stops == 2 &&
                 taskStack.Children[0] == quick.FindName("RecordingCard") &&
                 Equals(status.Foreground, status.FindResource("TeacherWarningBrush")),
                 "reopening replayed or obscured the original stop review");
