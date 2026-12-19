@@ -11,13 +11,57 @@ internal static partial class Program
 {
     private static IEnumerable<DependencyObject> ExitVisuals(DependencyObject node)
     {yield return node;for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)foreach(var child in ExitVisuals(VisualTreeHelper.GetChild(node,i)))yield return child;}
+    private static void CheckSilentStudyRecovery()
+    {
+        var pipe = "NPEduTools.Test.silent-recovery." + Guid.NewGuid().ToString("N");
+        using var stop = new CancellationTokenSource();
+        var main = PrivateWorkspace(pipe);
+        var reads = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var recovery = new StudyExitState(Guid.NewGuid(), "Failed", "ProcessRecovery", 0, 30, "Captured", "SavedLocal");
+        var server = Task.Run(() => WorkspaceProxy(pipe, request =>
+        {
+            reads.Enqueue(request.Capability);
+            var state = request.Capability == "study.recovery.status" ? recovery :
+                new StudyExitState(Guid.Empty, "NotRequired", null, 0, 0, "Unavailable", "NotRequired");
+            return Task.FromResult(new HostResponse(1, request.RequestId, "Succeeded", null, "fixture", StudyExit: state));
+        }, stop.Token));
+        try
+        {
+            var poll = (Task)typeof(MainWindow).GetMethod("PollStudyExitAsync", WorkspaceFlags)!.Invoke(main, [false])!;
+            PumpUntil(() => poll.IsCompleted, "exit poll did not finish");
+            poll.GetAwaiter().GetResult();
+            Assert(reads.SequenceEqual(["study.exit.status"]), "recovery still polled as an exit warning");
+            Assert(!StudyExitWarningWindow.AppliesTo(recovery), "legacy recovery status raised a warning");
+            WorkspaceCall(main, "ShowStudyExitWarning", recovery);
+            Assert(WorkspaceField<StudyExitWarningWindow>(main, "_exitWarning") is null &&
+                !WorkspaceField<HashSet<Guid>>(main, "_shownExitWarnings").Contains(recovery.AttemptId),
+                "recovery occupied an exit warning slot");
+            foreach (string reason in new[] { "Timeout", "WrongPassword" })
+            {
+                var failure = recovery with { Reason = reason };
+                Assert(StudyExitWarningWindow.AppliesTo(failure) &&
+                    !StudyExitWarningWindow.AppliesTo(failure with { WarningRemainingSeconds = 0 }),
+                    "exit warning no longer follows its original deadline: " + reason);
+            }
+            Checks.Add("Recovery stays silent and leaves the warning slot free for wrong passwords and timeouts.");
+        }
+        finally
+        {
+            main.Close();
+            stop.Cancel();
+            try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
+        }
+    }
+
     private static void RunStudyExitChecks()
     {
         var prior=SynchronizationContext.Current;SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Application.Current.Dispatcher));
         try {
+            CheckSilentStudyRecovery();
             var owner=new Window{Left=5000,Top=5000,Width=600,Height=400,ShowActivated=false};owner.Show();
             var current=new StudyExitState(Guid.NewGuid(),"Failed","Timeout",0,30,"Stored","Stored");
-            var warning=new StudyExitWarningWindow(owner,current,()=>Task.FromResult<StudyExitState?>(current)){Left=5000,Top=5000,Topmost=false,ShowActivated=false};
+            int reads = 0;
+            var warning=new StudyExitWarningWindow(owner,current,()=>{ reads++; return Task.FromResult<StudyExitState?>(current); }){Left=5000,Top=5000,Topmost=false,ShowActivated=false};
             try {
                 warning.Show();warning.UpdateLayout();var visuals=ExitVisuals(warning).ToArray();
                 Assert(visuals.OfType<UIElement>().All(v=>v.Effect is null),"warning contains a glow, blur or shadow effect");
@@ -28,7 +72,13 @@ internal static partial class Program
                 Assert(content.ColumnDefinitions[0].Width.Value>content.ColumnDefinitions[1].Width.Value,"left area is not larger");
                 foreach(var block in visuals.OfType<TextBlock>())Assert(block.DesiredSize.Height<=1000,"warning text overflows a 1080p design surface");
                 Snapshot(warning,"study-exit-plain-white.png");warning.Close();Assert(warning.IsVisible,"unverified closing dismissed warning");
-                current=current with{State="Completed",WarningRemainingSeconds=0};PumpUntil(()=>!warning.IsVisible,"completed Host warning did not return to study");
+                var original = current;
+                current = original with { AttemptId = Guid.NewGuid(), Reason = "ProcessRecovery" };
+                var count = reads;
+                PumpUntil(() => reads > count, "overlapping recovery was not observed");
+                Assert(warning.IsVisible && ExitVisuals(warning).OfType<TextBlock>().Any(t => t.Text == StudyExitNotice.Explanation(original)),
+                    "recovery replaced or dismissed an active exit warning");
+                current=original with{State="Completed",WarningRemainingSeconds=0};PumpUntil(()=>!warning.IsVisible,"completed Host warning did not return to study");
                 Checks.Add("Exit warning: corrected ten languages, plain white glyphs, deep red, larger left area, 1080p fit, guarded close and acknowledged expiry; no sensors/audio");
             }finally{warning.Shutdown();owner.Close();}
             RunExitDialogCheck(false);RunExitDialogCheck(true);RunColdTrayExitCheck();RunNoiseManagementChecks();

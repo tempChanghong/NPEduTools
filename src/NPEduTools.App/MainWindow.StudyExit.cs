@@ -10,7 +10,6 @@ public partial class MainWindow
     private readonly Queue<Guid> _exitWarningOrder=[];
     private void ShutdownExitWarning()=>_exitWarning?.Shutdown();
     private long? _exitUnsupportedAt;
-    private async Task<StudyExitState?> ReadRecoveryAsync(){try{using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(1));var r=await HostClient.RequestAsync(_pipe,new HostRequest(1,Guid.NewGuid(),"study.recovery.status"),timeout.Token);return r.Outcome=="Succeeded"?r.StudyExit:null;}catch(Exception e)when(IsManagementError(e)){return null;}}
     private async Task<StudyExitState?> ReadStudyExitAsync()
     {
         try{using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(1));
@@ -21,17 +20,18 @@ public partial class MainWindow
     }
     private void ShowStudyExitWarning(StudyExitState state)
     {
-        if(_lifetime.IsCancellationRequested || state.State!="Failed" || state.WarningRemainingSeconds<=0 || _exitWarning is not null || !_shownExitWarnings.Add(state.AttemptId))return;
+        // Process recovery shares the status contract but is not a failed exit attempt.
+        if (_lifetime.IsCancellationRequested || !StudyExitWarningWindow.AppliesTo(state) ||
+            _exitWarning is not null || !_shownExitWarnings.Add(state.AttemptId)) return;
         _exitWarningOrder.Enqueue(state.AttemptId);
         if(_exitWarningOrder.Count>64)_shownExitWarnings.Remove(_exitWarningOrder.Dequeue());
-        _studyWindow?.HideDisplay();_manualStudyWindow?.HideDisplay();_exitWarning=new(this,state,state.Reason=="ProcessRecovery"?ReadRecoveryAsync:ReadStudyExitAsync);
+        _studyWindow?.HideDisplay();_manualStudyWindow?.HideDisplay();_exitWarning=new(this,state,ReadStudyExitAsync);
         _exitWarning.Closed+=(_,_)=>{_exitWarning=null;};_exitWarning.Show();
     }
     private async Task PollStudyExitAsync(bool projectionPriority = false)
     {
         if(_exitUnsupportedAt is {} at && Stopwatch.GetElapsedTime(at).TotalSeconds<60)return;
         var state=await ReadStudyExitAsync();
-        if(state?.State!="Failed")state=await ReadRecoveryAsync()??state;
         if(state is null)return;
         _exitUnsupportedAt=null;
         if(state.State=="Failed" && !projectionPriority && !RuntimeOperationFile.PriorityRequested && NotificationDesktopAvailable())ShowStudyExitWarning(state);
