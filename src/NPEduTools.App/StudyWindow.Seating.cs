@@ -9,11 +9,17 @@ public sealed partial class StudyWindow
     private CancellationTokenSource? _seatingRead;
     private string? _seatingKey, _seatingRetryKey;
     private long _seatingRetryAt, _seatingSequence;
-    public void InvalidateSeating() { _seatingRead?.Cancel(); _seatingKey = null; _surface.ClearSeating(); }
+    public void InvalidateSeating()
+    {
+        _seatingRead?.Cancel();
+        _seatingKey = null;
+        // A repeated empty manifest must not close the first-upload entry.
+        if (_surface.SeatingHash is not null) _surface.ClearSeating();
+    }
     private void UpdateSeating(StudyHostState state)
     {
         if (state.Seating is not { State: "READY", Hash: { } hash, Version: { } version, Chunks: > 0 and <= 128 } seating) {
-            _seatingRead?.Cancel(); _seatingKey = null; _surface.ClearSeating(); return;
+            InvalidateSeating(); return;
         }
         string scope = $"{state.Display?.InstanceId}/{version}";
         _surface.SeatingScope(scope);

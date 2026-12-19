@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
+using System.Windows.Input;
+using System.Windows.Media.Imaging;
 using NPEduTools.Contracts;
 using NPEduTools.Core;
 
@@ -64,21 +66,31 @@ public partial class StudySeatingUploadWindow : Window
         const double minimumWorkspaceWidth = 930;
         bool wide = args.NewSize.Width >= minimumContentWidth &&
             (!Embedded || WorkspacePanel.DialogOwner(this).ActualWidth >= minimumWorkspaceWidth);
+        PreviewFrame.Height = wide ? Math.Clamp(args.NewSize.Height - 188, 260, 480) : 120;
         if (wide == _wideLayout) return;
         _wideLayout = wide;
         SeatingLayout.ColumnDefinitions[1].Width = wide ? new GridLength(356) : GridLength.Auto;
-        Grid.SetRow(SeatingPreviewPane, wide ? 0 : 1);
-        Grid.SetRowSpan(SeatingPreviewPane, wide ? 3 : 1);
-        Grid.SetColumn(SeatingScopePane, wide ? 1 : 0);
-        Grid.SetColumn(SeatingActionsPane, wide ? 1 : 0);
-        Grid.SetRow(SeatingActionsPane, wide ? 1 : 2);
+        Grid.SetColumn(SeatingForm, wide ? 1 : 0);
+        // Keep the target and confirmation together when the preview takes the full left column.
+        bool restoreFocus = InspectDraft.IsKeyboardFocused;
+        if (wide)
+        {
+            SeatingForm.Children.Remove(SeatingPreviewPane);
+            SeatingLayout.Children.Add(SeatingPreviewPane);
+        }
+        else
+        {
+            SeatingLayout.Children.Remove(SeatingPreviewPane);
+            SeatingForm.Children.Insert(1, SeatingPreviewPane);
+        }
+        if (restoreFocus) InspectDraft.Focus();
         SeatingPreviewPane.Margin = new Thickness(0, 0, wide ? 12 : 0, 10);
-        PreviewFrame.Height = wide ? 288 : 152;
     }
 
     private void UpdateButtons()
     {
         bool idle = !_closed && !_busy && _scopeRead is null;
+        InspectDraft.IsEnabled = idle && Preview.Source is not null;
         ChooseImage.IsEnabled = idle && !_uncertain && (!Embedded || _bindingVerified);
         ChooseImage.Content = _draft is null ? "选择图片" : "更换图片";
         if (Embedded)
@@ -100,6 +112,7 @@ public partial class StudySeatingUploadWindow : Window
     {
         FinishButton.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
         SavedMark.Visibility = FinishButton.Visibility;
+        EmptyGlyph.Visibility = !saved && Preview.Source is null ? Visibility.Visible : Visibility.Collapsed;
         SaveImage.Visibility = saved ? Visibility.Collapsed : Visibility.Visible;
         EmptyDraft.Text = saved ? "可以选择下一张座位表" : "尚未选择座位表图片";
     }
@@ -130,10 +143,64 @@ public partial class StudySeatingUploadWindow : Window
 
     private void ShowDraft(bool show)
     {
+        if (!show) CloseInspection(false);
         Preview.Source = show ? _draft?.Preview : null;
         bool visible = Preview.Source is not null;
         EmptyDraft.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
-        DraftInfo.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        DraftRow.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        EmptyGlyph.Visibility = !visible && !SavedMark.IsVisible ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void InspectDraftClicked(object sender, RoutedEventArgs e)
+    {
+        if (_draft is not { } draft || !InspectDraft.IsEnabled || !InspectDraft.IsVisible) return;
+        long generation = _viewGeneration;
+        _busy = true;
+        UpdateButtons();
+        try
+        {
+            // Decode the already normalized upload, never reopen a potentially replaced source file.
+            var frame = await Task.Run(() =>
+            {
+                using var input = new MemoryStream(draft.Png, writable: false);
+                var bitmap = BitmapFrame.Create(input, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                bitmap.Freeze();
+                return bitmap;
+            });
+            if (_closed || generation != _viewGeneration || !ReferenceEquals(draft, _draft) || !InspectDraft.IsVisible) return;
+            SeatingScroll.Visibility = Visibility.Collapsed;
+            Inspection.Visibility = Visibility.Visible;
+            DraftViewer.ShowImage(frame);
+            CloseInspectionButton.Focus();
+        }
+        catch (Exception error) when (error is IOException or NotSupportedException or ArgumentException or FileFormatException)
+        {
+            if (!_closed && generation == _viewGeneration)
+                ShowFeedback("暂时无法放大", "原图片和上传状态已保留。", "TeacherErrorBrush");
+        }
+        finally { OperationFinished(); }
+    }
+
+    private void SeatingPageKeys(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && (Embedded || Inspection.IsVisible))
+        {
+            e.Handled = true;
+            if (!e.IsRepeat && !CloseInspection() && !IsWriting) ReturnToSchool?.Invoke();
+        }
+        else if (Inspection.IsVisible) DraftViewer.HandleKey(e);
+    }
+
+    private void CloseInspectionClicked(object sender, RoutedEventArgs e) => CloseInspection();
+
+    internal bool CloseInspection(bool focus = true)
+    {
+        if (Inspection.Visibility != Visibility.Visible) return false;
+        DraftViewer.ShowImage(null);
+        Inspection.Visibility = Visibility.Collapsed;
+        SeatingScroll.Visibility = Visibility.Visible;
+        if (focus && InspectDraft.IsVisible) InspectDraft.Focus();
+        return true;
     }
 
     private void ClearDraft()
@@ -247,7 +314,9 @@ public partial class StudySeatingUploadWindow : Window
     private async void ChooseClicked(object sender, RoutedEventArgs e)
     {
         var picker = new OpenFileDialog { Title = "选择自习座位表", Filter = "座位表图片|*.png;*.jpg;*.jpeg", CheckFileExists = true };
-        if (picker.ShowDialog(WorkspacePanel.DialogOwner(this)) == true) await LoadDraftAsync(picker.FileName);
+        long generation = _viewGeneration;
+        if (picker.ShowDialog(WorkspacePanel.DialogOwner(this)) == true && generation == _viewGeneration)
+            await LoadDraftAsync(picker.FileName);
     }
 
     internal async Task LoadDraftAsync(string path)
@@ -285,7 +354,7 @@ public partial class StudySeatingUploadWindow : Window
 
     private async void SaveClicked(object sender, RoutedEventArgs args)
     {
-        if (_closed || _busy || _scopeRead is not null || _scope is not { } scope || _draft is not { } draft ||
+        if (_closed || _busy || Inspection.IsVisible || _scopeRead is not null || _scope is not { } scope || _draft is not { } draft ||
             (Embedded && !_bindingVerified)) return;
         _busy = true;
         IsWriting = true;
@@ -351,7 +420,7 @@ public partial class StudySeatingUploadWindow : Window
         finally
         {
             IsWriting = false;
-            WriteStateChanged?.Invoke(false);
+            if (!_closed) WriteStateChanged?.Invoke(false);
             OperationFinished();
         }
     }
@@ -371,7 +440,7 @@ public partial class StudySeatingUploadWindow : Window
     {
         ShowCompletion(true);
         ScopeText.Text = $"{saved.ClassName} · 已保存版本 {saved.Revision}";
-        ShowFeedback("已保存到本班", "服务器已保存。自习展示下载新图后即可查看；正在查看的旧图会在关闭后切换。", "TeacherSuccessBrush");
+        ShowFeedback("已保存到本班", "服务器已保存。下载完成后可点「查看新版」，也可关闭座位表后重新打开。", "TeacherSuccessBrush");
     }
 
     private void ShowPending()

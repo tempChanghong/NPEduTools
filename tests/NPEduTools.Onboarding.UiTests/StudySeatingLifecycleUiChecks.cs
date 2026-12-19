@@ -1,6 +1,8 @@
 using System.IO.Pipes;
 using System.IO;
-using System.Reflection;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -10,9 +12,15 @@ internal static partial class Program
 {
     private static void RunSeatingLifecycleChecks()
     {
-        foreach(var (transition,busy) in new[]{("Hide",false),("Hide",true),("Ended",false),("Policy",true),("Shutdown",true),("Clock",false)})
-            RunSeatingLifecycleCheck(transition,busy);
-        Checks.Add("Seating upload lifecycle: hide/end/policy/clock/shutdown dismiss owned dialog; pending transfers cancel and clean own file; ordinary busy close remains blocked");
+        var prior = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Application.Current.Dispatcher));
+        try
+        {
+            foreach (var (transition, busy) in new[] { ("Review", false), ("Stage", false), ("LateDraft", false), ("Hide", false), ("Hide", true),
+                ("Ended", false), ("Policy", true), ("Shutdown", true), ("Clock", false) })
+                RunSeatingLifecycleCheck(transition, busy);
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(prior); }
     }
     private static void RunSeatingLifecycleCheck(string transition,bool busy)
     {
@@ -24,45 +32,160 @@ internal static partial class Program
                 using var stream=new NamedPipeServerStream(pipe,PipeDirection.InOut,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
                 await stream.WaitForConnectionAsync(lifetime.Token);
                 var request=await Protocol.ReadAsync<HostRequest>(stream,lifetime.Token);
-                if(request.Capability=="study.seating.upload") {
+                if(request.Capability=="study.seating.upload.scoped") {
                     sent.TrySetResult(request.SeatingUpload!);await Task.Delay(Timeout.Infinite,lifetime.Token);continue;
                 }
+                if (transition == "Stage" && request.StudyReminder?.Phase == "Preparing")
+                {
+                    await Protocol.WriteAsync(stream, new HostResponse(1, request.RequestId, "Suppressed", null, "fixture"), lifetime.Token);
+                    continue;
+                }
+                Assert(request.Capability == "study.seating.upload.status.scoped", "unexpected classroom request " + request.Capability);
                 await Protocol.WriteAsync(stream,new HostResponse(1,request.RequestId,"Succeeded",null,"synthetic",
-                    SeatingUpload:new(Guid.NewGuid(),new string('a',64),"one","本班",0,null,"Ready")),lifetime.Token);
+                    SeatingUpload:new(Guid.NewGuid(),new string('a',64),"one","高二（7）班",0,null,"Ready",new string('b',64))),lifetime.Token);
             }
         });
-        var clock=new StudyUiClock();var state=StudyFixture();var owner=new StudyWindow(pipe,()=>{},true,clock){Width=1100,Height=700};
-        var surface=(StudySurface)owner.Content;Exception? failure=null;
-        try {
-            owner.Show();owner.Apply(state,null);clock.Ms=6000;owner.Apply(state with {SchoolNow=state.SchoolNow!.Value.AddSeconds(6)},null);
-            ((Button)surface.FindName("SeatingButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-            Application.Current.Dispatcher.BeginInvoke(()=>{
-                var dialog=Application.Current.Windows.OfType<StudySeatingUploadWindow>().Single();
-                try {
-                    PumpUntil(()=>((TextBlock)dialog.FindName("ScopeText")).Text.Contains("本班") && ((Button)dialog.FindName("RefreshScope")).IsEnabled,"upload dialog did not load");
-                    if(busy) {
-                        string source=Path.Combine(_output,"lifecycle-source.png");File.WriteAllBytes(source,SeatImage(Colors.White));
-                        var load=(Task)typeof(StudySeatingUploadWindow).GetMethod("LoadDraftAsync",BindingFlags.NonPublic|BindingFlags.Instance)!.Invoke(dialog,[source])!;
-                        PumpUntil(()=>load.IsCompleted && ((Button)dialog.FindName("SaveImage")).IsEnabled,"lifecycle draft not loaded");load.GetAwaiter().GetResult();
-                        ((Button)dialog.FindName("SaveImage")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-                        PumpUntil(()=>sent.Task.IsCompleted,"pending upload did not arrive");dialog.Close();Assert(dialog.IsVisible,"ordinary close abandoned an in-flight upload");
-                    }
-                    switch(transition) {
-                        case "Hide": owner.HideDisplay();break;
-                        case "Ended": owner.Apply(state with {Phase="Ended",SchoolNow=state.Window!.End},null);break;
-                        case "Policy": owner.Apply(state with {Version=new string('b',64)},null);break;
-                        case "Clock": owner.Apply(state with {ClockReady=false},null);break;
-                        case "Shutdown": owner.Shutdown();break;
-                    }
-                    Assert(!dialog.IsVisible,$"seating upload dialog remained on top after {transition}; busy={busy}");
-                    if(busy)Assert(!File.Exists(NPEduTools.Core.StudySeatingTransfer.PathFor(pipe,sent.Task.Result.UploadId)),"retired dialog retained transfer file");
-                } catch(Exception e) { failure=e; }
-                finally { dialog.Close(); }
-            });
-            ((Button)surface.FindName("UploadSeating")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-            if(failure is not null)throw failure;
-        } finally {
-            owner.Shutdown();lifetime.Cancel();try{server.GetAwaiter().GetResult();}catch(OperationCanceledException){}
+        var clock = new StudyUiClock();
+        var state = transition == "Stage" ? StudyFixture("Preparing", -300) : StudyFixture();
+        var owner = new StudyWindow(pipe, () => { }, true, clock) { Width = 1100, Height = 700, Topmost = false, Left = 5000, Top = 5000 };
+        var surface = (StudySurface)owner.Content;
+        void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        void KeyOn(UIElement source, Key key)
+        {
+            var e = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(owner)!, Environment.TickCount, key)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            source.RaiseEvent(e);
+            Assert(e.Handled, "unhandled seating key " + key);
+        }
+        try
+        {
+            owner.Show();
+            var hwnd = new WindowInteropHelper(owner).Handle;
+            owner.Apply(state, null);
+            clock.Ms = 6000;
+            state = state with { SchoolNow = state.SchoolNow!.Value.AddSeconds(6) };
+            owner.Apply(state, null);
+            Press(surface.SeatingButton);
+            owner.InvalidateSeating();
+            owner.Apply(state, null);
+            Assert(surface.SeatingEmpty.IsVisible && !surface.SeatingVisible, "empty pulse closed upload or reported a visible seat image");
+            if (transition == "Review") Snapshot(owner, "seating-empty.png");
+            Press(surface.FirstSeating);
+            var page = surface.SeatingController!;
+            PumpUntil(() => page.ChooseImage.IsEnabled && page.ScopeText.Text.Contains("高二"), "upload did not load");
+            Assert(surface.SeatingEditor.IsVisible && !surface.StudyBase.IsEnabled &&
+                new WindowInteropHelper(page).Handle == 0 && Window.GetWindow(page.ChooseImage) == owner,
+                "seating opened a second window or left background tools active");
+            if (busy || transition is "Review" or "Stage")
+            {
+                string path = Path.Combine(_output, "lifecycle-source.png");
+                DrawSeatingFixture(path);
+                var load = page.LoadDraftAsync(path);
+                PumpUntil(() => load.IsCompleted && page.SaveImage.IsEnabled, "lifecycle draft not loaded");
+                load.GetAwaiter().GetResult();
+            }
+            if (busy)
+            {
+                Press(page.SaveImage);
+                PumpUntil(() => sent.Task.IsCompleted, "pending upload did not arrive");
+                KeyOn(page.SaveImage, Key.Escape);
+                Press(surface.SeatingEditorBack);
+                Assert(surface.SeatingEditor.IsVisible && !surface.SeatingEditorBack.IsEnabled,
+                    "ordinary return abandoned an in-flight upload");
+            }
+            switch (transition)
+            {
+                case "LateDraft":
+                    var latePath = Path.Combine(_output, "late-draft.png");
+                    DrawSeatingFixture(latePath);
+                    var lateLoad = page.LoadDraftAsync(latePath);
+                    owner.Apply(state with { Display = state.Display! with { InstanceId = Guid.NewGuid() } }, null);
+                    PumpUntil(() => lateLoad.IsCompleted, "late draft did not settle after the session changed");
+                    lateLoad.GetAwaiter().GetResult();
+                    Assert(!sent.Task.IsCompleted && !page.SaveImage.IsEnabled, "late selection reached the new session");
+                    break;
+                case "Stage":
+                    Press(page.InspectDraft);
+                    PumpUntil(() => page.Inspection.IsVisible, "stage fixture did not open the draft");
+                    clock.Ms = 180000;
+                    owner.Apply(state with { SchoolNow = state.Window!.Start.AddSeconds(-120) }, null);
+                    Assert(surface.StageNotice.IsVisible && !surface.SeatingEditor.IsVisible && !surface.SeatingOverlay.IsEnabled &&
+                        page.Preview.Source is null && page.DraftViewer.Map.Source is null, "stage left a draft visible or interactive");
+                    clock.Ms = 190000;
+                    owner.Apply(state with { SchoolNow = state.Window.Start.AddSeconds(-110) }, null);
+                    PumpUntil(() => surface.SeatingEditor.IsVisible && page.SaveImage.IsEnabled, "stage did not restore the verified draft");
+                    Assert(!surface.StageNotice.IsVisible && !page.Inspection.IsVisible && page.Preview.Source is not null &&
+                        !sent.Task.IsCompleted, "stage restored an enlarged image or submitted the draft");
+                    owner.HideDisplay();
+                    break;
+                case "Review":
+                    CheckButtonCenters(owner, page.InspectDraft, page.SaveImage, surface.SeatingEditorBack);
+                    Snapshot(owner, "seating-upload.png");
+                    var sourceFile = Path.Combine(_output, "lifecycle-source.png");
+                    var original = File.ReadAllBytes(sourceFile);
+                    File.WriteAllBytes(sourceFile, SeatImage(Colors.Black, 900, 500));
+                    Press(page.InspectDraft);
+                    PumpUntil(() => page.Inspection.IsVisible && page.DraftViewer.Map.Source is not null, "missing enlarged draft");
+                    Assert(page.DraftViewer.Map.Source is System.Windows.Media.Imaging.BitmapSource { PixelWidth: 800 }, "review reopened a replaced file instead of the normalized draft");
+                    KeyOn(page.CloseInspectionButton, Key.Add);
+                    PumpUntil(() => page.DraftViewer.Scroll.ScrollableWidth > 0, "draft did not zoom");
+                    Snapshot(owner, "seating-inspection.png");
+                    KeyOn(page.CloseInspectionButton, Key.Escape);
+                    Assert(page.DraftViewer.Map.Source is null && page.InspectDraft.IsVisible && page.SaveImage.IsEnabled, "review lost the draft");
+                    surface.ApplySeating("one", 1, SeatFrame(original));
+                    Assert(!surface.SeatingVisible, "covered seating reported as shown");
+                    KeyOn(page.InspectDraft, Key.Escape);
+                    Assert(surface.SeatingVisible && surface.UploadSeating.IsVisible && page.Preview.Source is null,
+                        "return did not release the draft preview or restore the seat map");
+                    var viewer = surface.SeatingViewer;
+                    SizeFixtureWindow(owner, new Size(540, 700));
+                    Snapshot(owner, "seating-map-compact.png");
+                    CheckButtonCenters(owner, surface.UploadSeating, surface.CloseSeating, viewer.Larger);
+                    SizeFixtureWindow(owner, new Size(840, 600));
+                    Snapshot(owner, "seating-map.png");
+                    CheckButtonCenters(owner, surface.UploadSeating, surface.CloseSeating, viewer.Larger);
+                    Press(viewer.Larger);
+                    KeyOn(viewer.Larger, Key.Add);
+                    PumpUntil(() => viewer.ScaleLabel.Text == "200%" && viewer.Scroll.HorizontalOffset > 0, "centre lost on zoom");
+                    double offset = viewer.Scroll.HorizontalOffset;
+                    KeyOn(viewer.Larger, Key.Right);
+                    PumpUntil(() => viewer.Scroll.HorizontalOffset > offset, "arrow did not pan seat map");
+                    double mapHeight = viewer.Scroll.ActualHeight;
+                    surface.ApplySeating("two", 2, SeatFrame(SeatImage(Colors.White)));
+                    Assert(surface.SeatingRevision == 1 && surface.ShowNewSeating.IsVisible, "update replaced the visible image");
+                    Snapshot(owner, "seating-update.png");
+                    Assert(viewer.Scroll.ActualHeight == mapHeight && viewer.ScaleLabel.Text == "200%", "notification resized the zoomed chart");
+                    Press(surface.ShowNewSeating);
+                    Assert(surface.SeatingRevision == 2 && viewer.ScaleLabel.Text == "100%" && !surface.ShowNewSeating.IsVisible,
+                        "explicit version switch retained zoom or old revision");
+                    Press(surface.UploadSeating);
+                    PumpUntil(() => page.SaveImage.IsEnabled, "draft not restored after binding check");
+                    owner.InvalidateSeating();
+                    Assert(viewer.Map.Source is null && surface.SeatingHash is null && surface.SeatingEditor.IsVisible,
+                        "withdrawal retained the old map or discarded the active editor");
+                    Press(surface.SeatingEditorBack);
+                    Assert(surface.FirstSeating.IsVisible && surface.FirstSeating.IsKeyboardFocused && !surface.SeatingVisible,
+                        "return after withdrawal did not restore the empty page and its entry");
+                    Assert(new WindowInteropHelper(owner).Handle == hwnd && !sent.Task.IsCompleted, "review changed window or wrote an image");
+                    owner.HideDisplay();
+                    break;
+                case "Hide": owner.HideDisplay(); break;
+                case "Ended": owner.Apply(state with { Phase = "Ended", SchoolNow = state.Window!.End }, null); break;
+                case "Policy": owner.Apply(state with { Version = new string('b', 64) }, null); break;
+                case "Clock": owner.Apply(state with { ClockReady = false }, null); break;
+                case "Shutdown": owner.Shutdown(); break;
+            }
+            Assert(surface.SeatingController is null && !surface.SeatingEditor.IsVisible && page.Preview.Source is null,
+                $"editor remained after {transition}, busy={busy}");
+            if (busy) Assert(!File.Exists(NPEduTools.Core.StudySeatingTransfer.PathFor(pipe, sent.Task.Result.UploadId)),
+                "retired controller retained transfer file");
+            Checks.Add($"Single-window seating lifecycle: {transition}, write in progress = {busy}.");
+        }
+        finally
+        {
+            owner.Shutdown();
+            lifetime.Cancel();
+            try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
         }
     }
 }

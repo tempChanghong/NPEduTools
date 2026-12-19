@@ -160,7 +160,7 @@ internal static partial class Program
                 else if (args[1] == "--quick-calibration-workspace") RunQuickCalibrationWorkspaceChecks();
                 else if (args[1] == "--usb-calibration-workspace") RunUsbCalibrationWorkspaceChecks();
                 else if (args[1] == "--study-device-workspace") RunStudyDeviceWorkspaceChecks();
-                else if (args[1] == "--study-seating-workspace") RunStudySeatingWorkspaceChecks();
+                else if (args[1] == "--study-seating-workspace") { RunSeatingLifecycleChecks(); RunStudySeatingWorkspaceChecks(); }
                 else RunStudyWorkspaceChecks();
                 WriteResult("PASSED", null); return 0;
             }

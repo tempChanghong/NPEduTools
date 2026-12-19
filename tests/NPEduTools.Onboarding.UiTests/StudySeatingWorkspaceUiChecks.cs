@@ -119,6 +119,14 @@ internal static partial class Program
                 Capture(840, 600, "seating-preview-narrow.png");
                 Checks.Add("Original school-study seating key uses one native main window and its three caption controls; real 1040×760 / 840×600 bounds fit target, preview and upload");
 
+                Click(page, "InspectDraft");
+                PumpUntil(() => page.Inspection.IsVisible && page.CloseInspectionButton.IsKeyboardFocused, "draft inspection did not receive focus");
+                CheckButtonCenters(main, page.CloseInspectionButton, page.DraftViewer.Larger);
+                Snapshot(main, "seating-draft-review.png");
+                KeyPress(page.CloseInspectionButton, Key.Escape);
+                Assert(page.InspectDraft.IsKeyboardFocused && ReferenceEquals(preview.Source, image) && save.IsEnabled &&
+                    page.DraftViewer.Map.Source is null && new WindowInteropHelper(main).Handle == handle,
+                    "leaving inspection did not restore the selected image, window and focus");
                 Volatile.Write(ref target, target with { Revision = 4 });
                 Click(page, "SaveImage");
                 PumpUntil(() => refresh.IsEnabled && result.Text == "上传失败", "revision conflict did not settle");
@@ -209,8 +217,15 @@ internal static partial class Program
                     scroll.ScrollToTop();
                     main.UpdateLayout();
                     PumpUntil(() => Math.Abs(main.ActualWidth - width) < 2 && Math.Abs(main.ActualHeight - height) < 2 &&
-                        Grid.GetColumn(actionPane) == (width == 1040 ? 1 : 0), "window or seating layout did not adopt the requested width");
-                    Assert(Grid.GetRow(previewPane) == (width == 1040 ? 0 : 1), "preview is in the wrong reading order");
+                        Grid.GetColumn(page.SeatingForm) == (width == 1040 ? 1 : 0), "window or seating layout did not adopt the requested width");
+                    var previewPosition = previewPane.TranslatePoint(new Point(), scroll);
+                    var targetPosition = page.SeatingScopePane.TranslatePoint(new Point(), scroll);
+                    var actionsPosition = actionPane.TranslatePoint(new Point(), scroll);
+                    Assert(width == 1040
+                        ? previewPosition.X < targetPosition.X && Math.Abs(previewPosition.Y - targetPosition.Y) < 2 &&
+                          actionsPosition.Y - targetPosition.Y <= page.SeatingScopePane.ActualHeight + 12
+                        : targetPosition.Y < previewPosition.Y && previewPosition.Y < actionsPosition.Y,
+                        "preview is in the wrong reading order or confirmation is detached from the target");
                     Assert(InView(info) && InView(choose) && InView(result) && (!save.IsVisible || InView(save)) &&
                         (preview.Source is null || InView(preview)), "target, preview or confirmation clipped by the scroll viewport: " + file);
                     Assert(savedMark.IsVisible == (result.Text == "已保存到本班"),

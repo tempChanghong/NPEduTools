@@ -24,7 +24,7 @@ public partial class StudySurface
     private IInputElement? _readerFocusBeforeCoverage;
     private bool ReaderOpen => _readingSnapshot is not null;
     private bool PickerOpen => HomeworkPicker.Visibility == Visibility.Visible;
-    private bool ReaderCovered => StageNotice.Visibility == Visibility.Visible || SeatingOpen;
+    private bool ReaderCovered => StageNotice.Visibility == Visibility.Visible || SeatingOpen || _editingSeating;
     private bool ReaderAcceptsInput => ReaderOpen && !ReaderCovered && !_paused;
     private StudyHomeworkSnapshot? LatestReaderSnapshot
     {
@@ -87,6 +87,13 @@ public partial class StudySurface
         StudyOverview.IsEnabled = StudyOverview.IsHitTestVisible = !ReaderOpen && !SeatingOpen;
 
     private void ReaderCoverageChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender == StageNotice)
+            SeatingOverlay.IsEnabled = !StageNotice.IsVisible;
+        RefreshReadingInput();
+    }
+
+    private void RefreshReadingInput()
     {
         if (!ReaderOpen) { FocusOpenSeating(); return; }
         bool covered = ReaderCovered;
@@ -245,6 +252,18 @@ public partial class StudySurface
 
     private void StudyOverlayKeyDown(object sender, KeyEventArgs e)
     {
+        if (_editingSeating)
+        {
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                if (!e.IsRepeat && SeatingEditor.IsVisible && SeatingController?.CloseInspection() != true)
+                    ReturnFromSeatingEditor();
+            }
+            return;
+        }
+        if (SeatingOpen && !_paused && StageNotice.Visibility != Visibility.Visible)
+            SeatingViewer.HandleKey(e);
         if (e.Key == Key.Escape && !_paused && SeatingOpen && StageNotice.Visibility != Visibility.Visible)
         {
             e.Handled = true;

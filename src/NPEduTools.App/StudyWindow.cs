@@ -14,7 +14,6 @@ public sealed partial class StudyWindow : Window
     private readonly StudyDisplayContinuation _continuation;
     public bool CanKeepAfterReadFailure => !_shutdown && IsVisible && _continuation.CanKeep;
     private StudyHostState? _state;
-    private StudySeatingUploadWindow? _seatingUpload;
     private bool _shutdown;
     private Guid? _hideRequest;
     private readonly Guid _appInstance = Guid.NewGuid();
@@ -107,8 +106,9 @@ public sealed partial class StudyWindow : Window
     private void ApplyState(StudyHostState state, NoiseState? noise, TimeSpan transportAge, StudyPhotoState? photos,
         NpepState? connection, NoiseCalibrationStatus? calibration)
     {
-        if (_state?.Display?.InstanceId != state.Display?.InstanceId || _state?.Window != state.Window || _state?.Version != state.Version)
-        { DismissSeatingUpload(); _hideRequest = null; _surface.ReturnError(null); _surface.SetBanjianStatus(null); }
+        if (_state?.Display?.InstanceId != state.Display?.InstanceId || _state?.Window != state.Window ||
+            _state?.Version != state.Version || _state?.Mode != state.Mode || _state?.Manual?.SessionId != state.Manual?.SessionId)
+        { DismissSeatingUpload(); _surface.ClearSeating(); _hideRequest = null; _surface.ReturnError(null); _surface.SetBanjianStatus(null); }
         if (!state.ClockReady || state.PolicyState != "APPLIED" || state.Phase is not ("Preparing" or "Active")) DismissSeatingUpload();
         _state = state; _surface.Apply(state, noise, transportAge, connection, calibration);
         _surface.ApplyPhotos(photos);
@@ -118,12 +118,9 @@ public sealed partial class StudyWindow : Window
     private void OpenSeatingUpload()
     {
         if (_shutdown || _manual || !IsVisible) return;
-        if (_seatingUpload is { } existing) { existing.Activate(); return; }
-        var dialog=new StudySeatingUploadWindow(_pipe) { Owner=this, Topmost=true }; _seatingUpload=dialog;
-        try { dialog.ShowDialog(); }
-        finally { if (ReferenceEquals(_seatingUpload,dialog)) _seatingUpload=null; dialog.Dismiss(); }
+        _surface.OpenSeatingEditor(_pipe, this);
     }
-    private void DismissSeatingUpload() { var dialog=_seatingUpload; _seatingUpload=null; dialog?.Dismiss(); }
+    private void DismissSeatingUpload() => _surface.DismissSeatingEditor();
     public void HideDisplay() { CloseBanjian(); DismissSeatingUpload(); Hide(); _surface.Suspend(); _homeworkRead?.Cancel(); _seatingRead?.Cancel(); }
     public void ShowDisplay()
     {

@@ -34,8 +34,13 @@ internal static partial class Program
             Assert(button.IsEnabled && overlay.Visibility==Visibility.Collapsed,"empty seat cannot be opened manually or auto-opened");
             surface.ClearSeating();Assert(button.IsEnabled,"unpublished/withdrawn metadata disabled first-upload entry");
             button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));Assert(overlay.Visibility==Visibility.Visible,"button did not open empty seat");
-            ((Button)surface.FindName("UploadSeating")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));Assert(selected==1,"upload event not explicit");
-            surface.ApplySeating(draft.Hash,1,draft.Preview);Assert(((Image)surface.FindName("SeatingImage")).Source is not null,"first image did not fill already-open placeholder");
+            Assert(surface.FirstSeating.IsVisible && !surface.UploadSeating.IsVisible, "empty view must expose only the first upload");
+            surface.FirstSeating.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert(selected == 1, "upload event not explicit");
+            surface.ApplySeating(draft.Hash,1,draft.Preview);Assert(surface.SeatingViewer.Map.Source is not null,"first image did not fill already-open placeholder");
+            Assert(surface.UploadSeating.IsVisible && !surface.FirstSeating.IsVisible, "replacement entry did not replace first upload");
+            surface.UploadSeating.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert(selected == 2, "replacement entry did not request a new draft");
             surface.Suspend();Assert(overlay.Visibility==Visibility.Collapsed,"hide retained seat overlay");
             surface.Apply(state with {Manual=new(Guid.NewGuid(),0,null,"Active",null,null,null,false,600)},null);
             Assert(button.Visibility==Visibility.Collapsed && !((Button)surface.FindName("UploadSeating")).IsEnabled,"manual study exposed seating upload");
