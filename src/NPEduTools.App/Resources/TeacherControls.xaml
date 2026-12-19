@@ -6,7 +6,6 @@
   <CornerRadius x:Key="WorkspaceControlRadius">8</CornerRadius>
   <CornerRadius x:Key="WorkspaceCardRadius">12</CornerRadius>
   <CornerRadius x:Key="WorkspacePanelRadius">16</CornerRadius>
-  <FontFamily x:Key="WorkspaceDigits">Segoe UI, Microsoft YaHei UI</FontFamily>
   <Style x:Key="WorkspaceGlyph" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
     <Setter Property="FontWeight" Value="Normal" />
@@ -50,7 +49,6 @@
   <SolidColorBrush x:Key="TeacherWarningBrush" Color="#885407" />
   <SolidColorBrush x:Key="TeacherErrorBrush" Color="#AA3634" />
   <SolidColorBrush x:Key="TeacherDisabledBrush" Color="#64716A" />
-  <FontFamily x:Key="TeacherFont">MiSans Regular, MiSans, Microsoft YaHei UI</FontFamily>
 
   <Style x:Key="TeacherInput" TargetType="Control">
     <Setter Property="FocusVisualStyle" Value="{x:Null}" />

@@ -5,7 +5,7 @@
  Icon="/Assets/npedutools.ico" Title="录制微课 · NPEduTools"
  Width="600" Height="760" MinWidth="540" MinHeight="630" WindowStartupLocation="CenterScreen"
  Background="{DynamicResource TeacherPageBrush}" Foreground="{DynamicResource TeacherTextBrush}"
- FontFamily="{DynamicResource SettingsBodyFont}" UseLayoutRounding="True">
+ FontFamily="{DynamicResource TeacherFont}" UseLayoutRounding="True">
   <Window.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
@@ -33,7 +33,7 @@
         <Setter Property="VerticalAlignment" Value="Center" />
       </Style>
       <Style x:Key="MetricValue" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="{DynamicResource WorkspaceDigits}" />
+        <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
         <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
         <Setter Property="FontSize" Value="22" />
         <Setter Property="FontWeight" Value="SemiBold" />
@@ -54,7 +54,7 @@
     <DockPanel Margin="4,0,4,10" Visibility="{Binding Visibility, ElementName=RecordingBodyScroll}">
       <Border DockPanel.Dock="Right" Background="{DynamicResource TeacherSurfaceBrush}" CornerRadius="12" Padding="14,7">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock x:Name="RecordingClock" Text="—" FontFamily="{DynamicResource WorkspaceDigits}" Typography.NumeralAlignment="Tabular" FontSize="20" Margin="0,0,12,0"
+          <TextBlock x:Name="RecordingClock" Text="—" FontWeight="Medium" FontFamily="{DynamicResource TeacherFont}" Typography.NumeralAlignment="Tabular" FontSize="20" Margin="0,0,12,0"
                      AutomationProperties.AutomationId="RecordingClock" />
           <TextBlock x:Name="RecordingPhaseMark" Margin="0,0,6,0" VerticalAlignment="Center"
                      FontSize="17" Foreground="{DynamicResource TeacherMutedBrush}" IsHitTestVisible="False" />
@@ -62,7 +62,7 @@
                      AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
       </Border>
-      <TextBlock x:Name="RecordingHeading" Text="立即录制" FontSize="21" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"
+      <TextBlock x:Name="RecordingHeading" Text="立即录制" FontSize="21" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"
                  TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
     </DockPanel>
     <ScrollViewer x:Name="RecordingBodyScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
@@ -226,7 +226,7 @@
                          Foreground="{DynamicResource TeacherMutedBrush}" />
               <Viewbox Stretch="Uniform" StretchDirection="DownOnly" Height="94" Margin="0,2,0,0">
                 <TextBlock x:Name="LiveRecordingClock" Text="{Binding Text, ElementName=RecordingClock}"
-                           FontFamily="{DynamicResource WorkspaceDigits}" FontSize="76" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                           FontFamily="{DynamicResource DisplayDigits}" FontSize="76" FontWeight="Bold" Typography.NumeralAlignment="Tabular"
                            AutomationProperties.Name="{Binding Text, ElementName=RecordingClock}" />
               </Viewbox>
             </StackPanel>

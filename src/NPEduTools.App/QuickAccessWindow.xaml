@@ -300,7 +300,7 @@
               <ColumnDefinition Width="Auto" />
               <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock x:Name="PanelTitle" Text="课堂工具" AutomationProperties.HeadingLevel="Level1" Foreground="{DynamicResource TeacherTextBrush}" FontSize="21" FontWeight="SemiBold"
+            <TextBlock x:Name="PanelTitle" Text="课堂工具" AutomationProperties.HeadingLevel="Level1" Foreground="{DynamicResource TeacherTextBrush}" FontSize="21" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"
                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,6,0" />
             <Button x:Name="LayoutButton" Grid.Column="1" Content="布局" FontSize="14" Padding="10,6" Margin="0,0,2,0"
                     Style="{DynamicResource TeacherQuiet}" Click="LayoutClicked" AutomationProperties.AutomationId="QuickLayout"
@@ -379,7 +379,7 @@
                     <Button x:Name="StudyButton" Style="{StaticResource TaskLink}" DockPanel.Dock="Right" Content="查看自习"
                             Click="StudyClicked" AutomationProperties.AutomationId="QuickOpenStudy" />
                     <StackPanel VerticalAlignment="Center">
-                      <TextBlock x:Name="StudyTitle" Text="自习状态待确认" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                      <TextBlock x:Name="StudyTitle" Text="自习状态待确认" FontSize="16" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                       <TextBlock x:Name="StudyStatus" Text="等待连接后台" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
                                  TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="QuickStudyStatus" />
                     </StackPanel>
@@ -395,11 +395,11 @@
                   <Button x:Name="RecordingButton" Style="{StaticResource TaskLink}" DockPanel.Dock="Right" Content="录课中心"
                           Click="RecordingClicked" AutomationProperties.AutomationId="QuickOpenRecording" />
                   <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="RecordingTitle" Text="录课" FontSize="16" FontWeight="SemiBold" />
+                    <TextBlock x:Name="RecordingTitle" Text="录课" FontSize="16" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" />
                     <DockPanel>
                       <TextBlock x:Name="QuickRecordingPhaseMark" FontSize="12" VerticalAlignment="Center" Margin="0,0,5,0" />
                       <Grid>
-                        <TextBlock x:Name="RecordingStatus" Typography.NumeralAlignment="Tabular" Text="录课状态待确认" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
+                        <TextBlock x:Name="RecordingStatus" FontWeight="Medium" Typography.NumeralAlignment="Tabular" Text="录课状态待确认" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
                                    TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="QuickRecordingStatus" />
                         <TextBlock x:Name="RecordingConfirmationText" Text="结束本场？" FontSize="14" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TeacherWarningBrush}" TextTrimming="CharacterEllipsis"
@@ -453,7 +453,7 @@
                   <TextBlock Style="{StaticResource QuickGlyph}" Text="&#xE7BE;" />
                   <TextBlock Style="{StaticResource QuickChevron}" />
                   <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="ClassroomModeTitle" Text="课堂模式 · 正在连接…" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.AutomationId="QuickClassroomModeTitle" />
+                    <TextBlock x:Name="ClassroomModeTitle" Text="课堂模式 · 正在连接…" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.AutomationId="QuickClassroomModeTitle" />
                     <TextBlock x:Name="ClassroomModeDetail" TextWrapping="Wrap" FontSize="13" Margin="0,2,0,0" AutomationProperties.AutomationId="QuickClassroomModeDetail">
                       <TextBlock.Style>
                         <Style TargetType="TextBlock">
@@ -518,7 +518,7 @@
               <TextBlock x:Name="ShortcutEmptyGlyph" Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                          FontSize="30" Foreground="{DynamicResource TeacherAccentBrush}" HorizontalAlignment="Center" />
               <TextBlock x:Name="ShortcutEmptyTitle" AutomationProperties.LiveSetting="Polite" Text="还没有快捷项"
-                         TextAlignment="Center" FontSize="18" FontWeight="SemiBold" Margin="0,12,0,4" />
+                         TextAlignment="Center" FontSize="18" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Margin="0,12,0,4" />
               <TextBlock x:Name="ShortcutEmptyHint" Text="添加后，可以从主页和屏边打开。" Style="{DynamicResource SettingsHint}"
                          TextAlignment="Center" TextWrapping="Wrap" MaxWidth="280" />
               <Button x:Name="QuickAddShortcut" Content="添加快捷项" Style="{DynamicResource TeacherPrimary}"
@@ -558,7 +558,7 @@
                     Click="LayoutBackClicked" AutomationProperties.AutomationId="QuickLayoutBack"
                     AutomationProperties.Name="返回快捷面板" />
             <TextBlock Grid.Column="1" Text="侧栏布局" Foreground="{DynamicResource TeacherTextBrush}"
-                       FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center" />
+                       FontSize="19" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center" />
           </Grid>
           <ScrollViewer x:Name="LayoutScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
             <StackPanel>
@@ -618,7 +618,7 @@
     </Border>
     <Border x:Name="MoveHint" Grid.Column="0" Visibility="Collapsed" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1" CornerRadius="10" Padding="10,8" Margin="0,0,8,0" MaxHeight="82" VerticalAlignment="Bottom" IsHitTestVisible="False">
       <StackPanel VerticalAlignment="Center">
-        <TextBlock x:Name="MoveHintTitle" Text="上下拖动 · 松手保存" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TeacherTextBrush}"
+        <TextBlock x:Name="MoveHintTitle" Text="上下拖动 · 松手保存" FontSize="12" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="{DynamicResource TeacherTextBrush}"
                    TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
         <TextBlock x:Name="MoveHintDetail" Text="Esc 取消" FontSize="11" Foreground="{DynamicResource TeacherMutedBrush}"
                    TextWrapping="Wrap" Margin="0,3,0,0" />
@@ -630,7 +630,7 @@
       <StackPanel>
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-          <TextBlock x:Name="DrawReceiptTitle" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TeacherTextBrush}"
+          <TextBlock x:Name="DrawReceiptTitle" FontSize="15" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="{DynamicResource TeacherTextBrush}"
                      TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,6,0" AutomationProperties.LiveSetting="Polite" />
           <Button x:Name="DrawReceiptDismiss" Grid.Column="1" Content="×" FontSize="18" Width="52" Height="52" Padding="0"
                   Style="{DynamicResource TeacherQuiet}" VerticalAlignment="Top" Click="DrawReceiptDismissClicked" ToolTip="关闭回执"

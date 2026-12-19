@@ -96,7 +96,7 @@
         <Button DockPanel.Dock="Right" x:Name="CloseInspectionButton" Content="返回上传页" Style="{DynamicResource TeacherButton}"
                 MinHeight="48" Click="CloseInspectionClicked" Margin="12,0,0,0"/>
         <StackPanel VerticalAlignment="Center">
-          <TextBlock Text="核对座位表" FontSize="20" Foreground="White" FontWeight="SemiBold"/>
+          <TextBlock Text="核对座位表" FontSize="20" Foreground="White" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"/>
           <TextBlock Foreground="#BCD1C5" FontSize="14" Text="{Binding Text, ElementName=ScopeText}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
         </StackPanel>
       </DockPanel>

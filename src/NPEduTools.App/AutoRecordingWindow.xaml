@@ -62,7 +62,7 @@
                       BorderThickness="3,0,0,0" CornerRadius="4" Visibility="Collapsed"
                       ToolTip="{Binding Text, ElementName=RealStatus}">
                 <StackPanel>
-                  <TextBlock x:Name="AutoRecordingNoticeTitle" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"
+                  <TextBlock x:Name="AutoRecordingNoticeTitle" FontSize="14" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap"
                              AutomationProperties.AutomationId="AutoRecordingNoticeTitle" AutomationProperties.LiveSetting="Polite" />
                   <TextBlock x:Name="AutoRecordingNoticeDetail" Margin="0,2,0,0" FontSize="13" TextWrapping="Wrap"
                              Foreground="{DynamicResource TeacherMutedBrush}" />
@@ -71,13 +71,13 @@
               <Border x:Name="UpcomingSummary" BorderBrush="{DynamicResource TeacherAccentBrush}">
                 <StackPanel>
                   <WrapPanel>
-                    <TextBlock x:Name="NextPlanOverview" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"
+                    <TextBlock x:Name="NextPlanOverview" FontSize="18" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap"
                                Margin="0,0,12,0" Visibility="Collapsed" AutomationProperties.AutomationId="AutoNextOverview" />
                     <TextBlock x:Name="RealStatus" Text="自动录课未开启" FontSize="14" TextWrapping="Wrap"
                                VerticalAlignment="Center" Foreground="{DynamicResource TeacherMutedBrush}"
                                AutomationProperties.AutomationId="AutoRealStatus" AutomationProperties.LiveSetting="Polite" />
                   </WrapPanel>
-                  <TextBlock x:Name="NextPlanTime" FontSize="14" Foreground="{DynamicResource TeacherMutedBrush}"
+                  <TextBlock x:Name="NextPlanTime" FontSize="14" FontWeight="Medium" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TeacherMutedBrush}"
                              TextWrapping="Wrap" Margin="0,2,0,0" Visibility="{Binding Visibility, ElementName=NextPlanOverview}" />
                 </StackPanel>
               </Border>
@@ -164,8 +164,8 @@
                     <DataGridTemplateColumn.CellTemplate>
                       <DataTemplate>
                         <StackPanel VerticalAlignment="Center">
-                          <TextBlock Text="{Binding ClassTime}" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" />
-                          <TextBlock Text="{Binding CaptureLabel}" FontSize="13" FontWeight="SemiBold">
+                          <TextBlock Text="{Binding ClassTime}" Style="{StaticResource RecordingTableTime}" Foreground="{DynamicResource TeacherMutedBrush}" />
+                          <TextBlock Text="{Binding CaptureLabel}" Typography.NumeralAlignment="Tabular" FontSize="13" FontWeight="SemiBold">
                             <TextBlock.Style>
                               <Style TargetType="TextBlock">
                                 <Setter Property="Foreground" Value="{DynamicResource TeacherAccentBrush}" />

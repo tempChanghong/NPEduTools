@@ -23,6 +23,7 @@
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style x:Key="GroupTitle" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="{DynamicResource TeacherHeadingFont}" />
       <Setter Property="FontSize" Value="16" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="TextWrapping" Value="Wrap" />
     </Style>
   </UserControl.Resources>
@@ -89,7 +90,7 @@
                     </Style.Triggers>
                   </Style></TextBlock.Style>
                 </TextBlock>
-                <TextBlock Text="{Binding Title}" FontSize="19" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="NpepStatusTitle" />
+                <TextBlock Text="{Binding Title}" FontSize="19" TextWrapping="Wrap" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="NpepStatusTitle" />
                 <TextBlock Text="{Binding Receipt}" Style="{StaticResource OptionalText}" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
                            AutomationProperties.AutomationId="NpepReceipt" />
                 <TextBlock Text="{Binding BoundOrigin}" Style="{StaticResource Caption}" Margin="0,3,0,0"
@@ -211,7 +212,7 @@
         <TextBlock Text="等待学校管理员输入配对码" Style="{StaticResource GroupTitle}" />
         <TextBlock Text="请学校管理员在 NPClassworks 的 NPEP 设备互联页面输入此码，并指定学校、班级和大屏。" Style="{StaticResource Caption}" Margin="0,4,0,0" />
         <WrapPanel Margin="0,8,0,4">
-          <TextBlock Text="{Binding PairingCode}" FontSize="30" FontWeight="SemiBold" Foreground="{DynamicResource TeacherAccentBrush}"
+          <TextBlock Text="{Binding PairingCode}" FontSize="30" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" Foreground="{DynamicResource TeacherAccentBrush}"
                      VerticalAlignment="Center" Margin="0,0,12,0" AutomationProperties.AutomationId="NpepPairingCode" />
           <Button Content="复制配对码" Click="CopyCodeClicked" Style="{StaticResource TeacherQuiet}" AutomationProperties.AutomationId="NpepCopyCode" />
         </WrapPanel>

@@ -81,7 +81,6 @@ public partial class StudySurface : UserControl
         _hide = hide; _end=end; _manage = manage; _reminderPermission = reminderPermission; _time = time ?? TimeProvider.System; _timeline = new(_time); _audio = new(muted);
         InitializeComponent();
         InitializeHomework();
-        Clock.FontFamily = Remaining.FontFamily = NoticeTime.FontFamily = new FontFamily(new Uri("pack://application:,,,/NPEduTools.App;component/"), "./Assets/Study/Fonts/#TCloudNumber");
         Previous.Visibility = Next.Visibility = Visibility.Collapsed; PageLabel.Text = "";
         _timer.Tick += (_, _) => { Render(); RefreshCompleted?.Invoke(); };
         _holdTimer.Tick += async (_, _) =>

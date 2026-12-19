@@ -65,7 +65,7 @@ public partial class StudySurface
     }
     private static StudyHomeworkPage[] BuildOverviewPages(StudyHomeworkSnapshot snapshot, string family, CancellationToken token = default)
     {
-        var face = new Typeface(new FontFamily(family), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        var face = new Typeface(HomeworkReadingText.ResolveFamily(family), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         var culture = CultureInfo.GetCultureInfo("zh-CN");
         return StudyHomeworkPages.Build(snapshot.Items, (text, width) =>
             new FormattedText(text, culture, FlowDirection.LeftToRight, face, 26, Brushes.White, 1) { MaxTextWidth = width }.Height, token);

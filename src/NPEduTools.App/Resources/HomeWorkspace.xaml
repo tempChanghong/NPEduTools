@@ -50,7 +50,7 @@
     <Setter Property="Margin" Value="0,0,12,10" />
   </Style>
   <Style x:Key="HomeTaskTitle" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="{DynamicResource SettingsHeadingFont}" />
+    <Setter Property="FontFamily" Value="{DynamicResource TeacherHeadingFont}" />
     <Setter Property="FontSize" Value="22" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="TextWrapping" Value="Wrap" />
@@ -63,6 +63,7 @@
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
   <Style x:Key="HomeSection" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource TeacherHeadingFont}" />
     <Setter Property="FontSize" Value="19" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />

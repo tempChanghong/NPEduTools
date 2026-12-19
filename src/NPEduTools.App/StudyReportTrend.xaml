@@ -56,7 +56,7 @@
      <RadioButton x:Name="Estimate" Content="估算 dB(A)" Style="{StaticResource Unit}" Checked="UnitChanged"/>
     </StackPanel>
    </Border>
-   <TextBlock x:Name="TrendTitle" FontSize="18" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level3"/>
+   <TextBlock x:Name="TrendTitle" FontSize="18" VerticalAlignment="Center" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level3"/>
   </DockPanel>
   <Border x:Name="Plot" Focusable="True" KeyboardNavigation.IsTabStop="True" BorderThickness="2" CornerRadius="8" Cursor="Hand"
           AutomationProperties.Name="每分钟能量均值，左右方向键查看各分钟，Home 和 End 跳到首尾" MouseLeftButtonUp="SelectMinute">

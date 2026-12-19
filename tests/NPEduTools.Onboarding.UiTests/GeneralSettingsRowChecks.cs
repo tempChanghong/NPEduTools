@@ -147,11 +147,11 @@ internal static partial class Program
 
     private static void CheckSettingsFontFallback(Window owner, FrameworkElement group)
     {
-        string[] keys = ["SettingsBodyFont", "SettingsHeadingFont"];
+        string[] keys = ["TeacherFont", "TeacherHeadingFont"];
         foreach (string key in keys)
         {
             var family = (FontFamily)group.FindResource(key);
-            group.Resources[key] = new FontFamily(string.Join(",", family.Source.Split(',').Select(
+            group.Resources[key] = new FontFamily(family.BaseUri, string.Join(",", family.Source.Split(',').Select(
                 name => name.Trim().StartsWith("MiSans", StringComparison.Ordinal) ? "NPEduTools-Absent-Font" : name)));
         }
         try
@@ -160,10 +160,11 @@ internal static partial class Program
             foreach (var name in new[] { "DensityLabel", "DensityMessage" })
             {
                 var label = (TextBlock)owner.FindName(name);
-                var actual = new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch);
+                var sample = TypographySample(label.FontFamily, label.FontWeight, "课堂", label.FontSize);
+                var runs = TypographyRuns(VisualTreeHelper.GetDrawing(sample)!).ToArray();
                 var fallback = new Typeface(new FontFamily("Microsoft YaHei UI"), label.FontStyle, label.FontWeight, label.FontStretch);
-                Assert(actual.TryGetGlyphTypeface(out var face) && fallback.TryGetGlyphTypeface(out var expected) &&
-                       face.FontUri == expected.FontUri && face.CharacterToGlyphMap.ContainsKey('课'), "settings font fallback lost Chinese glyphs");
+                Assert(fallback.TryGetGlyphTypeface(out var expected) && runs.Length > 0 &&
+                       runs.All(run => run.GlyphTypeface.FontUri == expected.FontUri && run.GlyphIndices.All(id => id != 0)), "settings font fallback lost Chinese glyphs");
             }
         }
         finally { foreach (string key in keys) group.Resources.Remove(key); }

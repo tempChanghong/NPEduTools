@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="定时自习监测 · NPEduTools" WindowStyle="None" ResizeMode="NoResize"
         Background="#F3F7F6" Foreground="#183B35" Topmost="True" ShowInTaskbar="False"
-        FontFamily="Microsoft YaHei UI" MinWidth="760" MinHeight="500">
+        FontFamily="{DynamicResource TeacherFont}" MinWidth="760" MinHeight="500">
     <Grid Margin="56,40">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="160"/><RowDefinition Height="Auto"/>
@@ -11,7 +11,7 @@
         <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel>
-                <TextBlock Text="定时噪音监测" FontSize="32" FontWeight="SemiBold"/>
+                <TextBlock Text="定时噪音监测" FontSize="32" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"/>
                 <TextBlock x:Name="WindowText" FontSize="18" Margin="0,8,0,0"/>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">

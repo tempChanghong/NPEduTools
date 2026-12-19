@@ -6,7 +6,7 @@
   <Style TargetType="ComboBox" BasedOn="{StaticResource RecordingChoice}" />
 
   <Style TargetType="PasswordBox">
-    <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
+    <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
     <Setter Property="FontSize" Value="14" /><Setter Property="MinHeight" Value="46" />
     <Setter Property="Padding" Value="12,8" /><Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Background" Value="#F6F8F9" /><Setter Property="Foreground" Value="#202E35" />

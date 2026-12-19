@@ -23,7 +23,7 @@
           <TextBlock Text="返回列表" FontSize="13" VerticalAlignment="Center" />
         </StackPanel>
       </Button>
-      <TextBlock x:Name="Heading" Text="添加快捷启动" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center"
+      <TextBlock x:Name="Heading" Text="添加快捷启动" FontSize="24" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center"
                  AutomationProperties.HeadingLevel="Level2" />
     </WrapPanel>
 

@@ -4,7 +4,7 @@
  xmlns:local="clr-namespace:NPEduTools.App"
  Title="自习报告" WindowStyle="None" ResizeMode="NoResize" WindowState="Maximized"
  Background="#0B1311" Foreground="#F4F8F6" Topmost="True" ShowInTaskbar="False"
- FontFamily="MiSans, Microsoft YaHei UI" FontSize="16" PreviewKeyDown="ReportKeys">
+ FontFamily="{DynamicResource TeacherFont}" FontSize="16" PreviewKeyDown="ReportKeys">
  <Grid x:Name="ReportRoot" SizeChanged="ReportResized">
   <Grid.Resources>
    <SolidColorBrush x:Key="TeacherPageBrush" Color="#0B1311"/>
@@ -66,8 +66,9 @@
     </Setter>
    </Style>
    <Style x:Key="Number" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="/NPEduTools.App;component/Assets/Study/Fonts/#TCloudNumber"/>
-    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="FontFamily" Value="{DynamicResource DisplayDigits}"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
    </Style>
    <Style x:Key="Hero" TargetType="TextBlock" BasedOn="{StaticResource Number}">
     <Setter Property="HorizontalAlignment" Value="Center"/>
@@ -80,6 +81,7 @@
     <Setter Property="TextWrapping" Value="Wrap"/>
    </Style>
    <Style x:Key="Heading" TargetType="TextBlock">
+     <Setter Property="FontFamily" Value="{DynamicResource TeacherHeadingFont}" />
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="AutomationProperties.HeadingLevel" Value="Level2"/>
    </Style>
@@ -110,8 +112,8 @@
    <Grid x:Name="Header" Margin="0,0,0,14">
     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <TextBlock x:Name="Heading" Text="本次自习报告" FontSize="32" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1"/>
-    <TextBlock x:Name="SessionTime" Grid.Row="1" Style="{StaticResource Caption}" Margin="0,4,8,0"/>
+    <TextBlock x:Name="Heading" Text="本次自习报告" FontSize="32" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1"/>
+    <TextBlock x:Name="SessionTime" Typography.NumeralAlignment="Tabular" Grid.Row="1" Style="{StaticResource Caption}" Margin="0,4,8,0"/>
     <ContentControl x:Name="UnitSlot" Grid.Column="1" Grid.RowSpan="2" HorizontalAlignment="Center" VerticalAlignment="Center" Focusable="False"/>
     <StackPanel x:Name="Commands" Grid.Column="2" Grid.RowSpan="2" Orientation="Horizontal" VerticalAlignment="Center">
      <StackPanel VerticalAlignment="Center" Margin="0,0,20,0">
@@ -163,15 +165,15 @@
        <WrapPanel x:Name="Metrics" Margin="4,8,0,8" HorizontalAlignment="Left" VerticalAlignment="Center">
         <StackPanel Orientation="Horizontal" Margin="0,0,24,0">
          <TextBlock Text="全场采集覆盖" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
-         <TextBlock x:Name="Coverage" Margin="10,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
+         <TextBlock x:Name="Coverage" Typography.NumeralAlignment="Tabular" Margin="10,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" Margin="0,0,24,0">
          <TextBlock Text="有效采集" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
-         <TextBlock x:Name="Sampled" Margin="10,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
+         <TextBlock x:Name="Sampled" Typography.NumeralAlignment="Tabular" Margin="10,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal">
          <TextBlock Text="提醒触发次数" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
-         <TextBlock x:Name="ReminderCount" Margin="10,0,4,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
+         <TextBlock x:Name="ReminderCount" Typography.NumeralAlignment="Tabular" Margin="10,0,4,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
          <TextBlock Text="次" VerticalAlignment="Center"/>
          <TextBlock Text="触发不代表已播放" Margin="10,0,0,0" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
         </StackPanel>

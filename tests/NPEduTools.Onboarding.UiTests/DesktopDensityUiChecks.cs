@@ -66,6 +66,7 @@ internal static partial class Program
 
     private static void RunDesktopDensityChecks()
     {
+        CheckWorkspaceTypography();
         RunWorkspaceFeedbackChecks();
         RunDesktopDensityRecoveryChecks();
         RunGeneralSettingsRowChecks();

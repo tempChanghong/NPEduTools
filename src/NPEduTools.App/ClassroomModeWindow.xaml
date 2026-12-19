@@ -14,7 +14,7 @@
       <TextBlock Text="返回" FontSize="13" VerticalAlignment="Center"/>
      </StackPanel>
     </Button>
-    <TextBlock Text="课堂模式" FontSize="26" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0" AutomationProperties.HeadingLevel="Level1"/>
+    <TextBlock Text="课堂模式" FontSize="26" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0" AutomationProperties.HeadingLevel="Level1"/>
 
    </WrapPanel>
 
@@ -23,7 +23,7 @@
            KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.AutomationId="ClassroomReview">
     <StackPanel>
      <TextBlock x:Name="ReviewScope" FontSize="14" Foreground="{DynamicResource TeacherAccentBrush}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-     <TextBlock x:Name="ReviewTitle" FontSize="23" FontWeight="SemiBold" Margin="0,4,0,16" TextWrapping="Wrap"
+     <TextBlock x:Name="ReviewTitle" FontSize="23" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Margin="0,4,0,16" TextWrapping="Wrap"
                 AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite"/>
      <Border Background="{DynamicResource TeacherPageBrush}" CornerRadius="10" Padding="16,14">
       <StackPanel>
@@ -55,7 +55,7 @@
         <WrapPanel>
          <Border x:Name="ModeBadge" Padding="8,3" CornerRadius="6" Margin="0,0,10,0"
                  Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1">
-          <TextBlock x:Name="ModeTitle" Text="正在连接…" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TeacherTextBrush}"
+          <TextBlock x:Name="ModeTitle" Text="正在连接…" FontSize="15" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="{DynamicResource TeacherTextBrush}"
                      TextWrapping="Wrap" AutomationProperties.AutomationId="ClassroomModeTitle" AutomationProperties.LiveSetting="Polite"/>
          </Border>
          <TextBlock x:Name="ActualCheckedAtText" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
@@ -104,7 +104,7 @@
        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
        <StackPanel Orientation="Horizontal">
         <TextBlock Text="&#xE8F1;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="{DynamicResource TeacherAccentBrush}" VerticalAlignment="Center" Margin="0,0,9,0"/>
-        <TextBlock Text="日常模式" FontSize="18" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
+        <TextBlock Text="日常模式" FontSize="18" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
        </StackPanel>
        <Grid Grid.Row="1" Margin="0,10,0,12" TextElement.FontSize="14">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -130,7 +130,7 @@
        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
        <StackPanel Orientation="Horizontal">
         <TextBlock Text="&#xE9D5;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="{DynamicResource TeacherAccentBrush}" VerticalAlignment="Center" Margin="0,0,9,0"/>
-        <TextBlock Text="考试模式" FontSize="18" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
+        <TextBlock Text="考试模式" FontSize="18" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
        </StackPanel>
        <Grid Grid.Row="1" Margin="0,10,0,12" TextElement.FontSize="14">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -158,7 +158,7 @@
       <DockPanel>
        <Button x:Name="SetupRefresh" MinHeight="56" DockPanel.Dock="Right" Content="重新检查" Style="{StaticResource TeacherQuiet}" Click="SetupRefreshClicked"
                AutomationProperties.AutomationId="ClassroomSetupRefresh"/>
-       <TextBlock Text="切换前配置检查" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
+       <TextBlock Text="切换前配置检查" FontSize="15" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
       </DockPanel>
       <TextBlock x:Name="SetupSummary" Text="打开页面后自动检查。" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
                  Margin="0,4,0,6" AutomationProperties.AutomationId="ClassroomSetupSummary"/>

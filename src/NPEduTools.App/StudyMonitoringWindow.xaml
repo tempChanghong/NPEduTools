@@ -6,7 +6,7 @@
   <StackPanel Margin="20,8">
    <DockPanel Margin="0,0,0,8">
     <Button Style="{StaticResource TeacherButton}" DockPanel.Dock="Right" Content="刷新状态" Click="RefreshClicked" Padding="14,7" VerticalAlignment="Center" AutomationProperties.AutomationId="RefreshSchoolStudyOverview"/>
-    <TextBlock Text="学校自习安排" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1"/>
+    <TextBlock Text="学校自习安排" FontSize="22" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1"/>
    </DockPanel>
    <Grid Margin="0,0,0,8">
     <Grid.ColumnDefinitions>
@@ -21,7 +21,7 @@
     </Grid.RowDefinitions>
     <Border x:Name="StudyScheduleCard" Grid.Row="0" Grid.Column="0" Style="{StaticResource SettingsGroupSurface}" Padding="16,8" CornerRadius="{DynamicResource WorkspaceCardRadius}" Margin="0,0,0,8">
      <StackPanel>
-      <TextBlock x:Name="StudyPhase" Text="正在读取学校安排…" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"
+      <TextBlock x:Name="StudyPhase" Text="正在读取学校安排…" FontSize="19" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap"
                  AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite"/>
       <TextBlock x:Name="StudySchedule" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="14" TextWrapping="Wrap" Margin="0,5,0,0"/>
       <TextBlock x:Name="StopRule" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed"/>

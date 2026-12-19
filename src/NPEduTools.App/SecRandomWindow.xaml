@@ -9,7 +9,7 @@
                 Margin="0,0,12,0" Padding="10,4" AutomationProperties.AutomationId="SecRandomBack" AutomationProperties.Name="返回上一页" />
         <TextBlock Text="SecRandom V3" DockPanel.Dock="Right" FontSize="14" Foreground="{DynamicResource TeacherMutedBrush}"
                    VerticalAlignment="Center" Margin="12,0,4,0" />
-        <TextBlock Text="课堂点名" FontSize="28" FontWeight="SemiBold" VerticalAlignment="Center"
+        <TextBlock Text="课堂点名" FontSize="28" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center"
                    AutomationProperties.HeadingLevel="Level1" />
       </DockPanel>
 
@@ -127,7 +127,7 @@
                 <Path Data="M2,5 H5 C10,5 12,19 17,19 H22 M18,15 L22,19 18,23 M2,19 H5 Q7,19 9,15 M13,9 Q15,5 17,5 H22 M18,1 L22,5 18,9"
                       Stroke="{DynamicResource TeacherAccentBrush}" StrokeThickness="1.9" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                       Stretch="Uniform" Width="20" Height="20" VerticalAlignment="Center" Margin="0,0,9,0" />
-                <TextBlock Text="课堂闪抽" FontSize="18" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2" />
+                <TextBlock Text="课堂闪抽" FontSize="18" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2" />
               </StackPanel>
               <TextBlock Text="使用 SecRandom 名单并记录抽取历史。" TextWrapping="Wrap"
                          Foreground="{DynamicResource TeacherMutedBrush}" FontSize="14" Margin="0,4,0,0" />
@@ -139,7 +139,7 @@
             <Grid>
               <StackPanel x:Name="ReceiptDetails">
                 <TextBlock x:Name="ResultHeading" Text="执行结果" FontSize="14" FontWeight="SemiBold" />
-                <TextBlock x:Name="WinnerText" TextWrapping="Wrap" FontSize="30" FontWeight="SemiBold"
+                <TextBlock x:Name="WinnerText" TextWrapping="Wrap" FontSize="30" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"
                            Margin="0,2,0,0" AutomationProperties.AutomationId="SecRandomWinner" AutomationProperties.LiveSetting="Polite">
                   <TextBlock.Style>
                     <Style TargetType="TextBlock">

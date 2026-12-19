@@ -32,7 +32,7 @@
      </Style>
     </StackPanel.Style>
     <StackPanel x:Name="MeterHeadingBlock" Margin="0,0,0,12">
-     <TextBlock Text="USB 声级计校准 (Beta)" FontSize="24" FontWeight="SemiBold"/>
+     <TextBlock Text="USB 声级计校准 (Beta)" FontSize="24" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"/>
      <TextBlock Text="连接与验证　→　同期采样　→　复核并保存" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,4,0,0"/>
     </StackPanel>
     <Grid x:Name="MeterLayout">

@@ -3,7 +3,7 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:local="clr-namespace:NPEduTools.App"
  PreviewKeyDown="StudyOverlayKeyDown"
- FontFamily="MiSans, Microsoft YaHei UI" FontWeight="330" Foreground="White" Background="#02080D">
+ FontFamily="{DynamicResource TeacherFont}" FontWeight="Normal" Foreground="White" Background="#02080D">
  <UserControl.Resources>
   <SolidColorBrush x:Key="Muted" Color="#BBC0C4"/>
   <SolidColorBrush x:Key="StudyToolHoverBorder" Color="#697784"/>
@@ -13,7 +13,7 @@
    <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="20"/>
   </Style>
   <Style x:Key="Tool" TargetType="Button">
-   <Setter Property="Foreground" Value="#D6D9DB"/><Setter Property="FontFamily" Value="MiSans, Microsoft YaHei UI"/>
+   <Setter Property="Foreground" Value="#D6D9DB"/><Setter Property="FontFamily" Value="{DynamicResource TeacherFont}"/>
    <Setter Property="FontSize" Value="21"/><Setter Property="Background" Value="#040E15"/>
    <Setter Property="BorderBrush" Value="#334047"/><Setter Property="BorderThickness" Value="2"/>
    <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -85,7 +85,7 @@
   <Viewbox x:Name="Viewport" Stretch="Uniform" SizeChanged="StudyViewportSizeChanged">
    <Canvas x:Name="LayoutCanvas" Width="1920" Height="1080">
     <Canvas x:Name="StudyOverview" Width="1920" Height="1080">
-    <TextBlock Canvas.Left="40" Canvas.Top="38" Text="NPEduTools" FontSize="27" FontWeight="SemiBold"/>
+    <TextBlock Canvas.Left="40" Canvas.Top="38" Text="NPEduTools" FontSize="27" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"/>
     <TextBlock x:Name="ClassTitle" Canvas.Left="40" Canvas.Top="89" Text="学校自习" FontSize="42" FontWeight="Bold"/>
     <TextBlock x:Name="DateSource" Canvas.Left="40" Canvas.Top="152" FontSize="20" Foreground="{StaticResource Muted}"/>
     <Grid x:Name="SchoolSync" Canvas.Left="1430" Canvas.Top="39" Width="450" Height="30">
@@ -95,10 +95,10 @@
      </StackPanel>
     </Grid>
     <Border Canvas.Left="1430" Canvas.Top="84" Width="450" Height="96" Style="{StaticResource Panel}">
-     <TextBlock x:Name="PhaseText" Text="等待有效学校时间" FontSize="36" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+     <TextBlock x:Name="PhaseText" Text="等待有效学校时间" FontSize="36" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
     </Border>
     <Border Canvas.Left="40" Canvas.Top="222" Width="1110" Height="268" Style="{StaticResource Panel}">
-     <Grid><TextBlock x:Name="Clock" Text="--:--:--" FontFamily="/NPEduTools.App;component/Assets/Study/Fonts/#TCloudNumber" FontSize="245" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
+     <Grid><TextBlock x:Name="Clock" Text="--:--:--" FontFamily="{DynamicResource DisplayDigits}" FontSize="245" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
     </Border>
     <Grid x:Name="SessionCard" Canvas.Left="1190" Canvas.Top="222" Width="690" Height="268">
      <Border Style="{StaticResource Panel}"/>
@@ -116,7 +116,7 @@
        </StackPanel>
       </Grid>
       <StackPanel Orientation="Horizontal"><TextBlock Text="自习时段" FontSize="29" Foreground="{StaticResource Muted}" Width="155"/><TextBlock x:Name="WindowText" FontSize="33"/></StackPanel>
-      <StackPanel Orientation="Horizontal" Margin="0,23,0,0"><TextBlock x:Name="RemainingLabel" Text="剩余时间" FontSize="29" Foreground="{StaticResource Muted}" Width="155"/><TextBlock x:Name="Remaining" Text="—" FontSize="37" FontFamily="/NPEduTools.App;component/Assets/Study/Fonts/#TCloudNumber"/></StackPanel>
+      <StackPanel Orientation="Horizontal" Margin="0,23,0,0"><TextBlock x:Name="RemainingLabel" Text="剩余时间" FontSize="29" Foreground="{StaticResource Muted}" Width="155"/><TextBlock x:Name="Remaining" Text="—" FontSize="37" FontFamily="{DynamicResource DisplayDigits}"/></StackPanel>
       <TextBlock x:Name="SessionNote" FontSize="18" Foreground="{StaticResource Muted}" Margin="0,17,0,0"/>
      </StackPanel>
     </Grid>
@@ -125,7 +125,7 @@
        <Grid.RowDefinitions><RowDefinition Height="73"/><RowDefinition Height="*"/></Grid.RowDefinitions>
        <Grid>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock Text="今日作业" FontSize="29" FontWeight="SemiBold"/>
+          <TextBlock Text="今日作业" FontSize="29" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"/>
           <TextBlock x:Name="WorkUpdateLabel" FontSize="18" Foreground="{StaticResource Muted}" Margin="22,0,0,0" VerticalAlignment="Center"/>
           <TextBlock x:Name="BanjianStatus" FontSize="18" Foreground="#E7C289" Margin="20,0,0,0"
            VerticalAlignment="Center" MaxWidth="370" TextTrimming="CharacterEllipsis" Visibility="Collapsed"
@@ -200,7 +200,7 @@
      <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition/><ColumnDefinition Width="260"/></Grid.ColumnDefinitions>
      <StackPanel VerticalAlignment="Center"><TextBlock x:Name="NoiseStatus" Text="监测状态待确认" FontSize="24"/><TextBlock x:Name="NoiseDetail" Text="dBFS · 数字信号电平" FontSize="16" Foreground="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap"/></StackPanel>
      <Canvas x:Name="TrendCanvas" Grid.Column="1" Height="48" Width="360" VerticalAlignment="Center"><Polyline x:Name="Trend" Stroke="#83AAB5" StrokeThickness="2"/></Canvas>
-     <TextBlock x:Name="Dbfs" Grid.Column="2" FontSize="24" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+     <TextBlock x:Name="Dbfs" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Grid.Column="2" FontSize="24" VerticalAlignment="Center" HorizontalAlignment="Right"/>
     </Grid>
     </Canvas>
     <Border x:Name="HomeworkReader" Width="1920" Height="1080" Background="#101614" Visibility="Collapsed">
@@ -252,7 +252,7 @@
           <Image Source="/NPEduTools.App;component/Assets/Study/npclassworks-64.png" Width="58" Height="58"
            AutomationProperties.Name="NPClassworks 标识"/>
           <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
-           <TextBlock Text="NPClassworks" FontSize="28" FontWeight="SemiBold" Foreground="#F2B56B"/>
+           <TextBlock Text="NPClassworks" FontSize="28" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="#F2B56B"/>
            <TextBlock Text="今日作业" FontSize="23" Foreground="#B8C6BC" Margin="0,2,0,0"/>
           </StackPanel>
          </StackPanel>
@@ -293,7 +293,7 @@
          Background="#17211B" HorizontalAlignment="Center" VerticalAlignment="Center">
          <Grid>
           <Grid.RowDefinitions><RowDefinition Height="106"/><RowDefinition/></Grid.RowDefinitions>
-          <TextBlock Text="选择作业" FontSize="36" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          <TextBlock Text="选择作业" FontSize="36" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center"/>
           <Button x:Name="CloseHomeworkPicker" Content="关闭列表" Width="158" Style="{StaticResource ReaderAction}"
            Click="CloseHomeworkPickerClicked" HorizontalAlignment="Right" VerticalAlignment="Center"/>
           <ListBox x:Name="HomeworkChoices" Grid.Row="1" Background="#101614" Foreground="#F2F5F2" BorderThickness="0"
@@ -330,7 +330,7 @@
             <DataTemplate>
              <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="204"/><ColumnDefinition/><ColumnDefinition Width="242"/></Grid.ColumnDefinitions>
-              <TextBlock Text="{Binding Subject}" FontSize="26" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding Subject}" FontSize="26" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
               <TextBlock Grid.Column="1" Text="{Binding Summary}" FontSize="23" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,16,0"/>
               <TextBlock Grid.Column="2" Text="{Binding Sources}" FontSize="21" Foreground="#B8C6BC" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Sources}"/>
              </Grid>
@@ -355,7 +355,7 @@
      <Grid Margin="4,0,0,0" VerticalAlignment="Center">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
       <Grid.RowDefinitions><RowDefinition x:Name="SeatingTitleRow" Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <TextBlock x:Name="SeatingTitle" VerticalAlignment="Center" Text="自习座位表" FontSize="25" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level1"/>
+      <TextBlock x:Name="SeatingTitle" VerticalAlignment="Center" Text="自习座位表" FontSize="25" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level1"/>
       <StackPanel x:Name="SeatingSync" Grid.Row="1" Orientation="Horizontal" Margin="0,2,0,0" HorizontalAlignment="Left" ToolTip="{Binding ToolTip, ElementName=SchoolSync}">
         <Ellipse Width="8" Height="8" Fill="{Binding Fill, ElementName=SyncDot}" VerticalAlignment="Center" Margin="0,0,7,0"/>
         <TextBlock x:Name="SeatingConnection" Text="{Binding Text, ElementName=SyncText}" FontSize="16" FontWeight="Medium" Foreground="#C3D7CC"/>
@@ -378,7 +378,7 @@
     <Border Grid.Row="1" x:Name="SeatingEmpty" Background="#16201C" CornerRadius="18" Margin="0,0,0,14">
      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="16">
       <TextBlock Text="&#xE8B9;" FontFamily="Segoe MDL2 Assets" FontSize="42" Foreground="#9EDFBD" TextAlignment="Center"/>
-      <TextBlock Text="暂无可查看的座位表" FontSize="24" FontWeight="SemiBold" TextAlignment="Center" Margin="0,18,0,8"/>
+      <TextBlock Text="暂无可查看的座位表" FontSize="24" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextAlignment="Center" Margin="0,18,0,8"/>
       <TextBlock Text="可上传本班座位表，选择图片后还能放大核对。" FontSize="16" TextAlignment="Center" Foreground="#BCD1C5" TextWrapping="Wrap"/>
       <Button x:Name="FirstSeating" Content="上传座位表" Style="{StaticResource SeatAction}" Background="#9EDFBD" BorderBrush="#9EDFBD"
               Foreground="#102F23" Width="192" HorizontalAlignment="Center" Margin="0,24,0,0" Click="UploadSeatingClicked"/>
@@ -405,7 +405,7 @@
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
     <Grid Margin="4,0,4,18">
      <Button x:Name="SeatingEditorBack" HorizontalAlignment="Left" Content="← 返回座位表" Style="{DynamicResource TeacherButton}" MinHeight="50" Click="SeatingEditorBackClicked"/>
-     <TextBlock Text="上传座位表" FontWeight="SemiBold" FontSize="23" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+     <TextBlock Text="上传座位表" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" FontSize="23" HorizontalAlignment="Center" VerticalAlignment="Center"/>
      <TextBlock Text="{Binding Text, ElementName=Clock}" FontFamily="{Binding FontFamily, ElementName=Clock}" FontSize="27"
                 HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource TeacherMutedBrush}"/>
     </Grid>
@@ -445,7 +445,7 @@
        <TextBlock Text="{Binding Text, ElementName=NoticeTime}" FontFamily="{Binding FontFamily, ElementName=NoticeTime}" FontSize="76" Foreground="White" HorizontalAlignment="Center">
         <TextBlock.Effect><DropShadowEffect Color="White" BlurRadius="32" ShadowDepth="10" Direction="270" Opacity="0.55" RenderingBias="Performance"/></TextBlock.Effect>
        </TextBlock>
-       <TextBlock x:Name="NoticeTime" FontFamily="/NPEduTools.App;component/Assets/Study/Fonts/#TCloudNumber" FontSize="76" Foreground="White" HorizontalAlignment="Center">
+       <TextBlock x:Name="NoticeTime" FontFamily="{DynamicResource DisplayDigits}" FontSize="76" Foreground="White" HorizontalAlignment="Center">
         <TextBlock.Effect><DropShadowEffect Color="White" BlurRadius="18" ShadowDepth="0" Opacity="0.45" RenderingBias="Performance"/></TextBlock.Effect>
        </TextBlock>
       </Grid>

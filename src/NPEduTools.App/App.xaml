@@ -3,6 +3,7 @@
     <ResourceDictionary>
     <ResourceDictionary.MergedDictionaries>
       <ResourceDictionary Source="Resources/Branding.xaml" />
+      <ResourceDictionary Source="Resources/Typography.xaml" />
       <ResourceDictionary Source="Resources/CommonControls.xaml" />
       <ResourceDictionary Source="Resources/SettingsRows.xaml" />
       <ResourceDictionary Source="Resources/TeacherControls.xaml" />
@@ -12,7 +13,7 @@
     <SolidColorBrush x:Key="Accent" Color="#147D68" />
     <Style TargetType="Button">
       <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
+      <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
       <Setter Property="FontSize" Value="14" />
       <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="MinHeight" Value="48" />
@@ -66,7 +67,7 @@
       </Style.Triggers>
     </Style>
     <Style TargetType="TextBox">
-      <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
+      <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
       <Setter Property="FontSize" Value="14" />
       <Setter Property="Padding" Value="12" />
       <Setter Property="MinHeight" Value="46" />

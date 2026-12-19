@@ -48,7 +48,7 @@
               <Setter Property="FontSize" Value="22" />
               <Style.Triggers>
                 <DataTrigger Binding="{Binding Glyph.Length}" Value="3">
-                  <Setter Property="FontFamily" Value="Segoe UI" />
+                  <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
                   <Setter Property="FontWeight" Value="Bold" />
                   <Setter Property="FontSize" Value="16" />
                 </DataTrigger>

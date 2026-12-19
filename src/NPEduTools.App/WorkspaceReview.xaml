@@ -5,7 +5,7 @@
  Foreground="{DynamicResource TeacherTextBrush}" PreviewKeyDown="ReviewKeyDown">
   <Border Style="{DynamicResource SettingsGroupSurface}" Padding="18,14">
     <StackPanel>
-      <TextBlock x:Name="Heading" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"
+      <TextBlock x:Name="Heading" FontSize="22" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap"
                  AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite"/>
       <Border Background="{DynamicResource TeacherPageBrush}" CornerRadius="9" Padding="14,10" Margin="0,12,0,0">
         <StackPanel>

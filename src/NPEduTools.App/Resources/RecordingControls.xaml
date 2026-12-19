@@ -163,10 +163,12 @@
     <Setter Property="VerticalAlignment" Value="Center" /><Setter Property="TextWrapping" Value="Wrap" />
   </Style>
   <Style x:Key="RecordingTableSubject" TargetType="TextBlock" BasedOn="{StaticResource RecordingTableText}">
+    <Setter Property="FontFamily" Value="{DynamicResource TeacherHeadingFont}" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style x:Key="RecordingTableTime" TargetType="TextBlock">
-    <Setter Property="VerticalAlignment" Value="Center" /><Setter Property="FontFamily" Value="{DynamicResource WorkspaceDigits}" /><Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="VerticalAlignment" Value="Center" /><Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" /><Setter Property="FontSize" Value="12" />
     <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
   </Style>
 </ResourceDictionary>

@@ -1,6 +1,6 @@
 <Window x:Class="NPEduTools.App.AgreementsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="NPEduTools · 服务与隐私" Icon="/NPEduTools.App;component/Assets/npedutools.ico" Width="980" Height="790" MinWidth="760" MinHeight="620" WindowStartupLocation="CenterScreen"
-        Background="#F6F8F7" Foreground="#203D32" FontFamily="Microsoft YaHei UI" FontSize="14" UseLayoutRounding="True" AutomationProperties.AutomationId="AgreementsWindow">
+        Background="#F6F8F7" Foreground="#203D32" FontFamily="{DynamicResource TeacherFont}" FontSize="14" UseLayoutRounding="True" AutomationProperties.AutomationId="AgreementsWindow">
   <Window.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Resources/RecordingControls.xaml" /></ResourceDictionary.MergedDictionaries></ResourceDictionary></Window.Resources>
   <Grid x:Name="AgreementRoot" Margin="28">
     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
@@ -8,7 +8,7 @@
       <DockPanel>
         <Button x:Name="WorkspaceBack" Visibility="Collapsed" Style="{StaticResource TeacherButton}" Click="DeclineClicked"
                 DockPanel.Dock="Right" AutomationProperties.AutomationId="AgreementBack" MinHeight="56" Margin="12,0,0,0" />
-        <TextBlock Text="服务与隐私" FontSize="27" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
+        <TextBlock Text="服务与隐私" FontSize="27" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
       </DockPanel>
       <TextBlock x:Name="Introduction" Text="请分别确认三份协议。开源许可证可直接查阅，无需勾选。勾选不会自动开启学校互联、录制、麦克风或登录自启动。" TextWrapping="Wrap" Foreground="#657C70" Margin="0,10,0,0" LineHeight="24" />
     </StackPanel>

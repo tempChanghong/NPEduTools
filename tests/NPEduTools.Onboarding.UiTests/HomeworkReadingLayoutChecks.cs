@@ -12,7 +12,7 @@ using NPEduTools.Core;
 internal static partial class Program
 {
     private static readonly Size ReadingArea = new(1776, 714);
-    private const string ReadingFamily = "MiSans, Microsoft YaHei UI";
+    private static string ReadingFamily => ((FontFamily)Application.Current.FindResource("TeacherFont")).Source;
     private static void RunHomeworkReadingLayoutChecks()
     {
         var group = new StudyHomeworkSource("demo", "高二（3）班");

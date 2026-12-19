@@ -22,7 +22,7 @@
             </Border>
             <StackPanel Grid.Column="1">
               <TextBlock Text="为教室大屏而设计" Foreground="#147D68" FontSize="12" Margin="0,0,0,7" />
-              <TextBlock Text="NPEduTools" FontFamily="Segoe UI" FontSize="32" FontWeight="SemiBold" Foreground="#203D32" />
+              <TextBlock Text="NPEduTools" FontFamily="{DynamicResource TeacherFont}" FontSize="32" FontWeight="SemiBold" Foreground="#203D32" />
               <TextBlock Text="让课堂操作更顺手" Style="{StaticResource AboutBody}" Margin="0,6,0,0" />
             </StackPanel>
           </Grid>
@@ -41,15 +41,15 @@
         </StackPanel>
       </Border>
       <Border Style="{StaticResource AboutCard}"><StackPanel>
-        <TextBlock Text="由星火动力维护" FontSize="20" FontWeight="SemiBold" Foreground="#203D32" />
-        <TextBlock Text="NOVARK POWER" FontFamily="Segoe UI" FontSize="12" Foreground="#147D68" Margin="0,6,0,14" />
+        <TextBlock Text="由星火动力维护" FontSize="20" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="#203D32" />
+        <TextBlock Text="NOVARK POWER" FontFamily="{DynamicResource TeacherFont}" FontSize="12" Foreground="#147D68" Margin="0,6,0,14" />
         <WrapPanel>
           <Button Content="NPClassworks  ↗" Tag="https://github.com/tempChanghong/NPClassworks" Click="OpenLinkClicked" Style="{StaticResource Quiet}" Padding="0,8" Margin="0,0,20,0" />
           <Button Content="NPClassworksKV  ↗" Tag="https://github.com/tempChanghong/NPClassworksKV" Click="OpenLinkClicked" Style="{StaticResource Quiet}" Padding="0,8" />
         </WrapPanel>
       </StackPanel></Border>
       <Border Style="{StaticResource AboutCard}"><StackPanel>
-        <TextBlock Text="开源与许可" FontSize="20" FontWeight="SemiBold" Foreground="#203D32" />
+        <TextBlock Text="开源与许可" FontSize="20" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="#203D32" />
         <TextBlock Text="NPEduTools 依据 GNU GPL v3 开放源代码。修改和分发时，请遵守项目许可证及第三方组件各自的许可要求。" Style="{StaticResource AboutBody}" Margin="0,12,0,10" />
         <TextBlock Text="ClassIsland、ExamAware2 与 SecRandom 是独立维护的项目；本应用通过接口与它们协作。感谢上游开发者、贡献者，以及参与试用和反馈的教师与同学。" Style="{StaticResource AboutBody}" />
         <WrapPanel Margin="0,12,0,0">
@@ -58,7 +58,7 @@
         </WrapPanel>
       </StackPanel></Border>
       <Border Style="{StaticResource AboutCard}"><StackPanel>
-        <TextBlock Text="感谢这些项目" FontSize="20" FontWeight="SemiBold" Foreground="#203D32" />
+        <TextBlock Text="感谢这些项目" FontSize="20" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="#203D32" />
         <TextBlock Text="为课堂协作、媒体录制与原生设备能力提供支持。" Style="{StaticResource AboutBody}" Margin="0,8,0,14" />
         <ItemsControl x:Name="Acknowledgements">
           <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -72,14 +72,14 @@
         </ItemsControl>
       </StackPanel></Border>
       <Border Style="{StaticResource AboutCard}"><StackPanel>
-        <TextBlock Text="服务、隐私与开源许可" FontSize="20" FontWeight="SemiBold" Foreground="#203D32" />
+        <TextBlock Text="服务、隐私与开源许可" FontSize="20" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="#203D32" />
         <TextBlock Text="三份协议自2026年10月4日起生效。正文与 GPL v3 许可证均可离线阅读。" Style="{StaticResource AboutBody}" Margin="0,8,0,12" />
         <Button Content="查看协议与 GPL v3" Click="AgreementsClicked" HorizontalAlignment="Left" AutomationProperties.AutomationId="AboutAgreements" />
       </StackPanel></Border>
       <Border Style="{StaticResource AboutCard}"><StackPanel>
         <DockPanel LastChildFill="True">
           <Button Content="复制版本信息" Click="CopyVersionClicked" DockPanel.Dock="Right" Padding="12,8" AutomationProperties.AutomationId="AboutCopyVersion" />
-          <TextBlock Text="版本信息" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="#203D32" />
+          <TextBlock Text="版本信息" FontSize="20" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="#203D32" />
         </DockPanel>
         <TextBlock Text="反馈问题时可附上版本信息；请勿公开学校配对码、账号密码或设备令牌。" Style="{StaticResource AboutBody}" FontSize="12" Margin="0,12,0,12" />
         <Expander Header="查看构建信息">

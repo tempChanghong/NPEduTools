@@ -13,14 +13,14 @@
      </StackPanel>
     </Button>
     <TextBlock DockPanel.Dock="Right" Text="ExamAware2" FontSize="15" Foreground="{DynamicResource TeacherMutedBrush}" VerticalAlignment="Center"/>
-    <TextBlock x:Name="PageTitle" Text="考试看板" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1"/>
+    <TextBlock x:Name="PageTitle" Text="考试看板" FontSize="24" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1"/>
    </DockPanel>
 
    <Border x:Name="ReviewPanel" Visibility="Collapsed" Style="{StaticResource SettingsGroupSurface}" Padding="20,16"
            KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.AutomationId="ExamAwareReview">
     <StackPanel>
      <TextBlock x:Name="ReviewScope" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TeacherAccentBrush}"/>
-     <TextBlock x:Name="ReviewTitle" FontSize="23" FontWeight="SemiBold" Margin="0,4,0,14" TextWrapping="Wrap"
+     <TextBlock x:Name="ReviewTitle" FontSize="23" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Margin="0,4,0,14" TextWrapping="Wrap"
                 AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite"/>
      <Border Background="{DynamicResource TeacherPageBrush}" CornerRadius="10" Padding="16,12">
       <StackPanel>

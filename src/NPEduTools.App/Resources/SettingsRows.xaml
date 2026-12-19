@@ -12,8 +12,6 @@
   <SolidColorBrush x:Key="SettingsControlLine" Color="#B9C4BD" />
   <SolidColorBrush x:Key="SettingsTrack" Color="#F0F3F1" />
   <CornerRadius x:Key="ChoiceCornerRadius">6</CornerRadius>
-  <FontFamily x:Key="SettingsBodyFont">MiSans Regular, MiSans, Microsoft YaHei UI</FontFamily>
-  <FontFamily x:Key="SettingsHeadingFont">MiSans Semibold, MiSans, Microsoft YaHei UI</FontFamily>
 
   <Style x:Key="SettingsGroupSurface" TargetType="Border">
     <Setter Property="Background" Value="{DynamicResource SettingsSurface}" />
@@ -22,7 +20,7 @@
     <Setter Property="CornerRadius" Value="{DynamicResource WorkspaceCardRadius}" />
   </Style>
   <Style x:Key="SettingsLabel" TargetType="TextBlock">
-    <Setter Property="FontFamily" Value="{DynamicResource SettingsHeadingFont}" />
+    <Setter Property="FontFamily" Value="{DynamicResource TeacherHeadingFont}" />
     <Setter Property="Foreground" Value="{DynamicResource SettingsText}" />
     <Setter Property="FontSize" Value="15" />
     <Setter Property="FontWeight" Value="SemiBold" />
@@ -108,7 +106,7 @@
           <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True">
               <Setter TargetName="SelectedSurface" Property="Background" Value="{DynamicResource SettingsSurface}" />
-              <Setter Property="FontFamily" Value="{DynamicResource SettingsHeadingFont}" />
+              <Setter Property="FontFamily" Value="{DynamicResource TeacherHeadingFont}" />
               <Setter Property="FontWeight" Value="SemiBold" />
               <Setter TargetName="SelectedMark" Property="Visibility" Value="Visible" />
             </Trigger>
