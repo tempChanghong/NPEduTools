@@ -4,7 +4,7 @@
  xmlns:local="clr-namespace:NPEduTools.App"
  Title="自习报告" WindowStyle="None" ResizeMode="NoResize" WindowState="Maximized"
  Background="#0B1311" Foreground="#F4F8F6" Topmost="True" ShowInTaskbar="False"
- FontFamily="MiSans, Microsoft YaHei UI" FontSize="16" KeyDown="ReportKeys">
+ FontFamily="MiSans, Microsoft YaHei UI" FontSize="16" PreviewKeyDown="ReportKeys">
  <Grid x:Name="ReportRoot" SizeChanged="ReportResized">
   <Grid.Resources>
    <SolidColorBrush x:Key="TeacherPageBrush" Color="#0B1311"/>
@@ -39,6 +39,27 @@
     <Setter Property="FontWeight" Value="SemiBold"/>
     <Setter Property="AutomationProperties.HeadingLevel" Value="Level2"/>
    </Style>
+   <Style x:Key="ReportAction" TargetType="Button">
+    <Setter Property="MinHeight" Value="50"/>
+    <Setter Property="MinWidth" Value="132"/>
+    <Setter Property="FontSize" Value="17"/>
+    <Setter Property="Foreground" Value="{StaticResource TeacherTextBrush}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <Setter.Value>
+       <ControlTemplate TargetType="Button">
+        <Border x:Name="Surface" Padding="14,6" Background="#20372E" CornerRadius="12" BorderBrush="#526D61" BorderThickness="2">
+         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#304C40"/></Trigger>
+         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Background" Value="#426454"/></Trigger>
+         <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="White"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+   </Style>
   </Grid.Resources>
   <Grid x:Name="Page" MaxWidth="1940" Margin="28,16">
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
@@ -55,50 +76,48 @@
       </StackPanel>
       <TextBlock x:Name="Completion" HorizontalAlignment="Right" Style="{StaticResource Caption}"/>
      </StackPanel>
-     <Button x:Name="CloseReport" Content="关闭报告" MinWidth="126" MinHeight="54" VerticalAlignment="Center"
+     <Button Style="{StaticResource ReportAction}" x:Name="CloseReport" Content="关闭报告" MinWidth="126" MinHeight="54" VerticalAlignment="Center"
              FontSize="18" FontWeight="SemiBold" Cursor="Hand" ToolTip="关闭报告 (Esc)" Click="CloseReportClicked"
-             Foreground="{StaticResource TeacherTextBrush}">
-      <Button.Template>
-       <ControlTemplate TargetType="Button">
-        <Border x:Name="Surface" Padding="14,6" Background="#20372E" CornerRadius="12" BorderBrush="#526D61" BorderThickness="2">
-         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-        </Border>
-        <ControlTemplate.Triggers>
-         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#304C40"/></Trigger>
-         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Background" Value="#426454"/></Trigger>
-         <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="White"/></Trigger>
-        </ControlTemplate.Triggers>
-       </ControlTemplate>
-      </Button.Template>
-     </Button>
+             Foreground="{StaticResource TeacherTextBrush}"/>
     </StackPanel>
    </Grid>
    <ScrollViewer x:Name="Body" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
     <StackPanel>
-     <Grid x:Name="Columns">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-      <StackPanel x:Name="Overview">
-       <Border Style="{StaticResource Panel}" Background="#163229" BorderBrush="#254B3C">
-        <StackPanel>
-         <TextBlock x:Name="OverviewTitle" Style="{StaticResource Heading}" Foreground="{StaticResource TeacherAccentBrush}"/>
-         <Grid>
-          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1"/><ColumnDefinition/></Grid.ColumnDefinitions>
-          <StackPanel>
-           <TextBlock x:Name="PrimaryMean" Style="{StaticResource Hero}"/>
-           <TextBlock Text="能量均值" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
-          </StackPanel>
-          <Border Grid.Column="1" Background="#406054" Margin="0,10,0,0"/>
-          <StackPanel Grid.Column="2">
-           <TextBlock x:Name="PrimaryMaximum" Style="{StaticResource Hero}"/>
-           <TextBlock x:Name="MaximumCaption" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
-          </StackPanel>
-         </Grid>
-        </StackPanel>
-       </Border>
-       <WrapPanel x:Name="Metrics" Margin="4,8,0,8" HorizontalAlignment="Center">
+     <Border Style="{StaticResource Panel}" Background="#163229" BorderBrush="#254B3C">
+      <StackPanel>
+       <WrapPanel x:Name="OverviewLine" Margin="0,0,0,4">
+        <TextBlock x:Name="OverviewTitle" Style="{StaticResource Heading}" Foreground="{StaticResource TeacherAccentBrush}" Margin="0,0,20,0"/>
+        <TextBlock x:Name="UnitCoverage" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,18,0"/>
+        <TextBlock x:Name="ReportWarning" Foreground="#FFDA91" FontWeight="Medium" VerticalAlignment="Center"
+                   TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+       </WrapPanel>
+       <Grid x:Name="HeroMetrics">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1"/><ColumnDefinition/><ColumnDefinition Width="1"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <TextBlock x:Name="PrimaryMean" Style="{StaticResource Hero}" VerticalAlignment="Center"/>
+        <TextBlock Grid.Row="1" Text="能量均值" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
+        <Border Grid.Column="1" Grid.RowSpan="2" Background="#406054" Margin="0,10,0,4"/>
+        <TextBlock x:Name="PrimaryMaximum" Grid.Column="2" Style="{StaticResource Hero}" VerticalAlignment="Center"/>
+        <TextBlock Grid.Column="2" Grid.Row="1" x:Name="MaximumCaption" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
+        <Border Grid.Column="3" Grid.RowSpan="2" Background="#406054" Margin="0,10,0,4"/>
+        <Viewbox Grid.Column="4" StretchDirection="DownOnly" Margin="8,0">
+         <TextBlock x:Name="HighDuration" FontWeight="SemiBold" AutomationProperties.Name="高线以上时长">
+          <Run x:Name="HighMinutes" FontFamily="{Binding FontFamily, ElementName=PrimaryMean}"/><Run x:Name="MinutesUnit" Text=" 分 "/><Run x:Name="HighSeconds" FontFamily="{Binding FontFamily, ElementName=PrimaryMean}"/><Run x:Name="SecondsUnit" Text=" 秒"/>
+         </TextBlock>
+        </Viewbox>
+        <TextBlock x:Name="HighCaption" Grid.Column="4" Grid.Row="1" Style="{StaticResource Caption}" HorizontalAlignment="Center" TextAlignment="Center"/>
+       </Grid>
+      </StackPanel>
+     </Border>
+     <Border x:Name="ChartPanel" Style="{StaticResource Panel}" Margin="0,12,0,0">
+      <local:StudyReportTrend x:Name="Trend"/>
+     </Border>
+     <DockPanel Margin="0,10,0,0">
+      <Button x:Name="DetailsToggle" DockPanel.Dock="Right" Style="{StaticResource ReportAction}" Margin="10,0,0,0"
+              Content="详细统计  ﹀" Click="ToggleDetails" AutomationProperties.Name="展开详细统计" VerticalAlignment="Center"/>
+       <WrapPanel x:Name="Metrics" Margin="4,8,0,8" HorizontalAlignment="Left" VerticalAlignment="Center">
         <StackPanel Orientation="Horizontal" Margin="0,0,24,0">
-         <TextBlock Text="采集覆盖" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+         <TextBlock Text="全场采集覆盖" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
          <TextBlock x:Name="Coverage" Margin="10,0,0,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" Margin="0,0,24,0">
@@ -111,12 +130,13 @@
          <TextBlock Text="次" VerticalAlignment="Center"/>
         </StackPanel>
        </WrapPanel>
-       <Border Style="{StaticResource Panel}">
-        <local:StudyReportTrend x:Name="Trend"/>
-       </Border>
-      </StackPanel>
-      <Border x:Name="StatisticsPanel" Grid.Column="1" Margin="16,0,0,0" Style="{StaticResource Panel}">
-       <StackPanel x:Name="StatisticsContent" VerticalAlignment="Center">
+     </DockPanel>
+     <StackPanel x:Name="Details" Visibility="Collapsed" Margin="0,10,0,0">
+      <Grid x:Name="Statistics">
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+       <Border x:Name="StatisticsPanel" Style="{StaticResource Panel}">
+        <StackPanel x:Name="StatisticsContent">
         <DockPanel>
          <TextBlock DockPanel.Dock="Right" x:Name="RawActive" Text="当前概况" VerticalAlignment="Center"
                     Foreground="{StaticResource TeacherAccentBrush}" FontWeight="Medium" Margin="8,0,0,0"/>
@@ -126,7 +146,10 @@
         <TextBlock Text="能量均值 / 数字信号峰值" Style="{StaticResource Caption}" Margin="0,2,0,10"/>
         <TextBlock x:Name="RawThresholds" TextWrapping="Wrap"/>
         <TextBlock x:Name="RawQuality" Style="{StaticResource Caption}" Margin="0,8,0,0"/>
-        <Border Height="1" Background="{StaticResource TeacherLineBrush}" Margin="0,16"/>
+        </StackPanel>
+       </Border>
+       <Border x:Name="EstimatePanel" Grid.Column="1" Margin="12,0,0,0" Style="{StaticResource Panel}">
+        <StackPanel>
         <DockPanel>
          <TextBlock DockPanel.Dock="Right" x:Name="EstimatedActive" Text="当前概况" VerticalAlignment="Center"
                     Foreground="{StaticResource TeacherAccentBrush}" FontWeight="Medium" Margin="8,0,0,0"/>
@@ -136,12 +159,13 @@
         <TextBlock Text="能量均值 / 采样最大值" Style="{StaticResource Caption}" Margin="0,2,0,10"/>
         <TextBlock x:Name="EstimatedThresholds" TextWrapping="Wrap"/>
         <TextBlock x:Name="EstimatedQuality" Style="{StaticResource Caption}" Margin="0,8,0,0"/>
-       </StackPanel>
-      </Border>
-     </Grid>
-     <TextBlock x:Name="Notes" TextWrapping="Wrap" Margin="4,10,4,0" Style="{StaticResource Caption}"/>
+        </StackPanel>
+       </Border>
+      </Grid>
+      <TextBlock x:Name="Notes" TextWrapping="Wrap" Margin="4,10,4,0" Style="{StaticResource Caption}"/>
+     </StackPanel>
      <TextBlock Text="本机统计 · 上传状态以后台回执为准 · 提醒次数不代表播放成功 · 不用于班级评分或排名"
-                TextWrapping="Wrap" Margin="4,4,4,2" Style="{StaticResource Caption}"/>
+                TextWrapping="Wrap" Margin="4,6,4,2" Style="{StaticResource Caption}"/>
     </StackPanel>
    </ScrollViewer>
   </Grid>

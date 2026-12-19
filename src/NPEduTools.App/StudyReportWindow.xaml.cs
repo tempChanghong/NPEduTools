@@ -37,7 +37,11 @@ public partial class StudyReportWindow : Window
         if (newSession || _data is null || !SameData(_data, d))
         {
             _data = d;
-            if (newSession) Body.ScrollToTop();
+            if (newSession)
+            {
+                SetDetails(false);
+                Body.ScrollToTop();
+            }
             string mode = d.Mode switch { "Manual" => "手动自习", "Exam" => "考试模式", _ => "学校定时自习" };
             SessionTime.Text = $"{mode} · {StudySchedulePresentation.Span(d.Window)} · {d.ClockSource} 时间";
             Coverage.Text = d.SampledSeconds > 0 && d.Coverage is >= 0 and <= 1
@@ -51,6 +55,15 @@ public partial class StudyReportWindow : Window
             EstimatedThresholds.Text = d.Estimated is { SampledSeconds: > 0 } estimated ? Thresholds(estimated) : "没有有效外部参考数据";
             EstimatedQuality.Text = d.Estimated is { SampledSeconds: > 0 } ea && d.ExpectedSeconds > 0 ? $"有效估算覆盖 {ea.SampledSeconds / d.ExpectedSeconds * 100:0.0}% · 仅包含参考有效时段" : "未将 dBFS 当作实际声压级。";
             Notes.Text = string.Join("\n", d.Notes);
+            // Keep important Host notices visible even with the technical breakdown folded.
+            var warnings = new List<string>();
+            if (d.SampledSeconds <= 0) warnings.Add("未取得有效采样");
+            else if (d.Raw.EnergyMean is null or <= -100) warnings.Add("输入接近静音，请检查麦克风");
+            if (d.Notes.Any(n => n.Contains("参考已失效"))) warnings.Add("参考已失效或不可用");
+            if (d.Notes.Any(n => n.Contains("采集覆盖不足"))) warnings.Add("采集覆盖不足");
+            if (!d.Complete) warnings.Add("统计未完成");
+            ReportWarning.Text = string.Join(" · ", warnings);
+            ReportWarning.Visibility = warnings.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             Trend.Present(d, newSession);
         }
         Countdown();
@@ -103,6 +116,20 @@ public partial class StudyReportWindow : Window
     {
         RawActive.Visibility = !estimated && channel.SampledSeconds > 0 ? Visibility.Visible : Visibility.Collapsed;
         EstimatedActive.Visibility = estimated ? Visibility.Visible : Visibility.Collapsed;
+        UnitCoverage.Text = estimated && _data is { ExpectedSeconds: > 0 } d
+            ? $"有效估算覆盖 {channel.SampledSeconds / d.ExpectedSeconds * 100:0.0}%" : "";
+        UnitCoverage.Visibility = UnitCoverage.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        bool classified = channel.SampledSeconds > 0 && channel.ThresholdSampledSeconds > 0;
+        HighCaption.Text = classified ? "高线以上时长" : "高线未判定";
+        var duration = classified ? Duration(channel.HighSeconds) : "无有效判定数据";
+        System.Windows.Automation.AutomationProperties.SetName(HighDuration, $"高线以上时长，{duration}");
+        bool minutes = classified && channel.HighSeconds >= 59.95;
+        long whole = minutes ? (long)Math.Round(channel.HighSeconds) : 0;
+        HighMinutes.Text = minutes ? (whole / 60).ToString() : "";
+        MinutesUnit.Text = minutes ? " 分 " : "";
+        HighSeconds.Text = !classified ? "—" : minutes ? (whole % 60).ToString() :
+            channel.HighSeconds is > 0 and < .1 ? "<0.1" : channel.HighSeconds.ToString("0.#");
+        SecondsUnit.Text = classified ? " 秒" : "";
         OverviewTitle.Text = estimated ? "噪音概况 · 估算 dB(A)" : "噪音概况 · dBFS";
         PrimaryMean.Text = channel.SampledSeconds > 0 ? Number(channel.EnergyMean) : "—";
         PrimaryMaximum.Text = channel.SampledSeconds > 0 ? Number(channel.Maximum) : "—";
@@ -121,23 +148,45 @@ public partial class StudyReportWindow : Window
         Grid.SetRowSpan(Commands, small ? 1 : 2);
         Grid.SetColumnSpan(SessionTime, small ? 2 : 1);
         Completion.FontSize = small ? 13 : Math.Round(15 * scale);
-        Grid.SetColumn(StatisticsPanel, stack ? 0 : 1);
-        Grid.SetRow(StatisticsPanel, stack ? 1 : 0);
+        Grid.SetColumn(EstimatePanel, stack ? 0 : 1);
+        Grid.SetRow(EstimatePanel, stack ? 1 : 0);
+        Grid.SetColumnSpan(EstimatePanel, stack ? 2 : 1);
         Grid.SetColumnSpan(StatisticsPanel, stack ? 2 : 1);
-        Grid.SetColumnSpan(Overview, stack ? 2 : 1);
-        StatisticsPanel.Margin = stack ? new Thickness(0, 14, 0, 0) : new Thickness(16, 0, 0, 0);
-        PrimaryMean.FontSize = PrimaryMaximum.FontSize = Math.Min(78 * scale, width * .12);
+        EstimatePanel.Margin = stack ? new Thickness(0, 12, 0, 0) : new Thickness(12, 0, 0, 0);
+        double number = Math.Min(80 * scale, width * .078);
+        PrimaryMean.FontSize = PrimaryMaximum.FontSize = HighDuration.FontSize = number;
+        SecondsUnit.FontSize = MinutesUnit.FontSize = Math.Max(16, number * .34);
+        TextElement.SetFontSize(HeroMetrics, 18 * scale);
         RawValues.FontSize = EstimatedValues.FontSize = 36 * scale;
         RawTitle.FontSize = EstimatedTitle.FontSize = OverviewTitle.FontSize = Trend.TrendTitle.FontSize = 20 * scale;
         Coverage.FontSize = Sampled.FontSize = ReminderCount.FontSize = 19 * scale;
-        Trend.Chart.Height = Math.Clamp(height * .4 - 158, 116, 300);
+        Trend.Chart.Height = Math.Clamp(height - (490 * scale + 86), 118, 400);
+    }
+
+    private void ToggleDetails(object sender, RoutedEventArgs e) => SetDetails(!Details.IsVisible);
+
+    private void SetDetails(bool open)
+    {
+        Details.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        DetailsToggle.Content = open ? "收起统计  ︿" : "详细统计  ﹀";
+        System.Windows.Automation.AutomationProperties.SetName(DetailsToggle, open ? "收起详细统计" : "展开详细统计");
+        if (!IsVisible) return;
+        Body.UpdateLayout();
+        if (open)
+        {
+            double y = DetailsToggle.TranslatePoint(new Point(), Body).Y;
+            Body.ScrollToVerticalOffset(Body.VerticalOffset + y);
+        }
+        else Body.ScrollToTop();
     }
 
     private void ReportKeys(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Escape || e.Handled) return;
         e.Handled = true;
-        if (!e.IsRepeat && !Trend.ClearSelection()) CloseReportClicked(sender, e);
+        if (e.IsRepeat) return;
+        if (Details.IsVisible) { SetDetails(false); DetailsToggle.Focus(); }
+        else if (!Trend.ClearSelection()) CloseReportClicked(sender, e);
     }
 
     private void CloseReportClicked(object sender, RoutedEventArgs e) { _dismissed = _current; HideDisplay(); }

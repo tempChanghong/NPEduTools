@@ -84,7 +84,9 @@ internal static partial class Program
             var panel = (Border)window.FindName("StatisticsPanel");
             var statistics = (StackPanel)window.FindName("StatisticsContent");
             SnapshotReportViewport(window, new Size(1920, 1080), "study-report-detailed.png");
-            Assert(statistics.DesiredSize.Height <= panel.ActualHeight - 2, $"statistics overflow right panel: desired {statistics.DesiredSize.Height:0.0}, actual {statistics.ActualHeight:0.0}, available {panel.ActualHeight - 2:0.0}");
+            Assert(!window.Details.IsVisible && window.ReportWarning.IsVisible && window.ReportWarning.Text.Contains("参考已失效") &&
+                window.UnitCoverage.Text.Contains("86.7%") && window.HighMinutes.Text == "1" && window.HighSeconds.Text == "0",
+                "primary screen missed estimated coverage, warning or high-threshold duration");
             var glowing = visuals.OfType<UIElement>().Where(v => v.Effect is not null).ToArray();
             Assert(glowing.Length == 2 && glowing.All(v => v == window.FindName("PrimaryMean") || v == window.FindName("PrimaryMaximum")), "report blurs surfaces outside the two clock-style numbers");
             Assert(!visuals.OfType<TextBlock>().Any(b => b.Text.Contains("摄像头画面") || b.Text.Contains("验证失败")), "private camera/verification data leaked into classroom report");
@@ -93,14 +95,14 @@ internal static partial class Program
             void ReportKey(UIElement element, Key key)
             {
                 var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, key)
-                    { RoutedEvent = Keyboard.KeyDownEvent };
+                    { RoutedEvent = key == Key.Escape ? Keyboard.PreviewKeyDownEvent : Keyboard.KeyDownEvent };
                 element.RaiseEvent(args);
                 Assert(args.Handled, $"report ignored {key}");
             }
             SizeFixtureWindow(window, new Size(1280, 720));
             CheckButtonCenters(window, window.CloseReport, trend.Next, trend.Previous, trend.Reset);
-            Assert(trend.Switch.IsVisible && trend.Estimate.IsChecked == true && window.EstimatedActive.IsVisible &&
-                !window.RawActive.IsVisible, "valid reference was not selectable");
+            Assert(trend.Switch.IsVisible && trend.Estimate.IsChecked == true && window.EstimatedActive.Visibility == Visibility.Visible &&
+                window.RawActive.Visibility == Visibility.Collapsed, "valid reference was not selectable");
             Assert(window.Body.ScrollableHeight < 1, $"standard 720p report hid notes by {window.Body.ScrollableHeight} DIP");
             ReportKey(trend.Plot, Key.Home);
             Assert(trend.Readout.Text.StartsWith("19:00:00") && trend.Detail.Text.Contains("54.0"), "wrong first minute");
@@ -108,10 +110,21 @@ internal static partial class Program
             Assert(trend.Readout.Text.Contains("20:10:00") && trend.Marker.IsVisible, "keyboard did not reach minute 70");
             trend.Raw.IsChecked = true;
             window.UpdateLayout();
-            Assert(window.RawActive.IsVisible && !window.EstimatedActive.IsVisible && window.PrimaryMean.Text == "-35.0" && window.MaximumCaption.Text == "数字信号峰值" &&
+            Assert(window.UnitCoverage.Visibility == Visibility.Collapsed && window.ReportWarning.IsVisible && window.PrimaryMean.Text == "-35.0" && window.MaximumCaption.Text == "数字信号峰值" &&
                 trend.Readout.Text.Contains("20:10:00") && trend.Detail.Text.Contains("无有效采样") &&
                 trend.TrendTitle.Text.EndsWith("dBFS"), "changing units filled a gap, moved the minute or kept estimated statistics");
             Snapshot(window, "study-report-gap.png");
+            double chartHeight = trend.Chart.ActualHeight;
+            Press(window.DetailsToggle);
+            window.UpdateLayout();
+            Assert(window.RawActive.IsVisible && !window.EstimatedActive.IsVisible && window.Details.IsVisible &&
+                window.Notes.IsVisible && trend.Chart.ActualHeight == chartHeight, "details dropped the unit, notes or chart height");
+            Assert(statistics.DesiredSize.Height <= panel.ActualHeight - 2, $"statistics overflow right panel: desired {statistics.DesiredSize.Height:0.0}, actual {statistics.ActualHeight:0.0}, available {panel.ActualHeight - 2:0.0}");
+            Snapshot(window, "study-report-expanded.png");
+            ReportKey(window.DetailsToggle, Key.Escape);
+            window.UpdateLayout();
+            Assert(!window.Details.IsVisible && window.IsVisible && trend.Marker.IsVisible && trend.Readout.Text.Contains("20:10:00"),
+                "Esc lost the selected report minute on leaving details");
             ReportKey(trend.Plot, Key.End);
             Assert(trend.Readout.Text.Contains("21:29:00") && trend.Detail.Text.Contains("峰值 -18.0"), "last raw minute missing");
             Press(trend.Previous);
@@ -120,21 +133,26 @@ internal static partial class Program
             Assert(trend.Raw.IsChecked == true && trend.Readout.Text.Contains("21:28:00") && window.ReminderCount.Text == "5",
                 "same-session correction lost the channel or minute selection");
             SizeFixtureWindow(window, new Size(540, 840));
-            Assert(Grid.GetRow(window.StatisticsPanel) == 1 && window.Body.ScrollableHeight > 0, "narrow report did not reflow");
+
             CheckButtonCenters(window, window.CloseReport, trend.Previous, trend.Next);
             var headerTop = window.CloseReport.TranslatePoint(new(), window);
             Snapshot(window, "study-report-compact.png");
+            Press(window.DetailsToggle);
+            window.UpdateLayout();
+            Assert(Grid.GetRow(window.EstimatePanel) == 1 && window.Body.ScrollableHeight > 0, "narrow report did not reflow");
             window.Body.ScrollToEnd();
             window.UpdateLayout();
             Assert(headerTop == window.CloseReport.TranslatePoint(new(), window) && window.Body.VerticalOffset > 0,
                 "scrolling hid the close button or countdown");
             Snapshot(window, "study-report-compact-end.png");
+            Press(window.DetailsToggle);
             ReportKey(trend.Plot, Key.Escape);
             Assert(window.IsVisible && !trend.Marker.IsVisible, "Esc closed the window before clearing minute selection");
             Press(trend.Next);
+            Press(window.DetailsToggle);
             window.Apply(state with { Version = "fresh-display" }, TimeSpan.Zero);
             window.UpdateLayout();
-            Assert(!trend.Marker.IsVisible && trend.Estimate.IsChecked == true && window.Body.VerticalOffset == 0,
+            Assert(!window.Details.IsVisible && !trend.Marker.IsVisible && trend.Estimate.IsChecked == true && window.Body.VerticalOffset == 0,
                 "new report inherited a selection or scroll offset");
             SizeFixtureWindow(window, new Size(1280, 720));
             window.Apply(state, TimeSpan.Zero);
@@ -200,7 +218,7 @@ internal static partial class Program
                     ThresholdSampledSeconds = 0, MediumThresholdSampledSeconds = 0, MediumSeconds = 0, HighSeconds = 0, Trend = [] } } };
             window.Apply(state, TimeSpan.Zero); Assert(((TextBlock)window.FindName("RawValues")).Text == "— / —", "no data displayed fake zero");
             Assert(((TextBlock)window.FindName("PrimaryMean")).Text == "—", "primary no-data value displayed fake zero");
-            Assert(window.Coverage.Text == "—" && window.Sampled.Text == "—" && window.ReminderCount.Text == "0" &&
+            Assert(window.HighCaption.Text == "高线未判定" && window.Coverage.Text == "—" && window.Sampled.Text == "—" && window.ReminderCount.Text == "0" &&
                 !trend.Inspector.IsVisible && !trend.Switch.IsVisible && trend.Empty.IsVisible, "empty report showed zero samples or stale controls");
             SnapshotReportViewport(window, new Size(1920, 1080), "study-report-no-data.png");
             window.Apply(state with { Available = false }, TimeSpan.Zero); Assert(!window.IsVisible, "withdrawn report remains visible");
@@ -220,6 +238,8 @@ internal static partial class Program
             window.UpdateLayout();
             Assert(trend.Start.Text == "23:59:15" && trend.End.Text == "次日 00:00:30" && !trend.Switch.IsVisible && window.RawThresholds.Text.Contains("判定采样 1 秒") &&
                 window.RawThresholds.Text.Contains("判定采样 1 分 15 秒"), $"overnight or distinct threshold coverage was lost: {trend.End.Text} / {window.RawThresholds.Text}");
+            Assert(window.HighSeconds.Text == "0" && window.HighCaption.Text == "高线以上时长",
+                "zero high threshold duration was mislabeled as unclassified");
             trend.InspectAt(trend.Chart.ActualWidth * .72);
             Assert(trend.Readout.Text.StartsWith("23:59:15") && trend.Detail.Text.Contains("-42.0"),
                 "short final minute was stretched to half of the time axis");

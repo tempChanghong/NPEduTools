@@ -28,16 +28,23 @@
   </Style>
  </UserControl.Resources>
  <Grid>
-  <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <ScrollViewer x:Name="Scroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
-                PanningMode="Both" SizeChanged="ResizeImage" CanContentScroll="False" Focusable="True"
-                AutomationProperties.Name="座位表图片，放大后可用方向键移动">
-   <Image x:Name="Map" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="座位表"/>
+  <ScrollViewer x:Name="Scroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"
+                SizeChanged="ResizeImage" ScrollChanged="ScrollChanged" CanContentScroll="False" Focusable="True" Background="Transparent" Stylus.IsPressAndHoldEnabled="False" Stylus.IsFlicksEnabled="False"
+                PreviewTouchDown="TouchStarted" PreviewTouchMove="TouchMoved" PreviewTouchUp="TouchEnded" LostTouchCapture="CaptureLost"
+                PreviewMouseLeftButtonDown="MouseStarted" PreviewMouseMove="MouseMoved" PreviewMouseLeftButtonUp="MouseEnded"
+                AutomationProperties.Name="座位表图片，可双击放大或复位，双指缩放，拖动或用方向键移动">
+   <Border x:Name="Frame" Padding="0,0,0,80">
+    <Image x:Name="Map" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+           RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="座位表"/>
+   </Border>
   </ScrollViewer>
-  <Grid Grid.Row="1" Margin="0,12,0,0">
-   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-   <TextBlock x:Name="Hint" FontSize="15" Foreground="#BCD1C5" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,12,0"/>
-   <StackPanel Grid.Column="1" Orientation="Horizontal">
+  <Canvas IsHitTestVisible="False" ClipToBounds="True">
+   <Border x:Name="HorizontalThumb" Height="7" Background="#D9A6EAC8" BorderBrush="#B0101614" BorderThickness="1" CornerRadius="4" Visibility="Collapsed"/>
+   <Border x:Name="VerticalThumb" Width="7" Background="#D9A6EAC8" BorderBrush="#B0101614" BorderThickness="1" CornerRadius="4" Visibility="Collapsed"/>
+  </Canvas>
+  <Border x:Name="ZoomBar" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,16"
+          BorderThickness="1" BorderBrush="#50695C" Background="#F2172921" CornerRadius="18" Padding="5">
+   <StackPanel Orientation="Horizontal">
     <Button x:Name="Smaller" Style="{StaticResource ZoomAction}" Click="ZoomClicked" Content="−" FontSize="24"
             ToolTip="缩小 (−)" AutomationProperties.Name="缩小座位表"/>
     <TextBlock x:Name="ScaleLabel" FontSize="17" FontWeight="SemiBold" Width="78" TextAlignment="Center"
@@ -45,8 +52,8 @@
     <Button x:Name="Larger" Style="{StaticResource ZoomAction}" Click="ZoomClicked" Content="＋" FontSize="22"
             ToolTip="放大 (+)" AutomationProperties.Name="放大座位表"/>
     <Button x:Name="Fit" Style="{StaticResource ZoomAction}" Click="ZoomClicked" Content="适合屏幕"
-            MinWidth="110" Margin="12,0,0,0" ToolTip="适合屏幕 (0)"/>
+            MinWidth="110" Margin="8,0,0,0" ToolTip="适合屏幕 (0)"/>
    </StackPanel>
-  </Grid>
+  </Border>
  </Grid>
 </UserControl>

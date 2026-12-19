@@ -135,15 +135,20 @@ internal static partial class Program
                     surface.ApplySeating("one", 1, SeatFrame(original));
                     Assert(!surface.SeatingVisible, "covered seating reported as shown");
                     KeyOn(page.InspectDraft, Key.Escape);
-                    Assert(surface.SeatingVisible && surface.UploadSeating.IsVisible && page.Preview.Source is null,
+                    Assert(surface.SeatingVisible && surface.SeatingMore.IsVisible && page.Preview.Source is null,
                         "return did not release the draft preview or restore the seat map");
                     var viewer = surface.SeatingViewer;
                     SizeFixtureWindow(owner, new Size(540, 700));
+                    Assert(surface.SeatingClock.IsVisible && viewer.Map.TranslatePoint(new Point(0, viewer.Map.ActualHeight), viewer).Y <=
+                        viewer.ZoomBar.TranslatePoint(new Point(), viewer).Y + 1, "clock hidden or floating controls obscured the fitted chart");
                     Snapshot(owner, "seating-map-compact.png");
-                    CheckButtonCenters(owner, surface.UploadSeating, surface.CloseSeating, viewer.Larger);
+                    CheckButtonCenters(owner, surface.SeatingMore, surface.CloseSeating, viewer.Larger);
                     SizeFixtureWindow(owner, new Size(840, 600));
                     Snapshot(owner, "seating-map.png");
-                    CheckButtonCenters(owner, surface.UploadSeating, surface.CloseSeating, viewer.Larger);
+                    CheckButtonCenters(owner, surface.SeatingMore, surface.CloseSeating, viewer.Larger);
+                    CheckSeatingGestures(owner, viewer);
+                    Press(viewer.Fit);
+                    owner.UpdateLayout();
                     Press(viewer.Larger);
                     KeyOn(viewer.Larger, Key.Add);
                     PumpUntil(() => viewer.ScaleLabel.Text == "200%" && viewer.Scroll.HorizontalOffset > 0, "centre lost on zoom");
@@ -155,9 +160,21 @@ internal static partial class Program
                     Assert(surface.SeatingRevision == 1 && surface.ShowNewSeating.IsVisible, "update replaced the visible image");
                     Snapshot(owner, "seating-update.png");
                     Assert(viewer.Scroll.ActualHeight == mapHeight && viewer.ScaleLabel.Text == "200%", "notification resized the zoomed chart");
+                    SizeFixtureWindow(owner, new Size(540, 700));
+                    CheckButtonCenters(owner, surface.ShowNewSeating, surface.SeatingMore, surface.CloseSeating);
+                    Snapshot(owner, "seating-compact-update.png");
+                    SizeFixtureWindow(owner, new Size(840, 600));
                     Press(surface.ShowNewSeating);
                     Assert(surface.SeatingRevision == 2 && viewer.ScaleLabel.Text == "100%" && !surface.ShowNewSeating.IsVisible,
                         "explicit version switch retained zoom or old revision");
+                    Press(surface.SeatingMore);
+                    owner.UpdateLayout();
+                    Assert(surface.SeatingMenu.IsVisible && surface.UploadSeating.IsKeyboardFocused && !viewer.IsEnabled, "menu did not isolate the map");
+                    CheckButtonCenters(owner, surface.UploadSeating);
+                    Snapshot(owner, "seating-menu.png");
+                    KeyOn(surface.UploadSeating, Key.Escape);
+                    Assert(!surface.SeatingMenu.IsVisible && surface.SeatingMore.IsKeyboardFocused && viewer.IsEnabled, "Escape did not leave the menu");
+                    Press(surface.SeatingMore);
                     Press(surface.UploadSeating);
                     PumpUntil(() => page.SaveImage.IsEnabled, "draft not restored after binding check");
                     owner.InvalidateSeating();
@@ -187,5 +204,49 @@ internal static partial class Program
             lifetime.Cancel();
             try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
         }
+    }
+
+    private static void CheckSeatingGestures(Window owner, SeatingViewer viewer)
+    {
+        var tap = new Point(420, 210);
+        var first = new FixtureTouch(501, owner, tap);
+        var second = new FixtureTouch(502, owner, new Point(450, 190));
+        void Touch(FixtureTouch device, RoutedEvent routed, int time)
+        {
+            var args = new TouchEventArgs(device, time) { RoutedEvent = routed };
+            viewer.Scroll.RaiseEvent(args);
+            Assert(args.Handled, "map ignored " + routed.Name);
+        }
+        void Tap(int time)
+        {
+            Touch(first, UIElement.PreviewTouchDownEvent, time);
+            Touch(first, UIElement.PreviewTouchUpEvent, time + 50);
+        }
+        try
+        {
+            Tap(10); Tap(210);
+            PumpUntil(() => viewer.ScaleLabel.Text == "200%" && viewer.VerticalThumb.IsVisible && viewer.HorizontalThumb.IsVisible,
+                "double tap did not reveal the zoomed map and both scroll indicators");
+            Assert(viewer.ZoomBar.TranslatePoint(new Point(0, viewer.ZoomBar.ActualHeight), viewer).Y + 6 <=
+                viewer.HorizontalThumb.TranslatePoint(new Point(), viewer).Y, "floating controls overlap the horizontal scroll indicator");
+            Tap(500); Tap(650);
+            PumpUntil(() => viewer.ScaleLabel.Text == "100%" && !viewer.VerticalThumb.IsVisible, "double tap did not restore fit");
+            first.MoveTo(new Point(350, 190));
+            Touch(first, UIElement.PreviewTouchDownEvent, 750);
+            Touch(second, UIElement.PreviewTouchDownEvent, 800);
+            Assert(viewer.Scroll.TouchesCaptured.Count() == 2, "pinch lost one contact");
+            second.MoveTo(new Point(550, 190));
+            Touch(second, UIElement.PreviewTouchMoveEvent, 860);
+            PumpUntil(() => viewer.ScaleLabel.Text == "200%" && viewer.Scroll.VerticalOffset > 0, "pinch did not magnify the chart");
+            Touch(second, UIElement.PreviewTouchUpEvent, 900);
+            first.MoveTo(new Point(350, -800));
+            Touch(first, UIElement.PreviewTouchMoveEvent, 1050);
+            Touch(first, UIElement.PreviewTouchUpEvent, 1200);
+            PumpUntil(() => viewer.Scroll.VerticalOffset == viewer.Scroll.ScrollableHeight, "single-finger pan after pinch failed");
+            Assert(!viewer.Scroll.TouchesCaptured.Any() && viewer.Map.TranslatePoint(new Point(0, viewer.Map.ActualHeight), viewer).Y <=
+                viewer.ZoomBar.TranslatePoint(new Point(), viewer).Y + 1, "capture retained or last row never clears the floating controls");
+            Checks.Add("Routed WPF touches: double-tap, pinch, single-finger handoff, bottom row above controls, capture release");
+        }
+        finally { first.Stop(); second.Stop(); }
     }
 }

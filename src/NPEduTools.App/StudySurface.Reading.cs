@@ -262,6 +262,12 @@ public partial class StudySurface
             }
             return;
         }
+        if (SeatingMenu.IsVisible && e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) CloseSeatingMenu();
+            return;
+        }
         if (SeatingOpen && !_paused && StageNotice.Visibility != Visibility.Visible)
             SeatingViewer.HandleKey(e);
         if (e.Key == Key.Escape && !_paused && SeatingOpen && StageNotice.Visibility != Visibility.Visible)

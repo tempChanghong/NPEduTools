@@ -10,7 +10,7 @@ public partial class StudySurface
     private string? _seatingScope, _seatingHash, _pendingSeatingHash;
     private int _seatingRevision, _pendingSeatingRevision;
     private bool _seatingAutomatic, _editingSeating;
-    private Button? _uploadEntry;
+    private bool _compactSeating;
     internal StudySeatingUploadWindow? SeatingController { get; private set; }
     private IInputElement? _seatingReturnFocus;
     private bool SeatingOpen => SeatingOverlay.Visibility == Visibility.Visible;
@@ -51,13 +51,14 @@ public partial class StudySurface
     private void RenderSeating()
     {
         bool allowed = !_paused && _timeline.Fresh && _timeline.State is { Manual: null, PolicyState: "APPLIED", Phase: "Preparing" or "Active" } && StageNotice.Visibility != Visibility.Visible;
-        SeatingButton.IsEnabled = UploadSeating.IsEnabled = FirstSeating.IsEnabled = ShowNewSeating.IsEnabled = allowed;
+        SeatingButton.IsEnabled = SeatingMore.IsEnabled = UploadSeating.IsEnabled = FirstSeating.IsEnabled = ShowNewSeating.IsEnabled = allowed;
         bool hasImage = _seatingImage is not null;
         SeatingEmpty.Visibility = hasImage ? Visibility.Collapsed : Visibility.Visible;
-        SeatingViewer.Visibility = VersionBar.Visibility = UploadSeating.Visibility = hasImage ? Visibility.Visible : Visibility.Collapsed;
+        if (!allowed || !hasImage) CloseSeatingMenu(false);
+        SeatingViewer.Visibility = SeatingMore.Visibility = hasImage ? Visibility.Visible : Visibility.Collapsed;
         ShowNewSeating.Visibility = _pendingSeating is null ? Visibility.Collapsed : Visibility.Visible;
         SeatingVersion.Text = $"当前版本 {_seatingRevision}";
-        SeatingUpdate.Text = _pendingSeating is null ? "" : $"版本 {_pendingSeatingRevision} 已就绪";
+        UpdateVersionAction();
         UpdateSeatingEditor();
         SeatingStatus.Text = _seatingImage is null ? "自习座位表暂不可用" : _pendingSeating is not null ? "新图就绪 · 关闭后切换" : $"自习座位表 · 版本 {_seatingRevision}";
     }
@@ -109,6 +110,7 @@ public partial class StudySurface
     }
     private void HideSeatingOverlay()
     {
+        CloseSeatingMenu(false);
         bool wasOpen = SeatingOpen;
         var previous = _seatingReturnFocus;
         _seatingReturnFocus = null;
@@ -123,14 +125,52 @@ public partial class StudySurface
     private void CloseSeatingClicked(object sender, RoutedEventArgs e) { _autoSeating.ManualChoice(); CloseSeatingView(); }
     private void SeatingHeaderResized(object sender, SizeChangedEventArgs e)
     {
-        bool compact = e.NewSize.Width < 720;
-        SeatingClock.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        ((Grid)sender).ColumnDefinitions[2].Width = compact ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        _compactSeating = e.NewSize.Width < 710;
+        SeatingTitle.FontSize = _compactSeating ? 19 : 25;
+        SeatingClock.FontSize = _compactSeating ? 24 : 34;
+        CloseSeating.Width = _compactSeating ? 92 : 114;
+        ((Grid)sender).ColumnDefinitions[2].Width = _compactSeating ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        UpdateVersionAction();
+    }
+
+    private void UpdateVersionAction()
+    {
+        SeatingUpdate.Text = _pendingSeating is null ? "" : _compactSeating ? "查看新版" : $"查看新版 · v{_pendingSeatingRevision}";
+        if (_pendingSeating is not null)
+        {
+            string label = $"当前版本 {_seatingRevision}，查看版本 {_pendingSeatingRevision}";
+            ShowNewSeating.ToolTip = label;
+            System.Windows.Automation.AutomationProperties.SetName(ShowNewSeating, label);
+        }
+    }
+
+    private void SeatingMoreClicked(object sender, RoutedEventArgs e)
+    {
+        if (SeatingMenu.IsVisible) { CloseSeatingMenu(); return; }
+        if (!SeatingMore.IsVisible || !SeatingMore.IsEnabled) return;
+        SeatingViewer.IsEnabled = false;
+        SeatingMenu.Visibility = Visibility.Visible;
+        UploadSeating.Focus();
+    }
+
+    private void SeatingMenuOutside(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        CloseSeatingMenu();
+    }
+
+    private void CloseSeatingMenu(bool restoreFocus = true)
+    {
+        if (SeatingMenu.Visibility != Visibility.Visible) return;
+        SeatingMenu.Visibility = Visibility.Collapsed;
+        SeatingViewer.IsEnabled = true;
+        if (restoreFocus) SeatingMore.Focus();
     }
 
     private void ShowNewSeatingClicked(object sender, RoutedEventArgs e)
     {
         if (!SeatingOpen || !ShowNewSeating.IsEnabled || _pendingSeating is null) return;
+        CloseSeatingMenu(false);
         PromotePendingSeating();
         SeatingViewer.ShowImage(_seatingImage);
         RenderSeating();
@@ -139,8 +179,8 @@ public partial class StudySurface
 
     private void UploadSeatingClicked(object sender, RoutedEventArgs e)
     {
-        if (!SeatingOpen || sender is not Button { IsEnabled: true, IsVisible: true } entry || _editingSeating) return;
-        _uploadEntry = entry;
+        if (!SeatingOpen || sender is not Button { IsEnabled: true, IsVisible: true } || _editingSeating) return;
+        CloseSeatingMenu(false);
         SeatingUploadRequested?.Invoke();
     }
 
@@ -182,8 +222,7 @@ public partial class StudySurface
         UpdateSeatingEditor();
         StudyBase.IsEnabled = true;
         if (!SeatingOpen && ReaderOpen) { RefreshReadingInput(); return; }
-        if (_uploadEntry?.IsVisible == true && _uploadEntry.Focus()) return;
-        if (UploadSeating.IsVisible && UploadSeating.Focus()) return;
+        if (SeatingMore.IsVisible && SeatingMore.Focus()) return;
         if (FirstSeating.IsVisible && FirstSeating.Focus()) return;
         if (SeatingOpen) CloseSeating.Focus();
         else SeatingButton.Focus();
@@ -199,7 +238,6 @@ public partial class StudySurface
         page.Dismiss();
         StudyBase.IsEnabled = true;
         SeatingEditorBack.IsEnabled = true;
-        _uploadEntry = null;
         if (ReaderOpen) RefreshReadingInput();
     }
 }
