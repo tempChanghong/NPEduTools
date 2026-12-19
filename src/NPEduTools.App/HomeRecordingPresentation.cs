@@ -9,11 +9,11 @@ internal static partial class HomeRecordingPresentation
     public static (string Text, string Mark, string Brush) Phase(string phase, bool confirmed) => (confirmed ? phase : "") switch
     {
         "Idle" => ("准备录制", "○", "TeacherMutedBrush"),
-        "Starting" => ("准备中", "…", "TeacherMutedBrush"),
-        "Recording" => ("录制中", "●", "TeacherErrorBrush"),
+        "Starting" => ("准备中", "…", "TeacherProgressBrush"),
+        "Recording" => ("录制中", "●", "TeacherRecordingBrush"),
         "Pausing" => ("暂停中", "…", "TeacherWarningBrush"),
         "Paused" => ("已暂停", "Ⅱ", "TeacherWarningBrush"),
-        "Saving" => ("保存中", "…", "TeacherMutedBrush"),
+        "Saving" => ("保存中", "…", "TeacherProgressBrush"),
         "Saved" => ("已保存", "✓", "TeacherSuccessBrush"),
         "Unconfirmed" => ("结果待核对", "?", "TeacherWarningBrush"),
         "Failed" => ("未完成", "!", "TeacherErrorBrush"),

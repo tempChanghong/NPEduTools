@@ -13,6 +13,8 @@
     </Style.Resources>
   </Style>
   <Style x:Key="StudyReportMetricValue" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource WorkspaceDigits}" />
+    <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
     <Setter Property="FontSize" Value="21" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />

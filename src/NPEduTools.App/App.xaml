@@ -90,6 +90,7 @@
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="Switch" TargetType="CheckBox">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
       <Setter Property="FontSize" Value="14" />
       <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
       <Setter Property="MinHeight" Value="48" />
@@ -102,6 +103,8 @@
                 <ColumnDefinition Width="52" />
               </Grid.ColumnDefinitions>
               <ContentPresenter VerticalAlignment="Center" Margin="0,0,16,0" />
+              <Border x:Name="SwitchFocus" Grid.Column="1" BorderBrush="{DynamicResource TeacherTextBrush}" BorderThickness="2"
+                      CornerRadius="17" Height="34" Visibility="Hidden" IsHitTestVisible="False" />
               <Border x:Name="Track" Grid.Column="1" Background="{DynamicResource TeacherControlLineBrush}" CornerRadius="13" Width="44" Height="26" VerticalAlignment="Center">
                 <Ellipse x:Name="Knob" Fill="{DynamicResource TeacherSurfaceBrush}" Width="20" Height="20" HorizontalAlignment="Left" Margin="3" />
               </Border>
@@ -116,8 +119,7 @@
                 <Setter Property="Opacity" Value="0.45" />
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource TeacherTextBrush}" />
-                <Setter TargetName="Track" Property="BorderThickness" Value="1" />
+                <Setter TargetName="SwitchFocus" Property="Visibility" Value="Visible" />
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>

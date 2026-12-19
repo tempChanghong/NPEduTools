@@ -22,12 +22,9 @@
         <Setter Property="Margin" Value="0,5,20,5" />
         <Setter Property="VerticalAlignment" Value="Center" />
       </Style>
-      <Style x:Key="SourceIcon" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+      <Style x:Key="SourceIcon" TargetType="TextBlock" BasedOn="{StaticResource WorkspaceGlyph}">
         <Setter Property="Foreground" Value="{DynamicResource TeacherAccentBrush}" />
-        <Setter Property="FontSize" Value="17" />
-        <Setter Property="Width" Value="30" />
-        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Margin" Value="0,0,8,0" />
       </Style>
       <Style x:Key="SourceValue" TargetType="TextBlock">
         <Setter Property="FontSize" Value="15" />
@@ -36,7 +33,8 @@
         <Setter Property="VerticalAlignment" Value="Center" />
       </Style>
       <Style x:Key="MetricValue" TargetType="TextBlock">
-        <Setter Property="FontFamily" Value="Consolas" />
+        <Setter Property="FontFamily" Value="{DynamicResource WorkspaceDigits}" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
         <Setter Property="FontSize" Value="22" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="TextAlignment" Value="Center" />
@@ -56,7 +54,7 @@
     <DockPanel Margin="4,0,4,10" Visibility="{Binding Visibility, ElementName=RecordingBodyScroll}">
       <Border DockPanel.Dock="Right" Background="{DynamicResource TeacherSurfaceBrush}" CornerRadius="12" Padding="14,7">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock x:Name="RecordingClock" Text="—" FontFamily="Consolas" FontSize="20" Margin="0,0,12,0"
+          <TextBlock x:Name="RecordingClock" Text="—" FontFamily="{DynamicResource WorkspaceDigits}" Typography.NumeralAlignment="Tabular" FontSize="20" Margin="0,0,12,0"
                      AutomationProperties.AutomationId="RecordingClock" />
           <TextBlock x:Name="RecordingPhaseMark" Margin="0,0,6,0" VerticalAlignment="Center"
                      FontSize="17" Foreground="{DynamicResource TeacherMutedBrush}" IsHitTestVisible="False" />
@@ -228,7 +226,7 @@
                          Foreground="{DynamicResource TeacherMutedBrush}" />
               <Viewbox Stretch="Uniform" StretchDirection="DownOnly" Height="94" Margin="0,2,0,0">
                 <TextBlock x:Name="LiveRecordingClock" Text="{Binding Text, ElementName=RecordingClock}"
-                           FontFamily="Segoe UI" FontSize="76" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                           FontFamily="{DynamicResource WorkspaceDigits}" FontSize="76" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                            AutomationProperties.Name="{Binding Text, ElementName=RecordingClock}" />
               </Viewbox>
             </StackPanel>

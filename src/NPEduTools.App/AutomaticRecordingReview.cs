@@ -22,7 +22,7 @@ internal static class AutomaticRecordingReview
             HomeRecordingPresentation.Owner(state) + (state.Phase == "Paused" ? "已暂停" : "进行中"),
             target.Owner == "Automatic" ? "只结束本场，后续自动录课安排不变。" : "停止后无法续录本场。",
             "将尝试保存视频。请留意保存结果。",
-            "停止并保存"),
+            "停止并保存", Destructive: true),
             () => client.StateAvailable && client.State is { Active: true, Busy: false } live &&
                 live.Phase == state.Phase && target.Matches(live.Control),
             () => feedback("录课状态已变化，未提交停止请求。请重新核对。"),
@@ -48,7 +48,7 @@ internal static class AutomaticRecordingReview
             state.Phase == "Paused" ? "本场自动录课已暂停" : "正在自动录课",
             day ? "今天余下的自动录课将跳过。\n以学校时间为准，其他日期不受影响。" : "计划保留，重新开启后才会按计划录课。",
             "本场会立即停止，并尝试保存视频。",
-            day ? "结束并跳过" : "结束并关闭"),
+            day ? "结束并跳过" : "结束并关闭", Destructive: true),
             () => available() && current() is { Active: true } live && live.Phase == state.Phase && target.Matches(live.Control),
             () => feedback("录课状态已变化，未提交操作。请重新核对。"),
             () => send(target.SessionId));

@@ -23,7 +23,6 @@ public partial class NpepConnectionControl : UserControl
     {
         InitializeComponent();
         DataContext = null;
-        RemovalReview.AcceptButton.SetResourceReference(StyleProperty, "SchoolRemovalAction");
         RemovalReview.AcceptButton.SetBinding(IsEnabledProperty, nameof(NpepConnectionSession.CanUnpair));
         RequestedClass.SelectionChanged += (_, _) => { ClearClassInput(); UpdateClassJourneyLayout(); };
         ClassJourneyGrid.SizeChanged += (_, _) => UpdateClassJourneyLayout();

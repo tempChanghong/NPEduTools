@@ -4,7 +4,7 @@
     <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource TeacherLineBrush}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="CornerRadius" Value="{DynamicResource WorkspaceCardRadius}" />
     <Setter Property="Padding" Value="16,12" />
     <Setter Property="Margin" Value="0,0,0,8" />
   </Style>

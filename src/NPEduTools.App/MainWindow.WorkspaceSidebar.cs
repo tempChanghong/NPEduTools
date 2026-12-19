@@ -117,7 +117,10 @@ public partial class MainWindow
             button.Margin = compact ? new Thickness(0) : new Thickness(0, 0, 0, 2);
             button.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         }
-        WorkspaceNavigationScroll.Margin = compact ? new Thickness(0, 6, 0, 2) : new Thickness(0, 14, 0, 6);
+        // Keep the scroll grip in the outer gutter, clear of the selected item and its focus ring.
+        double inset = compact ? Math.Min(4, WorkspaceSidebar.Margin.Right) : 8;
+        WorkspaceNavigationScroll.Padding = new Thickness(0, 0, inset, 0);
+        WorkspaceNavigationScroll.Margin = compact ? new Thickness(0, 6, -inset, 2) : new Thickness(0, 14, -inset, 6);
         WorkspaceNavDivider1.Margin = WorkspaceNavDivider2.Margin = compact ? new Thickness(8, 2, 8, 2) : new Thickness(10, 6, 10, 6);
         WorkspaceFooterDivider.Margin = compact ? new Thickness(8, 2, 8, 2) : new Thickness(9, 6, 9, 6);
         foreach (var label in WorkspaceBrand.Children.OfType<TextBlock>()) label.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;

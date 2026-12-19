@@ -17,7 +17,7 @@
           <ControlTemplate TargetType="Thumb">
             <Border Background="Transparent" Padding="0,2">
               <Border x:Name="Pill" HorizontalAlignment="Center" Width="4" CornerRadius="4"
-                      Background="{DynamicResource TeacherMutedBrush}" />
+                      Background="{DynamicResource TeacherScrollBrush}" />
             </Border>
             <ControlTemplate.Triggers>
               <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
@@ -118,13 +118,8 @@
       <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
       <Setter Property="Padding" Value="10,6" />
     </Style>
-    <Style x:Key="QuickGlyph" TargetType="TextBlock">
-      <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
-      <Setter Property="FontSize" Value="18" />
-      <Setter Property="Width" Value="22" />
-      <Setter Property="TextAlignment" Value="Center" />
+    <Style x:Key="QuickGlyph" TargetType="TextBlock" BasedOn="{StaticResource WorkspaceGlyph}">
       <Setter Property="Margin" Value="0,0,10,0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style x:Key="QuickChevron" TargetType="TextBlock" BasedOn="{StaticResource QuickGlyph}">
       <Setter Property="DockPanel.Dock" Value="Right" />
@@ -231,7 +226,7 @@
     <Grid.RenderTransform><TranslateTransform x:Name="SidebarOffset" /></Grid.RenderTransform>
     <Grid x:Name="SidebarContent" Margin="6">
     <Grid.ColumnDefinitions><ColumnDefinition x:Name="LeftColumn" Width="0" /><ColumnDefinition x:Name="RightColumn" Width="68" /></Grid.ColumnDefinitions>
-    <Border x:Name="Rail" Grid.Column="1" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherControlLineBrush}" BorderThickness="1" CornerRadius="18" Padding="6,8" VerticalAlignment="Bottom">
+    <Border x:Name="Rail" Grid.Column="1" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherControlLineBrush}" BorderThickness="1" CornerRadius="{DynamicResource WorkspacePanelRadius}" Padding="6,8" VerticalAlignment="Bottom">
       <DockPanel>
         <Button x:Name="EdgeHandle" Style="{StaticResource RailButton}" Background="{DynamicResource TeacherSelectedBrush}"
                 DockPanel.Dock="Top"
@@ -295,7 +290,7 @@
         </ScrollViewer>
       </DockPanel>
     </Border>
-    <Border x:Name="PanelSurface" SizeChanged="PanelSurfaceSizeChanged" Visibility="Collapsed" Background="{DynamicResource TeacherShellContentBrush}" BorderBrush="{DynamicResource TeacherControlLineBrush}" BorderThickness="1" CornerRadius="16" Padding="12" Margin="0,0,8,0">
+    <Border x:Name="PanelSurface" SizeChanged="PanelSurfaceSizeChanged" Visibility="Collapsed" Background="{DynamicResource TeacherShellContentBrush}" BorderBrush="{DynamicResource TeacherControlLineBrush}" BorderThickness="1" CornerRadius="{DynamicResource WorkspacePanelRadius}" Padding="12" Margin="0,0,8,0">
       <Grid><Grid x:Name="QuickPanelContent">
         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
         <StackPanel x:Name="PanelHeader" Margin="0,0,0,8">
@@ -404,7 +399,7 @@
                     <DockPanel>
                       <TextBlock x:Name="QuickRecordingPhaseMark" FontSize="12" VerticalAlignment="Center" Margin="0,0,5,0" />
                       <Grid>
-                        <TextBlock x:Name="RecordingStatus" Text="录课状态待确认" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
+                        <TextBlock x:Name="RecordingStatus" Typography.NumeralAlignment="Tabular" Text="录课状态待确认" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
                                    TextTrimming="CharacterEllipsis" AutomationProperties.AutomationId="QuickRecordingStatus" />
                         <TextBlock x:Name="RecordingConfirmationText" Text="结束本场？" FontSize="14" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TeacherWarningBrush}" TextTrimming="CharacterEllipsis"
@@ -426,8 +421,7 @@
                            AutomationProperties.AutomationId="QuickRecordingStopConfirmation">
                   <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="10" /><ColumnDefinition /></Grid.ColumnDefinitions>
                   <Button x:Name="RecordingConfirmStop" MinHeight="55" Content="确认停止" Padding="10,6"
-                          Style="{DynamicResource TeacherButton}" BorderBrush="{DynamicResource TeacherErrorBrush}"
-                          Foreground="{DynamicResource TeacherErrorBrush}" Click="RecordingConfirmStopClicked"
+                          Style="{DynamicResource TeacherDanger}" Click="RecordingConfirmStopClicked"
                           AutomationProperties.AutomationId="QuickRecordingConfirmStop" />
                   <Button x:Name="RecordingCancelStop" Grid.Column="2" MinHeight="55" Content="返回" Padding="10,6"
                           Style="{DynamicResource TeacherButton}" Click="RecordingCancelStopClicked" AutomationProperties.AutomationId="QuickRecordingCancelStop" />
@@ -518,25 +512,33 @@
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
           <local:WorkspaceReview x:Name="AutomaticReview" AutomationProperties.AutomationId="QuickAutomaticReview"/>
         </ScrollViewer>
-        <ScrollViewer x:Name="ShortcutsPage" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly"><StackPanel>
-          <StackPanel x:Name="ShortcutsEmpty" Margin="0,10">
-            <TextBlock Text="暂无快捷项" Style="{DynamicResource SettingsLabel}" Margin="0,0,0,8" />
-            <Button Content="添加快捷项" Style="{DynamicResource TeacherPrimary}" HorizontalAlignment="Left" MinHeight="55"
-             Click="ManageShortcutsClicked" AutomationProperties.AutomationId="QuickAddShortcut" />
-          </StackPanel>
-          <ItemsControl x:Name="ShortcutItems">
-            <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid x:Name="ShortcutGrid" Columns="2" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate><DataTemplate>
-              <Button Content="{Binding}" ContentTemplate="{StaticResource QuickShortcutContent}" HorizontalContentAlignment="Stretch"
-                      VerticalContentAlignment="Center" Style="{DynamicResource TeacherButton}" BorderThickness="0" Padding="8,7" Margin="0,0,8,8" MinHeight="74"
-                      ToolTip="{Binding Tip}" Click="ShortcutClicked" AutomationProperties.AutomationId="{Binding OpenId}"
-                      AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{Binding CompactTarget}" />
-            </DataTemplate></ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </StackPanel></ScrollViewer>
+        <ScrollViewer x:Name="ShortcutsPage" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+          <Grid>
+            <StackPanel x:Name="ShortcutsEmpty" Panel.ZIndex="1" VerticalAlignment="Center" Margin="12,16">
+              <TextBlock x:Name="ShortcutEmptyGlyph" Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                         FontSize="30" Foreground="{DynamicResource TeacherAccentBrush}" HorizontalAlignment="Center" />
+              <TextBlock x:Name="ShortcutEmptyTitle" AutomationProperties.LiveSetting="Polite" Text="还没有快捷项"
+                         TextAlignment="Center" FontSize="18" FontWeight="SemiBold" Margin="0,12,0,4" />
+              <TextBlock x:Name="ShortcutEmptyHint" Text="添加后，可以从主页和屏边打开。" Style="{DynamicResource SettingsHint}"
+                         TextAlignment="Center" TextWrapping="Wrap" MaxWidth="280" />
+              <Button x:Name="QuickAddShortcut" Content="添加快捷项" Style="{DynamicResource TeacherPrimary}"
+                      HorizontalAlignment="Center" MinHeight="55" Margin="0,14,0,0"
+                      Click="AddShortcutClicked" AutomationProperties.AutomationId="QuickAddShortcut" />
+            </StackPanel>
+            <ItemsControl x:Name="ShortcutItems">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid x:Name="ShortcutGrid" Columns="2" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate><DataTemplate>
+                <Button Content="{Binding}" ContentTemplate="{StaticResource QuickShortcutContent}" HorizontalContentAlignment="Stretch"
+                        VerticalContentAlignment="Center" Style="{DynamicResource TeacherButton}" BorderThickness="0" Padding="8,7" Margin="0,0,8,8" MinHeight="74"
+                        ToolTip="{Binding Tip}" Click="ShortcutClicked" AutomationProperties.AutomationId="{Binding OpenId}"
+                        AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{Binding CompactTarget}" />
+              </DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Grid>
+        </ScrollViewer>
         <Grid x:Name="ShortcutsPanelFooter" Grid.Row="3" Visibility="Collapsed" Height="56" Margin="0,8,0,0">
           <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-          <TextBlock x:Name="ShortcutStatus" FontSize="12.5" LineHeight="17" MaxHeight="36"
+          <TextBlock x:Name="ShortcutStatus" AutomationProperties.LiveSetting="Polite" FontSize="12.5" LineHeight="17" MaxHeight="36"
                      Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                      VerticalAlignment="Center" Visibility="Hidden" AutomationProperties.AutomationId="QuickShortcutMessage" />
           <Button x:Name="ShortcutRepair" Grid.Column="1" Style="{DynamicResource TeacherButton}" Content="编辑此项"

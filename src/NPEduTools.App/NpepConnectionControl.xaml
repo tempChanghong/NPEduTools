@@ -25,10 +25,6 @@
     <Style x:Key="GroupTitle" TargetType="TextBlock">
       <Setter Property="FontSize" Value="16" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="TextWrapping" Value="Wrap" />
     </Style>
-    <Style x:Key="SchoolRemovalAction" TargetType="Button" BasedOn="{StaticResource TeacherButton}">
-      <Setter Property="Foreground" Value="{DynamicResource TeacherErrorBrush}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource TeacherErrorBrush}"/>
-    </Style>
   </UserControl.Resources>
 
   <StackPanel TextElement.Foreground="{DynamicResource TeacherTextBrush}">
@@ -429,7 +425,7 @@
         <WrapPanel Margin="0,2,0,0">
           <Button Content="{Binding PauseLabel}" Click="PauseClicked" Visibility="{Binding ShowActive, Converter={StaticResource VisibleWhenTrue}}" IsEnabled="{Binding CanPause}" Style="{StaticResource TeacherButton}" MinHeight="56" Margin="0,6,8,0" AutomationProperties.AutomationId="NpepPause"/>
           <Button Content="更换学校服务…" Click="ChangeProviderClicked" Visibility="{Binding ShowChangeProvider, Converter={StaticResource VisibleWhenTrue}}" IsEnabled="{Binding CanUnpair}" Style="{StaticResource TeacherButton}" MinHeight="56" Margin="0,6,8,0" AutomationProperties.AutomationId="NpepChangeProvider"/>
-          <Button Content="{Binding UnpairLabel}" Click="UnpairClicked" IsEnabled="{Binding CanUnpair}" Style="{StaticResource SchoolRemovalAction}" MinHeight="56" Margin="0,6,0,0" AutomationProperties.AutomationId="NpepUnpair"/>
+          <Button Content="{Binding UnpairLabel}" Click="UnpairClicked" IsEnabled="{Binding CanUnpair}" Style="{StaticResource TeacherDanger}" MinHeight="56" Margin="0,6,0,0" AutomationProperties.AutomationId="NpepUnpair"/>
         </WrapPanel>
       </StackPanel>
     </ContentControl>

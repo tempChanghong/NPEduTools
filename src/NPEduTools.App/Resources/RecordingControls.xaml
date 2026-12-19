@@ -25,6 +25,7 @@
     </Setter>
   </Style>
   <Style x:Key="RecordingChoice" TargetType="ComboBox">
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
     <Setter Property="MinHeight" Value="42" />
     <Setter Property="FontSize" Value="13" />
     <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
@@ -73,6 +74,7 @@
     </Setter>
   </Style>
   <Style x:Key="RecordingCheck" TargetType="CheckBox">
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
     <Setter Property="MinHeight" Value="30" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Template">
@@ -164,6 +166,7 @@
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style x:Key="RecordingTableTime" TargetType="TextBlock">
-    <Setter Property="VerticalAlignment" Value="Center" /><Setter Property="FontFamily" Value="Segoe UI" /><Setter Property="FontSize" Value="12" />
+    <Setter Property="VerticalAlignment" Value="Center" /><Setter Property="FontFamily" Value="{DynamicResource WorkspaceDigits}" /><Setter Property="FontSize" Value="12" />
+    <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
   </Style>
 </ResourceDictionary>

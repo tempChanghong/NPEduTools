@@ -84,8 +84,8 @@
                    AutomationProperties.LiveSetting="Polite" />
         <TextBlock Text="返回列表后，本次输入将丢失。" Style="{DynamicResource SettingsHint}" Margin="0,4,0,12" />
         <DockPanel>
-          <Button x:Name="DiscardButton" DockPanel.Dock="Left" Content="放弃修改" MinHeight="56" Style="{DynamicResource TeacherButton}"
-                  Foreground="{DynamicResource TeacherErrorBrush}" Click="DiscardClicked" AutomationProperties.AutomationId="ShortcutDiscard" />
+          <Button x:Name="DiscardButton" DockPanel.Dock="Left" Content="放弃修改" MinHeight="56" Style="{DynamicResource TeacherDanger}"
+                  Click="DiscardClicked" AutomationProperties.AutomationId="ShortcutDiscard" />
           <Button x:Name="KeepButton" HorizontalAlignment="Right" Content="继续编辑" MinHeight="56" Style="{DynamicResource TeacherPrimary}"
                   Click="KeepClicked" AutomationProperties.AutomationId="ShortcutKeep" />
         </DockPanel>

@@ -10,16 +10,14 @@ public partial class QuickAccessWindow
     private bool _railDimmed;
     private bool _transientRailShown;
 
-    private static bool MotionEnabled => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
-
     private void BeginPanelEntrance()
     {
         ResetPanelEntrance();
-        if (MotionEnabled)
+        if (WorkspaceMotion.Enabled)
         {
             // Set the starting value before the panel is visible or the HWND is resized.
             PanelSurface.Opacity = PanelEntranceOpacity;
-            FadeOpacity(PanelSurface, 1, 145, EasingMode.EaseOut);
+            FadeOpacity(PanelSurface, 1, WorkspaceMotion.EntranceMilliseconds, EasingMode.EaseOut);
         }
     }
 
@@ -32,11 +30,11 @@ public partial class QuickAccessWindow
         SetOpacity(RailToolStack, 1);
         if (!shown) return;
         RailToolsViewport.ScrollToTop();
-        if (!MotionEnabled) return;
+        if (!WorkspaceMotion.Enabled) return;
 
         // Visible controls keep their final hit rectangles throughout the fade.
         RailToolStack.Opacity = .55;
-        FadeOpacity(RailToolStack, 1, 145, EasingMode.EaseOut);
+        FadeOpacity(RailToolStack, 1, WorkspaceMotion.EntranceMilliseconds, EasingMode.EaseOut);
     }
 
     private void SetRailDimmed(bool idle)
@@ -44,7 +42,7 @@ public partial class QuickAccessWindow
         bool dimmed = idle && !SystemParameters.HighContrast;
         if (_railDimmed == dimmed) return;
         _railDimmed = dimmed;
-        if (dimmed && MotionEnabled)
+        if (dimmed && WorkspaceMotion.Enabled)
             FadeOpacity(Rail, RailIdleOpacity, 210, EasingMode.EaseInOut);
         else
             SetOpacity(Rail, dimmed ? RailIdleOpacity : 1);
@@ -56,7 +54,7 @@ public partial class QuickAccessWindow
             return;
         Dispatcher.InvokeAsync(() =>
         {
-            if (_closing || MotionEnabled) return;
+            if (_closing || WorkspaceMotion.Enabled) return;
             ResetPanelEntrance();
             SetOpacity(RailToolStack, 1);
             SetRailDimmed(_railDimmed);

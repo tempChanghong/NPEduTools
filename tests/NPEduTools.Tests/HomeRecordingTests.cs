@@ -6,6 +6,21 @@ namespace NPEduTools.Tests;
 public sealed class HomeRecordingTests
 {
     [Theory]
+    [InlineData("Starting", "…", "TeacherProgressBrush")]
+    [InlineData("Saving", "…", "TeacherProgressBrush")]
+    [InlineData("Recording", "●", "TeacherRecordingBrush")]
+    [InlineData("Paused", "Ⅱ", "TeacherWarningBrush")]
+    [InlineData("Unconfirmed", "?", "TeacherWarningBrush")]
+    [InlineData("Saved", "✓", "TeacherSuccessBrush")]
+    [InlineData("Failed", "!", "TeacherErrorBrush")]
+    public void PhaseKeepsNonColorCuesAndWithdrawsUnconfirmedState(string phase, string mark, string brush)
+    {
+        var current = HomeRecordingPresentation.Phase(phase, true);
+        Assert.Equal((mark, brush), (current.Mark, current.Brush));
+        Assert.Equal(("状态未知", "?", "TeacherMutedBrush"), HomeRecordingPresentation.Phase(phase, false));
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("Unknown")]
     public void MissingOwnerIsNotPresentedAsManualRecording(string? owner)

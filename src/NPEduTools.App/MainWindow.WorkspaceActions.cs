@@ -29,9 +29,7 @@ public partial class MainWindow
         DecisionStay.Content = stay;
         DecisionContinue.Content = proceed;
         DecisionContinue.Visibility = Visibility.Visible;
-        DecisionContinue.SetResourceReference(StyleProperty, destructive ? "TeacherButton" : "TeacherPrimary");
-        if (destructive) DecisionContinue.SetResourceReference(ForegroundProperty, "TeacherErrorBrush");
-        else DecisionContinue.ClearValue(ForegroundProperty);
+        DecisionContinue.SetResourceReference(StyleProperty, destructive ? "TeacherDanger" : "TeacherPrimary");
         WorkspaceDecision.Visibility = Visibility.Visible;
         WorkspaceDecision.ScrollToTop();
         WorkspaceDecision.UpdateLayout();

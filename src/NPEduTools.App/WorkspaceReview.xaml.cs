@@ -6,7 +6,7 @@ namespace NPEduTools.App;
 
 public partial class WorkspaceReview : UserControl
 {
-    internal sealed record Copy(string Heading, string Target, string Detail, string Notice, string Action);
+    internal sealed record Copy(string Heading, string Target, string Detail, string Notice, string Action, bool Destructive = false);
     private sealed record Pending(Button Source, FrameworkElement Overview, Func<bool> Current, Action Invalidated, Func<Task> Accept);
     private Pending? _pending;
 
@@ -33,6 +33,7 @@ public partial class WorkspaceReview : UserControl
         Detail.Text = copy.Detail;
         Notice.Text = copy.Notice;
         AcceptButton.Content = copy.Action;
+        AcceptButton.SetResourceReference(StyleProperty, copy.Destructive ? "TeacherDanger" : "TeacherPrimary");
         _pending = new(source, overview, current, invalidated, accept);
         overview.Visibility = Visibility.Collapsed;
         Visibility = Visibility.Visible;

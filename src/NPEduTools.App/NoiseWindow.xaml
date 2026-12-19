@@ -122,7 +122,7 @@
                            AutomationProperties.AutomationId="ManualSampleQuality" />
               </DockPanel>
               <DockPanel Margin="0,6,0,4">
-                <TextBlock x:Name="LevelText" Text="—" FontSize="24" FontWeight="SemiBold"
+                <TextBlock x:Name="LevelText" FontFamily="{DynamicResource WorkspaceDigits}" Typography.NumeralAlignment="Tabular" Text="—" FontSize="24" FontWeight="SemiBold"
                            AutomationProperties.AutomationId="ManualSignalLevel" />
                 <TextBlock Text="dBFS" FontSize="13" VerticalAlignment="Center" Margin="5,0,12,0" Foreground="{DynamicResource TeacherMutedBrush}" />
                 <ProgressBar x:Name="LevelBar" Minimum="-100" Maximum="0" Value="-100" Height="7" VerticalAlignment="Center"

@@ -36,7 +36,7 @@ public partial class NpepConnectionControl
         string detail = target.Origin.Length > 0 ? $"当前服务　{target.Origin}" : "当前服务地址未记录";
         if (!string.IsNullOrWhiteSpace(target.Device)) detail += $"\n申请设备　{target.Device}";
         RemovalReview.Open(source, ConnectionOverview,
-            new(changeProvider ? "更换学校服务" : action, label, detail, effect, action),
+            new(changeProvider ? "更换学校服务" : action, label, detail, effect, action, Destructive: true),
             () => ReferenceEquals(_session, session) && session.Removal == target,
             () => ManagementFeedback.Text = "学校连接或申请已变化，本次操作未提交，请重新核对。",
             async () =>

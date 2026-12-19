@@ -47,7 +47,7 @@ internal static partial class Program
             Assert(AutomationProperties.GetName(quick).Contains("打开屏边") &&
                 AutomationProperties.GetName(collapseToEdge).Contains("收起到屏边") &&
                 AutomationProperties.GetName(exit) == "退出后台" && Label(exit).Text == "退出后台…" &&
-                AutomationProperties.GetName(fold) == "折叠导航栏",
+                AutomationProperties.GetName(fold) == "折叠左侧导航",
                 "window and background actions no longer have distinct accessible names");
             Snapshot(main, "navigation-wide.png");
 
@@ -59,7 +59,7 @@ internal static partial class Program
             VerifyCenters(nav.Where(button => button.IsVisible).Concat(footer.Children.OfType<Button>()));
             Assert(Glyph(Button(main, "SettingsNav")).Text != Glyph(Button(main, "ClassroomModeNav")).Text &&
                 new[] { Glyph(Button(main, "ShortcutNav")).Text, Glyph(quick).Text, Glyph(collapseToEdge).Text, fold.Content.ToString() }
-                    .Distinct().Count() == 4 && AutomationProperties.GetName(fold) == "展开导航栏",
+                    .Distinct().Count() == 4 && AutomationProperties.GetName(fold) == "展开左侧导航",
                 "icon-only actions still share confusing glyphs or the fold label is reversed");
             Assert(nav.All(button => !string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)) && button.ToolTip is string { Length: > 0 }),
                 "a narrow navigation action has no readable label");

@@ -46,6 +46,7 @@ public partial class QuickAccessWindow : Window
     private readonly Action _power, _pause, _startClassIsland, _settings;
     private readonly Action<ShortcutEntry> _openShortcut;
     private readonly Action _manageShortcuts, _repairShortcut;
+    internal Action? AddShortcut { get; init; }
     private Placement _placement = new();
     private nint _handle, _previous, _lastExternalForeground, _foregroundHook;
     private readonly ForegroundCallback _foregroundChanged;
@@ -930,13 +931,24 @@ public partial class QuickAccessWindow : Window
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, RefreshShortcutColumns);
     }
 
-    public void SetShortcutStatus(string message, bool available, bool repair)
+    public void SetShortcutStatus(string message, bool available, bool repair, bool error = false)
     {
+        ShortcutEmptyGlyph.Text = available ? "\uE8A7" : "\uE7BA";
+        ShortcutEmptyGlyph.SetResourceReference(TextBlock.ForegroundProperty, available ? "TeacherAccentBrush" : "TeacherWarningBrush");
+        ShortcutEmptyTitle.Text = available ? "还没有快捷项" : "无法读取快捷项";
+        ShortcutEmptyHint.Text = available ? "添加后，可以从主页和屏边打开。" : "原文件已保留。修复配置后，在快捷启动中重新读取。";
+        QuickAddShortcut.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+        if (!available)
+        {
+            // A catalog read failure cannot be fixed by editing a single target.
+            repair = false;
+            message = "";
+        }
         ShortcutStatus.Text = message;
         ShortcutStatus.ToolTip = message;
         bool hasMessage = !string.IsNullOrEmpty(message);
         ShortcutStatus.Visibility = hasMessage ? Visibility.Visible : Visibility.Hidden;
-        ShortcutStatus.SetResourceReference(TextBlock.ForegroundProperty, repair ? "TeacherErrorBrush" : "TeacherMutedBrush");
+        ShortcutStatus.SetResourceReference(TextBlock.ForegroundProperty, error || repair ? "TeacherErrorBrush" : "TeacherMutedBrush");
         ShortcutItems.IsEnabled = ShortcutRepair.IsEnabled = available;
         ShortcutRepair.Visibility = repair ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetColumn(ShortcutsFooter, hasMessage ? 2 : 0);
@@ -1005,6 +1017,12 @@ public partial class QuickAccessWindow : Window
     }
     private void ShortcutClicked(object sender, RoutedEventArgs e)
     { if (sender is FrameworkElement { DataContext: ShortcutEntry entry }) _openShortcut(entry); }
+    private void AddShortcutClicked(object sender, RoutedEventArgs e)
+    {
+        if (!QuickAddShortcut.IsVisible || !ShortcutItems.IsEnabled) return;
+        Collapse(false);
+        (AddShortcut ?? _manageShortcuts)();
+    }
     private void ManageShortcutsClicked(object sender, RoutedEventArgs e) { Collapse(false); _manageShortcuts(); }
     private void RepairShortcutClicked(object sender, RoutedEventArgs e) { Collapse(false); _repairShortcut(); }
     private void CollapseClicked(object sender, RoutedEventArgs e) => Collapse();

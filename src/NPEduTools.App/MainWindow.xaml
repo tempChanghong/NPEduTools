@@ -23,14 +23,7 @@
         </Trigger>
       </Style.Triggers>
     </Style>
-    <Style x:Key="SidebarGlyph" TargetType="TextBlock">
-      <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
-      <Setter Property="FontSize" Value="19" />
-      <Setter Property="FontWeight" Value="Normal" />
-      <Setter Property="Width" Value="21" />
-      <Setter Property="TextAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
+    <Style x:Key="SidebarGlyph" TargetType="TextBlock" BasedOn="{StaticResource WorkspaceGlyph}" />
     <Style x:Key="SidebarHeading" TargetType="TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}" />
       <Setter Property="FontSize" Value="12" />
@@ -52,23 +45,20 @@
     </Style>
     <Style x:Key="SidebarOverlayScrollBar" TargetType="ScrollBar">
       <Setter Property="Width" Value="4" /><Setter Property="MinWidth" Value="4" />
-      <Setter Property="Margin" Value="0,2" /><Setter Property="Opacity" Value="0.55" />
+      <Setter Property="Margin" Value="0,2" />
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
         <Track x:Name="PART_Track" IsDirectionReversed="True">
           <Track.DecreaseRepeatButton><RepeatButton Command="{x:Static ScrollBar.PageUpCommand}" Style="{StaticResource ScrollPage}" /></Track.DecreaseRepeatButton>
           <Track.Thumb><Thumb MinHeight="20"><Thumb.Template><ControlTemplate TargetType="Thumb">
-            <Border x:Name="Grip" Background="#9FB2A8" CornerRadius="2" />
+            <Border x:Name="Grip" Background="{DynamicResource TeacherScrollBrush}" CornerRadius="2" />
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="#718C7E" /></Trigger>
-              <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="#147D68" /></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource TeacherAccentBrush}" /></Trigger>
+              <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource TeacherAccentHoverBrush}" /></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
           <Track.IncreaseRepeatButton><RepeatButton Command="{x:Static ScrollBar.PageDownCommand}" Style="{StaticResource ScrollPage}" /></Track.IncreaseRepeatButton>
         </Track>
       </ControlTemplate></Setter.Value></Setter>
-      <Style.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="0.95" /></Trigger>
-      </Style.Triggers>
     </Style>
     <Style x:Key="SidebarScrollViewer" TargetType="ScrollViewer">
       <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
@@ -86,10 +76,12 @@
         <Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}">
           <Track.DecreaseRepeatButton><RepeatButton x:Name="Decrease" Command="ScrollBar.PageLeftCommand" Style="{StaticResource ScrollPage}" /></Track.DecreaseRepeatButton>
           <Track.Thumb><Thumb x:Name="Handle"><Thumb.Template><ControlTemplate TargetType="Thumb">
-            <Border x:Name="Grip" Background="#B7C6BE" CornerRadius="3" Margin="{TemplateBinding Padding}" />
+            <Border Background="Transparent">
+              <Border x:Name="Grip" Background="{DynamicResource TeacherScrollBrush}" CornerRadius="4" Margin="{TemplateBinding Padding}" MinWidth="4" MinHeight="4" />
+            </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="#718C7E" /></Trigger>
-              <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="#147D68" /></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource TeacherAccentBrush}" /></Trigger>
+              <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource TeacherAccentHoverBrush}" /></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
           <Track.IncreaseRepeatButton><RepeatButton x:Name="Increase" Command="ScrollBar.PageRightCommand" Style="{StaticResource ScrollPage}" /></Track.IncreaseRepeatButton>
@@ -100,11 +92,11 @@
             <Setter TargetName="Decrease" Property="Command" Value="{x:Static ScrollBar.PageUpCommand}" />
             <Setter TargetName="Increase" Property="Command" Value="{x:Static ScrollBar.PageDownCommand}" />
             <Setter TargetName="Handle" Property="MinHeight" Value="28" />
-            <Setter TargetName="Handle" Property="Padding" Value="4,0" />
+            <Setter TargetName="Handle" Property="Padding" Value="5,0" />
           </Trigger>
           <Trigger Property="Orientation" Value="Horizontal">
             <Setter TargetName="Handle" Property="MinWidth" Value="28" />
-            <Setter TargetName="Handle" Property="Padding" Value="0,4" />
+            <Setter TargetName="Handle" Property="Padding" Value="0,5" />
           </Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
@@ -139,9 +131,8 @@
       <Setter Property="HorizontalContentAlignment" Value="Left" />
       <Setter Property="Padding" Value="10,6" /><Setter Property="Margin" Value="0,0,4,0" />
     </Style>
-    <Style x:Key="HomeIcon" TargetType="TextBlock">
-      <Setter Property="FontFamily" Value="Segoe MDL2 Assets" /><Setter Property="FontSize" Value="16" />
-      <Setter Property="Margin" Value="0,0,10,0" /><Setter Property="VerticalAlignment" Value="Center" />
+    <Style x:Key="HomeIcon" TargetType="TextBlock" BasedOn="{StaticResource WorkspaceGlyph}">
+      <Setter Property="Margin" Value="0,0,10,0" />
     </Style>
     <Style x:Key="HomeTool" TargetType="Button" BasedOn="{StaticResource HomeAction}">
       <Setter Property="MinHeight" Value="56" />
@@ -305,7 +296,7 @@
               </UniformGrid>
             </Border>
           </DockPanel>
-          <Grid Grid.Row="1"><ContentControl x:Name="RecordingManualHost"/><ContentControl x:Name="RecordingPlanHost" Visibility="Collapsed"/></Grid>
+          <Grid Grid.Row="1"><ContentControl x:Name="RecordingManualHost" local:WorkspaceMotion.Reveal="True"/><ContentControl x:Name="RecordingPlanHost" local:WorkspaceMotion.Reveal="True" Visibility="Collapsed"/></Grid>
         </Grid>
         <Grid x:Name="StudyWorkspace" Visibility="Collapsed">
           <Grid.Resources>
@@ -324,9 +315,9 @@
             </Border>
           </DockPanel>
           <Grid Grid.Row="1">
-            <ContentControl x:Name="ManualWorkspaceHost" Visibility="Collapsed"/>
-            <ContentControl x:Name="SchoolWorkspaceHost" Visibility="Collapsed"/>
-            <DockPanel x:Name="WorkspaceReports" Visibility="Collapsed" TextElement.FontFamily="{DynamicResource TeacherFont}"
+            <ContentControl x:Name="ManualWorkspaceHost" local:WorkspaceMotion.Reveal="True" Visibility="Collapsed"/>
+            <ContentControl x:Name="SchoolWorkspaceHost" local:WorkspaceMotion.Reveal="True" Visibility="Collapsed"/>
+            <DockPanel x:Name="WorkspaceReports" local:WorkspaceMotion.Reveal="True" Visibility="Collapsed" TextElement.FontFamily="{DynamicResource TeacherFont}"
                        TextElement.Foreground="{DynamicResource TeacherTextBrush}"
                        Button.Click="WorkspaceReportDetailsClicked">
               <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
@@ -368,7 +359,7 @@
             </DockPanel>
           </Grid>
         </Grid>
-        <Grid x:Name="WorkspaceDevices" Visibility="Collapsed">
+        <Grid x:Name="WorkspaceDevices" local:WorkspaceMotion.Reveal="True" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
           <Button x:Name="WorkspaceDevicesBack" Content="← 返回自习" Click="ReturnFromDevicesClicked"
                   Style="{DynamicResource TeacherQuiet}" FocusVisualStyle="{x:Null}" HorizontalAlignment="Left" Margin="4,0,0,8"
@@ -431,7 +422,7 @@
                   AutomationProperties.AutomationId="StudySeatingWorkspaceBack"/>
           <ContentControl x:Name="WorkspaceSeatingHost" Grid.Row="1"/>
         </Grid>
-        <ScrollViewer x:Name="HomePage" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+        <ScrollViewer x:Name="HomePage" local:WorkspaceMotion.Reveal="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
           <ScrollViewer.Resources>
             <ResourceDictionary Source="Resources/HomeWorkspace.xaml" />
           </ScrollViewer.Resources>
@@ -482,7 +473,7 @@
                       </TextBlock>
                       <TextBlock x:Name="RecordingHomeTitle" Text="录课状态待确认" Style="{StaticResource HomeTaskTitle}" />
                     </DockPanel>
-                    <TextBlock x:Name="RecordingHomeStatus" Text="正在读取后台状态" Style="{StaticResource HomeDetail}"
+                    <TextBlock x:Name="RecordingHomeStatus" Typography.NumeralAlignment="Tabular" Text="正在读取后台状态" Style="{StaticResource HomeDetail}"
                                Margin="0,5,0,0" AutomationProperties.AutomationId="RecordingHomeStatus" />
                   </StackPanel>
                   <Grid Grid.Row="1">
@@ -681,7 +672,7 @@
           </StackPanel></Expander>
           </StackPanel>
         </ScrollViewer>
-        <Grid x:Name="ShortcutPage" Visibility="Collapsed" SizeChanged="ShortcutLayoutChanged">
+        <Grid x:Name="ShortcutPage" local:WorkspaceMotion.Reveal="True" Visibility="Collapsed" SizeChanged="ShortcutLayoutChanged">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
             <ColumnDefinition x:Name="ShortcutEditorColumn" Width="0" />
@@ -712,7 +703,7 @@
               <Button x:Name="AddShortcutButton" Grid.Column="2" Content="＋ 添加快捷项" Style="{StaticResource TeacherPrimary}" MinHeight="55"
                       Click="AddShortcutClicked" AutomationProperties.AutomationId="AddShortcut" Margin="12,0,0,0" VerticalAlignment="Center" />
             </Grid>
-            <Border Grid.Row="1" Style="{DynamicResource SettingsGroupSurface}" Padding="6" CornerRadius="14">
+            <Border Grid.Row="1" Style="{DynamicResource SettingsGroupSurface}" Padding="6" CornerRadius="{DynamicResource WorkspaceCardRadius}">
               <Grid>
                 <ListBox x:Name="ShortcutList" BorderThickness="0" Background="Transparent"
                  Foreground="{DynamicResource TeacherTextBrush}" SelectionChanged="ShortcutSelectionChanged"
@@ -874,7 +865,7 @@
                 </StackPanel>
               </Expander>
             </StackPanel>
-            <StackPanel x:Name="GeneralSettingsPanel">
+            <StackPanel x:Name="GeneralSettingsPanel" local:WorkspaceMotion.Reveal="True">
             <DockPanel>
               <Button x:Name="WindowsStartupLink" DockPanel.Dock="Right" Content="Windows 启动应用 ↗" Style="{DynamicResource TeacherQuiet}"
                       FontSize="14" MinHeight="56" Padding="10,4" Click="OpenWindowsStartupClicked" />
@@ -959,7 +950,7 @@
               </Border>
             </StackPanel>
             </StackPanel>
-            <StackPanel x:Name="TeachingSettingsPanel" Visibility="Collapsed">
+            <StackPanel x:Name="TeachingSettingsPanel" local:WorkspaceMotion.Reveal="True" Visibility="Collapsed">
               <TextBlock Text="手动自习" Style="{StaticResource SettingsSectionTitle}" />
               <Border Style="{StaticResource SettingsGroupSurface}">
                 <local:SettingsRow Style="{StaticResource SettingsRow}" Icon="M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 M12,6 V12 L16,14">
@@ -1002,7 +993,7 @@
                 </local:SettingsRow>
               </Border>
             </StackPanel>
-            <StackPanel x:Name="ConnectionsSettingsPanel" Visibility="Collapsed">
+            <StackPanel x:Name="ConnectionsSettingsPanel" local:WorkspaceMotion.Reveal="True" Visibility="Collapsed">
             <Border Style="{StaticResource SettingsGroupSurface}" Padding="14,12" Margin="0,0,0,10">
               <StackPanel>
                 <DockPanel Margin="0,0,0,8">
@@ -1025,7 +1016,7 @@
                   <Border x:Name="ClassIslandTimePane" Grid.Row="0" Grid.Column="0" Background="{DynamicResource TeacherHoverBrush}" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
                     <StackPanel>
                       <TextBlock Text="学校时间" FontSize="14" Foreground="{DynamicResource TeacherMutedBrush}" />
-                      <TextBlock x:Name="ClassIslandClockText" Text="--:--:--" FontSize="28" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0" AutomationProperties.AutomationId="ClassIslandClock" />
+                      <TextBlock x:Name="ClassIslandClockText" FontFamily="{DynamicResource WorkspaceDigits}" Text="--:--:--" FontSize="28" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0" AutomationProperties.AutomationId="ClassIslandClock" />
                       <TextBlock x:Name="ClassIslandClockDetail" Text="尚未读取桥接时间；不使用 Windows 时间代替。" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,4,0,0" />
                     </StackPanel>
                   </Border>
@@ -1133,7 +1124,7 @@
             </StackPanel>
           </StackPanel>
           </ScrollViewer>
-          <Grid x:Name="NotificationWorkspace" Grid.Row="2" Visibility="Collapsed" SizeChanged="NotificationWorkspaceSizeChanged">
+          <Grid x:Name="NotificationWorkspace" local:WorkspaceMotion.Reveal="True" Grid.Row="2" Visibility="Collapsed" SizeChanged="NotificationWorkspaceSizeChanged">
             <Grid.RowDefinitions>
               <RowDefinition Height="Auto" />
               <RowDefinition Height="*" />

@@ -3,6 +3,18 @@
                     xmlns:local="clr-namespace:NPEduTools.App"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
   <sys:Double x:Key="WorkspaceTouchHeight">44</sys:Double>
+  <CornerRadius x:Key="WorkspaceControlRadius">8</CornerRadius>
+  <CornerRadius x:Key="WorkspaceCardRadius">12</CornerRadius>
+  <CornerRadius x:Key="WorkspacePanelRadius">16</CornerRadius>
+  <FontFamily x:Key="WorkspaceDigits">Segoe UI, Microsoft YaHei UI</FontFamily>
+  <Style x:Key="WorkspaceGlyph" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="FontSize" Value="18" />
+    <Setter Property="Width" Value="22" />
+    <Setter Property="TextAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
   <Visibility x:Key="HomeArtVisibility">Visible</Visibility>
   <SolidColorBrush x:Key="ShortcutPdfFill" Color="#FCE8E7" />
   <SolidColorBrush x:Key="ShortcutPdfInk" Color="#A32926" />
@@ -26,10 +38,14 @@
   <SolidColorBrush x:Key="TeacherControlLineBrush" Color="#AFBDB5" />
   <SolidColorBrush x:Key="TeacherAccentBrush" Color="#116B58" />
   <SolidColorBrush x:Key="TeacherAccentHoverBrush" Color="#0F5748" />
+  <SolidColorBrush x:Key="TeacherAccentPressedBrush" Color="#0B483B" />
   <SolidColorBrush x:Key="TeacherOnAccentBrush" Color="White" />
   <SolidColorBrush x:Key="TeacherHoverBrush" Color="#EDF3EF" />
   <SolidColorBrush x:Key="TeacherSelectedBrush" Color="#DDEFE6" />
   <SolidColorBrush x:Key="TeacherSelectedTextBrush" Color="#105B49" />
+  <SolidColorBrush x:Key="TeacherProgressBrush" Color="#116B58" />
+  <SolidColorBrush x:Key="TeacherRecordingBrush" Color="#C12738" />
+  <SolidColorBrush x:Key="TeacherScrollBrush" Color="#788E83" />
   <SolidColorBrush x:Key="TeacherSuccessBrush" Color="#286848" />
   <SolidColorBrush x:Key="TeacherWarningBrush" Color="#885407" />
   <SolidColorBrush x:Key="TeacherErrorBrush" Color="#AA3634" />
@@ -37,6 +53,7 @@
   <FontFamily x:Key="TeacherFont">MiSans Regular, MiSans, Microsoft YaHei UI</FontFamily>
 
   <Style x:Key="TeacherInput" TargetType="Control">
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
     <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
     <Setter Property="FontSize" Value="15" /><Setter Property="MinHeight" Value="44" />
     <Setter Property="Padding" Value="10,6" /><Setter Property="VerticalContentAlignment" Value="Center" />
@@ -45,7 +62,7 @@
     <Setter Property="BorderBrush" Value="{DynamicResource TeacherControlLineBrush}" />
     <Setter Property="Template">
       <Setter.Value><ControlTemplate TargetType="Control">
-        <Border x:Name="InputSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6">
+        <Border x:Name="InputSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource WorkspaceControlRadius}">
           <ScrollViewer x:Name="PART_ContentHost" />
         </Border>
         <ControlTemplate.Triggers>
@@ -58,10 +75,13 @@
   </Style>
 
   <Style x:Key="TeacherButton" TargetType="Button">
+    <!-- The template draws focus for keyboard and programmatic navigation. Do not add a second system adorner. -->
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
     <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
     <Setter Property="FontSize" Value="15" />
     <Setter Property="FontWeight" Value="Medium" />
-    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="MinHeight" Value="{DynamicResource WorkspaceTouchHeight}" />
+    <Setter Property="MinWidth" Value="44" />
     <Setter Property="Padding" Value="14,6" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -74,13 +94,13 @@
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Grid>
-            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+            <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{DynamicResource WorkspaceControlRadius}" Padding="{TemplateBinding Padding}">
               <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True" />
             </Border>
-            <Border x:Name="FocusRing" BorderBrush="{TemplateBinding Foreground}" BorderThickness="2" CornerRadius="5" Margin="2" Visibility="Hidden" IsHitTestVisible="False" />
+            <Border x:Name="FocusRing" BorderBrush="{TemplateBinding Foreground}" BorderThickness="2" CornerRadius="6" Margin="2" SnapsToDevicePixels="True" Visibility="Hidden" IsHitTestVisible="False" />
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusRing" Property="Visibility" Value="Visible" /></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="Transparent" /><Setter TargetName="FocusRing" Property="Visibility" Value="Visible" /></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -96,8 +116,25 @@
     <Setter Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}" />
     <Style.Triggers>
-      <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource TeacherAccentHoverBrush}" /></Trigger>
-      <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{DynamicResource TeacherSelectedBrush}" /><Setter Property="Foreground" Value="{DynamicResource TeacherSelectedTextBrush}" /></Trigger>
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Background" Value="{DynamicResource TeacherAccentHoverBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource TeacherAccentHoverBrush}" />
+      </Trigger>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Background" Value="{DynamicResource TeacherAccentPressedBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource TeacherAccentPressedBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}" />
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="TeacherDanger" TargetType="Button" BasedOn="{StaticResource TeacherButton}">
+    <Setter Property="Foreground" Value="{DynamicResource TeacherErrorBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TeacherErrorBrush}" />
+    <Style.Triggers>
+      <Trigger Property="IsPressed" Value="True">
+        <Setter Property="Background" Value="{DynamicResource TeacherErrorBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TeacherSurfaceBrush}" />
+      </Trigger>
     </Style.Triggers>
   </Style>
   <Style x:Key="TeacherQuiet" TargetType="Button" BasedOn="{StaticResource TeacherButton}">
@@ -145,14 +182,14 @@
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Grid>
-            <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="2" CornerRadius="6" Padding="{TemplateBinding Padding}">
+            <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="2" CornerRadius="{DynamicResource WorkspaceControlRadius}" Padding="{TemplateBinding Padding}">
               <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" RecognizesAccessKey="True" />
             </Border>
             <Border x:Name="Indicator" Width="22" Height="3" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,2" CornerRadius="2" Background="{TemplateBinding Foreground}" Visibility="Hidden" />
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="Tag" Value="active"><Setter TargetName="Indicator" Property="Visibility" Value="Visible" /></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource TeacherTextBrush}" /></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}" /></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -167,14 +204,14 @@
       <Setter.Value>
         <ControlTemplate TargetType="Expander">
           <StackPanel>
-            <ToggleButton x:Name="HeaderSite" Content="{TemplateBinding Header}" Foreground="{TemplateBinding Foreground}"
+            <ToggleButton x:Name="HeaderSite" FocusVisualStyle="{x:Null}" Content="{TemplateBinding Header}" Foreground="{TemplateBinding Foreground}"
                           IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
                           AutomationProperties.Name="{Binding (AutomationProperties.Name), RelativeSource={RelativeSource TemplatedParent}}"
-                          MinHeight="44" Cursor="Hand">
+                          MinHeight="{DynamicResource WorkspaceTouchHeight}" Cursor="Hand">
               <ToggleButton.Template>
                 <ControlTemplate TargetType="ToggleButton">
                   <Border x:Name="Frame" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="Transparent"
-                          BorderThickness="2" CornerRadius="6" Padding="10,6">
+                          BorderThickness="2" CornerRadius="{DynamicResource WorkspaceControlRadius}" Padding="10,6">
                     <DockPanel>
                       <Path x:Name="Chevron" Data="M 0,0 L 4,4 L 8,0" Stroke="{TemplateBinding Foreground}"
                             StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -185,12 +222,12 @@
                   <ControlTemplate.Triggers>
                     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="{DynamicResource TeacherHoverBrush}" /></Trigger>
                     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Chevron" Property="Data" Value="M 0,4 L 4,0 L 8,4" /></Trigger>
-                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource TeacherTextBrush}" /></Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}" /></Trigger>
                   </ControlTemplate.Triggers>
                 </ControlTemplate>
               </ToggleButton.Template>
             </ToggleButton>
-            <ContentPresenter x:Name="ExpandSite" Visibility="Collapsed" Margin="12,8,12,0" />
+            <ContentPresenter local:WorkspaceMotion.Reveal="True" x:Name="ExpandSite" Visibility="Collapsed" Margin="12,8,12,0" />
           </StackPanel>
           <ControlTemplate.Triggers>
             <Trigger Property="IsExpanded" Value="True"><Setter TargetName="ExpandSite" Property="Visibility" Value="Visible" /></Trigger>
@@ -206,16 +243,16 @@
     <Setter Property="Template">
       <Setter.Value><ControlTemplate TargetType="Expander">
         <Border Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
-                BorderThickness="1" CornerRadius="9" Margin="0,0,0,10">
+                BorderThickness="1" CornerRadius="{DynamicResource WorkspaceCardRadius}" Margin="0,0,0,10">
           <StackPanel>
-            <ToggleButton x:Name="HeaderSite" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+            <ToggleButton x:Name="HeaderSite" FocusVisualStyle="{x:Null}" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
                           Tag="{TemplateBinding Tag}" Content="{TemplateBinding Header}" AutomationProperties.Name="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}"
                           MinHeight="56" FontSize="15" HorizontalContentAlignment="Stretch" Foreground="{TemplateBinding Foreground}">
               <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
                 <Border x:Name="Face" CornerRadius="7" Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Padding="14,8">
                   <DockPanel>
                     <Path x:Name="Arrow" DockPanel.Dock="Right" Width="11" Height="7" Stretch="Fill" Margin="12,0,2,0"
-                          VerticalAlignment="Center" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.4" Data="M1,1 L6,6 11,1" />
+                          VerticalAlignment="Center" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M1,1 L6,6 11,1" />
                     <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                FontSize="18" VerticalAlignment="Center" Foreground="{DynamicResource TeacherAccentBrush}">
                       <TextBlock.Style>
@@ -237,22 +274,13 @@
                 </ControlTemplate.Triggers>
               </ControlTemplate></ToggleButton.Template>
             </ToggleButton>
-            <StackPanel x:Name="Body" Visibility="Collapsed">
+            <StackPanel local:WorkspaceMotion.Reveal="True" x:Name="Body" Visibility="Collapsed">
               <Border Height="1" Background="{DynamicResource TeacherLineBrush}"/><ContentPresenter Margin="16,10,16,14" />
             </StackPanel>
           </StackPanel>
         </Border>
         <ControlTemplate.Triggers>
           <Trigger Property="IsExpanded" Value="True"><Setter TargetName="Body" Property="Visibility" Value="Visible"/></Trigger>
-          <MultiDataTrigger>
-            <MultiDataTrigger.Conditions>
-              <Condition Binding="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
-              <Condition Binding="{Binding Source={x:Static SystemParameters.ClientAreaAnimation}}" Value="True" />
-            </MultiDataTrigger.Conditions>
-            <MultiDataTrigger.EnterActions><BeginStoryboard><Storyboard>
-              <DoubleAnimation Storyboard.TargetName="Body" Storyboard.TargetProperty="Opacity" From="0.2" To="1" Duration="0:0:0.12" FillBehavior="Stop" />
-            </Storyboard></BeginStoryboard></MultiDataTrigger.EnterActions>
-          </MultiDataTrigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value>
     </Setter>

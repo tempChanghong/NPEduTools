@@ -49,7 +49,6 @@ public partial class StudyMonitoringWindow : Window
         _pipe = pipe; _noise = noise; InitializeComponent(); Devices.Bind(pipe);
         DesktopDialogSizing.Attach(this, pipe);
         StopReview.CancelButton.Content = "继续监测";
-        StopReview.AcceptButton.Style = StopScheduledButton.Style;
         PageScroll.SizeChanged += (_, args) => ArrangeOverview(args.NewSize.Width);
         Devices.StatusChanged += (_, _) => DeviceWorkspaceStatus.Text = DeviceSummary.Text = Devices.Summary;
         _timer.Tick += async (_, _) => { if (WorkspacePanel.Visible(this)) await ReadAsync(); };
@@ -177,7 +176,7 @@ public partial class StudyMonitoringWindow : Window
         StopReview.Open(StopScheduledButton, PageScroll,
             new("停止本场监测", period, ClassroomActionAccess.Describe(mode),
                 "仅停止本场的噪音采集。后台保持运行，后续场次仍按原排程执行。",
-                mode == "allow" ? "停止本场监测" : "继续验证"),
+                mode == "allow" ? "停止本场监测" : "继续验证", Destructive: mode == "allow"),
             Current, () => StopFeedback("原场次或监测状态已变化，请刷新核对后再办理。"),
             () => StopScheduledAsync(target, access, period));
     }

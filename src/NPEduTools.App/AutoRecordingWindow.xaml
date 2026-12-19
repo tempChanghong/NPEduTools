@@ -40,7 +40,7 @@
     </Grid.RowDefinitions>
 
     <!-- 一、紧凑总览表头：状态徽标、下一节摘要、总开关与靠近摘要的跳过／停止操作 -->
-    <Border x:Name="AutoOverview" Style="{DynamicResource SettingsGroupSurface}" CornerRadius="14" Padding="14,8" Margin="0,0,0,6">
+    <Border x:Name="AutoOverview" Style="{DynamicResource SettingsGroupSurface}" CornerRadius="{DynamicResource WorkspaceCardRadius}" Padding="14,4" Margin="0,0,0,6">
       <StackPanel>
         <local:WorkspaceReview x:Name="AutomaticReview" AutomationProperties.AutomationId="AutomaticReview"/>
         <StackPanel x:Name="AutomaticActions">
@@ -98,7 +98,7 @@
 
         <TextBlock x:Name="StopScope" Text="停止并保存只结束本场，后续安排不变。" Visibility="Collapsed"
                    Style="{DynamicResource SettingsHint}" TextWrapping="Wrap"/>
-        <Border Height="1" Background="{DynamicResource TeacherShellLineBrush}" Margin="0,5,0,3" />
+        <Border Height="1" Background="{DynamicResource TeacherShellLineBrush}" Margin="0,3,0,2" />
         <WrapPanel VerticalAlignment="Center">
           <Button x:Name="RealSkipDay" Content="跳过今天的自动录课" Style="{DynamicResource TeacherQuiet}" Click="RealSkipDayClicked"
                   AutomationProperties.AutomationId="AutoRealSkipDay" Padding="10,4" Margin="0,0,4,0" />
@@ -330,7 +330,7 @@
           </ScrollViewer>
           <Grid x:Name="HistoryOverview">
             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
-            <Border Style="{DynamicResource SettingsGroupSurface}" Padding="16,12" CornerRadius="14" Margin="0,0,0,12">
+            <Border Style="{DynamicResource SettingsGroupSurface}" Padding="16,12" CornerRadius="{DynamicResource WorkspaceCardRadius}" Margin="0,0,0,12">
               <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
                   <Button x:Name="OpenLatestVideo" Content="打开视频" Style="{DynamicResource TeacherPrimary}"
@@ -420,7 +420,7 @@
                 </WrapPanel>
               </StackPanel>
             </StackPanel>
-            <Border Grid.Row="2" Style="{DynamicResource SettingsGroupSurface}" Padding="6" CornerRadius="14">
+            <Border Grid.Row="2" Style="{DynamicResource SettingsGroupSurface}" Padding="6" CornerRadius="{DynamicResource WorkspaceCardRadius}">
               <Grid>
                 <ListBox x:Name="RealEvents" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  SizeChanged="HistorySizeChanged"

@@ -14,8 +14,9 @@ internal static partial class Program
     {
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
         string pipe = "NPEduTools.Test.quick-workspace." + Guid.NewGuid().ToString("N");
-        int studies = 0, pauses = 0;
-        var quick = new QuickAccessWindow(pipe, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { }, () => { });
+        int studies = 0, pauses = 0, additions = 0;
+        var quick = new QuickAccessWindow(pipe, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { }, () => { })
+        { AddShortcut = () => additions++ };
         var main = IsolatedMainWindow(pipe);
         T Control<T>(string name) where T : FrameworkElement => (T)quick.FindName(name);
         void Invoke(string name, params object?[] args) => typeof(QuickAccessWindow).GetMethod(name, flags)!.Invoke(quick, args);
@@ -293,6 +294,25 @@ internal static partial class Program
             quick.SetCompact(false); Field("_handleActivity", Stopwatch.GetTimestamp() - 5 * Stopwatch.Frequency); Invoke("RefreshHandleOpacity");
             Assert(Control<Border>("Rail").Opacity == 1, "full rail fades functional buttons");
             Checks.Add("Idle compact handle alone fades to 60 percent; input restores opacity; fullscreen hides completely, status updates cannot revive it, compact preference survives");
+
+            quick.SetShortcuts([]);
+            quick.OpenPanel(); Click(quick, "RailShortcuts"); quick.UpdateLayout();
+            quick.SetShortcutStatus("读取失败", false, true, true);
+            quick.UpdateLayout();
+            Assert(Control<StackPanel>("ShortcutsEmpty").IsVisible && Control<Button>("ShortcutsFooter").IsVisible &&
+                Control<Button>("QuickAddShortcut").Visibility == Visibility.Collapsed && !Control<Button>("ShortcutRepair").IsVisible &&
+                Control<TextBlock>("ShortcutEmptyTitle").Text == "无法读取快捷项" &&
+                Control<TextBlock>("ShortcutEmptyHint").Text.Contains("重新读取"),
+                "a read failure was presented as an empty editable list");
+            Snapshot(quick, "quick-shortcuts-unreadable.png");
+            quick.SetShortcutStatus("", true, false);
+            quick.UpdateLayout();
+            Assert(Control<Button>("QuickAddShortcut").Visibility == Visibility.Visible &&
+                Control<TextBlock>("ShortcutEmptyTitle").Text == "还没有快捷项", "empty list did not recover");
+            Snapshot(quick, "quick-shortcuts-empty.png");
+            Click(quick, "QuickAddShortcut");
+            Assert(additions == 1 && !panel.IsVisible, "add did not hand off directly to the editor");
+            Checks.Add("An unreadable shortcut catalog offers recovery, and adding returns after a successful empty read.");
 
             const string longName = "课堂课件与教学资料汇总";
             quick.SetShortcuts([

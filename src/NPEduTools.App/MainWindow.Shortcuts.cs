@@ -97,9 +97,9 @@ public partial class MainWindow
         ClearShortcutSearch.Visibility = ShortcutSearch.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         ShortcutEmpty.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         ShortcutEmptyGlyph.Text = !_shortcutsReadable ? "\uE7BA" : SearchingShortcuts ? "\uE721" : "\uE8A7";
-        ShortcutEmptyTitle.Text = !_shortcutsReadable ? "无法读取快捷项" : SearchingShortcuts ? "没有匹配的快捷项" : "添加快捷项";
+        ShortcutEmptyTitle.Text = !_shortcutsReadable ? "无法读取快捷项" : SearchingShortcuts ? "没有匹配的快捷项" : "还没有快捷项";
         ShortcutEmptyHint.Text = !_shortcutsReadable ? "修复配置后，点「重新读取」。"
-            : SearchingShortcuts ? "换个关键词，或清除搜索查看全部。" : "应用、文件或网址";
+            : SearchingShortcuts ? "换个关键词，或清除搜索查看全部。" : "添加应用、文件或网址，主页和屏边都能打开。";
         RefreshShortcutControls();
     }
 
@@ -151,7 +151,8 @@ public partial class MainWindow
         SetShortcutRepairButton(RepairShortcutButton, _managerShortcuts, editable);
         ApplyShortcutFeedback(HomeShortcutMessage, _homeShortcuts);
         ApplyShortcutFeedback(ShortcutMessage, _managerShortcuts);
-        _quick?.SetShortcutStatus(ShortcutFeedbackText(_railShortcuts), true, ShortcutRepairFor(_railShortcuts) is not null);
+        _quick?.SetShortcutStatus(ShortcutFeedbackText(_railShortcuts), _shortcutsReadable,
+            ShortcutRepairFor(_railShortcuts) is not null, _railShortcuts.Feedback.Error);
     }
 
     private void SetShortcutMessage(string message, bool error = false)
