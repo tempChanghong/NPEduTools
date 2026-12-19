@@ -73,18 +73,18 @@ internal static partial class Program
             }
             Snapshot(quick, "02-layout-short.png");
             Tap(back);
-            PumpUntil(() => !layout.IsVisible && ppt.IsVisible, "touch return did not restore the classroom tab");
+            PumpUntil(() => !layout.IsVisible && ppt.IsVisible, "touch return did not restore the classroom page");
             Assert(ppt.PointToScreen(new Point()) == pptPosition && Button(quick, "LayoutButton").IsKeyboardFocused,
                 "return moved the fixed PPT control or lost its navigation focus");
 
-            Click(quick, "ShortcutsTab");
+            Click(quick, "RailShortcuts");
             var shortcuts = Control<ScrollViewer>("ShortcutsPage");
             shortcuts.ScrollToVerticalOffset(300);
             PumpUntil(() => shortcuts.VerticalOffset > 100, "the shortcuts fixture did not scroll");
             double offset = shortcuts.VerticalOffset;
             Click(quick, "LayoutButton");
             Tap(back);
-            PumpUntil(() => shortcuts.IsVisible, "touch return did not restore the shortcuts tab");
+            PumpUntil(() => shortcuts.IsVisible, "touch return did not restore the shortcuts page");
             Assert(shortcuts.VerticalOffset == offset && !ppt.IsVisible, "return replaced the previous scroll position or tab");
             Checks.Add("The layout lives in one HWND. First-screen controls are at least 44 effective DIP. Touch Return restored both the fixed PPT position and the prior shortcut offset.");
 
@@ -314,22 +314,26 @@ internal static partial class Program
             {
                 quick.SetDensity(.8);
                 OpenFromSlide();
+                Tap(Button(quick, "LayoutButton"));
+                PumpUntil(() => Control<FrameworkElement>("LayoutOptions").IsVisible, "layout did not open for Hide");
                 Snapshot(quick, "07-hide-action-wide.png");
                 var visibilityBounds = CapPanelHeight();
                 Checks.Add($"Sidebar visibility at {VisualTreeHelper.GetDpi(quick).PixelsPerInchX} DPI, " +
                     $"{visibilityBounds.Width:F0}×{visibilityBounds.Height:F0} px.");
-                var hide = Button(quick, "HideSidebarHeader");
-                var collapse = Button(quick, "CollapseButton");
+                var hide = Button(quick, "HideSidebarLayout");
+                var backButton = Button(quick, "LayoutBack");
+                hide.BringIntoView();
+                Pause(160);
                 var hideBounds = RelativeBounds(hide, quick);
                 Assert(hide.IsEnabled && hideBounds.Width >= 43.5 && hideBounds.Height >= 43.5 &&
-                    RelativeBounds(collapse, quick).Left >= hideBounds.Right, "hide action clashes with the collapse arrow or has a small target");
+                    RelativeBounds(backButton, quick).Bottom <= hideBounds.Top, "hide action overlaps Back or has a small target");
                 Snapshot(quick, "08-hide-action-short.png");
                 var visiblePlacement = ReadPlacement();
                 string visibilityBefore = File.ReadAllText(path);
                 var hideContact = Hold(hide);
                 try
                 {
-                    hideContact = ScreenCenter(collapse);
+                    hideContact = ScreenCenter(backButton);
                     SendPacedTouchFrame(move, hideContact);
                     Pause(30);
                     hideContact = ScreenCenter(hide);
@@ -344,7 +348,7 @@ internal static partial class Program
                 using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
                     Tap(hide);
-                    PumpUntil(() => Control<TextBlock>("SidebarHeaderError").IsVisible, "a failed visibility save gave no feedback");
+                    PumpUntil(() => Control<TextBlock>("HideSidebarLayoutError").IsVisible, "a failed visibility save gave no feedback");
                     Assert(quick.IsVisible && !quick.ManuallyHidden && File.ReadAllText(path) == visibilityBefore,
                         "a failed visibility save hid the recovery surface");
                 }
@@ -421,7 +425,7 @@ internal static partial class Program
                 quick.Shutdown();
                 quick = MakeRail(canRecover: false);
                 quick.ShowEntry();
-                Assert(quick.IsVisible && !quick.ManuallyHidden && !Button(quick, "HideSidebarHeader").IsEnabled &&
+                Assert(quick.IsVisible && !quick.ManuallyHidden && !Button(quick, "HideSidebarLayout").IsEnabled &&
                     !quick.SetManuallyHidden(true), "a startup with no recovery route hid the last usable handle");
                 Checks.Add("Native touch slide-out cancelled hiding, a locked file preserved the entry, and a real PowerPoint show retained focus. Saved visibility survived reopening and auto-avoidance. Settings and the tray restored position and shape. Missing recovery kept the handle.");
             }
@@ -479,8 +483,8 @@ internal static partial class Program
                 TapFromSlide(open);
                 PumpUntil(() => HasForeground(quick) && Control<FrameworkElement>("PanelSurface").IsVisible,
                     "the classroom panel did not settle over PowerPoint");
-                if (!Control<FrameworkElement>("ToolsPage").IsVisible) Tap(Button(quick, "ToolsTab"));
-                PumpUntil(() => Control<FrameworkElement>("ToolsPage").IsVisible, "the classroom tab did not settle");
+                if (!Control<FrameworkElement>("ToolsPage").IsVisible) Tap(Button(quick, "RailTools"));
+                PumpUntil(() => Control<FrameworkElement>("ToolsPage").IsVisible, "the classroom page did not settle");
 
                 void TapFromSlide(Button button)
                 {

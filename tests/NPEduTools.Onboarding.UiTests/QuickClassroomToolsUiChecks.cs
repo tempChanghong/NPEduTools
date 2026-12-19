@@ -70,7 +70,7 @@ internal static partial class Program
             var hwnd = new WindowInteropHelper(quick).Handle;
             var pause = Button(quick, "PauseButton");
             var power = Button(quick, "PowerButton");
-            var footer = Button(quick, "SettingsFooter");
+            var footer = Button(quick, "ClassIslandButton");
             var strip = (FrameworkElement)quick.FindName("PptQuickStrip");
             var panel = (FrameworkElement)quick.FindName("PanelSurface");
             var scroll = (ScrollViewer)quick.FindName("ToolsPage");
@@ -171,7 +171,7 @@ internal static partial class Program
             Assert(scroll.VerticalOffset > 0 && pause.PointToScreen(new Point()) == position, "scrolling moved the fixed PPT pause action");
             var footerBounds = footer.TransformToAncestor(quick).TransformBounds(new Rect(footer.RenderSize));
             Assert(footerBounds.Top >= shortViewport.Top - 1 && footerBounds.Bottom <= shortViewport.Bottom + 1,
-                "the classroom settings shortcut disappeared from the end of the scrollable content");
+                "the ClassIsland action disappeared from the end of the scrollable content");
             scroll.ScrollToTop(); quick.UpdateLayout();
 
             Touch(pause);
@@ -232,7 +232,7 @@ internal static partial class Program
             Touch(power);
             PumpUntil(() => calls.Count == 5 && calls.Last() == "presentation.touch.enable" && pause.IsVisible,
                 "the rearranged single action did not enable touch assistance");
-            Click(quick, "ShortcutsTab");
+            Click(quick, "RailShortcuts");
             Assert(!strip.IsVisible, "PPT strip occupied the shortcuts page");
             quick.SetAutoHidden(true);
             Click(quick, "PowerButton");

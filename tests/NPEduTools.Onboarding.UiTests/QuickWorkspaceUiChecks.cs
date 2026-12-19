@@ -46,10 +46,24 @@ internal static partial class Program
             Assert(Control<StackPanel>("TaskStack").Children[0] == Control<Border>("StudyCard"), "study priority not applied after reopening");
             Reachable(quick, Control<Button>("StudyButton"));
             Snapshot(quick, "quick-two-tasks.png", Control<Grid>("SidebarFrame"));
-            CheckSelection("ToolsTab", "RailTools");
+            CheckSelection("课堂工具", "RailTools");
+            Assert(Control<Border>("StudyLiveMark").IsVisible && Control<Border>("RecordingLiveMark").IsVisible &&
+                Control<TextBlock>("RecordingTitle").Text == "手动录课" &&
+                !Control<TextBlock>("RecordingStatus").Text.Contains("手动录课") &&
+                Equals(Control<Button>("RecordingButton").Content, "录课中心"), "recording owner or destination is ambiguous");
+            var ctrl = System.Windows.Input.ModifierKeys.Control;
+            Invoke("SwitchPanelPage", ctrl, false);
+            Invoke("SwitchPanelPage", ctrl, true);
+            Assert(Control<ScrollViewer>("ShortcutsPage").IsVisible && Control<TextBlock>("PanelTitle").Text == "我的快捷",
+                "Ctrl+Tab did not switch once or auto-repeat switched back");
+            Invoke("SwitchPanelPage", ctrl | System.Windows.Input.ModifierKeys.Shift, false);
+            Assert(Control<ScrollViewer>("ToolsPage").IsVisible && Control<TextBlock>("PanelTitle").Text == "课堂工具",
+                "Ctrl+Shift+Tab did not return to classroom tools");
+            Checks.Add("Ctrl+Tab switches pages once, ignores repeats, and Ctrl+Shift+Tab switches back");
             Click(quick, "StudyButton"); Assert(studies == 1 && panel.Visibility == Visibility.Collapsed, "study navigation leaves panel open or invokes twice");
             quick.UpdateRecording(active, false);
-            Assert(Control<WrapPanel>("RecordingControls").Visibility == Visibility.Collapsed && !Control<Button>("RecordingPause").IsEnabled,
+            Assert(Control<Border>("RecordingLiveMark").Visibility == Visibility.Collapsed &&
+                Control<Grid>("RecordingControls").Visibility == Visibility.Collapsed && !Control<Button>("RecordingPause").IsEnabled,
                 "unknown recording exposes live controls");
             Click(quick, "RecordingPause"); Assert(pauses == 1, "late queued click controls unconfirmed recording");
             quick.UpdateRecording(active with { Phase = "Saving" });
@@ -92,10 +106,10 @@ internal static partial class Program
             var review = Control<WorkspaceReview>("AutomaticReview");
             Click(quick, "AutomaticSkipDay");
             Assert(review.IsVisible && sends.Count == 0, "sidebar sent skip-day before confirmation");
-            Click(quick, "ShortcutsTab");
+            Click(quick, "RailShortcuts");
             Assert(!review.IsVisible && Control<ScrollViewer>("ShortcutsPage").IsVisible && sends.Count == 0,
                 "switching tabs retained a recording confirmation");
-            Click(quick, "ToolsTab");
+            Click(quick, "RailTools");
             Click(quick, "AutomaticSkipDay");
             review.CancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Assert(!review.IsVisible && Control<Border>("PptQuickStrip").IsVisible &&
@@ -168,7 +182,7 @@ internal static partial class Program
             MainInvoke("UpdateStudyHome", null); MainInvoke("UpdateWorkspaceManual", null);
             Assert(Control<TextBlock>("StudyTitle").Text.Contains("待确认"), "disconnect claims no study task");
             quick.Update(null, "PPT 后台待确认", false, "ClassIsland 待确认", false);
-            Assert(Control<Button>("RailTools").ToolTip.ToString() == "课堂工具" && Control<System.Windows.Shapes.Ellipse>("RailStatusDot").ToolTip.ToString()!.Contains("PPT"),
+            Assert(Control<Button>("RailTools").ToolTip.ToString() == "课堂工具（Ctrl+Tab 切换）" && Control<System.Windows.Shapes.Ellipse>("RailStatusDot").ToolTip.ToString()!.Contains("PPT"),
                 "PPT status masquerades as overall health");
             Checks.Add("Main and sidebar share study presentation; clock/pipe loss withdraws live assertions; PPT dot is scoped to PPT only");
 
@@ -179,12 +193,16 @@ internal static partial class Program
                 foreach (string name in new[] { "EdgeHandle", "RailFold", "RailTools", "RailShortcuts", "RailSecRandom", "RailSettings" })
                     CheckTouchTarget(name);
                 quick.OpenPanel(); quick.UpdateLayout();
-                foreach (string name in new[] { "EdgeHandle", "CollapseButton", "ToolsTab", "ShortcutsTab", "LayoutButton" })
+                foreach (string name in new[] { "EdgeHandle", "CollapseButton", "RailTools", "RailShortcuts", "LayoutButton" })
                     CheckTouchTarget(name);
                 Click(quick, "LayoutButton"); quick.UpdateLayout();
                 foreach (string name in new[] { "LayoutBack", "LayoutLeft", "LayoutRight", "LayoutShape", "LayoutMove" })
                     CheckTouchTarget(name);
-                if (density == .8) Snapshot(quick, "screen-edge-layout-options.png");
+                Invoke("SwitchPanelPage", ctrl, false);
+                Assert(Control<Grid>("LayoutOptions").IsVisible, "Ctrl+Tab left layout options");
+                Assert(!Control<Button>("HideSidebarLayout").IsEnabled && Control<TextBlock>("HideUnavailable").IsVisible,
+                    "without a recovery route, layout did not explain the disabled Hide action");
+                if (density == .8) Snapshot(quick, "screen-edge-layout-options.png", Control<Grid>("SidebarFrame"));
             }
             quick.Collapse(false);
             var handle = quick.PointToScreen(QuickHandleCenter(quick));
@@ -195,12 +213,15 @@ internal static partial class Program
             var settled = System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             PumpUntil(() => settled.Task.IsCompleted, "queued tap cancellation did not settle");
             Assert(panel.Visibility == Visibility.Collapsed, "earlier queued tap survived newer cancelled gesture");
-            Checks.Add("Actual transformed rail, tabs and layout buttons stay at least 44 DIP at each supported density; old or cancelled taps cannot reopen a panel");
+            Checks.Add("Actual transformed rail, header and layout buttons stay at least 44 DIP at each supported density; old or cancelled taps cannot reopen a panel");
 
-            void CheckSelection(string tabName, string railName)
+            void CheckSelection(string title, string railName)
             {
-                var tab = Control<Button>(tabName);
                 var rail = Control<Button>(railName);
+                Assert(Control<TextBlock>("PanelTitle").Text == title &&
+                    System.Windows.Automation.AutomationProperties.GetItemStatus(rail) == "当前页" &&
+                    quick.FindName("PanelTabs") is null && quick.FindName("HideSidebarHeader") is null,
+                    "rail selection, header, or layout-only hiding regressed");
                 var chrome = (Border)rail.Template.FindName("Chrome", rail);
                 var marker = (Border)rail.Template.FindName("ActiveBar", rail);
                 Assert(marker.IsVisible && marker.HorizontalAlignment ==
@@ -211,15 +232,13 @@ internal static partial class Program
                 {
                     App.SetTeacherContrast(resources, true);
                     quick.UpdateLayout();
-                    Assert(((SolidColorBrush)tab.Background).Color == SystemColors.HighlightColor &&
-                        ((SolidColorBrush)chrome.Background).Color == SystemColors.HighlightColor &&
-                        ((SolidColorBrush)tab.Foreground).Color == SystemColors.HighlightTextColor &&
+                    Assert(((SolidColorBrush)chrome.Background).Color == SystemColors.HighlightColor &&
                         ((SolidColorBrush)rail.Foreground).Color == SystemColors.HighlightTextColor &&
                         ((SolidColorBrush)marker.Background).Color == SystemColors.HighlightTextColor,
-                        "selected tab, rail and marker did not follow the system palette");
+                        "selected rail and marker did not follow the system palette");
                 }
                 finally { App.SetTeacherContrast(resources, false); }
-                Checks.Add($"{tabName} and {railName} share system selection colors and an inward marker");
+                Checks.Add($"{railName} selects {title} with system colors and an inward marker");
             }
 
             void CheckTouchTarget(string name)
@@ -285,18 +304,18 @@ internal static partial class Program
                 new(Guid.NewGuid(), "听力练习", "file", "Unit 3.mp3"),
                 new(Guid.NewGuid(), "期末复习与错题讲评", "file", "复习.pptx"),
                 new(Guid.NewGuid(), "教学资源库", "url", "https://lib.example/")]);
-            quick.SetSide(true); quick.SetDensity(.8); quick.OpenPanel(); Click(quick, "ShortcutsTab"); quick.UpdateLayout(); Invoke("RefreshShortcutColumns");
+            quick.SetSide(true); quick.SetDensity(.8); quick.OpenPanel(); Click(quick, "RailShortcuts"); quick.UpdateLayout(); Invoke("RefreshShortcutColumns");
             var grid = FindQuickGrid(Control<ItemsControl>("ShortcutItems"));
             Assert(grid.Columns == 2, "normal shortcut viewport lost two columns");
             var label = Descendants<TextBlock>(grid).Single(t => t.Text == longName);
             Assert(label.ActualHeight >= 2 * label.LineHeight - 1 && label.ActualHeight <= 2 * label.LineHeight + 1,
                 "long shortcut title did not use two lines");
             Snapshot(quick, "quick-shortcuts.png", Control<Grid>("SidebarFrame"));
-            CheckSelection("ShortcutsTab", "RailShortcuts");
+            CheckSelection("我的快捷", "RailShortcuts");
             Control<ItemsControl>("ShortcutItems").Width = 250; quick.UpdateLayout(); Invoke("RefreshShortcutColumns");
             Assert(grid.Columns == 1, "narrow shortcuts do not switch to one column");
             Control<ItemsControl>("ShortcutItems").Width = double.NaN;
-            Click(quick, "ToolsTab"); quick.UpdateLayout();
+            Click(quick, "RailTools"); quick.UpdateLayout();
             Reachable(quick, Control<Button>("StudyButton"));
             Control<Button>("ClassIslandButton").BringIntoView(); quick.UpdateLayout(); Reachable(quick, Control<Button>("ClassIslandButton"));
             Snapshot(quick, "quick-compact-tools.png");

@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Controls;
@@ -112,9 +113,13 @@ public partial class QuickAccessWindow : Window
         AutomaticReview.UseCompactLayout();
         InitializeLayoutOptions();
         InitializeNavigationTouch();
-        HideSidebarHeader.IsEnabled = HideSidebarLayout.IsEnabled = CanHideManually;
-        const string hideHint = "没有可用的找回入口，已保留屏边快捷入口。";
-        if (!CanHideManually) HideSidebarHeader.ToolTip = HideSidebarLayout.ToolTip = hideHint;
+        HideSidebarLayout.IsEnabled = CanHideManually;
+        if (!CanHideManually)
+        {
+            HideUnavailable.Visibility = Visibility.Visible;
+            HideSidebarLayout.ToolTip = HideUnavailable.Text;
+            AutomationProperties.SetHelpText(HideSidebarLayout, HideUnavailable.Text);
+        }
         SelectShortcutPage(false); RefreshCompact();
         _foregroundChanged = (_, _, window, _, _, _, eventTime) => ObserveForeground(window, eventTime);
         _idleTimer.Tick += (_, _) =>
@@ -190,6 +195,11 @@ public partial class QuickAccessWindow : Window
         };
         PreviewKeyDown += (_, e) =>
         {
+            if (e.Key == Key.Tab && SwitchPanelPage(Keyboard.Modifiers, e.IsRepeat))
+            {
+                e.Handled = true;
+                return;
+            }
             if (e.Key != Key.Escape) return;
             CancelNavigationPress();
             if (IsLayoutOpen)
@@ -269,14 +279,13 @@ public partial class QuickAccessWindow : Window
         if (!e.HeightChanged || e.NewSize.Height <= 0) return;
         // Reserve room for both rows of the recording card before the first tap.
         // The PPT strip stays pinned and the stop / return buttons share the same slot.
-        // Measure the available panel, not its children. Compact spacing saves 46
-        // layout units without moving controls when a recording changes state.
+        // Choose spacing from the panel height so status changes cannot move the controls.
         bool tight = e.NewSize.Height < 410;
         PanelSurface.Padding = new Thickness(12, tight ? 4 : 12, 12, tight ? 4 : 12);
-        PanelHeader.Margin = PanelTabs.Margin = new Thickness(0, 0, 0, tight ? 4 : 8);
+        PanelHeader.Margin = new Thickness(0, 0, 0, tight ? 4 : 8);
         PptQuickStrip.Margin = new Thickness(0, 0, 6, tight ? 4 : 8);
-        PptQuickStrip.Padding = new Thickness(10, tight ? 3 : 8, 10, tight ? 3 : 8);
-        RecordingCard.Padding = new Thickness(12, tight ? 4 : 8, 12, tight ? 4 : 8);
+        PptQuickStrip.Padding = new Thickness(12, tight ? 3 : 10, 12, tight ? 3 : 10);
+        StudyCard.Padding = RecordingCard.Padding = new Thickness(12, tight ? 4 : 10, 12, tight ? 4 : 10);
         RecordingActionSlot.Margin = new Thickness(0, tight ? 4 : 8, 0, 0);
     }
 
@@ -307,14 +316,14 @@ public partial class QuickAccessWindow : Window
             {
                 content.LayoutTransform = new ScaleTransform(density, density);
                 double target = MinimumTouchTarget / density;
-                foreach (var button in new[] { LayoutButton, LayoutBack, LayoutLeft, LayoutRight, LayoutShape, LayoutMove, HideSidebarHeader, HideSidebarLayout,
-                    ToolsTab, ShortcutsTab, CollapseButton, PowerButton, PauseButton })
+                foreach (var button in new[] { LayoutButton, LayoutBack, LayoutLeft, LayoutRight, LayoutShape, LayoutMove, HideSidebarLayout,
+                    CollapseButton, PowerButton, PauseButton })
                 {
                     button.MinWidth = target;
                     button.MinHeight = target;
                 }
                 foreach (var button in new[] { StudyButton, RecordingButton, RecordingPause, RecordingStop, RecordingConfirmStop,
-                    RecordingCancelStop, AutomaticSkipDay, SettingsFooter })
+                    RecordingCancelStop, AutomaticSkipDay })
                     button.MinHeight = target;
                 CancelRecordingPress();
                 CancelLayoutSidePress();
@@ -792,7 +801,12 @@ public partial class QuickAccessWindow : Window
         StudyTitle.Text = title; StudyStatus.Text = status; StudyNext.Text = next; StudyButton.Content = action;
         StudyTitle.ToolTip = title; StudyStatus.ToolTip = status; StudyNext.ToolTip = next;
         RefreshStudyNextSlot();
-        if (_studyTask != active) { _studyTask = active; _taskOrderDirty = true; }
+        if (_studyTask != active)
+        {
+            _studyTask = active;
+            StudyLiveMark.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            _taskOrderDirty = true;
+        }
         RefreshTaskOrder();
     }
     private void RefreshStudyNextSlot()
@@ -807,7 +821,13 @@ public partial class QuickAccessWindow : Window
         if (_expanded || !_taskOrderDirty) return;
         bool recordingFirst = _recordingNeedsReview || _recordingTask && !_studyTask;
         var first = recordingFirst ? RecordingCard : StudyCard;
-        if (TaskStack.Children[0] != first) { TaskStack.Children.Remove(first); TaskStack.Children.Insert(0, first); }
+        if (TaskStack.Children[0] != first)
+        {
+            TaskStack.Children.Remove(first);
+            TaskStack.Children.Insert(0, first);
+            first.BorderThickness = new Thickness();
+            (recordingFirst ? StudyCard : RecordingCard).BorderThickness = new Thickness(0, 1, 0, 0);
+        }
         _taskOrderDirty = false;
     }
     public bool CanHideManually => _canRestoreHiddenSidebar;
@@ -929,8 +949,17 @@ public partial class QuickAccessWindow : Window
         if (_expanded && _shortcutsSelected && ShortcutViewRevision == view) Collapse();
     }
 
-    private void ToolsTabClicked(object sender, RoutedEventArgs e) => SelectShortcutPage(false);
-    private void ShortcutsTabClicked(object sender, RoutedEventArgs e) => SelectShortcutPage(true);
+    private bool SwitchPanelPage(ModifierKeys modifiers, bool repeat)
+    {
+        if (!_expanded || IsLayoutOpen || (modifiers & ~ModifierKeys.Shift) != ModifierKeys.Control) return false;
+        if (repeat || SidebarTouchOwner is not null || _handlePressStart is not null || _sidebarMouse is not null) return true;
+        SelectShortcutPage(!_shortcutsSelected);
+        var selected = _shortcutsSelected ? RailShortcuts : RailTools;
+        selected.BringIntoView();
+        selected.Focus();
+        return true;
+    }
+
     private void SelectShortcutPage(bool shortcuts)
     {
         CancelNavigationPress();
@@ -946,8 +975,7 @@ public partial class QuickAccessWindow : Window
         _shortcutsSelected = shortcuts;
         ToolsPage.Visibility = PptQuickStrip.Visibility = shortcuts ? Visibility.Collapsed : Visibility.Visible;
         ShortcutsPage.Visibility = ShortcutsPanelFooter.Visibility = shortcuts ? Visibility.Visible : Visibility.Collapsed;
-        ToolsTab.Tag = shortcuts ? null : "active";
-        ShortcutsTab.Tag = shortcuts ? "active" : null;
+        PanelTitle.Text = shortcuts ? "我的快捷" : "课堂工具";
         RefreshRail();
     }
     private void RefreshRail()
@@ -955,6 +983,8 @@ public partial class QuickAccessWindow : Window
         string activeTag = _placement.LeftSide ? "active-right" : "active-left";
         RailTools.Tag = _expanded && !_shortcutsSelected ? activeTag : null;
         RailShortcuts.Tag = _expanded && _shortcutsSelected ? activeTag : null;
+        AutomationProperties.SetItemStatus(RailTools, RailTools.Tag is null ? "" : "当前页");
+        AutomationProperties.SetItemStatus(RailShortcuts, RailShortcuts.Tag is null ? "" : "当前页");
         RefreshHandleLabel();
     }
 

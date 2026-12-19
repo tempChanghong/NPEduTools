@@ -18,7 +18,7 @@ public partial class QuickAccessWindow
 
     private void InitializeLayoutOptions()
     {
-        foreach (var button in new[] { LayoutLeft, LayoutRight, HideSidebarHeader, HideSidebarLayout })
+        foreach (var button in new[] { LayoutLeft, LayoutRight })
         {
             button.PreviewTouchDown += (_, e) =>
             {
@@ -56,8 +56,7 @@ public partial class QuickAccessWindow
                 Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
                 {
                     if (revision != _layoutSideRevision || !IsSidebarInputContextCurrent(context) || !CanInvokeLayoutControl(button)) return;
-                    if (button == HideSidebarHeader || button == HideSidebarLayout) HideFromSidebar(button);
-                    else SelectLayoutSide(button);
+                    SelectLayoutSide(button);
                 });
             };
             button.LostTouchCapture += (_, e) =>
@@ -81,20 +80,14 @@ public partial class QuickAccessWindow
     }
 
     private bool CanInvokeLayoutControl(Button button) =>
-        _expanded && CanShowEntry && button.IsVisible && button.IsEnabled &&
-        (button == HideSidebarHeader ? !IsLayoutOpen : IsLayoutOpen);
+        _expanded && CanShowEntry && button.IsVisible && button.IsEnabled && IsLayoutOpen;
 
     private void HideSidebarClicked(object sender, RoutedEventArgs e)
     {
-        if (sender is Button button && CanInvokeLayoutControl(button)) HideFromSidebar(button);
-    }
-
-    private void HideFromSidebar(Button button)
-    {
-        if (SetManuallyHidden(true)) return;
-        var feedback = button == HideSidebarHeader ? SidebarHeaderError : HideSidebarLayoutError;
-        feedback.Text = "未能保存侧边栏显示设置，请重试。";
-        feedback.Visibility = Visibility.Visible;
+        if (!CanInvokeLayoutControl(HideSidebarLayout) || SetManuallyHidden(true)) return;
+        HideSidebarLayoutError.Text = "未能保存侧边栏显示设置，请重试。";
+        HideSidebarLayoutError.Visibility = Visibility.Visible;
+        HideSidebarLayoutError.BringIntoView();
         Position();
     }
 

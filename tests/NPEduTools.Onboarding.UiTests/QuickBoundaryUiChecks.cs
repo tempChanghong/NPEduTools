@@ -347,8 +347,8 @@ internal static partial class Program
                 RevealToolbar();
                 RailButtonTap("RailTools", () => railTools.IsVisible && !panel.IsVisible && HasForeground(other),
                     () => panel.IsVisible && toolsPage.IsVisible && HasForeground(quick));
-                RailButtonTap("ShortcutsTab", () => toolsPage.IsVisible, () => shortcutsPage.IsVisible && !toolsPage.IsVisible);
-                RailButtonTap("ToolsTab", () => shortcutsPage.IsVisible, () => toolsPage.IsVisible && !shortcutsPage.IsVisible);
+                RailButtonTap("RailShortcuts", () => toolsPage.IsVisible, () => shortcutsPage.IsVisible && !toolsPage.IsVisible);
+                RailButtonTap("RailTools", () => shortcutsPage.IsVisible, () => toolsPage.IsVisible && !shortcutsPage.IsVisible);
                 RailButtonTap("LayoutButton", () => !layout.IsVisible, () => layout.IsVisible && !toolsPage.IsVisible);
                 RailButtonTap("LayoutBack", () => layout.IsVisible, () => !layout.IsVisible && toolsPage.IsVisible);
                 RailButtonTap("CollapseButton", () => panel.IsVisible, () => !panel.IsVisible && !railTools.IsVisible && HasForeground(other));

@@ -53,7 +53,7 @@ internal static partial class Program
             quick.SetDensity(.9);
             quick.ShowEntry();
             quick.OpenPanel();
-            Click(quick, "ShortcutsTab");
+            Click(quick, "RailShortcuts");
             PumpUntil(() => HasForeground(quick), "the real desktop shortcut panel did not take focus");
             quick.UpdateLayout();
             var rail = new WindowInteropHelper(quick).Handle;
@@ -145,10 +145,10 @@ internal static partial class Program
             var revision = typeof(QuickAccessWindow).GetProperty("ShortcutViewRevision", flags)!;
             var handoff = typeof(QuickAccessWindow).GetMethod("CompleteShortcutHandoff", flags)!;
             object oldView = revision.GetValue(quick)!;
-            Click(quick, "ToolsTab");
+            Click(quick, "RailTools");
             handoff.Invoke(quick, [oldView]);
             Assert(panel.IsVisible && HasForeground(quick), "a delayed handoff from shortcuts folded the newly selected classroom tab");
-            Click(quick, "ShortcutsTab");
+            Click(quick, "RailShortcuts");
             handoff.Invoke(quick, [revision.GetValue(quick)]);
             PumpUntil(() => !panel.IsVisible && HasForeground(main), "handoff with no newly focused window did not restore the prior focus");
             Checks.Add("A delayed handoff left the newly selected tab open. A handoff with no new foreground restored the original window.");
@@ -189,7 +189,7 @@ internal static partial class Program
             void ReopenAtTop(ShortcutEntry firstVisible)
             {
                 quick.OpenPanel();
-                Click(quick, "ShortcutsTab");
+                Click(quick, "RailShortcuts");
                 scroll.ScrollToTop();
                 PumpUntil(() => scroll.VerticalOffset < .5 && HasForeground(quick) && Button(quick, firstVisible.OpenId, automation: true).IsEnabled,
                     "could not return to the original shortcut list");

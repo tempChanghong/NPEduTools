@@ -192,6 +192,9 @@ public partial class QuickAccessWindow
         if (result == SidebarStopPhase.Requesting) phase = HomeRecordingPresentation.Phase("Saving", true);
         HomeRecordingPresentation.ShowMark(QuickRecordingPhaseMark, review ? "?" : phase.Mark, review ? "TeacherWarningBrush" : phase.Brush);
         RecordingStatus.SetResourceReference(TextBlock.ForegroundProperty, review ? "TeacherWarningBrush" : "TeacherMutedBrush");
+        bool showOwner = active && state.Control is { Owner: "Manual" or "Automatic" };
+        RecordingTitle.Text = showOwner ? HomeRecordingPresentation.Owner(state) : "录课";
+        RecordingLiveMark.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         RecordingStatus.Text = result switch
         {
             SidebarStopPhase.Requesting => "正在请求停止本场…",
@@ -202,7 +205,7 @@ public partial class QuickAccessWindow
             SidebarStopPhase.Unconfirmed when active && state.Control is not null && state.Phase == "Paused" => "本场已暂停，尚未停止",
             SidebarStopPhase.Unconfirmed => "暂时无法确认录课是否已停止",
             SidebarStopPhase.Rejected => "本次停止未获准",
-            _ => HomeRecordingPresentation.Detail(state, stateAvailable)
+            _ => HomeRecordingPresentation.Detail(state, stateAvailable, includeOwner: !showOwner)
         };
         RecordingDeadline.Text = active && state.Control is { Owner: "Automatic", HardDeadline: > 0 } automatic
             ? $"最多还能录制 {TimeSpan.FromSeconds(Math.Max(0, RecorderDeadline.SecondsUntil(automatic.HardDeadline))):hh\\:mm\\:ss}" : "";
@@ -212,7 +215,6 @@ public partial class QuickAccessWindow
         RecordingProblem.Text = failed && !string.IsNullOrWhiteSpace(state.Error) ? state.Error : "";
         RecordingProblem.Visibility = RecordingProblem.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         RecordingStatus.ToolTip = RecordingStatus.Text;
-        RecordingButton.Content = !stateAvailable || state.Busy || failed ? "查看" : active ? "控制" : "录制";
         RecordingPause.Content = state.Phase == "Paused" ? "继续" : "暂停";
         RecordingPause.IsEnabled = RecordingStop.IsEnabled = next is not null;
 

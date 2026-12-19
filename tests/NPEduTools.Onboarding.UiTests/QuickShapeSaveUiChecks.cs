@@ -103,7 +103,8 @@ internal static partial class Program
 
             previous = File.ReadAllText(path);
             OpenPanel();
-            ClickRail("ShortcutsTab");
+            if (visible) ClickRail("RailShortcuts");
+            else typeof(QuickAccessWindow).GetMethod("SelectShortcutPage", WorkspaceFlags)!.Invoke(rail, [true]);
             using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 Assert(Control("RailFold").Visibility == Visibility.Visible && (!visible || Control("RailFold").IsVisible),
@@ -144,6 +145,29 @@ internal static partial class Program
             AssertPlacement(compact: true);
             Assert(Control("MoveHint").Visibility == Visibility.Collapsed, "successful retry left the old failure hint visible");
             Checks.Add("The rail's direct fold reports failure beside the rail and clears that message on a successful retry.");
+
+            if (visible)
+            {
+                OpenLayout();
+                rail.UpdateLayout();
+                var hide = (Button)Control("HideSidebarLayout");
+                Assert(hide.IsVisible && hide.IsEnabled && !Control("HideUnavailable").IsVisible,
+                    "layout did not offer Hide when the entry can be restored");
+                using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    ClickRail("HideSidebarLayout");
+                    rail.UpdateLayout();
+                    Assert(rail.IsVisible && !rail.ManuallyHidden && Control("HideSidebarLayoutError").IsVisible,
+                        "a failed Hide must keep the rail accessible and report the issue on the layout page");
+                    Capture("quick-hide-write-failed.png");
+                }
+                ClickRail("HideSidebarLayout");
+                Assert(!rail.IsVisible && rail.ManuallyHidden && rail.SetManuallyHidden(false),
+                    "an unlocked retry failed to hide the rail or could not be reversed");
+                AssertShape(compact: true);
+                AssertPlacement(compact: true);
+                Checks.Add("Layout reports a failed Hide in place. Retrying and restoring preserve the compact placement.");
+            }
 
             previous = File.ReadAllText(path);
             var origin = typeof(QuickAccessWindow).GetField("_moveOrigin", WorkspaceFlags)!;

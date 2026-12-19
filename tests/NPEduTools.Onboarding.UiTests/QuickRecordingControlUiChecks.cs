@@ -118,6 +118,19 @@ internal static partial class Program
                     PumpUntil(() => stopButton.IsVisible, "short-panel cancel did not restore stop");
                     Assert(stops == 0, "a repeat tap submitted the short-panel review");
                 }
+                quick.Collapse(false);
+                quick.UpdateStudy("学校自习进行中", "已收到最新采样", "", "查看学校自习", true);
+                quick.OpenPanel();
+                CapHeight(300);
+                Snapshot(quick, "two-tasks-300.png");
+                var power = Button(quick, "PowerButton");
+                Assert(GeometryIsReachable(stopButton) && GeometryIsReachable(pause) &&
+                    GeometryIsReachable(Button(quick, "StudyButton")) &&
+                    Math.Abs(RelativeBounds(ppt, quick).Width - RelativeBounds(pause, quick).Width) < 1 &&
+                    Math.Abs(RelativeBounds(power, quick).Left - RelativeBounds(stopButton, quick).Left) < 1,
+                    "PPT and recording controls misaligned or clipped with both tasks active");
+                Checks.Add("Study and recording remain actionable at 300 DIP with aligned PPT and recording controls");
+                quick.UpdateStudy("自习状态待确认", "等待连接后台", "", "查看自习", false);
                 foreach (bool left in new[] { true, false })
                 {
                     quick.SetSide(left);
@@ -280,6 +293,22 @@ internal static partial class Program
                 var fold = Button(quick, "RailFold");
                 Assert(new Rect(quick.RenderSize).Contains(before) && viewport.ScrollableHeight > 0,
                     $"compact rail overflow clipped the handle or disabled scrolling: {before}");
+                var tool = Button(quick, "RailShortcuts");
+                var start = tool.TranslatePoint(new Point(tool.ActualWidth / 2, tool.ActualHeight / 2), quick);
+                var finger = new FixtureTouch(310, quick, start);
+                try
+                {
+                    void Send(RoutedEvent routed) => tool.RaiseEvent(new TouchEventArgs(finger, Environment.TickCount) { RoutedEvent = routed });
+                    Send(UIElement.PreviewTouchDownEvent);
+                    finger.MoveTo(start - new Vector(0, 40));
+                    Send(UIElement.PreviewTouchMoveEvent);
+                    Send(UIElement.PreviewTouchUpEvent);
+                    quick.UpdateLayout();
+                    Assert(viewport.VerticalOffset > 0 && !tool.TouchesCaptured.Any() &&
+                        ((ScrollViewer)quick.FindName("ToolsPage")).IsVisible && before == RelativeBounds(edge, quick),
+                        "rail swipe switched pages, retained capture, failed to scroll, or moved the handle");
+                }
+                finally { finger.Stop(); }
                 fold.BringIntoView();
                 quick.UpdateLayout();
                 var bounds = RelativeBounds(viewport, quick);

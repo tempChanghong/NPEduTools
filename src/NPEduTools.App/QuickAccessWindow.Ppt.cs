@@ -120,8 +120,9 @@ public partial class QuickAccessWindow
         PptActionLayout.VerticalAlignment = inlineSingle ? VerticalAlignment.Center : VerticalAlignment.Stretch;
 
         PptActionPrimaryColumn.Width = inlineSingle ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-        PptActionGapColumn.Width = new GridLength(mode == PptLayoutMode.DualHorizontal ? 6 : 0);
-        PptActionSecondaryColumn.Width = rightPower ? GridLength.Auto : new GridLength(0);
+        PptActionGapColumn.Width = new GridLength(mode == PptLayoutMode.DualHorizontal ? 10 : 0);
+        PptActionSecondaryColumn.Width = mode == PptLayoutMode.DualHorizontal
+            ? new GridLength(1, GridUnitType.Star) : inlineSingle ? GridLength.Auto : new GridLength(0);
 
         Grid.SetRow(PowerButton, stackedDual ? 1 : 0);
         Grid.SetColumn(PowerButton, rightPower ? 2 : 0);
