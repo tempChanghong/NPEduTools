@@ -112,8 +112,50 @@ public sealed partial class StudyExitTests
     [InlineData("Manual",true,"Active")][InlineData("Schedule",false,"Active")][InlineData("Schedule",true,"Preparing")]
     public async Task Manual_invalid_clock_and_preparation_never_create_strict_exit_verification(string owner,bool clock,string phase)
     {await using var f=new Fixture();f.State=f.State with{ClockReady=clock,Phase=phase,Execution=f.State.Execution! with{Owner=owner}};Assert.Equal("NotRequired",f.Guard.Begin(f.Begin(Guid.NewGuid())).Outcome);Assert.Null(f.Guard.PendingExit());}
+
+    [Fact]
+    public void Warning_preserves_the_ten_original_translations()
+    {
+        string[] expected =
+        [
+            "Illegally circumventing oversight",
+            "監督を違法に回避する",
+            "Contourner illégalement la supervision",
+            "Die Aufsicht rechtswidrig umgehen",
+            "非法规避监管",
+            "Eludir ilegalmente la supervisión",
+            "Eludere illegalmente la supervisione",
+            "감독을 불법적으로 회피하다",
+            "Незаконно обходить надзор",
+            "Contornar ilegalmente a supervisão"
+        ];
+        Assert.Equal(expected, StudyExitNotice.Translations.Split('\n'));
+    }
+
     [Theory]
-    [InlineData("Capturing")][InlineData("Captured")][InlineData("Suppressed")][InlineData("Failed")][InlineData("Unavailable")]
-    public void Text_never_claims_an_unacknowledged_photo_was_uploaded(string photo)
-    {var s=new StudyExitState(Guid.NewGuid(),"Failed","Timeout",0,30,photo,"SavedLocal");string text=StudyExitNotice.Explanation(s);Assert.DoesNotContain("并将该画面安全上传",text);Assert.Contains("正在等待上传",text);Assert.Equal(10,StudyExitNotice.Translations.Split('\n').Length);}
+    [InlineData("Capturing", "正在拍摄")]
+    [InlineData("Captured", "本机加密保存")]
+    [InlineData("Suppressed", "未触发拍摄")]
+    [InlineData("Failed", "拍摄或上传失败")]
+    [InlineData("Unavailable", "尚未确认")]
+    [InlineData("Unknown", "尚未确认")]
+    public void Photo_does_not_inherit_a_stored_exit_record(string photo, string expected)
+    {
+        var state = new StudyExitState(Guid.NewGuid(), "Failed", "Timeout", 0, 30, photo, "Stored");
+        Assert.Contains(expected, StudyExitNotice.Photo(state));
+        Assert.DoesNotContain("已上传", StudyExitNotice.Photo(state));
+        Assert.Contains("已上传", StudyExitNotice.Audit(state));
+    }
+
+    [Theory]
+    [InlineData("SavedLocal", null, "正在等待上传")]
+    [InlineData("SavedLocal", "NETWORK_ERROR", "上传尚未确认")]
+    [InlineData("Unavailable", null, "保存和上传状态尚未确认")]
+    public void Audit_does_not_inherit_a_stored_photo(string audit, string? error, string expected)
+    {
+        var state = new StudyExitState(Guid.NewGuid(), "Failed", "WrongPassword", 0, 12, "Stored", audit, error);
+        Assert.Contains("已上传", StudyExitNotice.Photo(state));
+        Assert.Contains(expected, StudyExitNotice.Audit(state));
+        Assert.DoesNotContain("已上传", StudyExitNotice.Audit(state));
+    }
 }
