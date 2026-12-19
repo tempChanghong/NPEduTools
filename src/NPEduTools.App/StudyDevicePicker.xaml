@@ -64,6 +64,30 @@
      </Trigger>
     </Style.Triggers>
    </Style>
+   <Style x:Key="SavedDeviceText" TargetType="TextBlock" BasedOn="{StaticResource OptionalNoteText}">
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}"/>
+    <Setter Property="AutomationProperties.LiveSetting" Value="Polite"/>
+   </Style>
+   <Style x:Key="DeviceAction" TargetType="Button" BasedOn="{StaticResource TeacherButton}">
+    <Setter Property="MinHeight" Value="{DynamicResource WorkspaceTouchHeight}"/>
+    <Setter Property="Padding" Value="12,6"/>
+    <Style.Triggers>
+     <Trigger Property="IsEnabled" Value="True">
+      <Setter Property="Background" Value="{DynamicResource TeacherAccentBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}"/>
+     </Trigger>
+    </Style.Triggers>
+   </Style>
+   <Style x:Key="PendingDeviceText" TargetType="TextBlock" BasedOn="{StaticResource OptionalNoteText}">
+    <Setter Property="Background" Value="{DynamicResource TeacherHoverBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}"/>
+    <Setter Property="Padding" Value="10,6"/>
+    <Setter Property="Margin" Value="0,6,0,0"/>
+    <Setter Property="AutomationProperties.LiveSetting" Value="Polite"/>
+   </Style>
    <Style x:Key="OptionalAlertText" TargetType="TextBlock" BasedOn="{StaticResource OptionalNoteText}">
     <Setter Property="Foreground" Value="{DynamicResource TeacherWarningBrush}"/>
    </Style>
@@ -82,7 +106,7 @@
   </Grid.RowDefinitions>
 
   <DockPanel Grid.Row="0" Grid.ColumnSpan="2" Margin="0,0,0,10">
-   <Button Style="{StaticResource TeacherButton}" x:Name="DeviceRefresh" DockPanel.Dock="Right" Content="刷新设备" Click="RefreshClicked" Padding="12,6" AutomationProperties.AutomationId="StudyRefreshDevices" AutomationProperties.Name="刷新设备"/>
+   <Button Style="{StaticResource TeacherQuiet}" MinHeight="{DynamicResource WorkspaceTouchHeight}" x:Name="DeviceRefresh" DockPanel.Dock="Right" Content="刷新设备" Click="RefreshClicked" Padding="12,6" AutomationProperties.AutomationId="StudyRefreshDevices" AutomationProperties.Name="刷新设备"/>
    <TextBlock Text="自习监测设备" FontWeight="SemiBold" VerticalAlignment="Center">
     <TextBlock.Style>
      <Style TargetType="TextBlock">
@@ -103,17 +127,17 @@
      <TextBlock Text="&#xE720;" Style="{StaticResource DeviceGlyph}"/>
      <TextBlock Text="监测麦克风" Style="{StaticResource DeviceHeading}"/>
     </DockPanel>
-    <TextBlock x:Name="MicrophoneStatus" Style="{StaticResource OptionalNoteText}" Margin="0,0,0,4"/>
+    <TextBlock x:Name="MicrophoneStatus" Style="{StaticResource SavedDeviceText}" Margin="0,0,0,4"/>
     <TextBlock x:Name="CalibrationStatus" Text="校准状态待确认" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,8" AutomationProperties.AutomationId="DeviceCalibrationStatus"/>
     <Grid>
      <Grid.ColumnDefinitions>
       <ColumnDefinition Width="*"/>
       <ColumnDefinition Width="Auto"/>
      </Grid.ColumnDefinitions>
-     <ComboBox x:Name="StudyMicrophone" DisplayMemberPath="Name" SelectedValuePath="Id" Style="{DynamicResource SettingsChoice}" MinHeight="40" SelectionChanged="ChoiceChanged" AutomationProperties.AutomationId="StudyMicrophone" AutomationProperties.Name="自习监测麦克风"/>
-     <Button Style="{StaticResource TeacherButton}" x:Name="SaveMicrophone" Grid.Column="1" Content="保存麦克风" Click="SaveMicrophoneClicked" Margin="10,0,0,0" Padding="12,7" AutomationProperties.AutomationId="StudySaveMicrophone" AutomationProperties.Name="保存麦克风"/>
+     <ComboBox x:Name="StudyMicrophone" DisplayMemberPath="Name" SelectedValuePath="Id" Style="{DynamicResource SettingsChoice}" MinHeight="{DynamicResource WorkspaceTouchHeight}" SelectionChanged="ChoiceChanged" AutomationProperties.AutomationId="StudyMicrophone" AutomationProperties.Name="自习监测麦克风"/>
+     <Button Style="{StaticResource DeviceAction}" x:Name="SaveMicrophone" Grid.Column="1" Content="保存麦克风" Click="SaveMicrophoneClicked" Margin="10,0,0,0" Padding="12,7" AutomationProperties.AutomationId="StudySaveMicrophone" AutomationProperties.Name="保存麦克风"/>
     </Grid>
-    <TextBlock x:Name="PendingMicrophoneStatus" Style="{StaticResource OptionalNoteText}" Margin="0,6,0,0" AutomationProperties.AutomationId="StudyPendingMicrophoneStatus"/>
+    <TextBlock x:Name="PendingMicrophoneStatus" Style="{StaticResource PendingDeviceText}" AutomationProperties.AutomationId="StudyPendingMicrophoneStatus"/>
     <StackPanel x:Name="EquipmentLockPanel" Visibility="Collapsed" Margin="0,8,0,0">
      <TextBlock x:Name="SchoolMicrophoneHint" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" AutomationProperties.AutomationId="StudySchoolMicrophoneHint"/>
      <StackPanel x:Name="SchoolMicrophoneForm" Visibility="Collapsed" Margin="0,6,0,0">
@@ -123,8 +147,8 @@
         <ColumnDefinition Width="*"/>
         <ColumnDefinition Width="Auto"/>
        </Grid.ColumnDefinitions>
-       <PasswordBox Style="{StaticResource TeacherInput}" x:Name="EquipmentSecret" MaxLength="128" MinHeight="40" AutomationProperties.Name="本班管理口令" AutomationProperties.AutomationId="StudySchoolMicrophoneSecret"/>
-       <Button x:Name="ConfirmSchoolMicrophone" Grid.Column="1" Style="{StaticResource TeacherPrimary}" Content="确认本次更换" Click="ConfirmSchoolMicrophoneClicked" Padding="12,7" Margin="10,0,0,0" AutomationProperties.AutomationId="StudyConfirmSchoolMicrophone" AutomationProperties.Name="确认本次更换"/>
+       <PasswordBox Style="{StaticResource TeacherInput}" x:Name="EquipmentSecret" MaxLength="128" MinHeight="{DynamicResource WorkspaceTouchHeight}" AutomationProperties.Name="本班管理口令" AutomationProperties.AutomationId="StudySchoolMicrophoneSecret"/>
+       <Button x:Name="ConfirmSchoolMicrophone" MinHeight="{DynamicResource WorkspaceTouchHeight}" Grid.Column="1" Style="{StaticResource TeacherPrimary}" Content="确认本次更换" Click="ConfirmSchoolMicrophoneClicked" Padding="12,7" Margin="10,0,0,0" AutomationProperties.AutomationId="StudyConfirmSchoolMicrophone" AutomationProperties.Name="确认本次更换"/>
       </Grid>
      </StackPanel>
     </StackPanel>
@@ -137,19 +161,20 @@
     <DockPanel Margin="0,0,0,4">
      <TextBlock Text="可选" DockPanel.Dock="Right" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
      <TextBlock Text="&#xE722;" Style="{StaticResource DeviceGlyph}"/>
-     <TextBlock Text="预留捕获摄像头" Style="{StaticResource DeviceHeading}"/>
+     <TextBlock Text="自习摄像头" Style="{StaticResource DeviceHeading}"/>
     </DockPanel>
-    <TextBlock x:Name="CameraStatus" Style="{StaticResource OptionalNoteText}" Margin="0,0,0,6"/>
+    <TextBlock x:Name="CameraStatus" Style="{StaticResource SavedDeviceText}" Margin="0,0,0,6"/>
     <Grid x:Name="CameraControls">
      <Grid.ColumnDefinitions>
       <ColumnDefinition Width="*"/>
       <ColumnDefinition Width="Auto"/>
      </Grid.ColumnDefinitions>
-     <ComboBox x:Name="StudyCamera" DisplayMemberPath="Name" SelectedValuePath="Id" Style="{DynamicResource SettingsChoice}" MinHeight="40" SelectionChanged="ChoiceChanged" AutomationProperties.AutomationId="StudyCamera" AutomationProperties.Name="自习摄像头"/>
-     <Button Style="{StaticResource TeacherButton}" x:Name="SaveCamera" Grid.Column="1" Content="保存摄像头" Click="SaveCameraClicked" Margin="10,0,0,0" Padding="12,7" AutomationProperties.AutomationId="StudySaveCamera" AutomationProperties.Name="保存摄像头"/>
+     <ComboBox x:Name="StudyCamera" DisplayMemberPath="Name" SelectedValuePath="Id" Style="{DynamicResource SettingsChoice}" MinHeight="{DynamicResource WorkspaceTouchHeight}" SelectionChanged="ChoiceChanged" AutomationProperties.AutomationId="StudyCamera" AutomationProperties.Name="自习摄像头"/>
+     <Button Style="{StaticResource DeviceAction}" x:Name="SaveCamera" Grid.Column="1" Content="保存摄像头" Click="SaveCameraClicked" Margin="10,0,0,0" Padding="12,7" AutomationProperties.AutomationId="StudySaveCamera" AutomationProperties.Name="保存摄像头"/>
     </Grid>
-    <TextBlock x:Name="CameraMessage" Style="{StaticResource OptionalAlertText}" Margin="0,6,0,0" AutomationProperties.AutomationId="StudyCameraMessage"/>
-    <TextBlock Text="这里只保存设备选择，不会启动采集或打开摄像头。设备断开后不会自动换用其他设备。仅在有效自习监测期间按学校设置拍摄单张照片。" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" FontSize="12" Margin="0,8,0,0"/>
+    <TextBlock x:Name="PendingCameraStatus" Style="{StaticResource PendingDeviceText}" AutomationProperties.AutomationId="StudyPendingCameraStatus"/>
+    <TextBlock x:Name="CameraMessage" AutomationProperties.LiveSetting="Polite" Style="{StaticResource OptionalAlertText}" Margin="0,6,0,0" AutomationProperties.AutomationId="StudyCameraMessage"/>
+    <TextBlock Text="保存时不会打开摄像头。仅在自习监测期间按学校设置拍摄单张照片。设备断开后不会自动切换。" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" FontSize="12" Margin="0,8,0,0"/>
    </StackPanel>
   </Border>
  </Grid>

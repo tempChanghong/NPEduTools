@@ -118,10 +118,22 @@
       <Setter Property="BorderBrush" Value="#E5EBE7" /><Setter Property="BorderThickness" Value="1" />
       <Setter Property="Padding" Value="22" /><Setter Property="Margin" Value="0,0,0,18" />
     </Style>
-    <Style x:Key="SettingsCard" TargetType="Border" BasedOn="{StaticResource Surface}">
-      <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource TeacherLineBrush}" />
+    <Style x:Key="SettingsCard" TargetType="Border" BasedOn="{StaticResource SettingsGroupSurface}">
       <Setter Property="TextElement.Foreground" Value="{DynamicResource TeacherTextBrush}" />
+      <Setter Property="Padding" Value="16,10" />
+      <Setter Property="Margin" Value="0,0,0,16" />
+    </Style>
+    <DataTemplate x:Key="SettingsSwitchLabel">
+      <StackPanel>
+        <TextBlock Text="{Binding}" Style="{DynamicResource SettingsLabel}" />
+        <TextBlock Text="{Binding Path=(AutomationProperties.HelpText), RelativeSource={RelativeSource AncestorType=CheckBox}}"
+                   Style="{DynamicResource SettingsHint}" />
+      </StackPanel>
+    </DataTemplate>
+    <Style x:Key="SettingsSectionTitle" TargetType="TextBlock" BasedOn="{StaticResource SettingsLabel}">
+      <Setter Property="FontSize" Value="17" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+      <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
     </Style>
     <Style x:Key="HomeAction" TargetType="Button" BasedOn="{StaticResource TeacherQuiet}">
       <Setter Property="HorizontalContentAlignment" Value="Left" />
@@ -785,33 +797,45 @@
         </Grid>
         <Grid x:Name="SettingsPage" Visibility="Collapsed">
           <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-          <WrapPanel Margin="0,0,0,18">
-            <Button x:Name="ClassroomSettingsBack" Visibility="Collapsed" Content="← 返回课堂模式" Style="{DynamicResource TeacherQuiet}" Margin="0,0,10,0"
-                    Click="ReturnToClassroomCheckClicked" AutomationProperties.AutomationId="ReturnToClassroomCheck" />
-            <TextBlock x:Name="SettingsHeading" Text="设备与连接" FontSize="30" FontWeight="SemiBold" VerticalAlignment="Center"
-                       Focusable="True" KeyboardNavigation.IsTabStop="False" AutomationProperties.HeadingLevel="Level1" />
-            <StackPanel x:Name="NotificationWorkspaceEntrySlot" Orientation="Horizontal" Visibility="Collapsed" VerticalAlignment="Center" Margin="12,0,0,0">
-              <Button x:Name="NotificationWorkspaceEntry" Content="学校通知" Style="{DynamicResource TeacherButton}"
+          <Button x:Name="ClassroomSettingsBack" Visibility="Collapsed" Content="← 返回课堂模式" Style="{DynamicResource TeacherQuiet}"
+                  HorizontalAlignment="Left" MinHeight="56" Margin="0,0,0,6"
+                  Click="ReturnToClassroomCheckClicked" AutomationProperties.AutomationId="ReturnToClassroomCheck" />
+          <Grid Grid.Row="1" Margin="0,0,0,14" SizeChanged="SettingsHeaderSizeChanged">
+            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+            <TextBlock x:Name="SettingsHeading" Text="设备与连接" FontSize="28" FontWeight="SemiBold" VerticalAlignment="Center"
+                       Margin="4,0,12,0" Focusable="True" KeyboardNavigation.IsTabStop="False" AutomationProperties.HeadingLevel="Level1" />
+            <StackPanel x:Name="NotificationWorkspaceEntrySlot" Grid.Column="1" Orientation="Horizontal" Visibility="Collapsed" VerticalAlignment="Center">
+              <Button x:Name="NotificationWorkspaceEntry" Content="学校通知" Style="{DynamicResource TeacherButton}" MinHeight="56"
                       Visibility="{Binding DataContext.ShowCompanionTools, ElementName=SettingsSchoolConnection, Converter={StaticResource SchoolToolsVisibility}, FallbackValue=Visible}"
-                      Click="NotificationWorkspaceEntryClicked" VerticalAlignment="Center"
-                      AutomationProperties.AutomationId="NotificationWorkspaceEntry" />
+                      Click="NotificationWorkspaceEntryClicked" AutomationProperties.AutomationId="NotificationWorkspaceEntry" />
             </StackPanel>
-          </WrapPanel>
-          <WrapPanel x:Name="SettingsCategoryTabs" Grid.Row="1" Margin="0,0,0,12">
-            <Button x:Name="GeneralSettingsTab" Content="常规" Tag="active" Style="{StaticResource Navigation}" Click="GeneralSettingsClicked" AutomationProperties.AutomationId="GeneralSettingsTab" Margin="0,0,8,0" />
-            <Button x:Name="TeachingSettingsTab" Content="课堂工具" Style="{StaticResource Navigation}" Click="TeachingSettingsClicked" AutomationProperties.AutomationId="TeachingSettingsTab" Margin="0,0,8,0" />
-            <Button x:Name="ConnectionsSettingsTab" Content="软件连接" Style="{StaticResource Navigation}" Click="ConnectionsSettingsClicked" AutomationProperties.AutomationId="ConnectionsSettingsTab" Margin="0" />
-          </WrapPanel>
+            <WrapPanel x:Name="SettingsCategoryTabs" Grid.Column="1" VerticalAlignment="Center">
+              <Border Background="{DynamicResource TeacherShellNavigationBrush}" CornerRadius="12" Padding="4">
+                <UniformGrid Columns="3">
+                  <Button x:Name="GeneralSettingsTab" Content="常规" Tag="active" MinWidth="96" Style="{StaticResource WorkspaceSegment}" Click="GeneralSettingsClicked" AutomationProperties.AutomationId="GeneralSettingsTab" />
+                  <Button x:Name="TeachingSettingsTab" Content="课堂工具" MinWidth="96" Style="{StaticResource WorkspaceSegment}" Click="TeachingSettingsClicked" AutomationProperties.AutomationId="TeachingSettingsTab" />
+                  <Button x:Name="ConnectionsSettingsTab" Content="软件连接" MinWidth="96" Style="{StaticResource WorkspaceSegment}" Click="ConnectionsSettingsClicked" AutomationProperties.AutomationId="ConnectionsSettingsTab" />
+                </UniformGrid>
+              </Border>
+              <Button x:Name="SettingsDevicesButton" Content="自习设备 ›" MinHeight="56" Padding="12,6" Margin="12,0,0,0"
+                      VerticalAlignment="Center" Style="{StaticResource TeacherButton}" Click="WorkspaceDevicesClicked"
+                      AutomationProperties.Name="自习设备，麦克风与摄像头" AutomationProperties.AutomationId="SettingsDevices" />
+            </WrapPanel>
+          </Grid>
           <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
           <StackPanel>
             <StackPanel x:Name="NpepSettingsPanel" Visibility="Collapsed">
               <local:NpepConnectionControl x:Name="SettingsSchoolConnection" />
-              <Expander Header="学校连接权限" Style="{DynamicResource TeacherExpander}" AutomationProperties.Name="学校连接权限" Margin="0,10,0,16"
+              <Expander Header="学校连接权限" Tag="&#xE72E;" Style="{StaticResource SettingsDisclosure}" AutomationProperties.Name="学校连接权限"
                         Visibility="{Binding DataContext.ShowCompanionTools, ElementName=SettingsSchoolConnection, Converter={StaticResource SchoolToolsVisibility}, FallbackValue=Visible}">
-                <TextBlock Text="配对后，NPClassworks 可接收设备状态、投递学校通知、管理考试与日常模式（含登录自启动）、考试方案和自习策略。噪音监测仅上传统计；学校启用照片策略时可上传单张捕获画面。屏幕、录课文件、原始录音和完整课表不会上传。"
-                           TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="12,6,0,8" />
+                <StackPanel>
+                  <TextBlock Text="学校可接收设备状态、投递通知，管理课堂模式、登录自启动、考试方案和放映，并下发自习安排、设备和 Edge 网站规则。" TextWrapping="Wrap" />
+                  <TextBlock Text="噪音只上传统计。学校启用照片策略时，可上传单张照片。" Style="{DynamicResource SettingsHint}" Margin="0,8,0,0" />
+                  <TextBlock Text="不会上传屏幕内容、录课文件、原始录音或完整课表。" Style="{DynamicResource SettingsHint}" />
+                </StackPanel>
               </Expander>
-              <Expander x:Name="RemoteExamSettings" Header="远程考试模式" Style="{DynamicResource TeacherExpander}"
+              <Expander x:Name="RemoteExamSettings" Header="远程考试模式" Tag="&#xE7C3;" Style="{StaticResource SettingsDisclosure}"
                         Visibility="{Binding DataContext.ShowCompanionTools, ElementName=SettingsSchoolConnection, Converter={StaticResource SchoolToolsVisibility}, FallbackValue=Visible}"
                         AutomationProperties.Name="远程考试模式" Margin="0,0,0,16">
                 <StackPanel Margin="12,0,12,12">
@@ -851,20 +875,32 @@
               </Expander>
             </StackPanel>
             <StackPanel x:Name="GeneralSettingsPanel">
+            <DockPanel>
+              <Button x:Name="WindowsStartupLink" DockPanel.Dock="Right" Content="Windows 启动应用 ↗" Style="{DynamicResource TeacherQuiet}"
+                      FontSize="14" MinHeight="56" Padding="10,4" Click="OpenWindowsStartupClicked" />
+              <TextBlock Text="登录与启动" Style="{StaticResource SettingsSectionTitle}" VerticalAlignment="Center" Margin="0" />
+            </DockPanel>
             <Border Style="{StaticResource SettingsCard}">
               <StackPanel>
-                <TextBlock Text="NPEduTools 启动" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12" />
                 <CheckBox x:Name="LoginStartupToggle" Style="{StaticResource Switch}" Foreground="{DynamicResource TeacherTextBrush}" MinHeight="55" Content="登录 Windows 时启动 NPEduTools" Checked="LoginStartupChanged" Unchecked="LoginStartupChanged" AutomationProperties.AutomationId="LoginStartup" />
-                <TextBlock x:Name="LoginStartupMessage" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8" AutomationProperties.AutomationId="LoginStartupMessage" />
+                <TextBlock x:Name="LoginStartupMessage" TextWrapping="Wrap" AutomationProperties.AutomationId="LoginStartupMessage">
+                  <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsHint}">
+                      <Setter Property="Margin" Value="0,0,0,8" />
+                      <Style.Triggers>
+                        <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                      </Style.Triggers>
+                    </Style>
+                  </TextBlock.Style>
+                </TextBlock>
                 <StackPanel x:Name="ManagedLoginTaskDetails" Visibility="Collapsed" Margin="0,0,0,8">
                   <TextBlock x:Name="ManagedLoginTaskRegistration" Foreground="{DynamicResource TeacherTextBrush}" FontSize="13" TextWrapping="Wrap" AutomationProperties.AutomationId="ManagedLoginTaskRegistration" />
                   <TextBlock x:Name="ManagedLoginTaskRun" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.AutomationId="ManagedLoginTaskRun" />
                   <TextBlock x:Name="ManagedLoginTaskMaintenance" Visibility="Collapsed" Text="维护停机中 · 本次登录可能不会启动后台。" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.AutomationId="ManagedLoginTaskMaintenance" />
                 </StackPanel>
-                <Button x:Name="WindowsStartupLink" Content="Windows 启动应用 ↗" Style="{DynamicResource TeacherQuiet}" HorizontalAlignment="Left" FontSize="14" MinHeight="55" Padding="0,6" Click="OpenWindowsStartupClicked" />
-                <Border Height="1" Background="#EEF2F3" Margin="0,12,0,16" />
-                <CheckBox x:Name="EdgeOnlyAtLogin" Style="{StaticResource Switch}" Foreground="{DynamicResource TeacherTextBrush}" MinHeight="55" Content="随登录启动时仅显示屏边入口" Checked="StartupPreferenceChanged" Unchecked="StartupPreferenceChanged" AutomationProperties.AutomationId="EdgeOnlyAtLogin" />
-                <TextBlock Text="手动打开程序时，仍会显示主窗口。" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,16" />
+                <Border Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="0,4" />
+                <CheckBox x:Name="EdgeOnlyAtLogin" Style="{StaticResource Switch}" Foreground="{DynamicResource TeacherTextBrush}" MinHeight="55" Content="登录时只显示屏边入口" Checked="StartupPreferenceChanged" Unchecked="StartupPreferenceChanged" AutomationProperties.AutomationId="EdgeOnlyAtLogin"
+                    ContentTemplate="{StaticResource SettingsSwitchLabel}" AutomationProperties.HelpText="手动打开 NPEduTools 时仍显示主窗口。" />
 
               </StackPanel>
             </Border>
@@ -873,7 +909,7 @@
               <StackPanel.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Resources/SettingsRows.xaml" />
               </ResourceDictionary.MergedDictionaries></ResourceDictionary></StackPanel.Resources>
-              <TextBlock Text="显示与操作" Style="{StaticResource SettingsLabel}" FontSize="17" Margin="0,0,0,8" />
+              <TextBlock Text="显示与操作" Style="{StaticResource SettingsSectionTitle}" />
               <Border Style="{StaticResource SettingsGroupSurface}"><StackPanel>
                 <local:SettingsRow Style="{StaticResource SettingsRow}" Icon="M4,4 H20 Q22,4 22,6 V15 Q22,17 20,17 H4 Q2,17 2,15 V6 Q2,4 4,4 Z M12,17 V21 M8,21 H16">
                   <local:SettingsRow.Header><StackPanel>
@@ -886,8 +922,8 @@
                 <Border Height="1" Background="{DynamicResource SettingsLine}" />
                 <local:SettingsRow Style="{StaticResource SettingsRow}" Icon="M4,4 H20 Q22,4 22,6 V18 Q22,20 20,20 H4 Q2,20 2,18 V6 Q2,4 4,4 Z M8,4 V20 M4.5,8 H5.5 M4.5,11 H5.5">
                   <local:SettingsRow.Header><StackPanel>
-                    <TextBlock Text="快捷入口" Style="{StaticResource SettingsLabel}" />
-                    <TextBlock Text="选择贴边位置，拖动侧栏顶部的图标可调整高度。" Style="{StaticResource SettingsHint}" />
+                    <TextBlock Text="屏边位置" Style="{StaticResource SettingsLabel}" />
+                    <TextBlock Text="上下拖动侧栏顶部的把手可调整高度。" Style="{StaticResource SettingsHint}" />
                   </StackPanel></local:SettingsRow.Header>
                   <Border Width="184" CornerRadius="6" Padding="2" BorderThickness="1" Background="{DynamicResource SettingsTrack}" BorderBrush="{DynamicResource SettingsControlLine}">
                     <UniformGrid Columns="2" KeyboardNavigation.TabNavigation="Once" PreviewKeyDown="EntrySideKeyDown">
@@ -924,35 +960,57 @@
             </StackPanel>
             </StackPanel>
             <StackPanel x:Name="TeachingSettingsPanel" Visibility="Collapsed">
-            <Border Style="{StaticResource SettingsCard}"><StackPanel>
-              <TextBlock Text="手动自习展示" FontSize="16" FontWeight="SemiBold" />
-              <TextBlock Text="设置开始时间后，可提前显示自习画面。麦克风和阈值拍照仍按时启动。无需管理口令，学校定时安排不变。" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" Margin="0,8,0,12" />
-              <StackPanel Orientation="Horizontal"><TextBlock Text="提前时间（分钟）" VerticalAlignment="Center" Margin="0,0,12,0" />
-                <TextBox x:Name="ManualDisplayLead" Style="{StaticResource TeacherInput}" Text="2" Width="96" AutomationProperties.AutomationId="ManualDisplayLead" />
-                <Button x:Name="SaveManualDisplayLeadButton" Style="{DynamicResource TeacherButton}" Content="保存" MinHeight="55" Click="SaveManualDisplayLead" Margin="12,0,0,0" AutomationProperties.AutomationId="SaveManualDisplayLead" /></StackPanel>
-              <TextBlock x:Name="ManualDisplayLeadMessage" Text="默认提前 2 分钟。更改只对新预约生效。" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Margin="0,12,0,0" />
-            </StackPanel></Border>
-            <Border Style="{StaticResource SettingsCard}">
-              <StackPanel>
-                <TextBlock Text="PowerPoint 触摸翻页" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,12" />
-                <CheckBox x:Name="AutoTouchAtLaunch" Style="{StaticResource Switch}" Foreground="{DynamicResource TeacherTextBrush}" MinHeight="55" Content="启动时开启触摸翻页" Checked="StartupPreferenceChanged" Unchecked="StartupPreferenceChanged" AutomationProperties.AutomationId="AutoTouchAtLaunch" />
-                <TextBlock Text="后台就绪后自动开启 PPT 翻页辅助。可从屏边面板暂停或停止。" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
-                <Border Height="1" Background="#EEF2F3" Margin="0,16" />
-                <CheckBox x:Name="TouchCompatibility" Style="{StaticResource Switch}" Foreground="{DynamicResource TeacherTextBrush}" MinHeight="55" Content="兼容未标记的触摸" Checked="TouchCompatibilityChanged" Unchecked="TouchCompatibilityChanged" AutomationProperties.AutomationId="TouchCompatibility" />
-                <TextBlock Text="轻点屏幕无法翻页时再开启。开启后，普通鼠标点击也会触发翻页。" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" />
-              </StackPanel>
-            </Border>
-            <Border Style="{StaticResource SettingsCard}"><StackPanel>
-              <TextBlock Text="微课录制" FontSize="16" FontWeight="SemiBold" />
-              <TextBlock Text="选择画质、声音和保存位置，或按周期和指定日期安排录课。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,8,0,16" />
-              <WrapPanel><Button Content="录制设置" Style="{DynamicResource TeacherButton}" MinHeight="{DynamicResource WorkspaceTouchHeight}" Click="OpenRecordingClicked" Margin="0,0,8,8" /><Button Content="自动录课计划" Style="{DynamicResource TeacherButton}" MinHeight="{DynamicResource WorkspaceTouchHeight}" Click="OpenRecordingPlanClicked" Margin="0,0,0,8" /></WrapPanel>
-              <TextBlock Text="自动录课以 ClassIsland 时间为准。考试模式下暂停自动录课，保留计划。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" />
-            </StackPanel></Border>
+              <TextBlock Text="手动自习" Style="{StaticResource SettingsSectionTitle}" />
+              <Border Style="{StaticResource SettingsGroupSurface}">
+                <local:SettingsRow Style="{StaticResource SettingsRow}" Icon="M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 M12,6 V12 L16,14">
+                  <local:SettingsRow.Header><StackPanel>
+                    <TextBlock Text="提前显示自习画面" Style="{DynamicResource SettingsLabel}" />
+                    <TextBlock Text="仅对新预约生效。麦克风和阈值拍照仍按时启动，学校定时安排不变。" Style="{DynamicResource SettingsHint}" />
+                    <TextBlock x:Name="ManualDisplayLeadMessage" Text="可提前 0–30 分钟，设为 0 则准时显示。" Style="{DynamicResource SettingsHint}"
+                               AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ManualDisplayLeadMessage" />
+                  </StackPanel></local:SettingsRow.Header>
+                  <StackPanel Orientation="Horizontal">
+                    <TextBox x:Name="ManualDisplayLead" Style="{StaticResource TeacherInput}" Text="2" Width="78" MinHeight="56"
+                             AutomationProperties.Name="提前时间（分钟）" AutomationProperties.AutomationId="ManualDisplayLead" />
+                    <TextBlock Text="分钟" VerticalAlignment="Center" Margin="8,0,12,0" />
+                    <Button x:Name="SaveManualDisplayLeadButton" Style="{DynamicResource TeacherButton}" Content="保存" MinHeight="56"
+                            Click="SaveManualDisplayLead" AutomationProperties.AutomationId="SaveManualDisplayLead" />
+                  </StackPanel>
+                </local:SettingsRow>
+              </Border>
+              <TextBlock Text="PowerPoint 触摸翻页" Style="{StaticResource SettingsSectionTitle}" Margin="0,16,0,8" />
+              <Border Style="{StaticResource SettingsCard}">
+                <StackPanel>
+                  <CheckBox x:Name="AutoTouchAtLaunch" Style="{StaticResource Switch}" Foreground="{DynamicResource TeacherTextBrush}" MinHeight="56" Content="启动时开启触摸翻页" Checked="StartupPreferenceChanged" Unchecked="StartupPreferenceChanged" AutomationProperties.AutomationId="AutoTouchAtLaunch"
+                    ContentTemplate="{StaticResource SettingsSwitchLabel}" AutomationProperties.HelpText="后台就绪后自动开启，可从屏边面板暂停或停止。" />
+                  <Border Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="0,10,0,4" />
+                  <CheckBox x:Name="TouchCompatibility" Style="{StaticResource Switch}" Foreground="{DynamicResource TeacherTextBrush}" MinHeight="56" Content="兼容未标记的触摸" Checked="TouchCompatibilityChanged" Unchecked="TouchCompatibilityChanged" AutomationProperties.AutomationId="TouchCompatibility"
+                    ContentTemplate="{StaticResource SettingsSwitchLabel}" AutomationProperties.HelpText="轻点屏幕无法翻页时再开启。开启后，普通鼠标点击也会触发翻页。" />
+                </StackPanel>
+              </Border>
+              <TextBlock Text="录课" Style="{StaticResource SettingsSectionTitle}" />
+              <Border Style="{StaticResource SettingsGroupSurface}">
+                <local:SettingsRow Style="{StaticResource SettingsRow}" Icon="M3,6 H15 V18 H3 Z M15,10 L21,7 V17 L15,14 Z">
+                  <local:SettingsRow.Header><StackPanel>
+                    <TextBlock Text="录制与安排" Style="{DynamicResource SettingsLabel}" />
+                    <TextBlock Text="自动录课使用 ClassIsland 时间。考试模式下暂停自动录课，计划保留。" Style="{DynamicResource SettingsHint}" />
+                  </StackPanel></local:SettingsRow.Header>
+                  <WrapPanel>
+                    <Button Content="录制设置" Style="{DynamicResource TeacherButton}" MinHeight="56" Click="OpenRecordingClicked" Margin="0,0,8,0" />
+                    <Button Content="自动录课计划" Style="{DynamicResource TeacherButton}" MinHeight="56" Click="OpenRecordingPlanClicked" />
+                  </WrapPanel>
+                </local:SettingsRow>
+              </Border>
             </StackPanel>
             <StackPanel x:Name="ConnectionsSettingsPanel" Visibility="Collapsed">
             <Border Style="{StaticResource SettingsGroupSurface}" Padding="14,12" Margin="0,0,0,10">
               <StackPanel>
-                <TextBlock Text="ClassIsland · 课表与时间" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10" />
+                <DockPanel Margin="0,0,0,8">
+                  <Button x:Name="ClassIslandRefreshButton" Content="检查时间桥接" Click="RefreshClassIslandBridgeClicked"
+                        Style="{DynamicResource TeacherQuiet}" MinHeight="56" Padding="14,6" Margin="0,2,0,4"
+                        DockPanel.Dock="Right" AutomationProperties.AutomationId="RefreshClassIslandBridge" />
+                  <TextBlock Text="ClassIsland · 课表与时间" Style="{StaticResource SettingsSectionTitle}" Margin="0" VerticalAlignment="Center" />
+                </DockPanel>
 
                 <Grid x:Name="ClassIslandOverviewGrid" SizeChanged="ClassIslandOverviewSizeChanged">
                   <Grid.ColumnDefinitions>
@@ -966,13 +1024,13 @@
 
                   <Border x:Name="ClassIslandTimePane" Grid.Row="0" Grid.Column="0" Background="{DynamicResource TeacherHoverBrush}" CornerRadius="8" Padding="12,10" Margin="0,0,0,8">
                     <StackPanel>
-                      <TextBlock Text="学校时间" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" />
-                      <TextBlock x:Name="ClassIslandClockText" Text="--:--:--" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0" AutomationProperties.AutomationId="ClassIslandClock" />
+                      <TextBlock Text="学校时间" FontSize="14" Foreground="{DynamicResource TeacherMutedBrush}" />
+                      <TextBlock x:Name="ClassIslandClockText" Text="--:--:--" FontSize="28" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0" AutomationProperties.AutomationId="ClassIslandClock" />
                       <TextBlock x:Name="ClassIslandClockDetail" Text="尚未读取桥接时间；不使用 Windows 时间代替。" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,4,0,0" />
                     </StackPanel>
                   </Border>
 
-                  <Border x:Name="ClassIslandStatusPane" Grid.Row="1" Grid.Column="0" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,8" VerticalAlignment="Stretch">
+                  <Border x:Name="ClassIslandStatusPane" Grid.Row="1" Grid.Column="0" Background="{DynamicResource TeacherSurfaceBrush}" CornerRadius="8" Padding="12,8" Margin="0,0,0,8" VerticalAlignment="Stretch">
                     <Grid VerticalAlignment="Center">
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -995,24 +1053,19 @@
                   </Border>
                 </Grid>
 
-                <Button x:Name="ClassIslandRefreshButton" Content="检查时间桥接" Click="RefreshClassIslandBridgeClicked"
-                        Style="{DynamicResource TeacherQuiet}" MinHeight="44" Padding="14,6" Margin="0,2,0,4"
-                        HorizontalAlignment="Left" AutomationProperties.AutomationId="RefreshClassIslandBridge" />
-
-                <Expander x:Name="ClassIslandConfiguration" Header="程序位置" Style="{DynamicResource TeacherExpander}" IsExpanded="True" Margin="0,6,0,0" AutomationProperties.AutomationId="ClassIslandConfiguration">
+                <Expander x:Name="ClassIslandConfiguration" Header="程序位置" Tag="&#xE8B7;" Style="{StaticResource SettingsDisclosure}" IsExpanded="True" Margin="0,6,0,0" AutomationProperties.AutomationId="ClassIslandConfiguration">
                   <StackPanel Margin="0,8,0,0">
-                    <TextBlock Text="ClassIsland 程序位置" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,0,0,6" />
                     <TextBox Style="{StaticResource TeacherInput}" x:Name="ExecutablePathBox" AutomationProperties.AutomationId="ExecutablePath" AutomationProperties.Name="ClassIsland 程序路径" />
                     <WrapPanel Margin="0,10,0,4">
-                      <Button Style="{StaticResource TeacherButton}" Content="选择文件" Click="BrowseClicked" Margin="0,0,8,6" AutomationProperties.AutomationId="BrowseExecutable" />
-                      <Button Content="保存" Style="{StaticResource TeacherPrimary}" Click="SavePathClicked" Margin="0,0,8,6" AutomationProperties.AutomationId="SaveExecutable" />
-                      <Button Content="重新读取" Style="{StaticResource TeacherQuiet}" Click="ReloadClicked" Margin="0,0,0,6" AutomationProperties.AutomationId="ReloadConfiguration" />
+                      <Button Style="{StaticResource TeacherButton}" Content="选择文件" Click="BrowseClicked" Margin="0,0,8,6" MinHeight="{DynamicResource WorkspaceTouchHeight}" AutomationProperties.AutomationId="BrowseExecutable" />
+                      <Button Content="保存" Style="{StaticResource TeacherPrimary}" Click="SavePathClicked" Margin="0,0,8,6" MinHeight="{DynamicResource WorkspaceTouchHeight}" AutomationProperties.AutomationId="SaveExecutable" />
+                      <Button Content="重新读取" Style="{StaticResource TeacherQuiet}" Click="ReloadClicked" Margin="0,0,0,6" MinHeight="{DynamicResource WorkspaceTouchHeight}" AutomationProperties.AutomationId="ReloadConfiguration" />
                     </WrapPanel>
                     <TextBlock x:Name="ConfigurationMessage" Text="正在读取路径配置…" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,0" AutomationProperties.AutomationId="ConfigurationMessage" />
                   </StackPanel>
                 </Expander>
 
-                <Expander Header="连接诊断与启动记录" Style="{DynamicResource TeacherExpander}" Margin="0,6,0,0" AutomationProperties.AutomationId="ClassIslandDetails">
+                <Expander Header="连接诊断与启动记录" Tag="&#xE9D9;" Style="{StaticResource SettingsDisclosure}" Margin="0,6,0,0" AutomationProperties.AutomationId="ClassIslandDetails">
                   <StackPanel>
                     <TextBlock x:Name="ClassIslandBridgeStatus" Text="时间桥接插件：尚未检查" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,8,0,8" AutomationProperties.AutomationId="ClassIslandBridgeStatus" />
                     <StackPanel Margin="0,8,0,0">
@@ -1045,7 +1098,7 @@
                   <TextBlock Text="ExamAware2 连接" Style="{StaticResource SettingsLabel}" />
                   <TextBlock Text="查看连接状态，配置程序位置、桥接配对与自启动。" Style="{StaticResource SettingsHint}" />
                 </StackPanel></local:SettingsRow.Header>
-                <Button Content="打开连接管理" Style="{StaticResource TeacherButton}" Click="OpenExamAwareClicked" AutomationProperties.AutomationId="SettingsExamAware" />
+                <Button Content="打开连接管理" Style="{StaticResource TeacherButton}" Click="OpenExamAwareClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" AutomationProperties.AutomationId="SettingsExamAware" />
               </local:SettingsRow>
             </Border>
             <Border Style="{StaticResource SettingsGroupSurface}" Margin="0,0,0,10">
@@ -1054,11 +1107,11 @@
                   <TextBlock Text="SecRandom · 课堂点名" Style="{StaticResource SettingsLabel}" />
                   <TextBlock Text="查看接口检查与操作结果，管理点名和浮窗。" Style="{StaticResource SettingsHint}" />
                 </StackPanel></local:SettingsRow.Header>
-                <Button Content="打开点名管理" Style="{StaticResource TeacherButton}" Click="OpenSecRandomClicked" AutomationProperties.AutomationId="SettingsSecRandom" />
+                <Button Content="打开点名管理" Style="{StaticResource TeacherButton}" Click="OpenSecRandomClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" AutomationProperties.AutomationId="SettingsSecRandom" />
               </local:SettingsRow>
             </Border>
-            <Border x:Name="AdminSection" Style="{StaticResource SettingsGroupSurface}" Padding="14,10" Margin="0,0,0,10">
-              <Expander x:Name="AdminSettingsExpander" Header="高级 · ClassIsland 管理员自启动" Style="{DynamicResource TeacherExpander}" FontSize="14" AutomationProperties.AutomationId="AdminSettingsExpander"><StackPanel Margin="0,12,0,0">
+            <Border x:Name="AdminSection" Margin="0,0,0,10">
+              <Expander x:Name="AdminSettingsExpander" Header="高级 · ClassIsland 管理员自启动" Tag="&#xE72E;" Style="{StaticResource SettingsDisclosure}" FontSize="14" AutomationProperties.AutomationId="AdminSettingsExpander"><StackPanel Margin="0,12,0,0">
                 <TextBlock Text="ClassIsland 管理员自启动" FontSize="16" FontWeight="SemiBold" />
                 <TextBlock Text="当前用户登录 Windows 时，以管理员身份启动已保存的 ClassIsland。" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" Margin="0,6,0,14" />
                 <TextBlock x:Name="AdminTaskStatus" Text="等待检查计划任务" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.AutomationId="AdminTaskStatus" />

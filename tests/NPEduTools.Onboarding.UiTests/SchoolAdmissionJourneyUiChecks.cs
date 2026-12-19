@@ -221,14 +221,22 @@ internal static partial class Program
 
             void CaptureStep(string phase, params string[] controls)
             {
-                foreach (int width in new[] { 1040, 840 })
+                // Exercise explicit layout densities. Automatic density on a short desktop can
+                // fit two columns even at 840 DIP, so window width alone cannot predict the layout.
+                var content = (FrameworkElement)window.Content;
+                var original = content.LayoutTransform;
+                foreach (var (width, scale) in new[] { (1040, 1d), (840, .8d), (840, 1d) })
                 {
-                    int height = width == 1040 ? 760 : 600;
-                    window.Width = width; window.Height = height;
+                    int height = width == 1040 ? FixtureWideHeight : 600;
+                    SizeFixtureWindow(window, new Size(width, height));
+                    content.LayoutTransform = new System.Windows.Media.ScaleTransform(scale, scale);
                     window.UpdateLayout();
+                    Assert(Math.Abs(window.ActualWidth - width) < 2 && Math.Abs(window.ActualHeight - height) < 2,
+                        "school connection viewport does not match its requested size");
                     scroll.ScrollToTop();
                     window.UpdateLayout();
-                    Snapshot(window, $"school-rear-{phase}-{width}-{height}.png");
+                    string variant = scale < 1 ? "-compact" : "";
+                    Snapshot(window, $"school-rear-{phase}-{width}-{height}{variant}.png");
                     foreach (var id in controls.Prepend("NpepStatusTitle"))
                     {
                         var item = (FrameworkElement)Find(view, id);
@@ -243,9 +251,12 @@ internal static partial class Program
                     if (phase == "selected")
                     {
                         var actionCard = (Border)view.FindName("ClassActionCard");
-                        Assert(Grid.GetColumn(actionCard) == (width == 1040 ? 2 : 0), "selection and action did not adapt to the main window");
+                        Assert(Grid.GetColumn(actionCard) == (width == 1040 || scale < 1 ? 2 : 0),
+                            $"selection and action did not adapt at {width} × {height}, density {scale:P0}");
                     }
                 }
+                content.LayoutTransform = original;
+                window.UpdateLayout();
             }
         });
         if (!occupied)

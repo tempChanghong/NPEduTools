@@ -199,6 +199,12 @@ public partial class StudyDevicePicker : UserControl
             _camera.CameraAvailable == true ? "已保存：" + _camera.CameraName + " · 未开启捕获" : "摄像头选择已保存，可用性未确认或设备已断开");
         if (_deviceWorkspace && CameraReadError is not null) CameraStatus.Text += " · 原设置保留";
         if (_camera?.Locked == true) CameraStatus.Text += " · 学校已锁定";
+        MicrophoneStatus.SetResourceReference(TextBlock.ForegroundProperty,
+            _noise?.SelectedDeviceId is { } selected && !_microphones.Any(d => d.Id == selected)
+                ? "TeacherWarningBrush" : "TeacherTextBrush");
+        CameraStatus.SetResourceReference(TextBlock.ForegroundProperty,
+            CameraReadError is not null || _camera is { CameraId: not null, CameraAvailable: not true }
+                ? "TeacherWarningBrush" : "TeacherTextBrush");
     }
     private string? CameraReadError => _camera?.Error switch
     {
@@ -241,12 +247,17 @@ public partial class StudyDevicePicker : UserControl
             ? Visibility.Visible : Visibility.Collapsed;
         PendingMicrophoneStatus.Text = _deviceWorkspace && StudyMicrophone.SelectedValue is string candidate &&
             candidate != _noise?.SelectedDeviceId && _microphones.FirstOrDefault(d => d.Id == candidate) is { } next
-            ? $"本次候选：{next.Name} · {(_connected ? "待确认" : "待刷新核对")}" : "";
+            ? $"{next.Name} · {(!_connected || micAwaiting ? "待刷新核对" : locked ? "待口令确认" : "尚未保存")}" : "";
+        PendingCameraStatus.Text = _deviceWorkspace && CameraControls.Visibility == Visibility.Visible &&
+            StudyCamera.SelectedItem is StudyCameraDevice choice && choice.Id != (_camera?.CameraId ?? "")
+            ? $"{choice.Name} · {(cameraAwaiting ? "待刷新核对" : "尚未保存")}" : "";
         if (!_connected)
         {
             CalibrationStatus.Text = "校准状态待确认"; CalibrationStatus.ToolTip = null;
             MicrophoneStatus.Text = "麦克风状态待重新读取";
             CameraStatus.Text = "摄像头状态待重新读取";
+            MicrophoneStatus.SetResourceReference(TextBlock.ForegroundProperty, "TeacherMutedBrush");
+            CameraStatus.SetResourceReference(TextBlock.ForegroundProperty, "TeacherMutedBrush");
         }
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }

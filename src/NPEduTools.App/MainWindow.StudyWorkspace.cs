@@ -13,6 +13,7 @@ public partial class MainWindow
     private ManualStudyState? _workspaceManual;
     private string _workspaceTab = "Manual";
     private string _homeStudyTarget = "Manual";
+    private Action? _deviceSettingsReturn;
     private string _workspaceDevicesOrigin = "Home";
     private double _workspaceDeviceReportOffset;
     private Window? _workspaceCalibrationController;
@@ -209,7 +210,21 @@ public partial class MainWindow
     private void ShowWorkspaceDevices()
     {
         if (WorkspaceDevices.IsVisible) return;
-        _workspaceDevicesOrigin = StudyWorkspace.IsVisible ? _workspaceTab : "Home";
+        _workspaceDevicesOrigin = SettingsPage.IsVisible ? "Settings" : StudyWorkspace.IsVisible ? _workspaceTab : "Home";
+        _deviceSettingsReturn = null;
+        if (_workspaceDevicesOrigin == "Settings")
+        {
+            var classroomReturn = _classroomSettingsReturn;
+            double offset = SettingsScroll.VerticalOffset;
+            _deviceSettingsReturn = () =>
+            {
+                // Restore the existing controls without rereading a draft from disk.
+                SelectPage(true);
+                _classroomSettingsReturn = classroomReturn;
+                UpdateSettingsNavigation();
+                SettingsScroll.ScrollToVerticalOffset(offset);
+            };
+        }
         _workspaceDeviceReportOffset = WorkspaceReportScroll.VerticalOffset;
         RestoreWorkspaceDevices();
     }
@@ -220,10 +235,13 @@ public partial class MainWindow
         EnsureSchoolWorkspace();
         HomePage.Visibility = Visibility.Collapsed;
         HomeNav.Tag = null;
-        StudyNav.Tag = "active";
-        PageBreadcrumb.Text = "自习 / 麦克风与摄像头";
+        bool fromSettings = _workspaceDevicesOrigin == "Settings";
+        if (fromSettings) SettingsNav.Tag = "active";
+        else StudyNav.Tag = "active";
+        PageBreadcrumb.Text = fromSettings ? "设备与连接 / 自习设备" : "自习 / 麦克风与摄像头";
         WorkspaceDevicesBack.Content = _workspaceDevicesOrigin switch
         {
+            "Settings" => "← 返回设备与连接",
             "School" => "← 返回学校定时自习",
             "Manual" => "← 返回手动自习",
             "Reports" => "← 返回本机报告",
@@ -238,7 +256,8 @@ public partial class MainWindow
     private void ReturnFromDevicesClicked(object sender, RoutedEventArgs e)
     {
         string origin = _workspaceDevicesOrigin;
-        if (origin == "Home") SelectPage(false);
+        if (origin == "Settings" && _deviceSettingsReturn is { } restore) restore();
+        else if (origin == "Home") SelectPage(false);
         else ShowStudyWorkspace(origin);
         Dispatcher.InvokeAsync(() =>
         {
@@ -246,6 +265,7 @@ public partial class MainWindow
             {
                 "School" => _studyMonitoringWindow?.DeviceWorkspaceEntry,
                 "Manual" => _noiseWindow?.ManualDeviceLink,
+                "Settings" => SettingsDevicesButton,
                 "Reports" => ReportDevicesButton,
                 _ => HomeStudyDevicesButton
             };

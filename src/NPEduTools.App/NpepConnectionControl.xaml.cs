@@ -59,6 +59,9 @@ public partial class NpepConnectionControl : UserControl
         ClassActionHeading.Visibility = ClassActionDivider.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
         bool inlineApplication = !split && ClassJourneyGrid.ActualWidth >= 580 &&
             RequestedClass.SelectedItem is NpepConnectionSession.ClassChoice { Preauthorized: not false };
+        // Once a screen is selected the summary identifies it. Keep the actions in reach on short desktops.
+        ClassPickerHeading.Visibility = inlineApplication && Window.GetWindow(this) is MainWindow
+            ? Visibility.Collapsed : Visibility.Visible;
         Grid.SetRow(ClassApplyAction, inlineApplication ? 0 : 1);
         Grid.SetColumn(ClassApplyAction, inlineApplication ? 1 : 0);
         ClassApplyAction.Margin = inlineApplication ? new Thickness(8, 0, 0, 0) : new Thickness(0, 8, 0, 0);

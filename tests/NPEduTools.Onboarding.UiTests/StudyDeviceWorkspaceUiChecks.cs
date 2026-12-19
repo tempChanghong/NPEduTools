@@ -104,7 +104,7 @@ internal static partial class Program
                     "changing the candidate hides the actual saved state or camera failure blocks authorization");
                 Capture(840, 600, "replace-narrow", scroll, status, mic, candidate, password, confirm);
                 Assert(Grid.GetRow(Field<Border>("CameraPane")) == 2, "narrow layout put camera ahead of microphone replacement");
-                Capture(1040, 760, "replace-wide", scroll, status, mic, candidate, password, confirm, cameraStatus);
+                Capture(1040, FixtureWideHeight, "replace-wide", scroll, status, mic, candidate, password, confirm, cameraStatus);
                 Assert(Grid.GetRow(Field<Border>("CameraPane")) == 1 && Grid.GetColumn(Field<Border>("CameraPane")) == 1,
                     "wide layout did not use a separate camera lane");
                 Checks.Add("Original school summary and main HWND lead to the shared picker. Both viewports expose saved state, exact candidate and protected confirmation, independently of a failed locked camera catalog.");
@@ -148,6 +148,30 @@ internal static partial class Program
                 ReturnTo(reportEntry);
                 Assert(captures == 0 && changes.Count == 1, "navigation touched capture or repeated device saves");
                 Checks.Add("School, manual and report entries restore keyboard focus to their own control after returning.");
+                Click(main, "SettingsNav");
+                Click(main, "TeachingSettingsTab");
+                var settingsEntry = Button(main, "SettingsDevicesButton");
+                var lead = (TextBox)main.FindName("ManualDisplayLead");
+                var settingsScroll = (ScrollViewer)main.FindName("SettingsScroll");
+                lead.Text = "3.5";
+                main.UpdateLayout();
+                Snapshot(main, "settings-teaching.png");
+                settingsScroll.MaxHeight = 240;
+                main.UpdateLayout();
+                settingsScroll.ScrollToEnd();
+                main.UpdateLayout();
+                double offset = settingsScroll.VerticalOffset;
+                Assert(offset > 0, "settings scroll restoration was not exercised");
+                Click(main, "SettingsDevicesButton");
+                PumpUntil(() => picker.IsVisible && status.Text.Contains("已保存"), "settings entry did not reuse the device workspace");
+                Assert(new WindowInteropHelper(main).Handle == hwnd && ((ContentControl)main.FindName("WorkspaceDevicesHost")).Content == picker,
+                    "settings opened a different device editor");
+                ReturnTo(settingsEntry);
+                main.UpdateLayout();
+                Assert(lead.IsVisible && lead.Text == "3.5" && Math.Abs(offset - settingsScroll.VerticalOffset) < 2,
+                    "return from devices lost the settings category, scroll offset or unsaved lead time");
+                Assert(captures == 0 && cameraWrites == 0 && changes.Count == 1, "settings entry wrote devices or started capture");
+                Checks.Add("Settings uses the same picker and restores the active category, draft, reading position and focus without a device write");
                 main.Close();
 
                 T Field<T>(string name) where T : FrameworkElement => (T)picker.FindName(name);

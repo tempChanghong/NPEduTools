@@ -22,6 +22,10 @@ public static class NpepConnectionPresentation
         DateTimeOffset.TryParseExact(state?.LastReceivedAt, ReceiptTimeFormats, CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal, out receivedAt);
 
+    internal static bool HasConfirmedReceipt(NpepState? state) =>
+        state is { State: "ACTIVE", Connection: "ONLINE", ReportingPaused: false, Busy: false, Error: null } &&
+        TryReadReceipt(state, out _);
+
     internal static string Receipt(NpepState? state) => TryReadReceipt(state, out var receivedAt)
         ? "最近有效回执：" + receivedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "（本机时间）"
         : IsBindingState(state) ? "最近有效回执：暂无" : "";

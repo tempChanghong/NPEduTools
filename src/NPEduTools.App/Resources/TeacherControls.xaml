@@ -200,6 +200,64 @@
     </Setter>
   </Style>
 
+  <Style x:Key="SettingsDisclosure" TargetType="Expander">
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
+    <Setter Property="Template">
+      <Setter.Value><ControlTemplate TargetType="Expander">
+        <Border Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
+                BorderThickness="1" CornerRadius="9" Margin="0,0,0,10">
+          <StackPanel>
+            <ToggleButton x:Name="HeaderSite" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                          Tag="{TemplateBinding Tag}" Content="{TemplateBinding Header}" AutomationProperties.Name="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}"
+                          MinHeight="56" FontSize="15" HorizontalContentAlignment="Stretch" Foreground="{TemplateBinding Foreground}">
+              <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+                <Border x:Name="Face" CornerRadius="7" Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Padding="14,8">
+                  <DockPanel>
+                    <Path x:Name="Arrow" DockPanel.Dock="Right" Width="11" Height="7" Stretch="Fill" Margin="12,0,2,0"
+                          VerticalAlignment="Center" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.4" Data="M1,1 L6,6 11,1" />
+                    <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="18" VerticalAlignment="Center" Foreground="{DynamicResource TeacherAccentBrush}">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Margin" Value="0,0,12,0" />
+                          <Style.Triggers>
+                            <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                    <ContentPresenter VerticalAlignment="Center" TextElement.FontWeight="SemiBold" />
+                  </DockPanel>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource TeacherHoverBrush}" /></Trigger>
+                  <Trigger Property="IsChecked" Value="True"><Setter TargetName="Arrow" Property="Data" Value="M1,6 L6,1 11,6" /></Trigger>
+                  <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource TeacherTextBrush}" /></Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate></ToggleButton.Template>
+            </ToggleButton>
+            <StackPanel x:Name="Body" Visibility="Collapsed">
+              <Border Height="1" Background="{DynamicResource TeacherLineBrush}"/><ContentPresenter Margin="16,10,16,14" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsExpanded" Value="True"><Setter TargetName="Body" Property="Visibility" Value="Visible"/></Trigger>
+          <MultiDataTrigger>
+            <MultiDataTrigger.Conditions>
+              <Condition Binding="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
+              <Condition Binding="{Binding Source={x:Static SystemParameters.ClientAreaAnimation}}" Value="True" />
+            </MultiDataTrigger.Conditions>
+            <MultiDataTrigger.EnterActions><BeginStoryboard><Storyboard>
+              <DoubleAnimation Storyboard.TargetName="Body" Storyboard.TargetProperty="Opacity" From="0.2" To="1" Duration="0:0:0.12" FillBehavior="Stop" />
+            </Storyboard></BeginStoryboard></MultiDataTrigger.EnterActions>
+          </MultiDataTrigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value>
+    </Setter>
+  </Style>
+
   <DataTemplate x:Key="ShortcutContent">
     <Grid ToolTip="{Binding Tip}">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>

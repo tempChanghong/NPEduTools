@@ -30,6 +30,20 @@ public sealed class NpepConnectionPresentationTests
         Assert.DoesNotContain("未发送", cause);
         Assert.Contains("重新采样并自动重试", NpepConnectionPresentation.NextAction(state));
     }
+    [Fact]
+    public void ConfirmedMarkRequiresAnActiveOnlineReceipt()
+    {
+        var online = State(connection: "ONLINE") with { LastReceivedAt = "2026-10-14T12:00:00.000Z" };
+        Assert.True(NpepConnectionPresentation.HasConfirmedReceipt(online));
+        Assert.False(NpepConnectionPresentation.HasConfirmedReceipt(null));
+        Assert.False(NpepConnectionPresentation.HasConfirmedReceipt(online with { LastReceivedAt = "invalid" }));
+        Assert.False(NpepConnectionPresentation.HasConfirmedReceipt(online with { Connection = "OFFLINE" }));
+        Assert.False(NpepConnectionPresentation.HasConfirmedReceipt(online with { State = "SUSPENDED" }));
+        Assert.False(NpepConnectionPresentation.HasConfirmedReceipt(online with { ReportingPaused = true }));
+        Assert.False(NpepConnectionPresentation.HasConfirmedReceipt(online with { Busy = true }));
+        Assert.False(NpepConnectionPresentation.HasConfirmedReceipt(online with { Error = "SAMPLE_TOO_OLD" }));
+    }
+
     private static NpepState State(string stage = "ACTIVE", string connection = "OFFLINE", string? error = null) =>
         new(1, stage, connection, "后台状态说明", Error: error);
 

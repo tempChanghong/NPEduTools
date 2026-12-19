@@ -91,7 +91,7 @@
     </Style>
     <Style x:Key="Switch" TargetType="CheckBox">
       <Setter Property="FontSize" Value="14" />
-      <Setter Property="Foreground" Value="#202E35" />
+      <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
       <Setter Property="MinHeight" Value="48" />
       <Setter Property="Template">
         <Setter.Value>
@@ -102,20 +102,21 @@
                 <ColumnDefinition Width="52" />
               </Grid.ColumnDefinitions>
               <ContentPresenter VerticalAlignment="Center" Margin="0,0,16,0" />
-              <Border x:Name="Track" Grid.Column="1" Background="#D8E0E3" CornerRadius="13" Width="44" Height="26" VerticalAlignment="Center">
-                <Ellipse x:Name="Knob" Fill="White" Width="20" Height="20" HorizontalAlignment="Left" Margin="3" />
+              <Border x:Name="Track" Grid.Column="1" Background="{DynamicResource TeacherControlLineBrush}" CornerRadius="13" Width="44" Height="26" VerticalAlignment="Center">
+                <Ellipse x:Name="Knob" Fill="{DynamicResource TeacherSurfaceBrush}" Width="20" Height="20" HorizontalAlignment="Left" Margin="3" />
               </Border>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Track" Property="Background" Value="#147D68" />
+                <Setter TargetName="Track" Property="Background" Value="{DynamicResource TeacherAccentBrush}" />
+                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource TeacherOnAccentBrush}" />
                 <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Opacity" Value="0.45" />
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="Track" Property="BorderBrush" Value="#263F48" />
+                <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource TeacherTextBrush}" />
                 <Setter TargetName="Track" Property="BorderThickness" Value="1" />
               </Trigger>
             </ControlTemplate.Triggers>

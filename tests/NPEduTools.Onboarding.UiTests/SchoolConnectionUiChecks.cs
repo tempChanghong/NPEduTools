@@ -77,6 +77,7 @@ internal static partial class Program
 
             state = state with { Connection = "PAUSED", ReportingPaused = true, Error = null };
             session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
+            Assert(!session.HasConfirmedReceipt, "paused connection retained the live confirmation mark");
             Assert(((TextBlock)Find(onboarding, "NpepStatusTitle")).Text.Contains("互联已暂停"), "shared pause title stale");
             Assert(OpenPauseAction(settings).Content.ToString() == "恢复互联", "resume button changed");
             state = state with { State = "SUSPENDED", Connection = "STOPPED", ReportingPaused = false, Error = "AUTH_INVALID" };
@@ -90,6 +91,8 @@ internal static partial class Program
             unavailable = false; state = state with { State = "ACTIVE", Connection = "ONLINE", Error = null };
             session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
             Assert(((TextBlock)Find(settings, "NpepStatusTitle")).Text.Contains("学校已收到设备状态"), "recovered online title missing");
+            Assert(session.HasConfirmedReceipt && ((TextBlock)Find(settings, "NpepConnectionMark")).Text == "\uE930",
+                "the online receipt and its icon disagree");
             Assert(!((TextBlock)Find(onboarding, "NpepError")).IsVisible, "recovered error still visible");
             Assert(requests.All(r => r.Capability == "npep.status" && r.Npep is null), "rendering or refreshing sent a mutation");
             Checks.Add("Shared bindings refresh pause/suspension/Host loss/recovery; existing buttons remain consistent; reads never create commands");

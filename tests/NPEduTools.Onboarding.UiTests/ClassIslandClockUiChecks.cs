@@ -38,9 +38,13 @@ internal static partial class Program
             Exercise(window, owner =>
             {
                 void Refresh() => typeof(MainWindow).GetMethod("RefreshClassIslandBridgeAsync", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(window, null);
-                Refresh();
+                Click(owner, "SettingsNav");
+                Click(owner, "ConnectionsSettingsTab");
                 PumpUntil(() => ((TextBlock)owner.FindName("ClassIslandClockText")).Text == "2026-10-12 19:00:42", "settings did not use adjusted school time through private pipe");
                 Assert(((TextBlock)owner.FindName("ClassIslandClockDetail")).Text.Contains("ClassIsland 调整后的学校时间"), "time source missing");
+                owner.UpdateLayout();
+                Assert(((Button)owner.FindName("ClassIslandRefreshButton")).IsVisible, "software connection lost its refresh action");
+                Snapshot(owner, "settings-connections.png");
                 Checks.Add("Software connection shows the bridge's adjusted school timestamp independently of mode; no Windows fallback");
                 Interlocked.Exchange(ref stale, 1); Refresh();
                 PumpUntil(() => ((TextBlock)owner.FindName("ClassIslandClockText")).Text == "--:--:--", "stale bridge time remained displayed as current");

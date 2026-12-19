@@ -378,6 +378,7 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
     public string Error => NpepConnectionPresentation.Cause(ShowBindingManagement ? _state?.Error : _feedbackCode ?? _state?.Error, _state);
     public string NextAction => NpepConnectionPresentation.NextAction(_state, _feedbackCode);
     public string TechnicalDetails => NpepConnectionPresentation.Details(_state, _feedbackCode, _feedbackRequestId, _feedback);
+    public bool HasConfirmedReceipt => !_admissionReplyUnconfirmed && NpepConnectionPresentation.HasConfirmedReceipt(_state);
     public string Receipt => NpepConnectionPresentation.Receipt(_state);
     public string BoundSchool => BindingField("schoolName");
     public string BoundClass => BindingField("administrativeClassName");
