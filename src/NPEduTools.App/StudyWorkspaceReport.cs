@@ -7,6 +7,7 @@ internal enum WorkspaceReportState { Loading, Empty, Failed, Complete, Partial }
 internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState State, string Status)
 {
     public bool HasData => State is WorkspaceReportState.Complete or WorkspaceReportState.Partial;
+    public StudyReportData? TrendData { get; private init; }
     public bool HasValidSamples { get; private init; }
     public bool IsDetailsOpen { get; init; }
     public string WindowText { get; private init; } = "";
@@ -35,6 +36,7 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
         {
             WindowText = StudySchedulePresentation.Span(data.Window),
             HasValidSamples = hasSamples,
+            TrendData = hasSamples && (data.Raw.Trend?.Count > 0 || data.Estimated?.Trend?.Count > 0) ? data : null,
             SampledTime = hasSamples ? Duration(data.SampledSeconds) : "—",
             Coverage = hasSamples ? Percent(100 * data.Coverage) : "—",
             ReminderCount = $"{data.DisciplineReminders} 次",

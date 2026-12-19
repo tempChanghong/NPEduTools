@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using NPEduTools.App;
 using NPEduTools.Contracts;
@@ -74,7 +75,7 @@ internal static partial class Program
             Assert(((TextBlock)window.FindName("ReminderCount")).Text == "4", "discipline count missing");
             Assert(((TextBlock)window.FindName("RawValues")).Text == "-35.0 / -18.0", "raw mean/peak changed");
             Assert(((TextBlock)window.FindName("EstimatedValues")).Text == "57.0 / 78.0", "estimated mean/maximum changed");
-            Assert(((TextBlock)window.FindName("TrendTitle")).Text.Contains("估算 dB(A)"), "trend unit missing");
+            Assert(window.Trend.TrendTitle.Text.Contains("估算 dB(A)"), "trend unit missing");
             Assert(((TextBlock)window.FindName("OverviewTitle")).Text.Contains("估算 dB(A)") &&
                 ((TextBlock)window.FindName("PrimaryMean")).Text == "57.0" &&
                 ((TextBlock)window.FindName("PrimaryMaximum")).Text == "78.0" &&
@@ -83,13 +84,63 @@ internal static partial class Program
             var panel = (Border)window.FindName("StatisticsPanel");
             var statistics = (StackPanel)window.FindName("StatisticsContent");
             SnapshotReportViewport(window, new Size(1920, 1080), "study-report-detailed.png");
-            Assert(statistics.DesiredSize.Height <= panel.Height - 2, $"statistics overflow right panel: desired {statistics.DesiredSize.Height:0.0}, actual {statistics.ActualHeight:0.0}, available {panel.Height - 2:0.0}");
+            Assert(statistics.DesiredSize.Height <= panel.ActualHeight - 2, $"statistics overflow right panel: desired {statistics.DesiredSize.Height:0.0}, actual {statistics.ActualHeight:0.0}, available {panel.ActualHeight - 2:0.0}");
             var glowing = visuals.OfType<UIElement>().Where(v => v.Effect is not null).ToArray();
             Assert(glowing.Length == 2 && glowing.All(v => v == window.FindName("PrimaryMean") || v == window.FindName("PrimaryMaximum")), "report blurs surfaces outside the two clock-style numbers");
             Assert(!visuals.OfType<TextBlock>().Any(b => b.Text.Contains("摄像头画面") || b.Text.Contains("验证失败")), "private camera/verification data leaked into classroom report");
             SnapshotReportViewport(window, new Size(1280, 720), "study-report-1280.png");
+            var trend = window.Trend;
+            void ReportKey(UIElement element, Key key)
+            {
+                var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, key)
+                    { RoutedEvent = Keyboard.KeyDownEvent };
+                element.RaiseEvent(args);
+                Assert(args.Handled, $"report ignored {key}");
+            }
+            SizeFixtureWindow(window, new Size(1280, 720));
+            CheckButtonCenters(window, window.CloseReport, trend.Next, trend.Previous, trend.Reset);
+            Assert(trend.Switch.IsVisible && trend.Estimate.IsChecked == true && window.EstimatedActive.IsVisible &&
+                !window.RawActive.IsVisible, "valid reference was not selectable");
+            Assert(window.Body.ScrollableHeight < 1, $"standard 720p report hid notes by {window.Body.ScrollableHeight} DIP");
+            ReportKey(trend.Plot, Key.Home);
+            Assert(trend.Readout.Text.StartsWith("19:00:00") && trend.Detail.Text.Contains("54.0"), "wrong first minute");
+            for (int i = 0; i < 70; i++) ReportKey(trend.Plot, Key.Right);
+            Assert(trend.Readout.Text.Contains("20:10:00") && trend.Marker.IsVisible, "keyboard did not reach minute 70");
+            trend.Raw.IsChecked = true;
+            window.UpdateLayout();
+            Assert(window.RawActive.IsVisible && !window.EstimatedActive.IsVisible && window.PrimaryMean.Text == "-35.0" && window.MaximumCaption.Text == "数字信号峰值" &&
+                trend.Readout.Text.Contains("20:10:00") && trend.Detail.Text.Contains("无有效采样") &&
+                trend.TrendTitle.Text.EndsWith("dBFS"), "changing units filled a gap, moved the minute or kept estimated statistics");
+            Snapshot(window, "study-report-gap.png");
+            ReportKey(trend.Plot, Key.End);
+            Assert(trend.Readout.Text.Contains("21:29:00") && trend.Detail.Text.Contains("峰值 -18.0"), "last raw minute missing");
+            Press(trend.Previous);
+            Assert(trend.Readout.Text.Contains("21:28:00"), "previous minute button ignored");
+            window.Apply(state with { Data = data with { DisciplineReminders = 5 } }, TimeSpan.Zero);
+            Assert(trend.Raw.IsChecked == true && trend.Readout.Text.Contains("21:28:00") && window.ReminderCount.Text == "5",
+                "same-session correction lost the channel or minute selection");
+            SizeFixtureWindow(window, new Size(540, 840));
+            Assert(Grid.GetRow(window.StatisticsPanel) == 1 && window.Body.ScrollableHeight > 0, "narrow report did not reflow");
+            CheckButtonCenters(window, window.CloseReport, trend.Previous, trend.Next);
+            var headerTop = window.CloseReport.TranslatePoint(new(), window);
+            Snapshot(window, "study-report-compact.png");
+            window.Body.ScrollToEnd();
+            window.UpdateLayout();
+            Assert(headerTop == window.CloseReport.TranslatePoint(new(), window) && window.Body.VerticalOffset > 0,
+                "scrolling hid the close button or countdown");
+            Snapshot(window, "study-report-compact-end.png");
+            ReportKey(trend.Plot, Key.Escape);
+            Assert(window.IsVisible && !trend.Marker.IsVisible, "Esc closed the window before clearing minute selection");
+            Press(trend.Next);
+            window.Apply(state with { Version = "fresh-display" }, TimeSpan.Zero);
+            window.UpdateLayout();
+            Assert(!trend.Marker.IsVisible && trend.Estimate.IsChecked == true && window.Body.VerticalOffset == 0,
+                "new report inherited a selection or scroll offset");
+            SizeFixtureWindow(window, new Size(1280, 720));
+            window.Apply(state, TimeSpan.Zero);
+            Checks.Add("Shared minute chart: raw gaps, estimates, Home/End, step controls, same-session updates, reset and 540 DIP stacked scrolling under fixed close/countdown");
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-            var chart = (Canvas)window.FindName("Chart"); var first = chart.Children[^1];
+            var chart = window.Trend.Chart; var first = chart.Children[^1];
             for (int i = 0; i < 200; i++) window.Apply(state with { RemainingSeconds = 299 }, TimeSpan.Zero);
             Assert(ReferenceEquals(first, chart.Children[^1]), "unchanged report rebuilds chart every poll");
             var corrected = data with { Mode = "Manual", ClockSource = "Windows", Raw = raw with { EnergyMean = -30, HighSeconds = 90 },
@@ -128,7 +179,7 @@ internal static partial class Program
             typeof(StudyReportWindow).GetMethod("Countdown", flags)!.Invoke(window, null);
             Assert(!window.IsVisible, "expired report did not close locally");
             state = state with { InstanceId = Guid.NewGuid(), Data = data with { Estimated = null } };
-            window.Apply(state, TimeSpan.Zero); Assert(((TextBlock)window.FindName("TrendTitle")).Text.EndsWith("dBFS"), "raw fallback is mislabeled acoustic");
+            window.Apply(state, TimeSpan.Zero); Assert(window.Trend.TrendTitle.Text.EndsWith("dBFS"), "raw fallback is mislabeled acoustic");
             Assert(((TextBlock)window.FindName("OverviewTitle")).Text.EndsWith("dBFS") &&
                 ((TextBlock)window.FindName("PrimaryMean")).Text == "-35.0" &&
                 ((TextBlock)window.FindName("MaximumCaption")).Text == "数字信号峰值", "primary raw fallback is mislabeled acoustic");
@@ -149,8 +200,37 @@ internal static partial class Program
                     ThresholdSampledSeconds = 0, MediumThresholdSampledSeconds = 0, MediumSeconds = 0, HighSeconds = 0, Trend = [] } } };
             window.Apply(state, TimeSpan.Zero); Assert(((TextBlock)window.FindName("RawValues")).Text == "— / —", "no data displayed fake zero");
             Assert(((TextBlock)window.FindName("PrimaryMean")).Text == "—", "primary no-data value displayed fake zero");
+            Assert(window.Coverage.Text == "—" && window.Sampled.Text == "—" && window.ReminderCount.Text == "0" &&
+                !trend.Inspector.IsVisible && !trend.Switch.IsVisible && trend.Empty.IsVisible, "empty report showed zero samples or stale controls");
             SnapshotReportViewport(window, new Size(1920, 1080), "study-report-no-data.png");
             window.Apply(state with { Available = false }, TimeSpan.Zero); Assert(!window.IsVisible, "withdrawn report remains visible");
+            var lateStart = range.Start.AddHours(4).AddMinutes(59).AddSeconds(15);
+            var shortSession = state with
+            {
+                Version = "short-manual",
+                Data = data with
+                {
+                    Window = new(lateStart, lateStart.AddSeconds(75)), Mode = "Manual", ClockSource = "Windows",
+                    ExpectedSeconds = 75, SampledSeconds = 75, Coverage = 1, Estimated = null,
+                    Raw = raw with { SampledSeconds = 75, MediumThresholdSampledSeconds = 1, ThresholdSampledSeconds = 75,
+                        MediumSeconds = 0, HighSeconds = 0, Trend = [new(0, 60, -42, -30), new(60, 15, -38, -23)] }
+                }
+            };
+            window.Apply(shortSession, TimeSpan.Zero);
+            window.UpdateLayout();
+            Assert(trend.Start.Text == "23:59:15" && trend.End.Text == "次日 00:00:30" && !trend.Switch.IsVisible && window.RawThresholds.Text.Contains("判定采样 1 秒") &&
+                window.RawThresholds.Text.Contains("判定采样 1 分 15 秒"), $"overnight or distinct threshold coverage was lost: {trend.End.Text} / {window.RawThresholds.Text}");
+            trend.InspectAt(trend.Chart.ActualWidth * .72);
+            Assert(trend.Readout.Text.StartsWith("23:59:15") && trend.Detail.Text.Contains("-42.0"),
+                "short final minute was stretched to half of the time axis");
+            trend.InspectAt(trend.Chart.ActualWidth);
+            Assert(trend.Readout.Text.StartsWith("00:00:15–00:00:30") && trend.Detail.Text.Contains("15 秒"),
+                "last partial minute used a full minute or crossed the end");
+            ReportKey(window.CloseReport, Key.Escape);
+            Assert(window.IsVisible && !trend.Marker.IsVisible, "changing focus lost two-step Escape");
+            ReportKey(window.CloseReport, Key.Escape);
+            Assert(!window.IsVisible, "Escape did not dismiss report");
+            Checks.Add("Overnight manual report: exact final partial minute, independent threshold sample lengths, two-step Esc after focus change");
             Checks.Add("Detailed report: clock-style overview, independent raw/estimated statistics, complete-period trend, unit labels and primary-channel fallback, no private data, panel fit and exact offscreen 1920x1080/1280x720 content viewports, bounded redraw, local monotonic expiry, close and no-data behavior; no sensors/audio/Host startup");
         }
         finally { window.Shutdown(); }

@@ -334,7 +334,7 @@
                                   FocusVisualStyle="{x:Null}"
                                   AutomationProperties.Name="最近的手动自习报告"
                                   AutomationProperties.AutomationId="WorkspaceManualReport" />
-                  <ContentControl x:Name="WorkspaceReportDetails" ContentTemplate="{StaticResource StudyWorkspaceReportDetails}"
+                  <ContentControl x:Name="WorkspaceReportDetails" KeyDown="ReportDetailsKeyDown" ContentTemplate="{StaticResource StudyWorkspaceReportDetails}"
                                   Visibility="Collapsed" Focusable="True" IsTabStop="False" FocusVisualStyle="{x:Null}"
                                   AutomationProperties.Name="{Binding Content.Title, RelativeSource={RelativeSource Self}, StringFormat='{}{0}采样详情'}"
                                   AutomationProperties.AutomationId="WorkspaceReportDetails" />

@@ -147,6 +147,15 @@ public partial class MainWindow
         summary.Focus();
     }
 
+    private void ReportDetailsKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Escape || _workspaceOpenReport is not { } summary) return;
+        e.Handled = true;
+        if (e.IsRepeat) return;
+        SelectWorkspaceReportDetails(null);
+        FocusWorkspaceReport(summary);
+    }
+
     private void WorkspaceReportDetailsClicked(object sender, RoutedEventArgs e)
     {
         if (e.OriginalSource is not Button button) return;

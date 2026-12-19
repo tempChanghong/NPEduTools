@@ -31,8 +31,10 @@ internal static partial class Program
     {
         var start = new DateTimeOffset(2026, 11, 19, 18, 40, 0, TimeSpan.FromHours(8));
         var schoolData = new StudyReportData(new(start, start.AddMinutes(45)), 2700, 2550, 2550d / 2700, .15, 100, 2,
-            new("dBFS", 2550, -51.4, -22.1, 2500, 30, 4, [], 2490),
-            new("estimated-dB(A)", 600, 49.6, 67.3, 600, 12, 3, [], 600), true, ["估算有效采样共 10 分钟。"]);
+            new("dBFS", 2550, -51.4, -22.1, 2500, 30, 4,
+                Enumerable.Range(0, 45).Where(i => i is not (10 or 11)).Select(i => new StudyReportPoint(i * 60, 60, -54 + Math.Sin(i / 3d) * 6, -22.1)).ToArray(), 2490),
+            new("estimated-dB(A)", 600, 49.6, 67.3, 600, 12, 3,
+                Enumerable.Range(0, 10).Select(i => new StudyReportPoint(i * 60, 60, 48 + Math.Sin(i / 2d) * 4, 67.3)).ToArray(), 600), true, ["估算有效采样共 10 分钟。"]);
         var manualStart = start.AddHours(5).AddMinutes(5);
         var manualData = schoolData with
         {
@@ -127,7 +129,22 @@ internal static partial class Program
                 }
                 OpenDetails(school);
                 main.UpdateLayout();
+                var trend = (StudyReportTrend)Find(details, "WorkspaceReportTrend");
+                Assert(trend.IsVisible && trend.Switch.IsVisible && trend.Estimate.IsChecked == true, "missing estimated chart in main window");
+                trend.Raw.IsChecked = true;
+                trend.Plot.BringIntoView();
+                main.UpdateLayout();
+                Assert(trend.Plot.Focus(), "minute chart was not keyboard accessible");
+                KeyPress(trend.Plot, System.Windows.Input.Key.Right);
+                Assert(trend.Marker.IsVisible && trend.Readout.Text.Contains("18:40:00") && trend.Detail.Text.Contains("-54.0"),
+                    "minute lookup failed inside the main report scroller");
                 Snapshot(main, "teacher-study-report-details.png");
+                KeyPress(trend.Plot, System.Windows.Input.Key.Escape);
+                Assert(details.IsVisible && !trend.Marker.IsVisible, "Esc dismissed the details before clearing the minute");
+                KeyPress(trend.Plot, System.Windows.Input.Key.Escape);
+                Assert(!details.IsVisible && school.IsKeyboardFocused, "closing the details did not restore the summary");
+                OpenDetails(school);
+                main.UpdateLayout();
                 Assert(details.Content is StudyWorkspaceReport { Title: "学校定时自习" } && !((StudyWorkspaceReport)manual.Content).IsDetailsOpen,
                     "the opened details did not switch to the school report");
                 double detailTop = Bounds(details, scroll).Top;
