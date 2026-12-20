@@ -46,6 +46,8 @@ public partial class MainWindow : Window
         InitializeStudyWorkspace();
         InitializeExitVerification();
         InitializeBridgeClock();
+        _homeRecoveryExpiry.Tick += (_, _) => RefreshHomeHomeworkAction();
+        Closed += (_, _) => _homeRecoveryExpiry.Stop();
         ExecutablePathBox.TextChanged += (_, _) =>
         {
             if (!HasClassIslandPathDraft) _classIslandPathDraftRevision = null;

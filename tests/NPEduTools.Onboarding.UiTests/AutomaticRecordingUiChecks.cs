@@ -61,7 +61,12 @@ internal static partial class Program
                 void Recording(RecorderControl target) => apply.Invoke(client,
                     [new HostResponse(Protocol.Version, Guid.NewGuid(), "Succeeded", null, "隔离回执",
                         Automatic: active, Recording: new("Paused", "已暂停", Control: target))]);
+                Recording(control with { Owner = "Manual" });
+                Assert(Text("StopTarget") == "手动录课已暂停" && !((TextBlock)owner.FindName("StopScope")).IsVisible,
+                    "paused manual recording mislabeled in automatic settings");
                 Recording(control);
+                Assert(Text("StopTarget") == "自动录课已暂停" && ((TextBlock)owner.FindName("StopScope")).IsVisible,
+                    "paused automatic recording missing target and scope");
                 Click(owner, "StopCurrent");
                 Assert(review.IsVisible && review.Detail.Text.Contains("后续自动录课安排不变"), "stop omitted scope");
                 Recording(control with { SessionId = Guid.NewGuid() });

@@ -117,9 +117,26 @@ internal static partial class Program
             Resize(520, 440);
             VerifyInViewport(check);
             CaptureWindow("secrandom-awaiting-check-520-440.png");
+            var checkBounds = RelativeBounds(check, window);
+            var openBounds = RelativeBounds(open, window);
+            Snapshot(window, "check-before.png");
             Click(window, "CheckButton");
             PumpUntil(() => firstCheck.Task.IsCompleted && draw.IsEnabled, "the explicit interface check did not enable the tool");
             Assert(open.IsVisible && open.IsEnabled, "the checked program cannot be opened from its configuration section");
+            window.UpdateLayout();
+            Snapshot(window, "check-after.png");
+            var configure = Button(window, "ConfigureButton");
+            Assert(RelativeBounds(check, window) == checkBounds && RelativeBounds(open, window) == openBounds &&
+                checkBounds.Right <= openBounds.Left && check.TabIndex < open.TabIndex && open.TabIndex < configure.TabIndex &&
+                Equals(check.Content, "重新检查") && commands.IsEmpty, "checking a connection moved the actions or launched a command");
+            Volatile.Write(ref current, ready with { Connection = "Unavailable" });
+            PumpUntil(() => !draw.IsEnabled && Equals(check.Content, "检查连接"), "lost connection kept ready actions");
+            window.UpdateLayout();
+            Assert(RelativeBounds(check, window) == checkBounds && RelativeBounds(open, window) == openBounds &&
+                check.TabIndex < open.TabIndex && commands.IsEmpty, "connection loss moved the check and open targets");
+            Volatile.Write(ref current, ready);
+            PumpUntil(() => draw.IsEnabled, "a fresh ready state failed to restore drawing");
+            Checks.Add("SecRandom check, open and configure keep their tap targets and keyboard order after connection and loss.");
 
             Click(window, "DrawButton");
             PumpUntil(() => commands.Count == 1, "draw did not reach the isolated backend");

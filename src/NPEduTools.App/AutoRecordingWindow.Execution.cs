@@ -111,10 +111,14 @@ public partial class AutoRecordingWindow
         OpenLatestVideo.IsEnabled = result.HasVideo;
         OpenLatestFolder.IsEnabled = result.HasFolder;
         OpenLatestFolder.Content = result.Recovery is not null ? "打开保留片段" : "打开文件夹";
-        StopScope.Visibility = _realRecording.StateAvailable && state.Active && state.Control?.Owner == "Automatic"
-            ? Visibility.Visible : Visibility.Collapsed;
+        var owner = _realRecording.StateAvailable && state.Control is { SessionId: var id } && id != Guid.Empty
+            ? state.Control.Owner : null;
+        bool known = owner is "Manual" or "Automatic";
+        StopTarget.Text = known ? HomeRecordingPresentation.Owner(state) + (state.Phase == "Paused" ? "已暂停" : "") : "来源待确认";
+        System.Windows.Automation.AutomationProperties.SetName(StopCurrent, $"{StopTarget.Text}，停止并保存");
+        StopScope.Visibility = state.Active && owner == "Automatic" ? Visibility.Visible : Visibility.Collapsed;
         StopCurrent.Visibility = state.Active ? Visibility.Visible : Visibility.Collapsed;
-        StopCurrent.IsEnabled = _realRecording.StateAvailable && state.Active && !state.Busy;
+        StopCurrent.IsEnabled = known && state.Active && !state.Busy;
         if (_realRecording.StateAvailable && state.Active) CancelShareExport(nextRecording: true);
         UpdateMediaActionAvailability();
         RefreshAutomaticControls();

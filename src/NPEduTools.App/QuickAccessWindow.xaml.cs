@@ -953,9 +953,39 @@ public partial class QuickAccessWindow : Window
         ShortcutStatus.SetResourceReference(TextBlock.ForegroundProperty, error || repair ? "TeacherErrorBrush" : "TeacherMutedBrush");
         ShortcutItems.IsEnabled = ShortcutRepair.IsEnabled = available;
         ShortcutRepair.Visibility = repair ? Visibility.Visible : Visibility.Collapsed;
-        Grid.SetColumn(ShortcutsFooter, hasMessage ? 2 : 0);
-        Grid.SetColumnSpan(ShortcutsFooter, hasMessage ? 1 : 3);
-        ShortcutsFooter.Content = hasMessage ? "管理" : "管理快捷启动  ›";
+        ArrangeShortcutFooter();
+    }
+
+    private void QuickContentSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!e.WidthChanged || e.NewSize.Width <= 0) return;
+        RefreshPanelTitle();
+        LayoutButton.Padding = e.NewSize.Width < 230 ? new Thickness(4, 6, 4, 6) : new Thickness(10, 6, 10, 6);
+        ArrangeShortcutFooter();
+    }
+
+    private void RefreshPanelTitle()
+    {
+        bool shortTitle = QuickPanelContent.ActualWidth is > 0 and < 230;
+        PanelTitle.FontSize = shortTitle ? 17 : 21;
+        PanelTitle.Text = _shortcutsSelected ? (shortTitle ? "快捷" : "我的快捷") : (shortTitle ? "课堂" : "课堂工具");
+    }
+
+    private void ArrangeShortcutFooter()
+    {
+        // Reserve the message line before a tap, so errors never displace a card or the scroll position.
+        bool stacked = QuickPanelContent.ActualWidth is > 0 and < 300;
+        bool repair = ShortcutRepair.Visibility == Visibility.Visible;
+        bool separate = repair || (!stacked && ShortcutStatus.Visibility == Visibility.Visible);
+        ShortcutNoticeRow.Height = new GridLength(stacked ? 24 : 0);
+        Grid.SetRow(ShortcutStatus, stacked ? 0 : 1);
+        Grid.SetColumnSpan(ShortcutStatus, stacked ? 3 : 1);
+        ShortcutStatus.TextWrapping = stacked ? TextWrapping.NoWrap : TextWrapping.Wrap;
+        Grid.SetColumn(ShortcutRepair, stacked ? 0 : 1);
+        ShortcutRepair.Margin = stacked ? new Thickness(0, 0, 6, 0) : new Thickness(6, 0, 0, 0);
+        Grid.SetColumn(ShortcutsFooter, separate ? 2 : 0);
+        Grid.SetColumnSpan(ShortcutsFooter, separate ? 1 : 3);
+        ShortcutsFooter.Content = separate ? "管理" : "管理快捷启动  ›";
     }
 
     internal void CompleteShortcutHandoff(long view)
@@ -989,7 +1019,7 @@ public partial class QuickAccessWindow : Window
         _shortcutsSelected = shortcuts;
         ToolsPage.Visibility = PptQuickStrip.Visibility = shortcuts ? Visibility.Collapsed : Visibility.Visible;
         ShortcutsPage.Visibility = ShortcutsPanelFooter.Visibility = shortcuts ? Visibility.Visible : Visibility.Collapsed;
-        PanelTitle.Text = shortcuts ? "我的快捷" : "课堂工具";
+        RefreshPanelTitle();
         RefreshRail();
     }
     private void RefreshRail()

@@ -79,7 +79,7 @@ internal static partial class Program
 
             slowShell.SetException(new FileNotFoundException("Controlled Shell failure"));
             PumpUntil(() => railStatus.Text.Contains("文件缺失"), "the slow Shell failure never reached the originating rail");
-            Assert(railStatus.Text.Contains(slow.Name) && ((Button)rail.FindName("ShortcutRepair")).IsEnabled &&
+            Assert(railStatus.Text.StartsWith("文件缺失或不可读", StringComparison.Ordinal) && railStatus.Text.Contains(slow.Name) && ((Button)rail.FindName("ShortcutRepair")).IsEnabled &&
                 homeStatus.Text.Contains(fast.Name) && !homeStatus.Text.Contains(alias.Name) &&
                 managerStatus.Text.Contains(manager.Name) && attempts.Count == 3,
                 "the late failure replaced another surface's result or changed the repair action");

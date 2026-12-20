@@ -338,6 +338,50 @@ internal static partial class Program
             Checks.Add("Loaded a local Windows application icon without opening the program; shared file and web icons remained visible");
             Snapshot(quick, "quick-shortcuts.png", Control<Grid>("SidebarFrame"));
             CheckSelection("我的快捷", "RailShortcuts");
+            // 470 x 600 physical pixels at 200%, with the native touch receiver left in place.
+            PumpUntil(() => panel.Opacity >= .999, "the shortcut panel never finished opening");
+            var frame = Control<Grid>("SidebarFrame");
+            var side = (ColumnDefinition)quick.FindName("RightColumn");
+            var originalFrame = (frame.Width, frame.Height, Column: side.Width);
+            side.Width = new GridLength(side.Width.Value - (frame.Width - 235) / .8);
+            frame.Width = 235;
+            frame.Height = 300;
+            quick.UpdateLayout();
+            var shortcutPage = Control<ScrollViewer>("ShortcutsPage");
+            var title = Control<TextBlock>("PanelTitle");
+            var status = Control<TextBlock>("ShortcutStatus");
+            var repair = Control<Button>("ShortcutRepair");
+            var manage = Control<Button>("ShortcutsFooter");
+            var titleBounds = RelativeBounds(title, quick);
+            var firstCard = RelativeBounds((FrameworkElement)grid.Children[0], quick);
+            var thirdCard = RelativeBounds((FrameworkElement)grid.Children[2], quick);
+            var offset = shortcutPage.VerticalOffset;
+            var originalViewport = shortcutPage.ViewportHeight;
+            quick.SetShortcutStatus("文件缺失或不可读 · " + longName, true, true, true);
+            quick.UpdateLayout();
+            Snapshot(quick, "quick-narrow-repair.png", frame);
+            Assert(title.Text == "快捷" && title.ActualWidth >= title.FontSize * 2 &&
+                titleBounds.Right <= RelativeBounds(Control<Button>("LayoutButton"), quick).Left &&
+                RelativeBounds(status, quick).Bottom <= RelativeBounds(repair, quick).Top &&
+                status.ActualWidth >= 8 * status.FontSize && status.ActualHeight >= 16 &&
+                RelativeBounds(repair, quick).Right <= RelativeBounds(manage, quick).Left &&
+                originalViewport == shortcutPage.ViewportHeight && offset == shortcutPage.VerticalOffset &&
+                firstCard == RelativeBounds((FrameworkElement)grid.Children[0], quick) &&
+                firstCard.Height >= 44 && thirdCard.Bottom <= RelativeBounds(shortcutPage, quick).Bottom + 1,
+                $"compact error moved the list or cropped a target: third bottom {thirdCard.Bottom}, list bottom {RelativeBounds(shortcutPage, quick).Bottom}");
+            foreach (var action in new[] { repair, manage })
+            {
+                var bounds = RelativeBounds(action, quick);
+                Assert(bounds.Width >= 43.5 && bounds.Height >= 43.5 && RelativeBounds(panel, quick).Contains(bounds),
+                    "compact shortcut action clipped or too small");
+            }
+            quick.SetShortcutStatus("", true, false);
+            frame.Width = originalFrame.Width;
+            frame.Height = originalFrame.Height;
+            side.Width = originalFrame.Column;
+            quick.UpdateLayout();
+            Assert(title.Text == "我的快捷" && !repair.IsVisible, "shortcut title or footer did not recover");
+            Checks.Add("Compact 235x300 DIP frame: short header, stable card positions and full-width failure reason above both touch actions.");
             Control<ItemsControl>("ShortcutItems").Width = 250; quick.UpdateLayout(); Invoke("RefreshShortcutColumns");
             Assert(grid.Columns == 1, "narrow shortcuts do not switch to one column");
             Control<ItemsControl>("ShortcutItems").Width = double.NaN;

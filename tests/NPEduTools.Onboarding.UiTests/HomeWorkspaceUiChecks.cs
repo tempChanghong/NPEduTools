@@ -172,13 +172,24 @@ internal static partial class Program
                 HostResponse Status(StudyHostState study, NpepState? connection = null) => new(Protocol.Version,
                     Guid.NewGuid(), "Succeeded", null, "isolated snapshot", Study: study, Npep: connection ?? link);
                 var homeworkButton = Element<Button>("HomeHomeworkButton");
-                Assert(!homeworkButton.IsEnabled, "homework action is enabled without authoritative display state");
+                var hint = Element<TextBlock>("HomeHomeworkHint");
+                Assert(!homeworkButton.IsEnabled && hint.IsVisible &&
+                    System.Windows.Automation.AutomationProperties.GetName(homeworkButton) == "恢复作业全屏",
+                    "homework recovery is not identified or is enabled without authoritative display state");
+                Invoke("ObserveHomeSchool", Status(hidden with { Homework = null }));
+                Assert(!homeworkButton.IsEnabled && hint.Text.Contains("暂无可展示"), "homework missing from an active study was not explained");
                 Invoke("ObserveHomeSchool", Status(hidden with { ProjectionPriority = true }));
-                Assert(!homeworkButton.IsEnabled, "homework action appeared during an exam projection");
+                Assert(!homeworkButton.IsEnabled && hint.Text.Contains("投影优先"), "homework action appeared during an exam projection");
                 Invoke("ObserveHomeSchool", Status(hidden, link with { ReportingPaused = true }));
                 Assert(!homeworkButton.IsEnabled, "homework action appeared after the school link was paused");
                 Invoke("ObserveHomeSchool", Status(hidden));
-                Assert(homeworkButton.IsEnabled, "fresh hidden school display with homework is not actionable");
+                Assert(homeworkButton.IsEnabled && hint.Text == "学校定时自习", "fresh hidden school display with homework is not actionable");
+                Invoke("UpdateStudyHome", hidden);
+                Recording(idle, automatic);
+                Snapshot(main, "home-restore-school.png");
+                PumpUntil(() => !homeworkButton.IsEnabled && hint.Text == "自习状态待更新",
+                    "a stalled poll left an expired school return button on screen");
+                Invoke("ObserveHomeSchool", Status(hidden));
                 Assert(Element<TextBlock>("HomeSchoolStatus").Text.Contains("学校已收到设备状态"), "home school row ignored its live receipt");
                 VerifyHomeworkCommand("study.show", hidden);
 
@@ -187,10 +198,12 @@ internal static partial class Program
                 Invoke("ObserveHomeHomework", manualDisplay, Status(manualHidden));
                 Assert(!homeworkButton.IsEnabled, "manual homework displaced an active school session");
                 Invoke("ObserveHomeSchool", Status(school));
-                Assert(homeworkButton.IsEnabled, "fresh hidden manual display with homework is not actionable");
+                Assert(homeworkButton.IsEnabled && hint.Text == "手动自习", "fresh hidden manual display with homework is not actionable");
                 VerifyHomeworkCommand("manual.study.show", manualHidden);
                 Invoke("ObserveHomeSchool", (object?)null);
                 Assert(!homeworkButton.IsEnabled && Element<TextBlock>("HomeSchoolStatus").Text == "连接状态待确认", "the home row kept an obsolete online receipt");
+                Assert(hint.Text.Contains("待更新"), "stale homework status left a misleading hint");
+                Checks.Add("Recovery explains missing homework, projection priority, stale data and the chosen school/manual session.");
                 Checks.Add("Homepage homework action sends the exact validated school/manual display recovery command, follows school and projection priority, and withdraws stale availability");
 
                 Invoke("UpdateStudyHome", school); Invoke("UpdateWorkspaceManual", manual);

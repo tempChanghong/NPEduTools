@@ -41,34 +41,34 @@
                          TextWrapping="Wrap" Margin="0,2,0,0" AutomationProperties.AutomationId="SecRandomProgramSummary" />
               <TextBlock x:Name="DraftNotice" AutomationProperties.AutomationId="SecRandomDraftNotice" Visibility="Collapsed" Foreground="{DynamicResource TeacherWarningBrush}"
                          FontSize="14" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite" />
-              <TextBlock x:Name="NextActionText" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="14" Margin="0,4,0,0"
-                         AutomationProperties.AutomationId="SecRandomNextAction" AutomationProperties.LiveSetting="Polite">
-                <TextBlock.Style>
-                  <Style TargetType="TextBlock">
-                    <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
-                  </Style>
-                </TextBlock.Style>
-              </TextBlock>
-              <TextBlock x:Name="ConfigurationMessage" TextWrapping="Wrap" Foreground="{DynamicResource TeacherAccentBrush}" FontSize="14" Margin="0,4,0,0"
-                         AutomationProperties.AutomationId="SecRandomConfigurationMessage" AutomationProperties.LiveSetting="Polite">
-                <TextBlock.Style>
-                  <Style TargetType="TextBlock">
-                    <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
-                  </Style>
-                </TextBlock.Style>
-              </TextBlock>
             </StackPanel>
 
-            <Grid x:Name="Actions" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="14,0,0,0">
+            <Grid x:Name="Actions" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14,0,0,0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <Button MinHeight="56" x:Name="OpenButton" Content="打开点名页" Style="{StaticResource TeacherPrimary}" Click="OpenClicked"
-                      Margin="0,0,6,4" AutomationProperties.AutomationId="SecRandomOpen" />
-              <Button MinHeight="56" x:Name="CheckButton" Content="检查接口" Style="{StaticResource TeacherButton}" Click="CheckClicked"
+              <Button MinHeight="56" MinWidth="98" x:Name="CheckButton" Grid.Column="0" TabIndex="0" Content="检查连接" Style="{StaticResource TeacherButton}" Click="CheckClicked"
                       Margin="0,0,6,4" AutomationProperties.AutomationId="SecRandomCheck" />
+              <Button MinHeight="56" x:Name="OpenButton" Grid.Column="1" TabIndex="1" Content="打开点名页" Style="{StaticResource TeacherPrimary}" Click="OpenClicked"
+                      Margin="0,0,6,4" AutomationProperties.AutomationId="SecRandomOpen" />
               <Button MinHeight="56" x:Name="ConfigureButton" Grid.Column="2" TabIndex="2" Content="更改位置" Style="{StaticResource TeacherQuiet}" Click="ConfigureClicked"
                       Margin="0,0,0,4" AutomationProperties.AutomationId="SecRandomConfigure" />
             </Grid>
           </Grid>
+          <TextBlock x:Name="NextActionText" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="14" Margin="0,4,0,0"
+                     AutomationProperties.AutomationId="SecRandomNextAction" AutomationProperties.LiveSetting="Polite">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock">
+                <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
+          <TextBlock x:Name="ConfigurationMessage" TextWrapping="Wrap" Foreground="{DynamicResource TeacherAccentBrush}" FontSize="14" Margin="0,4,0,0"
+                     AutomationProperties.AutomationId="SecRandomConfigurationMessage" AutomationProperties.LiveSetting="Polite">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock">
+                <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
+              </Style>
+            </TextBlock.Style>
+          </TextBlock>
 
           <!-- 卡内路径编辑：未设路径自动展开，已配置按需展开 -->
           <Border x:Name="ConfigSection" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Margin="0,8,0,0" Padding="0,8,0,0" Visibility="Collapsed">

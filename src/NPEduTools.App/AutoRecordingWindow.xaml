@@ -91,8 +91,16 @@
           <WrapPanel x:Name="AutoPrimaryActions" Grid.Row="0" Grid.Column="1" VerticalAlignment="Center">
             <Button x:Name="ToggleReal" Content="开启自动录课" MinHeight="55" Style="{DynamicResource TeacherPrimary}" Click="ToggleRealClicked"
                     AutomationProperties.AutomationId="AutoToggleReal" Margin="0,0,6,2" />
-            <Button x:Name="StopCurrent" Content="停止并保存" MinHeight="55" Style="{DynamicResource TeacherQuiet}" Click="StopCurrentClicked"
-                    AutomationProperties.AutomationId="AutoStopCurrent" Margin="0,0,0,2" />
+            <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1,0,0,0" Margin="4,0,0,2" Padding="10,0,0,0"
+                    Visibility="{Binding Visibility, ElementName=StopCurrent}">
+              <Button x:Name="StopCurrent" MinHeight="55" MinWidth="106" Padding="8,3" Style="{DynamicResource TeacherQuiet}"
+                      Click="StopCurrentClicked" Visibility="Collapsed" AutomationProperties.AutomationId="AutoStopCurrent">
+                <StackPanel>
+                  <TextBlock x:Name="StopTarget" FontSize="13" HorizontalAlignment="Center" />
+                  <TextBlock Text="停止并保存" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </Border>
           </WrapPanel>
         </Grid>
 

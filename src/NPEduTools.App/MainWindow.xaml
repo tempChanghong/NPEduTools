@@ -467,10 +467,15 @@
             </UniformGrid>
             <WrapPanel Margin="0,0,0,10">
               <Button x:Name="HomeHomeworkButton" Style="{StaticResource HomeTool}" Click="HomeHomeworkClicked" IsEnabled="False"
-                      ToolTip="自习中已收起的作业全屏可从这里恢复。" ToolTipService.ShowOnDisabled="True"
-                      AutomationProperties.AutomationId="HomeHomework" AutomationProperties.Name="展示作业">
+                      AutomationProperties.AutomationId="HomeHomework" AutomationProperties.Name="恢复作业全屏"
+                      AutomationProperties.HelpText="{Binding Text, ElementName=HomeHomeworkHint}">
                 <StackPanel Orientation="Horizontal">
-                  <TextBlock Text="&#xE8A5;" Style="{StaticResource HomeIcon}" /><TextBlock Text="展示作业" />
+                  <TextBlock Text="&#xE8A5;" Style="{StaticResource HomeIcon}" VerticalAlignment="Center" />
+                  <StackPanel Width="158">
+                    <TextBlock Text="恢复作业全屏" />
+                    <TextBlock x:Name="HomeHomeworkHint" Text="自习全屏收起后可恢复" FontSize="13"
+                               Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" />
+                  </StackPanel>
                 </StackPanel>
               </Button>
               <Button Style="{StaticResource HomeTool}" Click="OpenSecRandomClicked"

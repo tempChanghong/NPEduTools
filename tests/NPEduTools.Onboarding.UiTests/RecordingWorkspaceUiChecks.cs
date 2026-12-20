@@ -247,6 +247,23 @@ internal static partial class Program
                     "live recording still displays setup form");
                 int mutations = requests.Count(r => r.Recording is not null || r.Automatic?.Action is not (null or "lease"));
                 Click(main, "RecordingPlanTab");
+                var stopFromPlan = Button(plan, "StopCurrent");
+                var priorSize = new Size(main.Width, main.Height);
+                SizeFixtureWindow(main, new Size(760, 520));
+                main.UpdateLayout();
+                Reachable(main, stopFromPlan);
+                Assert(((TextBlock)plan.FindName("StopTarget")).Text == "手动录课" &&
+                    System.Windows.Automation.AutomationProperties.GetName(stopFromPlan).Contains("手动录课") &&
+                    !RelativeBounds(stopFromPlan, main).IntersectsWith(RelativeBounds(Button(plan, "ToggleReal"), main)),
+                    "manual stop did not identify its target separately from the automatic master switch");
+                Snapshot(main, "automatic-manual-stop-760-520.png");
+                Click(plan, "StopCurrent");
+                var planStopReview = (WorkspaceReview)plan.FindName("AutomaticReview");
+                Assert(planStopReview.IsVisible && planStopReview.Detail.Text.Contains("无法续录"), "wrong stop confirmation for manual recording");
+                planStopReview.CancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                SizeFixtureWindow(main, priorSize);
+                main.UpdateLayout();
+                Checks.Add("Manual recording stop is identified on the plan, reachable at 760x520 and cancellable without changing the schedule.");
                 CheckRecordingPlanScroll((DataGrid)plan.FindName("Plans"));
                 Assert(state.Active && requests.Count(r => r.Recording is not null || r.Automatic?.Action is not (null or "lease")) == mutations,
                     "switching to schedule mutated recording state");

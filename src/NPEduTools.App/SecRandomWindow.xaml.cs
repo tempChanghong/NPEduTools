@@ -99,8 +99,7 @@ public partial class SecRandomWindow : Window
     }
     private void ArrangeConnectionActions(double width)
     {
-        // During verification the only remaining command is a read-only connection check.
-        bool below = width < 680 && ConfigureButton.Visibility == Visibility.Visible;
+        bool below = width < 680;
         Grid.SetRow(Actions, below ? 1 : 0);
         Grid.SetColumn(Actions, below ? 0 : 1);
         Actions.Margin = below ? new Thickness(0, 8, 0, 0) : new Thickness(14, 0, 0, 0);
@@ -209,14 +208,15 @@ public partial class SecRandomWindow : Window
         NextActionText.Text = uncertain || hasConfigMessage ? "" : state switch
             {
                 { Error: not null } => "核对程序位置与错误详情，恢复后再操作。",
-                { Operation: { Action: "check", State: "Running" } } => "正在检查接口…",
+                { Operation: { Action: "check", State: "Running" } } => "正在检查连接…",
                 { Operation: { Action: "check", State: "Failed" } failed } => failed.Message,
-                { ExecutablePath: not (null or ""), Connection: "Unchecked" or "Unavailable" } => "打开 SecRandom 后检查接口。",
+                { ExecutablePath: not (null or ""), Connection: "Unchecked" or "Unavailable" } => "打开 SecRandom 后检查连接。",
                 _ => ""
             };
 
         Actions.Visibility = hasPath ? Visibility.Visible : Visibility.Collapsed;
-        ConfigureButton.Visibility = uncertain ? Visibility.Collapsed : Visibility.Visible;
+        // Keep the check target anchored when a pending draw temporarily hides its neighbours.
+        ConfigureButton.Visibility = uncertain ? Visibility.Hidden : Visibility.Visible;
         ArrangeConnectionActions(PageScroll.ActualWidth);
         ConfigureButton.Content = ProgramConfiguration.IsExpanded ? "收起位置" : "更改位置";
         ConfigSection.Visibility = ProgramConfiguration.IsExpanded && !uncertain ? Visibility.Visible : Visibility.Collapsed;
@@ -232,14 +232,10 @@ public partial class SecRandomWindow : Window
         bool editorOpen = ProgramConfiguration.IsExpanded && !uncertain;
         bool checkIsPrimary = CheckButton.IsEnabled && !uncertain && !editorOpen && !ready;
         bool openIsPrimary = OpenButton.IsEnabled && !uncertain && !editorOpen && ready;
-        CheckButton.Content = ready ? "重新检查" : "检查接口";
-        Grid.SetColumn(CheckButton, ready ? 1 : 0);
-        Grid.SetColumn(OpenButton, ready ? 0 : 1);
-        CheckButton.TabIndex = Grid.GetColumn(CheckButton);
-        OpenButton.TabIndex = Grid.GetColumn(OpenButton);
+        CheckButton.Content = ready ? "重新检查" : "检查连接";
         CheckButton.Style = (Style)FindResource(checkIsPrimary ? "TeacherPrimary" : ready ? "TeacherQuiet" : "TeacherButton");
         OpenButton.Style = (Style)FindResource(openIsPrimary ? "TeacherPrimary" : "TeacherQuiet");
-        OpenButton.Visibility = uncertain ? Visibility.Collapsed : Visibility.Visible;
+        OpenButton.Visibility = uncertain ? Visibility.Hidden : Visibility.Visible;
 
         CheckSidebarDrawButton.Visibility = verifying ? Visibility.Visible : Visibility.Collapsed;
         CheckSidebarDrawButton.IsEnabled = !_busy;

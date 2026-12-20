@@ -457,15 +457,20 @@ public partial class MainWindow
         }
         catch (Exception error) when (IsShortcutError(error))
         {
-            string message = error switch
-            {
-                FileNotFoundException => "文件缺失或不可读，请编辑此项并重新选择位置。",
-                Win32Exception { NativeErrorCode: 1223 } => "已取消打开。",
-                Win32Exception { NativeErrorCode: 1155 } => "未设置默认应用，请在 Windows 中设置文件关联。",
-                _ => "Windows 未能打开此项，请检查路径、访问权限或默认应用。"
-            };
             if (StillOwnsShortcutFeedback(launch))
-                surface.Feedback = new($"{entry.Name}：{message}", entry, Error: true);
+            {
+                var (reason, detail) = error switch
+                {
+                    FileNotFoundException => ("文件缺失或不可读", "，请编辑此项并重新选择位置。"),
+                    Win32Exception { NativeErrorCode: 1223 } => ("已取消打开", "。"),
+                    Win32Exception { NativeErrorCode: 1155 } => ("未设置默认应用", "，请在 Windows 中设置文件关联。"),
+                    _ => ("Windows 未能打开此项", "，请检查路径、访问权限或默认应用。")
+                };
+                // Put the reason before a potentially long filename on the touch panel.
+                string feedback = surface == _railShortcuts
+                    ? $"{reason} · {entry.Name}" : $"{entry.Name}：{reason}{detail}";
+                surface.Feedback = new(feedback, entry, Error: true);
+            }
         }
         finally
         {

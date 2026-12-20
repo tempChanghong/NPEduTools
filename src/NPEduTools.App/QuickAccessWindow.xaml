@@ -291,7 +291,7 @@
       </DockPanel>
     </Border>
     <Border x:Name="PanelSurface" SizeChanged="PanelSurfaceSizeChanged" Visibility="Collapsed" Background="{DynamicResource TeacherShellContentBrush}" BorderBrush="{DynamicResource TeacherControlLineBrush}" BorderThickness="1" CornerRadius="{DynamicResource WorkspacePanelRadius}" Padding="12" Margin="0,0,8,0">
-      <Grid><Grid x:Name="QuickPanelContent">
+      <Grid><Grid x:Name="QuickPanelContent" SizeChanged="QuickContentSizeChanged">
         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
         <StackPanel x:Name="PanelHeader" Margin="0,0,0,8">
           <Grid>
@@ -528,22 +528,38 @@
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid x:Name="ShortcutGrid" Columns="2" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate><DataTemplate>
                 <Button Content="{Binding}" ContentTemplate="{StaticResource QuickShortcutContent}" HorizontalContentAlignment="Stretch"
-                        VerticalContentAlignment="Center" Style="{DynamicResource TeacherButton}" BorderThickness="0" Padding="8,7" Margin="0,0,8,8" MinHeight="74"
+                        VerticalContentAlignment="Center" BorderThickness="0"
                         ToolTip="{Binding Tip}" Click="ShortcutClicked" AutomationProperties.AutomationId="{Binding OpenId}"
-                        AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{Binding CompactTarget}" />
+                        AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{Binding CompactTarget}">
+                  <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource TeacherButton}">
+                      <Setter Property="Padding" Value="8,7" />
+                      <Setter Property="Margin" Value="0,0,8,8" />
+                      <Setter Property="MinHeight" Value="74" />
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding Columns, RelativeSource={RelativeSource AncestorType=UniformGrid}}" Value="1">
+                          <Setter Property="Padding" Value="5,2" />
+                          <Setter Property="Margin" Value="0,0,4,5" />
+                          <Setter Property="MinHeight" Value="62" />
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </Button.Style>
+                </Button>
               </DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
           </Grid>
         </ScrollViewer>
-        <Grid x:Name="ShortcutsPanelFooter" Grid.Row="3" Visibility="Collapsed" Height="56" Margin="0,8,0,0">
+        <Grid x:Name="ShortcutsPanelFooter" Grid.Row="3" Visibility="Collapsed" Margin="0,8,0,0">
+          <Grid.RowDefinitions><RowDefinition x:Name="ShortcutNoticeRow" Height="0"/><RowDefinition Height="56"/></Grid.RowDefinitions>
           <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-          <TextBlock x:Name="ShortcutStatus" AutomationProperties.LiveSetting="Polite" FontSize="12.5" LineHeight="17" MaxHeight="36"
+          <TextBlock x:Name="ShortcutStatus" Grid.Row="1" AutomationProperties.LiveSetting="Polite" FontSize="12.5" LineHeight="17" MaxHeight="36"
                      Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                      VerticalAlignment="Center" Visibility="Hidden" AutomationProperties.AutomationId="QuickShortcutMessage" />
-          <Button x:Name="ShortcutRepair" Grid.Column="1" Style="{DynamicResource TeacherButton}" Content="编辑此项"
+          <Button x:Name="ShortcutRepair" Grid.Row="1" Grid.Column="1" Style="{DynamicResource TeacherButton}" Content="编辑此项"
                   Click="RepairShortcutClicked" Visibility="Collapsed" MinHeight="55" Padding="8,5" Margin="6,0,0,0"
                   VerticalAlignment="Center" AutomationProperties.AutomationId="QuickRepairShortcut" />
-          <Button x:Name="ShortcutsFooter" Grid.ColumnSpan="3" Content="管理快捷启动  ›" MinHeight="55" MinWidth="55" Padding="6,5"
+          <Button x:Name="ShortcutsFooter" Grid.Row="1" Grid.ColumnSpan="3" Content="管理快捷启动  ›" MinHeight="55" MinWidth="55" Padding="6,5"
                   Style="{StaticResource QuickAction}" Click="ManageShortcutsClicked" ToolTip="管理快捷启动"
                   AutomationProperties.Name="管理快捷启动" AutomationProperties.AutomationId="QuickManageShortcuts" />
         </Grid>
