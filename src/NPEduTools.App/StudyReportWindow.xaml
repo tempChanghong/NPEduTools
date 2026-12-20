@@ -175,7 +175,6 @@
          <TextBlock Text="提醒触发次数" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
          <TextBlock x:Name="ReminderCount" Typography.NumeralAlignment="Tabular" Margin="10,0,4,0" FontWeight="SemiBold" VerticalAlignment="Center"/>
          <TextBlock Text="次" VerticalAlignment="Center"/>
-         <TextBlock Text="触发不代表已播放" Margin="10,0,0,0" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
         </StackPanel>
        </WrapPanel>
      </DockPanel>
@@ -211,9 +210,8 @@
        </Border>
       </Grid>
       <TextBlock x:Name="Notes" TextWrapping="Wrap" Margin="4,10,4,0" Style="{StaticResource Caption}"/>
+      <TextBlock Text="报告不用于班级评分或排名。" TextWrapping="Wrap" Margin="4,6,4,2" Style="{StaticResource Caption}"/>
      </StackPanel>
-     <TextBlock Text="本机统计不代表已上传。请另行核对上传结果。报告不用于班级评分或排名。"
-                TextWrapping="Wrap" Margin="4,6,4,2" Style="{StaticResource Caption}"/>
     </StackPanel>
    </ScrollViewer>
   </Grid>

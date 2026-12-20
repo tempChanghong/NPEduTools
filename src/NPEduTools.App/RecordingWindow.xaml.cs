@@ -544,7 +544,7 @@ public partial class RecordingWindow : Window
         RecordedSize.Text = hasStatistics ? $"{state.Bytes / 1_000_000d:F1}" : "";
         DroppedFrames.Text = hasStatistics ? $"{state.DroppedFrames:N0}" : "";
         AudioOverruns.Text = hasStatistics ? $"{state.AudioOverruns:N0}" : "";
-        RecordingMetrics.Text = !available ? "旧时长和统计不代表当前状态；恢复连接后重新读取。" :
+        RecordingMetrics.Text = !available ? "录制时长和统计待更新，恢复连接后重新读取。" :
             state.Phase == "Idle" ? "低帧率适合课件与讲解，快速视频和动画会不够流畅。" : "";
         RecordingMetrics.Visibility = RecordingMetrics.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }

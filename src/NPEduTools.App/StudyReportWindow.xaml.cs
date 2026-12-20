@@ -52,18 +52,22 @@ public partial class StudyReportWindow : Window
             ReminderCount.Text = d.DisciplineReminders.ToString(CultureInfo.InvariantCulture);
             RawValues.Text = Values(d.Raw);
             RawThresholds.ItemsSource = Thresholds(d.Raw);
-            RawQuality.Text = d.SampledSeconds <= 0 ? "没有有效采样，不能据此判断教室安静。" : $"削波时间占比 {d.ClippedPercent:0.00}% · {d.Frames:N0} 帧统计";
+            RawQuality.Visibility = d.SampledSeconds > 0 ? Visibility.Visible : Visibility.Collapsed;
+            RawQuality.Text = d.SampledSeconds > 0 ? $"削波时间占比 {d.ClippedPercent:0.00}% · {d.Frames:N0} 帧统计" : "";
             EstimatedValues.Text = d.Estimated is { SampledSeconds: > 0 } a ? Values(a) : "— / —";
             EstimatedThresholds.ItemsSource = d.Estimated is { SampledSeconds: > 0 } estimated
                 ? Thresholds(estimated) : [new ThresholdRow("判定数据", "没有有效外部参考数据")];
-            EstimatedQuality.Text = d.Estimated is { SampledSeconds: > 0 } ea && d.ExpectedSeconds > 0 ? $"有效估算覆盖 {ea.SampledSeconds / d.ExpectedSeconds * 100:0.0}% · 仅包含参考有效时段" : "未将 dBFS 当作实际声压级。";
-            Notes.Text = string.Join("\n", d.Notes);
+            EstimatedQuality.Text = d.Estimated is { SampledSeconds: > 0 } ea && d.ExpectedSeconds > 0
+                ? $"有效估算覆盖 {ea.SampledSeconds / d.ExpectedSeconds * 100:0.0}%" : "";
+            EstimatedQuality.Visibility = EstimatedQuality.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            Notes.Text = StudyWorkspaceReport.DetailNotes(d);
+            Notes.Visibility = Notes.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             // Keep important Host notices visible even with the technical breakdown folded.
             var warnings = new List<string>();
             if (d.SampledSeconds <= 0) warnings.Add("未取得有效采样");
             else if (d.Raw.EnergyMean is null or <= -100) warnings.Add("输入接近静音，请检查麦克风");
             if (d.Notes.Any(n => n.Contains("参考已失效"))) warnings.Add("参考已失效或不可用");
-            if (d.Notes.Any(n => n.Contains("采集覆盖不足"))) warnings.Add("采集覆盖不足");
+            if (d.SampledSeconds > 0 && d.Notes.Any(n => n.Contains("采集覆盖不足"))) warnings.Add("采集覆盖不足");
             ReportWarning.Text = string.Join(" · ", warnings);
             ReportWarning.Visibility = warnings.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             Trend.Present(d, newSession);

@@ -25,11 +25,11 @@ public static class RemoteExamPresentation
         bool terminalFailure = entry.Outcome is "PARTIAL" or "REJECTED" or "UNKNOWN";
         string message = entry.Outcome switch
         {
-            "SUCCEEDED" => "执行时已核实目标环境；这条回执不代表软件此刻仍处于该状态。",
+            "SUCCEEDED" => "执行时已核实目标环境。",
             "PARTIAL" => "本次切换没有全部完成，部分软件或自启动设置可能已改变。" + reason.Message,
             "REJECTED" => reason.Message,
             "UNKNOWN" => "未能确认本次操作的最终结果。" + reason.Message,
-            "CHECKING" or "RUNNING" or "RECEIVED" => "请求尚未完成，请等待执行回执；不要把受理当作切换成功。",
+            "CHECKING" or "RUNNING" or "RECEIVED" => "请求尚未完成。",
             "WAITING_LOCAL" => reason.Message,
             _ => "收到未识别的结果，不能确认切换成功。"
         };
@@ -56,17 +56,17 @@ public static class RemoteExamPresentation
             {
                 RemoteExamLocalAction.EndPause => new("已解除远程录课暂停",
                     "仅解除这次远程录课暂停，没有切换软件或修改自启动，也没有清除历史。",
-                    "自动录课仍按原开关、计划和课堂模式判断；这不等同于返回日常模式。", details),
+                    "自动录课仍按原开关、计划和课堂模式执行。需要返回日常模式时，请在「课堂模式」切换。", details),
                 RemoteExamLocalAction.InspectCurrent => new("当前考试状态已核实",
                     "本次只核查当前环境，没有执行软件切换。",
                     "考试结束后，先完整返回日常，再按需要解除远程录课暂停。", details),
                 _ => new("本机检查通过", "本次只检查权限、程序位置和软件连接，没有执行切换或修改自启动。",
-                    "检查通过不等于已进入考试模式；远程切换仍需学校明确请求。", details)
+                    "远程切换需由学校发起。", details)
             };
         }
         if (succeeded || reply.Outcome is not ("Rejected" or "Failed"))
-            return new("操作结果待核实", "尚未取得可确认的最终状态，不能认定操作成功。",
-                "先刷新并核实当前状态；不要根据这一回执重复操作。此处不会自动重发。", details);
+            return new("操作结果待核实", "尚未收到明确的执行结果。",
+                "请先刷新核实，暂勿重复操作。系统不会自动重发。", details);
         var reason = Explain(reply.ErrorCode);
         return new(action == RemoteExamLocalAction.EndPause ? "未能确认暂停已解除" : "本机检查未通过",
             reason.Message, reason.NextAction, details);

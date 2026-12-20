@@ -691,8 +691,8 @@ public sealed partial class NoiseService(Func<string, INoiseCapture> create, Fun
                 s.Finishing = false;
                 _state = s.Failure.Length > 0 ? "Faulted" : "Stopped";
                 _message = s.Failure.Length > 0 ? s.Failure : s.Reference is not null ?
-                    s.UsbReference is not null ? "USB 同期采样已结束，设备已释放；请核对自动参考和两段复核结果，统计保存不代表校准成功。" :
-                    "外部参考采样已结束，麦克风已释放；请核对本段质量并填写同期仪表读数，统计保存不代表校准成功。" :
+                    s.UsbReference is not null ? "USB 同期采样已结束，设备已释放。请核对自动参考和两段复核结果。" :
+                    "外部参考采样已结束，麦克风已释放。请核对本段质量并填写同期仪表读数。" :
                     s.Calibration is not null ? "快速校准采样已结束，麦克风已释放；统计请在快速校准页核对，不产生正式监测报告。" :
                     "监测已停止，麦克风已释放。本次摘要保留至下次开始或后台退出。";
                 s.Current = null; if (s.Failure.Length > 0) s.Quality = "NoData";

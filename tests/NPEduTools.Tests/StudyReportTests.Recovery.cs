@@ -65,7 +65,7 @@ public sealed partial class StudyReportTests
         Assert.Contains(data.Notes, note => note.Contains("参考已失效"));
         for (int i = 0; i < 3; i++) Assert.Contains("reference-" + i, data.Notes);
         Assert.Contains("reference-" + (count - 1), data.Notes); Assert.InRange(data.Notes.Count, 1, 40);
-        if (count == 64) Assert.Contains(data.Notes, note => note.Contains("说明较多"));
+        Assert.Equal(count == 64, data.Notes.Contains("仅列出部分校准参考。"));
         if (withdraw == "scope") scope = "class-b";
         if (withdraw == "mode") state = state with { Mode = "Exam" };
         if (withdraw == "version") state = state with { Version = "version-b" };

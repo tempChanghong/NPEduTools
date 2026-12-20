@@ -92,7 +92,7 @@ public partial class AutoRecordingWindow
     private void RecordingChanged(RecordingState state)
     {
         var result = LatestResult(state);
-        LatestRecording.Text = _realRecording.StateAvailable ? state.Message : "当前录制状态未确认；下列位置是最后收到的结果，不代表新任务已经完成。";
+        LatestRecording.Text = _realRecording.StateAvailable ? state.Message : "本次录制状态未确认。";
         if (_realRecording.StateAvailable && state.Phase == "Unconfirmed")
             LatestRecording.Text = "本次录课结果待核对，请查看下方记录。";
         if (_realRecording.StateAvailable && state.Phase == "Failed" && !string.IsNullOrWhiteSpace(state.Error) && state.Error != state.Message)
@@ -100,7 +100,7 @@ public partial class AutoRecordingWindow
         LatestRecording.SetResourceReference(TextBlock.ForegroundProperty,
             !_realRecording.StateAvailable || state.Phase == "Unconfirmed" ? "TeacherWarningBrush" :
             state.Phase == "Failed" ? "TeacherErrorBrush" : result.HasVideo ? "TeacherSuccessBrush" : "TeacherTextBrush");
-        LatestRecordingTitle.Text = !_realRecording.StateAvailable ? "录制状态待确认" :
+        LatestRecordingTitle.Text = !_realRecording.StateAvailable ? (result.HasLocation ? "上次保存位置" : "录制状态") :
             result.Video is { } video ? Path.GetFileName(video) :
             result.Recovery is not null ? "保留片段" : "当前录制状态";
         LatestRecordingPath.Text = result.Video ?? result.Recovery ?? "";

@@ -30,7 +30,7 @@
 
 - 协议页标出正在阅读的文档。查阅 GPL 不计入三份协议的确认。主窗收起按钮、悬停说明及读屏名称根据屏边入口和托盘是否可用更新。失去所有找回入口时，保留主窗。
 - 录课和预约保留按钮动作，等待文字放到状态区。停止请求未获确认时，只有同一场次的最新状态才能显示「仍在录制」或「已暂停」。检查保存位置、导出分享副本和从可用片段另存视频分别说明。
-- 已上传座位表与本机已下载新图分别提示。宽屏显示切换目标版本，窄屏显示「切换新版」，读屏名称包含两个版本号。提醒触发次数不代表播放成功。中线与高线时长不可相加。
+- 已上传座位表与本机已下载新图分别提示。宽屏显示切换目标版本，窄屏显示「切换新版」，读屏名称包含两个版本号。报告只显示「提醒触发次数」和次数。中线与高线时长不可相加。
 - 现场校准两段各 30 秒，含预热约 70 秒。严格模式保留至少 6 dB 的间隔要求。USB 与麦克风使用本机时间同期统计，不承诺硬件精确同步。口令按本班和本机区分。
 - 学校收到设备状态不代表报告或照片已上传。配对码指向 NPClassworks 网页端的「课堂工具」，学校报告指向 NPEduConsole 的「学校自习」。未确认实际部署的上传详情入口，提示向学校管理员核对。
 - 仅应用考试设置时说明自启动和录课影响。解除学校本次暂停不保证录课开始。插件清除本地配对前说明需重新导入，桌面端撤销配对仍是单独操作。PowerPoint 独立辅助和主程序分别给出重新打开程序、重新开启辅助的指引。
@@ -89,7 +89,7 @@
 | 快捷启动 | 快捷启动、添加快捷项、移除快捷项 | 移除条目保留原文件。撤销须有真实可用的撤销操作。 |
 | 录课 | 手动录课、自动录课、录制设置、停止并保存 | 「暂停录制」只暂停本场。「跳过下一节」「跳过今天」「关闭自动录课」范围各异。试运行不生成视频。 |
 | 自习 | 手动自习、学校定时自习、采集、展示 | 预约、开始展示、收到有效采样是不同事件。收起展示不代表停止采集。 |
-| 声音 | 原始电平 dBFS、估算声级 dB(A)、有效采样、提醒触发次数 | 两种单位不能互换。触发、播放成功分别表达。缺失时段不能当安静或零值。 |
+| 声音 | 原始电平 dBFS、估算声级 dB(A)、有效采样、提醒触发次数 | 两种单位不能互换。只标「提醒触发次数」，不推断播放结果。缺失时段不能当安静或零值。 |
 | 学校互联 | 申请连接、确认连接、暂停互联、解除绑定、确认换机 | 本机保存、学校批准、现场确认、状态上报和文件上传各有独立结果。 |
 | 验证 | 本机管理口令、本班管理口令、教师 U 盘 | 只在确属同一学校下发给本班的凭据时统一。学校 PIN、Windows 密码和网页配对码单独命名。 |
 | 课堂工具 | ClassIsland、考试看板（ExamAware2）、课堂点名（SecRandom）、PowerPoint 触摸翻页 | 「设置已保存」「软件已启动」「已连接」「已开始放映」逐项呈现。保留上游菜单原名。 |
@@ -174,7 +174,7 @@
 | **B21** 座位表 · 切版<br>[源码](../src/NPEduTools.App/StudySurface.Seating.cs#L63) · [2](../src/NPEduTools.App/StudySurface.Seating.cs#L142) · [3](../src/NPEduTools.App/StudySurface.Seating.cs#L178) · [4](../src/NPEduTools.App/StudySeatingUploadWindow.xaml.cs#L443) | 查看新版／新图就绪 · 关闭后切换 | 可立即切换，也可下次打开再看。「查看」像临时预览。 | 「切换到版本 {版本号}」，窄屏「切换新版」。旁注「下次打开会显示新图」。 | 新图片下载完成后才提示可切换。上传成功只表示学校已保存。 |
 | **B22** 座位表 · 覆盖<br>[源码](../src/NPEduTools.App/StudySeatingUploadWindow.xaml.cs#L101) · [2](../src/NPEduTools.App/StudySeatingUploadWindow.xaml.cs#L274) · [3](../src/NPEduTools.App/StudySeatingUploadWindow.xaml#L87) | 确认覆盖版本… | 只读版本号容易漏看实际班级。 | 确认区「将替换{班级}的座位表（当前版本 {版本号}）」和「确认替换」。 | 首次上传仍叫「确认上传」。只用已核实班级，切换绑定必须重核。 |
 | **B23** 报告 · 趋势<br>[源码](../src/NPEduTools.App/StudyReportTrend.xaml.cs#L72) · [2](../src/NPEduTools.App/StudyReportTrend.xaml.cs#L192) · [3](../src/NPEduTools.App/StudyReportTrend.xaml.cs#L197) | HH:mm:ss…HH:mm:ss | 横轴有跨日提示，选中分钟的文字读数缺日期关系。 | 跨界示例「23:59:30–次日 00:00:30」。整段在次日时在起点标「次日」。 | 按场次起始日判断。读屏带上时间、单位和「本分钟无有效采样」。 |
-| **B24** 报告 · 统计用途<br>[源码](../src/NPEduTools.App/StudyReportWindow.xaml#L173) · [2](../src/NPEduTools.App/StudyReportWindow.xaml#L212) · [3](../src/NPEduTools.App/StudyReportWindow.xaml.cs#L55) | 本机统计 · 上传状态以后台回执为准 · 提醒次数不代表播放成功 · 不用于班级评分或排名 | 四种含义塞在页脚，关键限定离数字太远。 | 次数旁「提醒触发次数」「触发不代表已播放」。标题旁「本机报告，上传结果请另行核对」。页脚保留「不用于班级评分或排名」。 | 未取得采样不写安静。无上传状态来源时不写「未上传」或「已上传」。 |
+| **B24** 报告 · 统计用途<br>[全屏报告](../src/NPEduTools.App/StudyReportWindow.xaml) · [主窗报告](../src/NPEduTools.App/Resources/StudyWorkspaceReports.xaml) | 次数、播放、上传和用途同时出现在概览。 | 解释重复，挤占统计和趋势空间。 | 指标只显示「提醒触发次数」和数字。「本机报告」标明来源，评分与排名说明收进全屏报告详情。 | 没有有效采样就显示缺失状态。保留设备诊断，不推断播放或上传结果。 |
 
 ### 跨页指引与关键操作
 
@@ -228,7 +228,7 @@
 | **C07** 自习 · 采样<br>[源码](../src/NPEduTools.App/StudyMonitoringWindow.xaml.cs#L291) · [2](../src/NPEduTools.App/StudyMonitoringWindow.xaml.cs#L301) · [3](../src/NPEduTools.App/MainWindow.StudyWorkspace.cs#L50) | 正在采集 · 已收到新鲜采样 | 重复解释判定算法。 | 「正在采集」。 | 仅对时钟、场次、执行状态和采样均确认的原分支做减法。尚无有效采样保留等待提示。 |
 | **C08** 自习 · 备用展示<br>[源码](../src/NPEduTools.App/ScheduledNoiseWindow.xaml#L4) · [2](../src/NPEduTools.App/ScheduledNoiseWindow.xaml#L41) | NPEduTools 原生备用展示 | 将实现方式投给了全班。 | 「定时自习监测」。下方「收起后监测继续。声音只上传统计，不保存或上传原音频。」 | 范围仅限声音，不覆盖学校照片策略。 |
 | **C09** 声级计 · 入口<br>[源码](../src/NPEduTools.App/MainWindow.xaml#L346) · [2](../src/NPEduTools.App/StudyMonitoringWindow.xaml#L94) · [3](../src/NPEduTools.App/NoiseReferenceWindow.xaml#L5) · [4](../src/NPEduTools.App/SoundMeterWindow.xaml#L35) | 联机校准 (Beta) →／外部声级计参考 | 联机容易被误解为连接学校网络。 | 「快速校准」「手动输入声级计读数」「USB 声级计校准（Beta）」。 | 保留设备型号 DLY-2202 和试用标识。窄屏标签、返回项和错误指引一起复核。 |
-| **C10** 考试 · 技术词<br>[源码](../src/NPEduTools.App/MainWindow.xaml#L830) · [2](../src/NPEduTools.App/MainWindow.RemoteExam.cs#L44) · [3](../src/NPEduTools.App/RemoteExamHistoryView.xaml#L5) | 正在读取 N3 通道状态…／历史回执 | 内部编号和回执用词在操作前出现。 | 「正在检查远程考试权限…」「历史操作结果」。 | 保留当时记录不代表现在状态的说明。N3 和请求编号只放技术详情。 |
+| **C10** 考试 · 技术词<br>[源码](../src/NPEduTools.App/MainWindow.xaml#L830) · [2](../src/NPEduTools.App/MainWindow.RemoteExam.cs#L44) · [3](../src/NPEduTools.App/RemoteExamHistoryView.xaml#L5) | 正在读取 N3 通道状态…／历史回执 | 内部编号和回执用词在操作前出现。 | 「正在检查远程考试权限…」「历史操作结果」。 | 保留操作时间，提供核实当前状态的入口。N3 和请求编号只放技术详情。 |
 | **C11** 设置 · 程序位置<br>[源码](../src/NPEduTools.App/MainWindow.xaml#L989) · [2](../src/NPEduTools.App/MainWindow.BridgeInspection.cs#L159) | 程序路径（选择可执行文件后，点击保存） | 字段标题重复控件动作，和分组标题用词不同。 | 「ClassIsland 程序位置」。 | 保留对未保存输入、文件不存在、已保存但未连接的分别提示。 |
 | **C12** 课堂模式 · 验证<br>[源码](../src/NPEduTools.App/ClassroomActionAccess.cs#L45) · [2](../src/NPEduTools.App/ClassroomActionAccess.cs#L49) | 学校允许现场办理，无需验证。 | 「现场办理」像办手续。 | 「学校允许在本机直接操作。」 | 有验证要求时明确口令和教师 U 盘是任选还是同时需要。 |
 | **C13** 自动录课 · 试运行<br>[源码](../src/NPEduTools.App/AutoRecordingWindow.xaml#L264) · [2](../src/NPEduTools.App/AutoRecordingWindow.xaml#L265) · [3](../src/NPEduTools.App/AutoRecordingWindow.xaml.cs#L223) | 用于检查计划到点后会怎样执行。 | 与试运行标题重复。 | 「按 ClassIsland 当前时间模拟，不会加速，不生成视频。这里的操作不影响实际录课。」 | 保留实际录课总开关位置与试运行的明确区分。 |

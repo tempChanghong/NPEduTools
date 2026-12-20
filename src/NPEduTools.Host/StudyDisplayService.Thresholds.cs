@@ -45,6 +45,6 @@ public sealed partial class StudyDisplayService
         if (_scope is null || !_cooldown.Claim(_scope))
             return new(1, request.RequestId, "Rejected", _cooldown.Error ?? "STUDY_REMINDER_STORE_UNAVAILABLE", "纪律提醒记录暂不可用；未授权播报，监测继续。", Study: Snapshot());
         disciplineClaimed?.Invoke(threshold.SessionId);
-        return new(1, request.RequestId, "Succeeded", null, "允许当前超限提醒一次；不代表摄像头捕获。", Study: state);
+        return new(1, request.RequestId, "Succeeded", null, "已允许本次超限提醒。", Study: state);
     }
 }

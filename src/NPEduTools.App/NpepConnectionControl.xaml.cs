@@ -239,7 +239,7 @@ public partial class NpepConnectionControl : UserControl
             if (!IsLoaded || viewRevision != _diagnosticViewRevision) return;
             if (summary is null) { LocalMessage.Text = "正在处理其他操作或窗口已关闭，请稍后再导出。"; return; }
             await System.IO.File.WriteAllTextAsync(dialog.FileName, summary.ToJsonString(new() { WriteIndented = true }), new System.Text.UTF8Encoding(false));
-            LocalMessage.Text = "诊断摘要已保存；缺失项不代表正常，请核对观测时间后再分享。文件未自动上传。";
+            LocalMessage.Text = "诊断摘要已保存到本机，未自动上传。分享前请核对观测时间和缺失项。";
         }
         catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or System.Security.SecurityException)
         { LocalMessage.Text = "无法保存诊断摘要，请检查目标目录权限或磁盘连接后重试。"; }

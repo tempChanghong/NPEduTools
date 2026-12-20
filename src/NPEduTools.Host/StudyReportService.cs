@@ -214,19 +214,19 @@ public sealed partial class StudyReportService : IAsyncDisposable
         var raw = Merge("dBFS", sessions.Select(x => (x.Offset, x.Report.Raw)), expected);
         var estimated = sessions.Any(x => x.Report.Estimated is not null)
             ? Merge("estimated-dB(A)", sessions.Where(x => x.Report.Estimated is not null).Select(x => (x.Offset, x.Report.Estimated!)), expected) : null;
-        if (raw.SampledSeconds == 0) notes.Add("未取得有效采样；没有数据不代表安静。");
-        if (raw.SampledSeconds > 0 && raw.EnergyMean is null or <= -100) notes.Add("输入为数字静音或接近静音，请检查静音、输入增益与麦克风；不据此判断教室安静。");
+        if (raw.SampledSeconds == 0) notes.Add("未取得有效采样。");
+        if (raw.SampledSeconds > 0 && raw.EnergyMean is null or <= -100) notes.Add("输入接近静音，请检查麦克风、静音设置和输入增益。");
         if (raw.SampledSeconds < expected * .95)
         {
-            notes.Add("采集覆盖不足；空白时段未记作安静。");
+            if (raw.SampledSeconds > 0) notes.Add("采集覆盖不足，趋势图中缺失时段留空。");
             if (CaptureDiagnostics is { } diagnostics) notes.AddRange(diagnostics.Describe(_recoveryScopeHash ?? _scope, _mode, window));
         }
         if (sessions.Any(x => x.Report.EstimateReason is not null)) notes.Add("参考已失效或不可用；估算数据仅包含有效参考期间。");
         notes.AddRange(_archivedReferences.Concat(sessions.Select(x=>x.Report.ReferenceNote).OfType<string>()).Distinct());
-        if (_referenceListTruncated) notes.Add("本次校准参考说明较多，仅列出部分；此列表不影响已确认采样的统计。");
+        if (_referenceListTruncated) notes.Add("仅列出部分校准参考。");
         bool unresolved = _sessionOverflow || _deferredSession is not null;
-        if (unresolved) notes.Add("部分采集会话尾段未能确认，报告可能不完整；未补造缺失数据。");
-        notes.Add("中线以上时长已包含高线以上时长，请勿相加。按采样时的阈值统计，未判定时段不计入达标时间。");
+        if (unresolved) notes.Add("部分采集会话尾段未能确认，报告可能不完整。");
+        if (raw.SampledSeconds > 0) notes.Add("中线以上时长包含高线以上时长。按采样时的阈值统计，未判定时段不计入达标时间。");
         return new(window, expected, raw.SampledSeconds, Math.Clamp(raw.SampledSeconds / expected, 0, 1),
             raw.SampledSeconds > 0 ? 100 * sessions.Sum(x => x.Report.ClippedSeconds) / raw.SampledSeconds : 0,
             sessions.Sum(x => x.Report.Frames), sessions.Sum(x => x.Report.DisciplineReminders), raw, estimated,

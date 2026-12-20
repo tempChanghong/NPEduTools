@@ -91,7 +91,7 @@ public partial class ClassroomModeWindow
             _sending ? "正在等待管理验证或后台回执；本次执行结果尚未确认。" :
             state.Runtime is { } runtime ? "当前软件切换待完成：" + ModeName(runtime.Target) + "；请核对后台说明后重试。" :
             state.Busy ? "后台正在切换或核实，请等待新结果。" : state.Recovery is not null
-            ? "存在未完成的模式切换，请先恢复切换前设置。" : "当前没有待重试的即时切换记录；自启动登记不代表软件已运行。";
+            ? "存在未完成的模式切换，请先恢复切换前设置。" : "暂无需要重试的即时切换。";
         RenderSwitchPreview();
     }
 }

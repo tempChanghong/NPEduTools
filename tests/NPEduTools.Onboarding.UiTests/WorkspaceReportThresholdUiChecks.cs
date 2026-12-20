@@ -309,6 +309,8 @@ internal static partial class Program
                 main.UpdateLayout();
                 var visible = VisibleReportText(details);
                 var summary = VisibleReportText(card);
+                Assert(summary.Contains("提醒触发次数") && !summary.Any(t => t.Contains("已播放")),
+                    "workspace should label reminders once as triggers");
                 Assert(visible.Contains(levels.HighThreshold) && visible.Any(t => t.Contains("dBFS")) &&
                     visible.Any(t => t.Contains("dB(A)")) == (report.Estimated is not null) &&
                     summary.Contains(report.ReminderCount) && summary.Contains(report.Coverage) &&

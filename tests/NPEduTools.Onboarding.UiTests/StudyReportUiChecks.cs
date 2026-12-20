@@ -64,13 +64,16 @@ internal static partial class Program
             Enumerable.Range(0, 150).Where(i => i is < 70 or > 76).Select(i => new StudyReportPoint(i * 60, 60, -43 + Math.Sin(i / 8d) * 10, -18)).ToArray(), 8640);
         var estimated = new StudyReportChannel("estimated-dB(A)", 7800, 57, 78, 7800, 390, 60,
             Enumerable.Range(0, 130).Select(i => new StudyReportPoint(i * 60, 60, 54 + Math.Sin(i / 8d) * 10, 78)).ToArray(), 7800);
-        var notes = new[] { "参考已失效或不可用；估算数据仅包含有效参考期间。", "中线以上时长已包含高线以上时长，请勿相加。按采样时的阈值统计，未判定时段不计入达标时间。" };
+        var notes = new[] { "参考已失效或不可用；估算数据仅包含有效参考期间。", "中线以上时长包含高线以上时长。按采样时的阈值统计，未判定时段不计入达标时间。" };
         var data = new StudyReportData(range, 9000, 8640, .96, .03, 86400, 4, raw, estimated, true, notes);
         var state = new StudyReportState(Guid.NewGuid(), "fixture-version", true, "Report", 300, data);
         try
         {
             window.Apply(state, TimeSpan.Zero); window.UpdateLayout();
             Assert(window.IsVisible, "fresh report did not show");
+            var overview = ReportVisuals(window).OfType<TextBlock>().Where(t => t.IsVisible).Select(t => t.Text).ToArray();
+            Assert(overview.Contains("提醒触发次数") && !overview.Any(t => t.Contains("已播放") || t.Contains("上传") || t.Contains("评分")),
+                "report summary should show the trigger metric without playback, upload or scoring captions");
             Assert(window.Completion.Text == "本机报告 · 统计完成", "missing completion label");
             Assert(((TextBlock)window.FindName("Coverage")).Text == "96.0%", "coverage missing");
             Assert(((TextBlock)window.FindName("ReminderCount")).Text == "4", "discipline count missing");
@@ -240,6 +243,9 @@ internal static partial class Program
                 Raw = raw with { SampledSeconds = 0, EnergyMean = null, Maximum = null,
                     ThresholdSampledSeconds = 0, MediumThresholdSampledSeconds = 0, MediumSeconds = 0, HighSeconds = 0, Trend = [] } } };
             window.Apply(state, TimeSpan.Zero); Assert(((TextBlock)window.FindName("RawValues")).Text == "— / —", "no data displayed fake zero");
+            Assert(window.Notes.Text == "" && window.ReportWarning.Text == "未取得有效采样" &&
+                window.RawQuality.Visibility == Visibility.Collapsed && window.EstimatedQuality.Visibility == Visibility.Collapsed,
+                "legacy empty report repeated the missing sample warning or showed quality figures");
             Assert(window.Completion.Text == "本机报告 · 统计未完成", "incomplete statistics appeared final or promised an update");
             Assert(((TextBlock)window.FindName("PrimaryMean")).Text == "—", "primary no-data value displayed fake zero");
             Assert(window.HighCaption.Text == "高线未判定" && window.Coverage.Text == "—" && window.Sampled.Text == "—" && window.ReminderCount.Text == "0" &&

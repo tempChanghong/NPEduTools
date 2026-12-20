@@ -14,7 +14,8 @@ public sealed class StudyConnectionPresentationTests
     {
         var label = StudyConnectionPresentation.Describe(Study(), Online, true);
         Assert.Equal("学校已收到设备状态", label.Text); Assert.Equal("Normal", label.Tone);
-        Assert.Contains("不代表本次报告或照片已上传", label.Detail);
+        Assert.Contains("最近确认", label.Detail);
+        Assert.DoesNotContain("上传", label.Detail);
         Assert.Equal("后台状态待确认", StudyConnectionPresentation.Describe(Study(), Online, false).Text);
     }
     [Theory]

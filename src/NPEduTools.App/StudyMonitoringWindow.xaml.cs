@@ -331,7 +331,7 @@ public partial class StudyMonitoringWindow : Window
             clockConfirmed && state?.Display is { Available: true } ? "已满足展示条件，尚未确认是否已显示" : "等待有效安排与时间";
         StudyCapture.ToolTip = state?.Execution is { Owner: "Manual" } ? "学校定时自习没有接管该手动会话。" :
             journalProblem ?? "正在采集时，已确认本场监测正在运行并收到最新采样。";
-        StudyPresentation.ToolTip = "临时收起后连续无操作十分钟返回，操作会重新计时；后台采集和照片策略继续。满足展示条件不等于窗口已经可见。";
+        StudyPresentation.ToolTip = "收起后，连续 10 分钟无操作会自动返回。后台采集和照片策略继续。";
     }
     internal void RenderCalibration(NoiseCalibrationStatus? status, NoiseState? noise)
     {

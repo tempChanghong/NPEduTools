@@ -137,7 +137,7 @@ public static class NpepConnectionPresentation
                 "ONLINE" when TryReadReceipt(state, out _) => "无需操作，后台会继续接收通知并上报状态。",
                 "ONLINE" or "CONNECTING" or "WAITING" => "无需操作，收到新的回执后会自动更新。",
                 "STOPPED" => "先核对原因，再点击“重新连接”；连接已停止，不会按离线状态自动重试。",
-                _ => "点击“刷新”核实后台状态；未知状态不能认定在线或正在自动重试。"
+                _ => "请点「刷新」核实后台状态。"
             },
             _ => "刷新并保留技术详情，核对 App 与 Host 版本；不能把未知状态当作在线。"
         };
@@ -173,6 +173,6 @@ public static class NpepConnectionPresentation
         "LOCAL_ONLY" => new("本机已解绑，学校端的撤销结果待确认。", "请学校管理员核实原设备登记是否已撤销。"),
         "REPLACEMENT_CANCEL_UNCONFIRMED" => new("本机已清除换机申请，学校端尚未确认取消。", "请学校管理员在 NPEduConsole 查看这台大屏的换机审核记录，核对原申请是否仍待处理。"),
         "HOST_UNAVAILABLE" => new("无法读取 NPEduTools 后台确认。", "恢复后台连接后先刷新核实结果；原操作可能已受理，不要重复提交。"),
-        _ => new("出现尚未识别的互联问题。", "保留技术详情并联系学校管理员核对；未知错误不等于可以重新配对。")
+        _ => new("出现尚未识别的互联问题。", "请保留技术详情并联系学校管理员，暂勿重新配对。")
     };
 }

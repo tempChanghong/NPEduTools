@@ -276,7 +276,7 @@ public partial class SecRandomWindow : Window
             : rejectedAfterWinner && state is not null
             ? $"上次抽取时间 {operation!.UpdatedAt.ToLocalTime():MM-dd HH:mm:ss}"
             : operation is { } op
-            ? (state is null ? "上次已确认的回执（仅供核对，不代表本次结果）：\n" : "") +
+            ? (state is null ? "上次已确认的结果：\n" : "") +
                 $"{op.UpdatedAt.ToLocalTime():MM-dd HH:mm:ss} · {StateName(op.State)}" +
                 (op is { State: "Succeeded", Winner: not null } ? "" : "\n" + op.Message) +
                 (op.ErrorCode is null ? "" : $"（{op.ErrorCode}）")

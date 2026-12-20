@@ -25,6 +25,11 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
     public static StudyWorkspaceReport Loading(string title) => new(title, WorkspaceReportState.Loading, "正在读取");
     public static StudyWorkspaceReport Failed(string title) => new(title, WorkspaceReportState.Failed, "读取失败");
 
+    // Both views already flag missing samples next to the metrics. Keep device diagnostics.
+    internal static string DetailNotes(StudyReportData data) =>
+        string.Join("\n", (data.Notes ?? []).Where(note => data.SampledSeconds > 0 ||
+            note is not ("未取得有效采样。" or "未取得有效采样；没有数据不代表安静。" or "采集覆盖不足；空白时段未记作安静。")));
+
     public static StudyWorkspaceReport FromResponse(string title, HostResponse response)
     {
         if (response.Outcome != "Succeeded" || response.StudyReport is not { } report) return Failed(title);
@@ -48,7 +53,7 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
             Estimated = data.Estimated is { SampledSeconds: > 0 } estimated ? Channel(estimated) : null,
             Clipping = hasSamples ? Percent(data.ClippedPercent) : "—",
             ClockSource = string.IsNullOrWhiteSpace(data.ClockSource) ? "—" : data.ClockSource,
-            Notes = string.Join("\n", data.Notes ?? [])
+            Notes = DetailNotes(data)
         };
     }
 

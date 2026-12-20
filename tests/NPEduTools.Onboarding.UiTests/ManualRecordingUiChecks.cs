@@ -71,7 +71,7 @@ internal static partial class Program
                     unavailable.Invoke(client, [null, null]);
                     Assert(Text("RecordingClock") == "—" && Text("RecordingPhase") == "状态未知", "unknown window retains live clock or phase");
                     Assert(!details.IsExpanded && !details.IsVisible && !warning.IsVisible && Text("RecordedFrames") == "" &&
-                        Text("RecordedSize") == "" && Text("DroppedFrames") == "" && Text("AudioOverruns") == "" && Text("RecordingMetrics").Contains("旧时长"), "unknown window retains live metrics");
+                        Text("RecordedSize") == "" && Text("DroppedFrames") == "" && Text("AudioOverruns") == "" && Text("RecordingMetrics").Contains("统计待更新"), "unknown window retains live metrics");
                     Assert(!Button(owner, "RecordStart").IsEnabled && !Button(owner, "RecordPause").IsEnabled && !Button(owner, "RecordStop").IsEnabled, "unknown window still enables commands");
                     owner.Width = 540; owner.Height = 630;
                     Snapshot(owner, "manual-disconnected-minimum.png");

@@ -107,7 +107,7 @@ public partial class ExamAwareWindow : Window
             if (_protocolMismatch)
             {
                 SetBadge("协议不匹配", "TeacherErrorBrush");
-                NextActionText.Text = "等待后台恢复兼容协议后再操作；旧回执不代表当前状态。";
+                NextActionText.Text = "请等后台恢复兼容协议后再操作。";
             }
             else
             {
@@ -142,7 +142,7 @@ public partial class ExamAwareWindow : Window
         if (!hasPath)
         {
             SetBadge("待登记程序", "TeacherWarningBrush");
-            NextActionText.Text = "选择并保存 ExamAware.exe。若尚未安装，请先安装 ExamAware2（Windows 1.5.2 起的 1.x 正式版）。";
+            NextActionText.Text = "请选择并保存 ExamAware.exe（Windows 1.x 正式版，最低 1.5.2）。";
             return;
         }
         if (missingLocal)
@@ -256,7 +256,7 @@ public partial class ExamAwareWindow : Window
             Connection.Text = _protocolMismatch ? "后台协议不匹配或回执无效，连接未确认。" : "后台连接未确认，等待重新连接。";
             AutoStartText.Text = "登录自启动登记：未知";
             AutoStartMessage.Text = "当前设置结果未知，恢复连接后重新读取。";
-            QuitStatus.Text = "当前退出状态未知，不能据此判断软件已经退出。";
+            QuitStatus.Text = "退出结果待确认。";
             return;
         }
         _revision = state.Revision;

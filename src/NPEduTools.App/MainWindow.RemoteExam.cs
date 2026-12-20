@@ -98,7 +98,7 @@ public partial class MainWindow
         catch (Exception e) when (IsManagementError(e))
         {
             ApplyRemoteExam(null);
-            ShowRemoteExamFeedback(new("操作结果待核实", "未收到后台确认，不能认定暂停已解除。",
+            ShowRemoteExamFeedback(new("操作结果待核实", "后台尚未确认是否已解除暂停。",
                 "等待状态刷新并核实结果；此处不会自动重发操作。", ""));
         }
         finally { _remoteExamBusy = false; UpdateRemoteExamControls(); }
@@ -126,7 +126,7 @@ public partial class MainWindow
         catch (Exception error) when (IsManagementError(error))
         {
             ApplyRemoteExam(null);
-            ShowRemoteExamFeedback(new("检查结果未读取", "未能读取检查结果，不能认定检查通过。",
+            ShowRemoteExamFeedback(new("检查结果未读取", "后台尚未返回检查结果。",
                 "核对后台连接后重新检查；没有请求执行软件切换。", ""));
         }
         finally { _remoteExamBusy = false; UpdateRemoteExamControls(); }

@@ -15,7 +15,7 @@ public static class StudyConnectionPresentation
         StudyConnectionLabel Warning(string text, string detail) => new(continuing ? text + " · 本次继续" : text, "Warning",
             detail + (continuing ? " 本次自习按原安排继续，到点结束。" : "") + " 报告与照片的上传结果请在监测管理中核实。");
         if (connection is null) return continuing ? Warning("连接中断", "学校连接状态尚未确认。") :
-            new("学校互联待确认", "Muted", "后台尚未提供学校连接状态；本机自习状态不代表服务器已收到数据。");
+            new("学校互联待确认", "Muted", "后台尚未提供学校连接状态。");
         if (connection.State == "STORE_UNAVAILABLE") return Warning("互联暂不可用", "学校互联凭据暂不可用，请到学校互联页核实。");
         if (connection.State == "SUSPENDED") return Warning("学校连接已停用", "请联系学校管理员核实授权。");
         if (connection.State == "UNPAIRING") return Warning("解绑结果待确认", "学校解绑结果尚未确认。");
@@ -35,10 +35,10 @@ public static class StudyConnectionPresentation
             if (continuing) return Warning("安排待同步", "学校连接已恢复，本次安排仍在等待同步确认。");
             if (!DateTimeOffset.TryParse(connection.LastReceivedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var received))
                 return new("学校互联待确认", "Muted", "还无法确认学校是否收到设备状态。");
-            return new("学校已收到设备状态", "Normal", $"最近确认：{received.ToLocalTime():MM-dd HH:mm:ss}（本机时间）。\n这不代表本次报告或照片已上传。请另行核对上传结果。");
+            return new("学校已收到设备状态", "Normal", $"最近确认　{received.ToLocalTime():MM-dd HH:mm:ss}（本机时间）");
         }
         if (connection.State == "ACTIVE" && connection.Connection is "CONNECTING" or "WAITING")
             return new("学校正在连接", "Muted", "正在等待学校确认设备状态。");
-        return new("学校互联待确认", "Muted", "请在学校互联页核实连接状态，未知状态不能认定同步正常。");
+        return new("学校互联待确认", "Muted", "请到「学校互联」检查连接。");
     }
 }

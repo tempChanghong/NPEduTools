@@ -155,7 +155,7 @@ internal static partial class Program
                 PumpUntil(() => brokenReply.IsCompleted && ((TextBlock)owner.FindName("Connection")).Text.Contains("未确认"),
                     "failed current poll did not mark the backend unavailable");
                 brokenReply.GetAwaiter().GetResult();
-                Assert(!Button(owner, "DrawButton").IsEnabled && ((TextBlock)owner.FindName("OperationText")).Text.Contains("仅供核对"),
+                Assert(!Button(owner, "DrawButton").IsEnabled && ((TextBlock)owner.FindName("OperationText")).Text.StartsWith("上次已确认的结果"),
                     "current polling loss enables drawing or discards the historical receipt");
                 Checks.Add("A current real status poll failing after recovery disables commands while retaining explicitly historical operation evidence");
                 window.Shutdown();

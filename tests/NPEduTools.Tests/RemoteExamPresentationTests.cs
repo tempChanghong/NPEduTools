@@ -98,7 +98,7 @@ public sealed class RemoteExamPresentationTests
         var item = RemoteExamPresentation.History(entry);
         Assert.Contains("返回日常", item.Title);
         Assert.Contains("历史操作结果", item.Title);
-        Assert.Contains("不代表软件此刻", item.Message);
+        Assert.Contains("执行时已核实", item.Message);
         Assert.Contains(entry.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"), item.Title);
         Assert.Contains("取决于原开关、计划及课堂模式", RemoteExamPresentation.Runtime(State()));
     }
@@ -109,7 +109,7 @@ public sealed class RemoteExamPresentationTests
         var item = RemoteExamPresentation.Feedback(Reply(state: State()), RemoteExamLocalAction.CheckEnvironment);
         Assert.Equal("本机检查通过", item.Title);
         Assert.Contains("没有执行切换", item.Message);
-        Assert.Contains("不等于已进入考试模式", item.NextAction);
+        Assert.Contains("由学校发起", item.NextAction);
     }
 
     [Fact]
@@ -127,7 +127,7 @@ public sealed class RemoteExamPresentationTests
         Assert.Equal("已解除远程录课暂停", item.Title);
         Assert.Contains("没有切换软件", item.Message);
         Assert.Contains("没有清除历史", item.Message);
-        Assert.Contains("不等同于返回日常", item.NextAction);
+        Assert.Contains("请在「课堂模式」切换", item.NextAction);
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public sealed class RemoteExamPresentationTests
         {
             var item = RemoteExamPresentation.Feedback(Reply(state: state), RemoteExamLocalAction.EndPause);
             Assert.Equal("操作结果待核实", item.Title);
-            Assert.Contains("不能认定操作成功", item.Message);
+            Assert.Contains("尚未收到明确的执行结果", item.Message);
             Assert.Contains("不会自动重发", item.NextAction);
         }
     }

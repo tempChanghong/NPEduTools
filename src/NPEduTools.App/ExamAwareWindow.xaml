@@ -69,7 +69,7 @@
        </Grid.RowDefinitions>
 
        <StackPanel x:Name="ConnectionSummaryInfo" Grid.Row="0" Grid.Column="0" VerticalAlignment="Center">
-        <Border x:Name="BridgeBadge" HorizontalAlignment="Left" Padding="8,3" CornerRadius="6" Margin="0,0,0,8"
+        <Border x:Name="BridgeBadge" HorizontalAlignment="Left" Padding="8,3" CornerRadius="6" Margin="0,0,0,4"
                 Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1">
          <TextBlock x:Name="BridgeStateLabel" Text="连接核实中" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TeacherMutedBrush}"
                     AutomationProperties.AutomationId="ExamAwareBridgeState" AutomationProperties.LiveSetting="Polite"/>
@@ -109,7 +109,7 @@
       <StackPanel x:Name="ConnectionSteps" Margin="0,8,0,0"
                   AutomationProperties.AutomationId="ExamAwareConfiguration" AutomationProperties.Name="连接步骤与配对">
         <!-- 步骤一：程序路径 -->
-        <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="0,2">
+        <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0">
          <StackPanel>
           <Button Click="ConnectPathStepClicked" Style="{StaticResource TeacherQuiet}" HorizontalContentAlignment="Stretch" Padding="6,4"
                   AutomationProperties.AutomationId="ExamAwareStepPath" AutomationProperties.Name="程序位置">
@@ -138,7 +138,7 @@
         </Border>
 
         <!-- 步骤二：安装插件 -->
-        <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="0,2">
+        <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0">
          <StackPanel>
           <Button Click="ConnectPluginStepClicked" Style="{StaticResource TeacherQuiet}" HorizontalContentAlignment="Stretch" Padding="6,4"
                   AutomationProperties.AutomationId="ExamAwareStepPlugin" AutomationProperties.Name="安装并启用桥接插件">
@@ -165,7 +165,7 @@
         </Border>
 
         <!-- 步骤三：导出配对并在本体导入 -->
-        <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="0,2">
+        <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0">
          <StackPanel>
           <Button Click="ConnectPairingStepClicked" Style="{StaticResource TeacherQuiet}" HorizontalContentAlignment="Stretch" Padding="6,4"
                   AutomationProperties.AutomationId="ExamAwareStepPairing" AutomationProperties.Name="导出并导入配对文件">
@@ -191,7 +191,7 @@
         </Border>
 
         <!-- 步骤四：核对连接 -->
-        <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="0,2">
+        <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0">
          <StackPanel>
           <Button Click="ConnectVerifyStepClicked" Style="{StaticResource TeacherQuiet}" HorizontalContentAlignment="Stretch" Padding="6,4"
                   AutomationProperties.AutomationId="ExamAwareStepVerify" AutomationProperties.Name="核对连接">

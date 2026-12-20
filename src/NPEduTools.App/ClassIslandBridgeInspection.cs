@@ -37,7 +37,7 @@ internal static class ClassIslandBridgeInspection
             }
             return "时间桥接插件：" + (findings.Count == 0
                 ? "常见安装目录未找到。请在 ClassIsland 插件页确认；自定义数据目录或外部插件路径需在本体检查。"
-                : string.Join("\n", findings)) + "\n启用“NPEduTools 时间与课表桥接”后重启 ClassIsland；课程连接成功不代表此插件已连接。";
+                : string.Join("\n", findings)) + "\n启用“NPEduTools 时间与课表桥接”后重启 ClassIsland。";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
         { return "时间桥接插件：目录无法读取，安装和运行状态均未确认；请在 ClassIsland 插件页检查。"; }

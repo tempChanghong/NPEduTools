@@ -31,7 +31,7 @@ public partial class OnboardingWindow
                 detail = $"ClassIsland：{(path.Outcome == "Succeeded" && path.Launch is { StorageWarning: null } launch ? Program(launch.Settings.ExecutablePath) : "暂时无法读取配置")}\n" +
                     $"ExamAware2：{(exam.Outcome == "Succeeded" && exam.ExamAware is { } state ? Program(state.ExecutablePath) : "暂时无法读取配置")}\n" +
                     $"考试看板桥接：{(exam.Outcome == "Succeeded" && exam.ExamAware?.BridgeState == "Connected" ? "已连接；具体权限请在考试看板查看" : "尚未确认连接")}\n" +
-                    "程序位置不代表完整环境已就绪。请在课堂模式中运行“首次配置检查”，核实管理员任务与桥接权限。";
+                    "请在「课堂模式」运行「首次配置检查」，核实管理员任务与桥接权限。";
             }
             else
             {

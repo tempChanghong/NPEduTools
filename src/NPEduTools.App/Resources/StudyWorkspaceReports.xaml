@@ -101,7 +101,7 @@
         <TextBlock x:Name="ReadFailureHint" Text="请检查本机后台连接，再点「刷新报告」。" Foreground="{DynamicResource TeacherMutedBrush}"
                    Margin="0,4,0,0" FontSize="13" TextWrapping="Wrap" Visibility="Collapsed" />
         <StackPanel x:Name="ReportData" Visibility="Collapsed">
-          <TextBlock x:Name="NoValidSamplesHint" Text="无有效采样，无法计算采样时长和覆盖率。" Foreground="{DynamicResource TeacherWarningBrush}"
+          <TextBlock x:Name="NoValidSamplesHint" Text="本场没有有效采样。" Foreground="{DynamicResource TeacherWarningBrush}"
                      AutomationProperties.AutomationId="StudyReportNoValidSamples"
                      FontSize="13" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
           <Border x:Name="MetricsBand" Background="{DynamicResource TeacherShellContentBrush}" Margin="0,8,0,0" Padding="12,8" CornerRadius="9">
@@ -116,13 +116,10 @@
                 <TextBlock x:Name="CoverageValue" Text="{Binding Coverage}" Style="{StaticResource StudyReportMetricValue}"
                            AutomationProperties.AutomationId="StudyReportCoverage" />
               </StackPanel>
-              <StackPanel x:Name="ReminderMetric" Style="{StaticResource StudyReportMetric}" Margin="0,0,0,2" Width="200">
+              <StackPanel x:Name="ReminderMetric" Style="{StaticResource StudyReportMetric}" Margin="0,0,0,2">
                 <TextBlock Text="提醒触发次数" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                <WrapPanel>
-                  <TextBlock Text="{Binding ReminderCount}" Style="{StaticResource StudyReportMetricValue}"
-                             AutomationProperties.AutomationId="StudyReportReminderCount" Margin="0,0,10,0"/>
-                  <TextBlock Text="触发不代表已播放" VerticalAlignment="Center"/>
-                </WrapPanel>
+                <TextBlock Text="{Binding ReminderCount}" Style="{StaticResource StudyReportMetricValue}"
+                           AutomationProperties.AutomationId="StudyReportReminderCount" />
               </StackPanel>
             </WrapPanel>
           </Border>

@@ -374,7 +374,7 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
     };
     public string Title => NpepConnectionPresentation.Title(_state);
     public string Message => _feedback ?? (ShowBindingManagement || ScreenOccupied || ReplacementCandidate ? "" :
-        _state?.Message ?? "无法读取后台状态。恢复后重新检查；旧状态不代表当前连接。");
+        _state?.Message ?? "暂时无法读取后台状态，请在连接恢复后重新检查。");
     public string Error => NpepConnectionPresentation.Cause(ShowBindingManagement ? _state?.Error : _feedbackCode ?? _state?.Error, _state);
     public string NextAction => NpepConnectionPresentation.NextAction(_state, _feedbackCode);
     public string TechnicalDetails => NpepConnectionPresentation.Details(_state, _feedbackCode, _feedbackRequestId, _feedback);

@@ -181,7 +181,7 @@ public sealed partial class PipeServer(string pipeName, ILessonStatusReader read
                 else if(request.Capability=="study.recovery.status")response=new(1,request.RequestId,"Succeeded",null,"定时自习异常恢复状态。",StudyExit:studyRecovery?.Snapshot());
                 else if (request.Capability == "study.report.status")
                     response = studyReport is null ? new(1, request.RequestId, "Rejected", "STUDY_REPORT_UNSUPPORTED", "自习报告尚未接入。")
-                        : new(1, request.RequestId, "Succeeded", null, "本机自习报告；不代表服务器上传回执。", StudyReport: studyReport.Snapshot());
+                        : new(1, request.RequestId, "Succeeded", null, "本机自习报告。", StudyReport: studyReport.Snapshot());
                 else if(request.Capability is "study.exit.begin" or "study.exit.status")
                     response=studyExit is null?new(1,request.RequestId,"Rejected","STUDY_EXIT_UNSUPPORTED","自习退出验证尚未接入。")
                         : request.Capability=="study.exit.begin"?studyExit.Begin(request):new(1,request.RequestId,"Succeeded",null,"本次自习退出验证状态。",StudyExit:studyExit.Snapshot());
