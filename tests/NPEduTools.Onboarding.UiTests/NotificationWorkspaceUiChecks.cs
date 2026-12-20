@@ -114,6 +114,9 @@ internal static partial class Program
                 scroll.ScrollToTop();
                 main.UpdateLayout();
                 Assert(reader.IsVisible && Grid.GetColumn(reader) == 1, "standard window did not expose its same-window reading column");
+                Assert(AutomationProperties.GetItemStatus(NoticeRow(main, 0)) == "待处理" &&
+                    AutomationProperties.GetItemStatus(NoticeRow(main, 2)) == "已关闭" &&
+                    AutomationProperties.GetItemStatus(NoticeRow(main, 3)) == "未查看", "priority rows lost delivery states after reordering");
                 Snapshot(main, "inbox-standard.png");
                 previewButton.BringIntoView(); main.UpdateLayout();
                 Snapshot(main, "inbox-standard-preview.png");
@@ -135,7 +138,13 @@ internal static partial class Program
                     previewButton.BringIntoView();
                     main.UpdateLayout();
                 }
-                Assert(!reader.IsVisible && Grid.GetColumn(reader) == 0 && (string?)list.Tag == "compact" && Grid.GetRow(previewButton) == 1,
+                var firstRow = NoticeRow(main, 0);
+                var presenter = (ContentPresenter)list.ItemContainerGenerator.ContainerFromIndex(0)!;
+                var rowTitle = (TextBlock)list.ItemTemplate.FindName("NoticeRowTitle", presenter);
+                var rowAction = (TextBlock)list.ItemTemplate.FindName("NoticeRowAction", presenter);
+                Assert(!reader.IsVisible && Grid.GetColumn(reader) == 0 && Grid.GetRow(previewButton) == 1 &&
+                    rowAction.Text == "弹窗处理 ›" && RelativeBounds(rowAction, firstRow).Right <= firstRow.ActualWidth + 1 &&
+                    RelativeBounds(rowTitle, firstRow).Top >= RelativeBounds(rowAction, firstRow).Bottom,
                     $"narrow notification card did not reflow (window {main.ActualWidth}, list {list.ActualWidth}, preview row {Grid.GetRow(previewButton)})");
                 Assert(combo.ActualHeight >= 44 && previewButton.ActualHeight >= 44 && NoticeRow(main, 0).ActualHeight >= 44,
                     "narrow controls are smaller than the intended touch targets");
@@ -244,10 +253,15 @@ internal static partial class Program
             var fullSource = (TextBlock)window.FindName("FullNotificationSource");
             var footer = (TextBlock)window.FindName("NotificationSource");
             Assert(((TextBlock)window.FindName("NotificationTitle")).Text.Length == 160 &&
-                ((TextBlock)window.FindName("NotificationBody")).Text == body && body.Length == 8000 && source.Length == 120 &&
+                ((NotificationText)window.FindName("NotificationBody")).Text == body && body.Length == 8000 && source.Length == 120 &&
                 fullSource.IsVisible && fullSource.Text.EndsWith(source) && footer.Text == window.TimeLabel && scroll.ScrollableHeight > 0,
                 "compact notification did not retain the full title, body, scrollable source and timestamp");
             PumpUntil(() => scroll.IsKeyboardFocused, "compact notification initial focus was not on the reading area");
+            var progress = (TextBlock)window.FindName("MessageProgress");
+            var article = (NotificationText)window.FindName("NotificationBody");
+            Assert(progress.IsVisible && progress.Text.EndsWith(" 0%") && article.Children.Count <= 129 &&
+                string.Join("\n", article.Children.OfType<TextBlock>().Select(line => line.Text)) == body,
+                "long classroom notice dropped a paragraph or progress indicator");
             Snapshot(window, "detail-compact-long-start.png");
             SendNoticeKey(scroll, Key.PageDown);
             PumpUntil(() => scroll.VerticalOffset > 0, "Page Down did not scroll the long body");
@@ -259,6 +273,7 @@ internal static partial class Program
             var target = close.TranslatePoint(new Point(close.ActualWidth / 2, close.ActualHeight / 2), window);
             Assert(window.InputHitTest(target) is DependencyObject hit && (close == hit || close.IsAncestorOf(hit)),
                 "close button centre cannot be hit at the bottom of the long notification");
+            Assert(progress.Text.EndsWith("100%"), "projection progress did not reach the end");
             Snapshot(window, "detail-compact-long-end.png");
 
             window.BeforeDismissAsync = () => Task.FromResult(false);
@@ -272,9 +287,10 @@ internal static partial class Program
             window.UpdateLayout();
             Assert(!fullSource.IsVisible && fullSource.Text.Length == 0 && !footer.Text.Contains(window.TimeLabel) && !retry.IsVisible &&
                 ((TextBlock)window.FindName("NotificationTitle")).Text == "此通知已失效" &&
-                ((TextBlock)window.FindName("NotificationBody")).Text == "学校已撤回这条通知。" &&
+                ((NotificationText)window.FindName("NotificationBody")).Text == "学校已撤回这条通知。" &&
                 Equals(close.Content, "关闭窗口") && AutomationProperties.GetName(close) == "关闭窗口",
                 "invalidated detail exposed replaced metadata or retained the old action");
+            Assert(!progress.IsVisible && article.Children.Count == 1, "withdrawal left old paragraphs or progress visible");
             Snapshot(window, "detail-compact-invalidated.png");
             Click(window, "DismissButton");
             PumpUntil(() => !window.IsVisible && !window.DismissedByUser && window.Backdrops.Count == 0, "invalidated detail did not close and release its masks");

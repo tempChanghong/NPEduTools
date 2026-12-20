@@ -1155,49 +1155,63 @@
               <RowDefinition Height="Auto" />
               <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <Button x:Name="NotificationWorkspaceBack" Grid.Row="0" Content="← 返回学校互联" Style="{DynamicResource TeacherQuiet}"
-                    Click="NotificationWorkspaceBackClicked" HorizontalAlignment="Left" Margin="0,0,0,8"
-                    AutomationProperties.AutomationId="NotificationWorkspaceBack" />
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Button x:Name="NotificationWorkspaceBack" MinHeight="44" Grid.Row="0" Content="← 返回学校互联" Style="{DynamicResource TeacherQuiet}"
+                      Click="NotificationWorkspaceBackClicked" HorizontalAlignment="Left" Margin="0,0,0,8"
+                      AutomationProperties.AutomationId="NotificationWorkspaceBack" />
+              <Button x:Name="NotificationReaderBack" Grid.Row="0" MinHeight="44" Content="← 返回通知列表" Style="{DynamicResource TeacherQuiet}"
+                      Click="NotificationReaderBackClicked" HorizontalAlignment="Left" Margin="0,0,0,8" Visibility="Collapsed"
+                      AutomationProperties.AutomationId="NotificationReaderBack" />
+              <TextBlock x:Name="NotificationProgress" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,8"
+                         FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TeacherAccentBrush}" Visibility="Collapsed"
+                         Typography.NumeralAlignment="Tabular" AutomationProperties.AutomationId="NotificationProgress" />
+            </Grid>
             <Grid x:Name="NotificationReaderLayout" Grid.Row="1">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="0" />
               </Grid.ColumnDefinitions>
               <Grid x:Name="NotificationListPane" Grid.Column="0">
-                <ScrollViewer x:Name="NotificationListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
-                  <StackPanel>
-                    <Border x:Name="NotificationInboxCard" Style="{StaticResource Surface}"
-                            Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
-                            Initialized="NotificationInboxInitialized" Loaded="NotificationInboxLoaded" Unloaded="NotificationInboxUnloaded">
-                      <StackPanel SizeChanged="NotificationInboxSizeChanged" TextElement.FontFamily="{DynamicResource TeacherFont}"
-                                  TextElement.Foreground="{DynamicResource TeacherTextBrush}">
+                <Border x:Name="NotificationInboxCard" Style="{StaticResource Surface}" Padding="0"
+                        Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
+                        Initialized="NotificationInboxInitialized" Loaded="NotificationInboxLoaded" Unloaded="NotificationInboxUnloaded">
+                  <DockPanel TextElement.FontFamily="{DynamicResource TeacherFont}" TextElement.Foreground="{DynamicResource TeacherTextBrush}">
+                    <StackPanel DockPanel.Dock="Top">
+                      <DockPanel Margin="18,16,18,0">
                         <TextBlock Text="通知列表" FontSize="18" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" />
-                        <TextBlock x:Name="NotificationInboxMessage" Text="正在读取通知状态…" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,8,0,12" Focusable="True" KeyboardNavigation.IsTabStop="False"
-                                   AutomationProperties.AutomationId="NotificationInboxMessage" AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock x:Name="NotificationUnopened" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextAlignment="Right"
+                                   TextWrapping="Wrap" Margin="8,0,0,0" Foreground="{DynamicResource TeacherAccentBrush}"
+                                   ToolTip="只统计本页中本次使用期间尚未在这里打开的列表通知。" />
+                      </DockPanel>
+                      <TextBlock x:Name="NotificationInboxMessage" Text="正在读取通知状态…" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource TeacherMutedBrush}" Margin="18,6,18,10" FontSize="13" Focusable="True" KeyboardNavigation.IsTabStop="False"
+                                 AutomationProperties.AutomationId="NotificationInboxMessage" AutomationProperties.LiveSetting="Polite" />
+                    </StackPanel>
+                    <ScrollViewer x:Name="NotificationListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  PanningMode="VerticalOnly" Padding="12,0,12,12">
+                      <StackPanel>
                         <ItemsControl x:Name="NotificationInboxItems">
                           <ItemsControl.ItemTemplate>
                             <DataTemplate>
                               <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,0,0,1" Padding="0,3">
-                                <Button x:Name="NotificationInboxRow" Tag="{Binding}" Click="OpenSchoolNotificationClicked" Style="{DynamicResource TeacherQuiet}"
-                                        Padding="10,8" HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding Title}"
+                                <Button x:Name="NotificationInboxRow" Tag="{Binding}" Click="OpenSchoolNotificationClicked"
+                                        Loaded="NotificationRowLoaded" Style="{DynamicResource TeacherQuiet}" MinHeight="60"
+                                        Padding="10,10" HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding Title}"
                                         AutomationProperties.HelpText="{Binding DisplayLabel}">
-                                  <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                                    <Border x:Name="LevelBadge" CornerRadius="4" BorderThickness="1" BorderBrush="{Binding Foreground, ElementName=LevelText}"
-                                            Padding="8,3" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="0,0,12,0">
+                                  <StackPanel>
+                                    <DockPanel Margin="0,0,0,5">
+                                      <TextBlock x:Name="NoticeRowAction" Text="查看 ›" DockPanel.Dock="Right" FontSize="13"
+                                                 Foreground="{DynamicResource TeacherMutedBrush}" VerticalAlignment="Center"/>
                                       <TextBlock x:Name="LevelText" Text="次要" FontSize="13" FontWeight="SemiBold"
-                                                 Foreground="{DynamicResource NotificationMinorBrush}" />
-                                    </Border>
-                                    <StackPanel x:Name="NoticeRowText" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
-                                      <TextBlock Text="{Binding Title}" Foreground="{DynamicResource TeacherTextBrush}" TextWrapping="Wrap" />
-                                      <TextBlock x:Name="NoticeRowState" Text="仅在列表显示" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
-                                                 TextWrapping="Wrap" Margin="0,3,0,0" />
-                                    </StackPanel>
-                                    <TextBlock x:Name="NoticeRowAction" Grid.Column="2" Text="查看 ›" VerticalAlignment="Center" FontSize="13"
-                                               Foreground="{DynamicResource TeacherAccentBrush}" />
-                                  </Grid>
+                                                 Foreground="{DynamicResource TeacherMutedBrush}" VerticalAlignment="Center"/>
+                                      <TextBlock x:Name="NoticeRowState" FontSize="13" Margin="12,0,4,0" TextWrapping="Wrap"
+                                                 Text="{Binding Path=(AutomationProperties.ItemStatus), ElementName=NotificationInboxRow}"
+                                                 Foreground="{DynamicResource TeacherMutedBrush}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <TextBlock x:Name="NoticeRowTitle" Text="{Binding Title}" FontSize="16" LineHeight="23"
+                                               Foreground="{DynamicResource TeacherTextBrush}" TextWrapping="Wrap"/>
+                                  </StackPanel>
                                 </Button>
                               </Border>
                               <DataTemplate.Triggers>
@@ -1210,21 +1224,24 @@
                                 <DataTrigger Binding="{Binding Priority}" Value="URGENT">
                                   <Setter TargetName="LevelText" Property="Text" Value="紧急" /><Setter TargetName="LevelText" Property="Foreground" Value="{DynamicResource NotificationUrgentBrush}" />
                                 </DataTrigger>
-                                <DataTrigger Binding="{Binding PopupEnabled}" Value="True"><Setter TargetName="NoticeRowState" Property="Text" Value="弹窗通知" /></DataTrigger>
-                                <DataTrigger Binding="{Binding Dismissed}" Value="True"><Setter TargetName="NoticeRowState" Property="Text" Value="已手动关闭" /></DataTrigger>
-                                <MultiDataTrigger>
-                                  <MultiDataTrigger.Conditions>
-                                    <Condition Binding="{Binding PopupEnabled}" Value="True" />
-                                    <Condition Binding="{Binding Dismissed}" Value="False" />
-                                  </MultiDataTrigger.Conditions>
-                                  <Setter TargetName="NoticeRowAction" Property="Text" Value="处理 ›" />
-                                </MultiDataTrigger>
-                                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="compact">
-                                  <Setter TargetName="NoticeRowText" Property="Grid.Row" Value="1" />
-                                  <Setter TargetName="NoticeRowText" Property="Grid.Column" Value="0" />
-                                  <Setter TargetName="NoticeRowText" Property="Grid.ColumnSpan" Value="3" />
-                                  <Setter TargetName="NoticeRowText" Property="Margin" Value="0,8,0,0" />
-                                </DataTrigger>
+                                <Trigger SourceName="NotificationInboxRow" Property="AutomationProperties.ItemStatus" Value="未查看">
+                                  <Setter TargetName="NoticeRowState" Property="Foreground" Value="{DynamicResource TeacherAccentBrush}"/>
+                                  <Setter TargetName="NoticeRowState" Property="FontWeight" Value="SemiBold"/>
+                                  <Setter TargetName="NoticeRowTitle" Property="FontWeight" Value="SemiBold"/>
+                                </Trigger>
+                                <Trigger SourceName="NotificationInboxRow" Property="AutomationProperties.ItemStatus" Value="阅读中">
+                                  <Setter TargetName="NotificationInboxRow" Property="Background" Value="{DynamicResource TeacherSelectedBrush}"/>
+                                  <Setter TargetName="NoticeRowTitle" Property="FontWeight" Value="SemiBold"/>
+                                  <Setter TargetName="LevelText" Property="Foreground" Value="{DynamicResource TeacherSelectedTextBrush}"/>
+                                  <Setter TargetName="NoticeRowTitle" Property="Foreground" Value="{DynamicResource TeacherSelectedTextBrush}"/>
+                                  <Setter TargetName="NoticeRowState" Property="Foreground" Value="{DynamicResource TeacherSelectedTextBrush}"/>
+                                  <Setter TargetName="NoticeRowAction" Property="Visibility" Value="Collapsed"/>
+                                </Trigger>
+                                <Trigger SourceName="NotificationInboxRow" Property="AutomationProperties.ItemStatus" Value="待处理">
+                                  <Setter TargetName="NoticeRowAction" Property="Text" Value="弹窗处理 ›"/>
+                                  <Setter TargetName="NoticeRowAction" Property="Foreground" Value="{DynamicResource TeacherAccentBrush}"/>
+                                  <Setter TargetName="NoticeRowTitle" Property="FontWeight" Value="SemiBold"/>
+                                </Trigger>
                               </DataTemplate.Triggers>
                             </DataTemplate>
                           </ItemsControl.ItemTemplate>
@@ -1239,95 +1256,84 @@
                           </TextBlock.Style>
                         </TextBlock>
                         <WrapPanel x:Name="NotificationPager" Margin="0,10,0,0" Visibility="Collapsed">
-                          <Button x:Name="NotificationPrevious" Content="上一页" Click="NotificationPreviousClicked" Style="{DynamicResource TeacherButton}"
+                          <Button x:Name="NotificationPrevious" Content="上一页" MinHeight="44" Click="NotificationPreviousClicked" Style="{DynamicResource TeacherButton}"
                                   IsEnabled="False" Margin="0,0,8,4" AutomationProperties.AutomationId="NotificationPrevious" />
-                          <Button x:Name="NotificationNext" Content="下一页" Click="NotificationNextClicked" Style="{DynamicResource TeacherButton}"
+                          <Button x:Name="NotificationNext" Content="下一页" MinHeight="44" Click="NotificationNextClicked" Style="{DynamicResource TeacherButton}"
                                   IsEnabled="False" Margin="0,0,0,4" AutomationProperties.AutomationId="NotificationNext" />
                         </WrapPanel>
-                      </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource Surface}" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" Margin="0,10,0,0">
-                      <Expander x:Name="NotificationPreviewExpander" Header="通知样式预览" Expanded="NotificationPreviewExpanded" Style="{DynamicResource TeacherExpander}" IsExpanded="False"
-                                AutomationProperties.Name="通知样式预览" AutomationProperties.AutomationId="NotificationPreviewExpander">
-                        <StackPanel Margin="0,8,0,0" TextElement.FontFamily="{DynamicResource TeacherFont}" TextElement.Foreground="{DynamicResource TeacherTextBrush}">
-                          <ComboBox x:Name="NotificationPreviewPriority" SelectionChanged="NotificationPreviewPriorityChanged" SelectedIndex="1" Style="{DynamicResource SettingsChoice}" MinHeight="{DynamicResource WorkspaceTouchHeight}" Width="220"
-                                    HorizontalAlignment="Left" VerticalContentAlignment="Center" Padding="10,6"
-                                    AutomationProperties.Name="预览等级" AutomationProperties.AutomationId="NotificationPreviewPriority">
-                            <ComboBoxItem Tag="Minor">次要</ComboBoxItem>
-                            <ComboBoxItem Tag="Normal">普通</ComboBoxItem>
-                            <ComboBoxItem Tag="Important">重要</ComboBoxItem>
-                            <ComboBoxItem Tag="Urgent">紧急</ComboBoxItem>
-                          </ComboBox>
-                          <Border x:Name="NotificationSample" CornerRadius="10" Padding="16,12" Margin="0,10,0,12"
-                                  Tag="{DynamicResource {x:Static SystemParameters.HighContrastKey}}"
-                                  AutomationProperties.AutomationId="NotificationSample">
-                            <Border.Style>
-                              <Style TargetType="Border">
-                                <Setter Property="Background" Value="{Binding Background}"/>
-                                <Setter Property="TextElement.Foreground" Value="White"/>
-                                <Setter Property="BorderBrush" Value="{DynamicResource TeacherLineBrush}"/>
-                                <Style.Triggers>
-                                  <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
-                                    <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}"/>
-                                    <Setter Property="TextElement.Foreground" Value="{DynamicResource TeacherTextBrush}"/>
-                                    <Setter Property="BorderThickness" Value="1"/>
-                                  </DataTrigger>
-                                </Style.Triggers>
-                              </Style>
-                            </Border.Style>
-                            <StackPanel>
-                              <TextBlock x:Name="NotificationSampleTitle" FontSize="17" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap"
-                                         AutomationProperties.LiveSetting="Polite"/>
-                              <TextBlock x:Name="NotificationSampleBody" FontSize="15" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                        <Border Margin="0,12,0,0" Padding="0,10,0,0" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0">
+                          <Expander x:Name="NotificationPreviewExpander" Header="通知样式预览" Expanded="NotificationPreviewExpanded" Style="{DynamicResource TeacherExpander}" IsExpanded="False"
+                                    AutomationProperties.Name="通知样式预览" AutomationProperties.AutomationId="NotificationPreviewExpander">
+                            <StackPanel Margin="0,8,0,0" TextElement.FontFamily="{DynamicResource TeacherFont}" TextElement.Foreground="{DynamicResource TeacherTextBrush}">
+                              <ComboBox x:Name="NotificationPreviewPriority" SelectionChanged="NotificationPreviewPriorityChanged" SelectedIndex="1" Style="{DynamicResource SettingsChoice}" MinHeight="{DynamicResource WorkspaceTouchHeight}" Width="220"
+                                        HorizontalAlignment="Left" VerticalContentAlignment="Center" Padding="10,6"
+                                        AutomationProperties.Name="预览等级" AutomationProperties.AutomationId="NotificationPreviewPriority">
+                                <ComboBoxItem Tag="Minor">次要</ComboBoxItem>
+                                <ComboBoxItem Tag="Normal">普通</ComboBoxItem>
+                                <ComboBoxItem Tag="Important">重要</ComboBoxItem>
+                                <ComboBoxItem Tag="Urgent">紧急</ComboBoxItem>
+                              </ComboBox>
+                              <Border x:Name="NotificationSample" CornerRadius="10" Padding="16,12" Margin="0,10,0,12"
+                                      Tag="{DynamicResource {x:Static SystemParameters.HighContrastKey}}"
+                                      AutomationProperties.AutomationId="NotificationSample">
+                                <Border.Style>
+                                  <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{Binding Background}"/>
+                                    <Setter Property="TextElement.Foreground" Value="White"/>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource TeacherLineBrush}"/>
+                                    <Style.Triggers>
+                                      <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}"/>
+                                        <Setter Property="TextElement.Foreground" Value="{DynamicResource TeacherTextBrush}"/>
+                                        <Setter Property="BorderThickness" Value="1"/>
+                                      </DataTrigger>
+                                    </Style.Triggers>
+                                  </Style>
+                                </Border.Style>
+                                <StackPanel>
+                                  <TextBlock x:Name="NotificationSampleTitle" FontSize="17" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap"
+                                             AutomationProperties.LiveSetting="Polite"/>
+                                  <TextBlock x:Name="NotificationSampleBody" FontSize="15" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                              </Border>
+                              <Grid x:Name="NotificationPreviewActions" SizeChanged="NotificationPreviewSizeChanged">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                                <TextBlock x:Name="NotificationPreviewHint" TextWrapping="Wrap" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13"/>
+                                <Button x:Name="NotificationPreviewButton" Grid.Column="1" Style="{DynamicResource TeacherButton}" MinHeight="55"
+                                        Click="NotificationPreviewClicked" Margin="12,0,0,0" HorizontalAlignment="Left"
+                                        AutomationProperties.AutomationId="NotificationPreviewButton"
+                                        AutomationProperties.HelpText="{Binding Text, ElementName=NotificationPreviewHint}" />
+                              </Grid>
+                              <TextBlock x:Name="NotificationPreviewMessage" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap"
+                                         AutomationProperties.AutomationId="NotificationPreviewMessage" AutomationProperties.LiveSetting="Polite">
+                                <TextBlock.Style>
+                                  <Style TargetType="TextBlock">
+                                    <Setter Property="Margin" Value="0,8,0,0" />
+                                    <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
+                                  </Style>
+                                </TextBlock.Style>
+                              </TextBlock>
                             </StackPanel>
-                          </Border>
-                          <Grid x:Name="NotificationPreviewActions" SizeChanged="NotificationPreviewSizeChanged">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                            <TextBlock x:Name="NotificationPreviewHint" TextWrapping="Wrap" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13"/>
-                            <Button x:Name="NotificationPreviewButton" Grid.Column="1" Style="{DynamicResource TeacherButton}" MinHeight="55"
-                                    Click="NotificationPreviewClicked" Margin="12,0,0,0" HorizontalAlignment="Left"
-                                    AutomationProperties.AutomationId="NotificationPreviewButton"
-                                    AutomationProperties.HelpText="{Binding Text, ElementName=NotificationPreviewHint}" />
-                          </Grid>
-                          <TextBlock x:Name="NotificationPreviewMessage" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap"
-                                     AutomationProperties.AutomationId="NotificationPreviewMessage" AutomationProperties.LiveSetting="Polite">
-                            <TextBlock.Style>
-                              <Style TargetType="TextBlock">
-                                <Setter Property="Margin" Value="0,8,0,0" />
-                                <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
-                              </Style>
-                            </TextBlock.Style>
-                          </TextBlock>
-                        </StackPanel>
-                      </Expander>
-                    </Border>
-                  </StackPanel>
-                </ScrollViewer>
+                          </Expander>
+                        </Border>
+                      </StackPanel>
+                    </ScrollViewer>
+                  </DockPanel>
+                </Border>
               </Grid>
               <Grid x:Name="NotificationReaderPane" Grid.Column="1" Visibility="Collapsed">
-                <Grid.RowDefinitions>
-                  <RowDefinition Height="Auto" />
-                  <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <Button x:Name="NotificationReaderBack" Grid.Row="0" Content="← 返回通知列表" Style="{DynamicResource TeacherQuiet}"
-                        Click="NotificationReaderBackClicked" HorizontalAlignment="Left" Margin="0,0,0,8" Visibility="Collapsed"
-                        AutomationProperties.AutomationId="NotificationReaderBack" />
-                <Border Grid.Row="1" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" Padding="0">
-                  <Border.Style>
-                    <Style TargetType="Border" BasedOn="{StaticResource Surface}">
-                      <Style.Triggers>
-                        <DataTrigger Binding="{Binding Text, ElementName=NotificationReaderBody}" Value="">
-                          <Setter Property="VerticalAlignment" Value="Top" />
-                        </DataTrigger>
-                      </Style.Triggers>
-                    </Style>
-                  </Border.Style>
+                <Border Style="{StaticResource Surface}" Padding="0" Background="{DynamicResource TeacherSurfaceBrush}"
+                        BorderBrush="{DynamicResource TeacherLineBrush}">
                   <ScrollViewer x:Name="NotificationReaderScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                PanningMode="VerticalOnly" Focusable="True" Padding="18,16">
-                    <StackPanel TextElement.FontFamily="{DynamicResource TeacherFont}" TextElement.Foreground="{DynamicResource TeacherTextBrush}">
-                      <TextBlock x:Name="NotificationReaderStatus" Text="选择一条通知查看正文。" FontSize="14" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap"
+                                PanningMode="VerticalOnly" Focusable="True" Padding="22,20" ScrollChanged="NotificationReaderScrolled">
+                    <StackPanel x:Name="NotificationReaderArticle" MaxWidth="680" VerticalAlignment="Center" TextElement.FontFamily="{DynamicResource TeacherFont}"
+                                TextElement.Foreground="{DynamicResource TeacherTextBrush}">
+                      <Path x:Name="NotificationEmptyIcon" Width="46" Height="38" Stretch="Uniform" Margin="0,0,0,14"
+                            StrokeThickness="2" StrokeLineJoin="Round" Stroke="{DynamicResource TeacherAccentBrush}"
+                            Data="M3,5 H37 Q40,5 40,8 V30 Q40,33 37,33 H3 Q0,33 0,30 V8 Q0,5 3,5 M1,7 L20,21 L39,7"/>
+                      <TextBlock x:Name="NotificationReaderStatus" Text="暂无可查看的通知" TextAlignment="Center" FontSize="16" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap"
                                  Focusable="True" KeyboardNavigation.IsTabStop="False"
                                  AutomationProperties.AutomationId="NotificationReaderStatus" AutomationProperties.LiveSetting="Polite">
                         <TextBlock.Style>
@@ -1337,7 +1343,7 @@
                           </Style>
                         </TextBlock.Style>
                       </TextBlock>
-                      <TextBlock x:Name="NotificationReaderTitle" FontSize="20" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap"
+                      <TextBlock x:Name="NotificationReaderTitle" FontSize="23" LineHeight="32" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap"
                                  Focusable="True" KeyboardNavigation.IsTabStop="False"
                                  AutomationProperties.AutomationId="NotificationReaderTitle" AutomationProperties.HeadingLevel="Level2">
                         <TextBlock.Style>
@@ -1356,8 +1362,9 @@
                           </Style>
                         </TextBlock.Style>
                       </TextBlock>
-                      <TextBlock x:Name="NotificationReaderBody" Text="" FontSize="15" LineHeight="24" TextWrapping="Wrap"
-                                 AutomationProperties.AutomationId="NotificationReaderBody" />
+                      <Border x:Name="NotificationReaderDivider" Height="1" Background="{DynamicResource TeacherLineBrush}" Visibility="Collapsed" Margin="0,2,0,16"/>
+                      <local:NotificationText x:Name="NotificationReaderBody" TextElement.FontSize="17" TextBlock.LineHeight="28"
+                                              AutomationProperties.AutomationId="NotificationReaderBody" />
                     </StackPanel>
                   </ScrollViewer>
                 </Border>

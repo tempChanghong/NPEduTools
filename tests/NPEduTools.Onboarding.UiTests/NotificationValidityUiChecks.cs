@@ -87,7 +87,7 @@ internal static partial class Program
                     Assert((long)Field("_lastNotificationRead")! == verifiedAt,
                         "successful list polling incorrectly renewed the unverified notice body deadline");
                     Assert(presentation.Invalidated == expired, "body verification ignored the existing 60-second grace period");
-                    var body = (TextBlock)presentation.FindName("NotificationBody");
+                    var body = (NotificationText)presentation.FindName("NotificationBody");
                     Assert(expired ? !body.Text.Contains(notice.Content) && body.Text.Contains("无法核对") : body.Text == notice.Content,
                         "body was not hidden after expiry or was hidden within the existing grace period");
                     Assert(!presentation.DismissedByUser && presentation.Notification.Body == notice.Content &&

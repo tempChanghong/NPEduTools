@@ -119,22 +119,24 @@ public partial class MainWindow
             if (response is not { Outcome: "Succeeded", Inbox: { Connection: "ONLINE", CanPresent: true } inbox } ||
                 inbox.Scope != target.Scope)
             {
-                InvalidateNotificationReader("暂时无法在线核对，正文已隐藏。请返回列表后重试。");
+                InvalidateNotificationReader("暂时无法在线核对。请稍后重新选择这条通知。");
                 return;
             }
             if (VerifiedNotice(response, target.Scope, summary.PublicationId, summary.Revision) is not { } notice)
             {
-                InvalidateNotificationReader("此通知已变化，请返回列表查看最新内容。");
+                InvalidateNotificationReader("此通知已变化，请从列表重新选择。");
                 return;
             }
             if (!initial && notice == _notificationReaderNotice) return;
             _notificationReaderNotice = notice;
+            if (initial) RememberViewedNotification(target);
             SetNotificationReaderText("", notice, summary);
-            if (initial && NotificationReaderBack.IsKeyboardFocused) NotificationReaderTitle.Focus();
+            if (initial && Keyboard.FocusedElement is Button { Tag: NpepNoticeSummary row } && row == target.Summary)
+                NotificationReaderTitle.Focus();
         }
         catch (Exception error) when (IsManagementError(error))
         {
-            if (StillCurrent()) InvalidateNotificationReader("暂时无法在线核对，正文已隐藏。请返回列表后重试。");
+            if (StillCurrent()) InvalidateNotificationReader("暂时无法在线核对。请稍后重新选择这条通知。");
         }
         finally
         {
@@ -153,7 +155,7 @@ public partial class MainWindow
         if (inbox.Scope != target.Scope || !inbox.Items.Any(row =>
                 row.PublicationId == target.Summary.PublicationId && row.Revision == target.Summary.Revision))
         {
-            InvalidateNotificationReader("此通知已变化，请返回列表查看最新内容。");
+            InvalidateNotificationReader("此通知已变化，请从列表重新选择。");
             return;
         }
         if (_notificationReaderRead is null) _ = ReadNotificationBodyAsync(target, initial: false);
@@ -187,12 +189,15 @@ public partial class MainWindow
         }, DispatcherPriority.Input);
     }
 
+    private string NotificationReaderPrompt => NotificationInboxItems.Items.Count == 0
+        ? "暂无可查看的通知" : "从左侧选择通知，查看完整内容";
+
     private void ResetNotificationReader()
     {
         CancelNotificationReaderRead();
         _notificationReaderTarget = null;
         _notificationReaderNotice = null;
-        SetNotificationReaderText("选择一条通知查看正文。");
+        SetNotificationReaderText(NotificationReaderPrompt);
         LayoutNotificationWorkspace(NotificationWorkspace.ActualWidth);
     }
 
@@ -203,12 +208,20 @@ public partial class MainWindow
         old?.Cancel();
     }
 
+    private void NotificationReaderScrolled(object sender, ScrollChangedEventArgs e) =>
+        NotificationText.UpdateProgress(NotificationReaderScroll, NotificationProgress, _notificationReaderNotice is not null);
+
     private void SetNotificationReaderText(string status, NpepNotice? notice = null, NpepNoticeSummary? summary = null)
     {
         NotificationReaderStatus.Text = status;
+        NotificationEmptyIcon.Visibility = notice is null ? Visibility.Visible : Visibility.Collapsed;
+        NotificationReaderDivider.Visibility = notice is null ? Visibility.Collapsed : Visibility.Visible;
+        NotificationReaderArticle.VerticalAlignment = notice is null ? VerticalAlignment.Center : VerticalAlignment.Top;
+        UpdateNotificationRows();
         NotificationReaderTitle.Text = notice is null ? "" : string.IsNullOrWhiteSpace(notice.Title) ? "学校通知" : notice.Title;
         NotificationReaderBody.Text = notice is null ? "" : string.IsNullOrWhiteSpace(notice.Content) ? "（此通知没有正文）" : notice.Content;
         NotificationReaderMeta.Text = notice is null ? "" :
             $"{(string.IsNullOrWhiteSpace(notice.Source) ? "学校通知" : notice.Source)} · {notice.PublishAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}\n{summary?.DisplayLabel}";
+        if (notice is null) NotificationText.UpdateProgress(NotificationReaderScroll, NotificationProgress, false);
     }
 }

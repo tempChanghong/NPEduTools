@@ -35,7 +35,7 @@ internal static partial class Program
         var items = (ItemsControl)window.FindName("NotificationInboxItems");
         var message = (TextBlock)window.FindName("NotificationInboxMessage");
         var readerStatus = (TextBlock)window.FindName("NotificationReaderStatus");
-        var readerBody = (TextBlock)window.FindName("NotificationReaderBody");
+        var readerBody = (NotificationText)window.FindName("NotificationReaderBody");
         object? Field(string name) => typeof(MainWindow).GetField(name, flags)!.GetValue(window);
         void Set(string name, object value) => typeof(MainWindow).GetField(name, flags)!.SetValue(window, value);
         async Task<HostRequest> Read(NamedPipeServerStream server)

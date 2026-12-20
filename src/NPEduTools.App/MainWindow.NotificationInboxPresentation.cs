@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -11,6 +12,46 @@ public partial class MainWindow
 {
     private const double CompactNotificationWidth = 680;
     private Button? _notificationPagerFocus;
+
+    // Local to this window, never a Host read receipt. Page changes temporarily have no scope.
+    private string? _viewedSchool;
+    private readonly Queue<(string Publication, long Revision)> _viewedNotices = new();
+
+    private void RememberViewedNotification(NotificationReaderTarget target)
+    {
+        if (target.Scope != _viewedSchool) return;
+        var key = (target.Summary.PublicationId, target.Summary.Revision);
+        if (_viewedNotices.Contains(key)) return;
+        _viewedNotices.Enqueue(key);
+        if (_viewedNotices.Count > 512) _viewedNotices.Dequeue();
+    }
+
+    private string NotificationRowState(NpepNoticeSummary row)
+    {
+        if (row.PopupEnabled && !row.Dismissed) return "待处理";
+        if (_notificationReaderNotice is { } open && _notificationReaderTarget?.Scope == _inboxScope &&
+            open.PublicationId == row.PublicationId && open.Revision == row.Revision) return "阅读中";
+        if (row.Dismissed) return "已关闭";
+        return _viewedNotices.Contains((row.PublicationId, row.Revision)) ? "已查看" : "未查看";
+    }
+
+    private void NotificationRowLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: NpepNoticeSummary row } button)
+            AutomationProperties.SetItemStatus(button, NotificationRowState(row));
+    }
+
+    private void UpdateNotificationRows()
+    {
+        int unopened = 0;
+        for (int i = 0; i < NotificationInboxItems.Items.Count; i++)
+        {
+            var state = NotificationRowState((NpepNoticeSummary)NotificationInboxItems.Items[i]);
+            if (state == "未查看") unopened++;
+            if (NotificationRowAt(i) is { } button) AutomationProperties.SetItemStatus(button, state);
+        }
+        NotificationUnopened.Text = unopened > 0 ? $"本页 {unopened} 条未查看" : "";
+    }
 
     private void ApplyNotificationInbox(NpepInboxState inbox)
     {
@@ -30,7 +71,7 @@ public partial class MainWindow
         bool empty = inbox.Total == 0;
         string status = online
             ? empty ? "当前没有有效通知。" : inbox.Message
-            : inbox.Items.Count == 0 ? inbox.Message : $"显示上次同步的列表，打开前需在线核对。{inbox.Message}";
+            : inbox.Items.Count == 0 ? inbox.Message : $"上次同步的列表，打开时需在线核对。{inbox.Message}";
 
         if (_inboxOffset > 0 && _inboxOffset >= inbox.Total)
         {
@@ -71,18 +112,35 @@ public partial class MainWindow
         if (!sameScope || offset != _inboxOffset)
         {
             _inboxNavigationVersion++;
-            InvalidateNotificationReader("通知所属范围已变化，请返回列表。");
+            if (_notificationReaderTarget is not null && (scope is null || offset != _inboxOffset))
+            {
+                bool restoreFocus = NotificationReaderPane.IsKeyboardFocusWithin || NotificationReaderBack.IsKeyboardFocused;
+                ResetNotificationReader();
+                if (restoreFocus) NotificationInboxMessage.Focus();
+            }
+            else InvalidateNotificationReader("通知所属范围已变化，请从列表重新选择。");
         }
         bool replaceRows = !sameScope || !NotificationInboxItems.Items.Cast<NpepNoticeSummary>().SequenceEqual(rows ?? []);
         _inboxScope = scope;
         _inboxNext = next;
         _inboxOffset = offset;
-        if (replaceRows) NotificationInboxItems.ItemsSource = rows;
+        if (scope is not null && scope != _viewedSchool)
+        {
+            _viewedSchool = scope;
+            _viewedNotices.Clear();
+        }
+        if (replaceRows)
+        {
+            NotificationInboxItems.ItemsSource = rows;
+            if (NotificationInboxItems.IsVisible) NotificationInboxItems.UpdateLayout();
+            UpdateNotificationRows();
+            if (_notificationReaderTarget is null) NotificationReaderStatus.Text = NotificationReaderPrompt;
+        }
         NotificationInboxMessage.Text = status;
         NotificationPageRange.Text = range;
         NotificationPrevious.IsEnabled = offset > 0;
         NotificationNext.IsEnabled = next is not null;
-        NotificationPager.Visibility = offset > 0 || next is not null || rows is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+        NotificationPager.Visibility = offset > 0 || next is not null ? Visibility.Visible : Visibility.Collapsed;
 
         if (_notificationPagerFocus is not null)
         {
@@ -125,9 +183,6 @@ public partial class MainWindow
         NotificationInboxMessage.Focus();
     }
 
-    private void NotificationInboxSizeChanged(object sender, SizeChangedEventArgs e) =>
-        NotificationInboxItems.Tag = e.NewSize.Width < CompactNotificationWidth ? "compact" : null;
-
     private void RestoreNotificationRowFocus(string scope, long version, NpepNotice notice)
     {
         if (!IsActive || _lifetime.IsCancellationRequested || NotificationPresentationActive ||
@@ -144,11 +199,15 @@ public partial class MainWindow
         return false;
     }
 
+    private Button? NotificationRowAt(int index) =>
+        NotificationInboxItems.ItemContainerGenerator.ContainerFromIndex(index) is ContentPresenter presenter &&
+        VisualTreeHelper.GetChildrenCount(presenter) > 0
+            ? NotificationInboxItems.ItemTemplate.FindName("NotificationInboxRow", presenter) as Button : null;
+
     private bool FocusNotificationRow(int index)
     {
         NotificationInboxItems.UpdateLayout();
-        return NotificationInboxItems.ItemContainerGenerator.ContainerFromIndex(index) is ContentPresenter presenter &&
-            NotificationInboxItems.ItemTemplate.FindName("NotificationInboxRow", presenter) is Button row && row.Focus();
+        return NotificationRowAt(index)?.Focus() == true;
     }
 
     private void NotificationPreviewSizeChanged(object sender, SizeChangedEventArgs e)
