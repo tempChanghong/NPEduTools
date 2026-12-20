@@ -96,7 +96,10 @@ public partial class MainWindow
         ShortcutSearchHint.Visibility = ShortcutSearch.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         ClearShortcutSearch.Visibility = ShortcutSearch.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         ShortcutEmpty.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ShortcutEmptyGlyph.Text = !_shortcutsReadable ? "\uE7BA" : SearchingShortcuts ? "\uE721" : "\uE8A7";
+        ShortcutEmptyGlyph.SetResourceReference(System.Windows.Shapes.Path.DataProperty,
+            !_shortcutsReadable ? "SymbolWarning" : SearchingShortcuts ? "SymbolSearch" : "SymbolShortcut");
+        ShortcutEmptyGlyph.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,
+            _shortcutsReadable ? "TeacherAccentBrush" : "TeacherWarningBrush");
         ShortcutEmptyTitle.Text = !_shortcutsReadable ? "无法读取快捷项" : SearchingShortcuts ? "没有匹配的快捷项" : "还没有快捷项";
         ShortcutEmptyHint.Text = !_shortcutsReadable ? "修复配置后，点「重新读取」。"
             : SearchingShortcuts ? "换个关键词，或清除搜索查看全部。" : "添加应用、文件或网址，主页和屏边都能打开。";

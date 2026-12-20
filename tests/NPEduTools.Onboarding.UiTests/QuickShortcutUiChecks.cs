@@ -71,21 +71,41 @@ internal static partial class Program
             quick.UpdateLayout();
             Assert(ReadQuickTestRect(rail, out var before), "could not read the shortcut panel bounds");
             var work = System.Windows.Forms.Screen.FromHandle(rail).WorkingArea;
-            int width = Math.Min(470, before.Right - before.Left), height = Math.Min(600, work.Height);
-            int top = Math.Clamp(before.Top, work.Top, work.Bottom - height);
-            Assert(ResizeQuickTestWindow(rail, 0, before.Right - width, top, width, height, 0x14),
-                "could not cap the panel at the short native work area");
-            // Position fixes the two grid columns to the current monitor work area.
-            // Mirror that narrower panel column for this temporary HWND cap.
+            double dpi = VisualTreeHelper.GetDpi(quick).DpiScaleX;
+            // Force a single column even on a 96 DPI desktop where 470 px would fit both.
+            int width = Math.Min(Math.Min(470, (int)(330 * dpi)), before.Right - before.Left);
+            int height = Math.Min(600, work.Height);
+            // The native window now spans the work area. Constrain the visible frame
+            // without moving the WISP touch receiver or clipping the footer outside it.
+            var frame = (Grid)quick.FindName("SidebarFrame");
+            var offset = (TranslateTransform)frame.RenderTransform;
+            offset.X += frame.Width - width / dpi;
+            offset.Y = 0;
+            frame.Width = width / dpi;
+            frame.Height = height / dpi;
             var workspaceColumn = (ColumnDefinition)quick.FindName("LeftColumn");
-            double pixelsPerLayoutUnit = VisualTreeHelper.GetDpi(quick).DpiScaleX * .8;
+            double pixelsPerLayoutUnit = dpi * .8;
             workspaceColumn.Width = new GridLength(workspaceColumn.Width.Value - (before.Right - before.Left - width) / pixelsPerLayoutUnit);
             quick.UpdateLayout();
             Assert(FindQuickGrid(shortcutItems).Columns == 1, "the narrow native panel did not switch to a single column");
+            Assert(ReadQuickTestRect(rail, out var native) && native.Equals(before) &&
+                RelativeBounds(panel, quick).Bottom * dpi <= height + 1,
+                "the compact frame moved the input receiver or clipped the panel");
+            Snapshot(quick, "01-shortcuts-compact.png");
             var firstLocation = first.PointToScreen(new Point());
             var firstSize = RelativeBounds(first, quick);
             Assert(firstSize.Width >= 43.5 && firstSize.Height >= 43.5 && scroll.ScrollableHeight > 100,
                 "the compact card is too small or the 24-item list does not overflow");
+            // Let Windows register the injected device on a neutral part of the
+            // header. The actual card must still open exactly once on its first tap.
+            var title = panel.PointToScreen(new Point(32, 30));
+            var contact = new CursorPoint { X = (int)title.X, Y = (int)title.Y };
+            PumpUntil(() => WindowFromPoint(contact) == rail, "the shortcut header is obscured");
+            SendTouch(down, contact);
+            try { Pause(145); }
+            finally { SendTouch(up, contact); }
+            Pause(480);
+            Assert(openCount == 0 && panel.IsVisible, "touching the title opened a shortcut");
             Touch(first);
             PumpUntil(() => repair.IsVisible && repair.IsEnabled && status.Text.Contains("文件缺失"),
                 "opening the first missing item did not offer a repair");
@@ -116,6 +136,8 @@ internal static partial class Program
             PumpUntil(() => scroll.VerticalOffset > 15, "touch did not scroll from the shortcut card");
             Assert(openCount == 1 && panel.IsVisible, "touch scrolling opened a different item or folded the panel");
 
+            // Wait for touch inertia before positioning the last card for the mouse.
+            Pause(1900);
             scroll.ScrollToEnd();
             PumpUntil(() => Math.Abs(scroll.ScrollableHeight - scroll.VerticalOffset) < .5, "could not reach the last shortcut");
             quick.UpdateLayout();
@@ -201,7 +223,7 @@ internal static partial class Program
                 var center = ScreenCenter(button);
                 Assert(WindowFromPoint(center) == rail && HasForeground(quick), "the shortcut control was obscured or outside the window");
                 SendTouch(down, center);
-                try { Pause(47); }
+                try { Pause(130); }
                 finally { SendTouch(up, center); }
             }
 

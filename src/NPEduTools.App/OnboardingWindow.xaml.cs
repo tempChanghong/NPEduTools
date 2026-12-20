@@ -125,20 +125,22 @@ public partial class OnboardingWindow : Window
     private static string Label(string step) => step switch
     {
         "welcome" => "选择用途", "preferences" => "使用偏好", "secrandom" => "配置课堂点名", "classisland" => "连接学校时间",
-        "recording" => "录制准备", "classroom" => "准备考试环境", "school" => "连接学校（NPEP）",
+        "recording" => "录制准备", "classroom" => "准备考试环境", "school" => "连接学校",
         "noise" => "准备自习设备", _ => "核对准备情况"
     };
 
     private void RefreshProgress(OnboardingState state)
     {
         int current = Array.IndexOf(state.Steps, state.Step);
-        ProgressText.Text = $"初始设置 · {current + 1} / {state.Steps.Length}";
+        SetupHeading.Text = state.Step == "welcome" ? "你想使用哪些课堂工具？" : "设置课堂工具";
+        ProgressText.Text = $"第 {current + 1} / {state.Steps.Length} 步";
         string[] stages = state.Steps.Any(s => s is not ("welcome" or "preferences" or "review"))
-            ? ["选择用途", "基本偏好", "准备功能", "核对完成"] : ["选择用途", "基本偏好", "核对完成"];
+            ? ["选择用途", "基本偏好", "准备功能", "核对设置"] : ["选择用途", "基本偏好", "核对设置"];
         int stage = state.Step switch { "welcome" => 0, "preferences" => 1, "review" => stages.Length - 1, _ => 2 };
         StepList.ItemsSource = stages.Select((title, index) => new
         {
-            Title = $"{index + 1}  {title}",
+            Title = title,
+            Past = index < stage,
             Current = index == stage
         }).ToArray();
     }

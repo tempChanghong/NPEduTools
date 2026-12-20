@@ -31,6 +31,9 @@ public partial class OnboardingWindow
         bool compact = PageScroll.ActualWidth < 640;
         if (_purposeLayoutInitialized && compact == _compactPurposes) return;
         _purposeLayoutInitialized = true; _compactPurposes = compact;
+        foreach (var button in new[] { LaterButton, BackButton, SkipButton, NextButton })
+            button.Padding = compact ? new Thickness(7, 6, 7, 6) : new Thickness(14, 6, 14, 6);
+        SetupHeading.FontSize = compact ? 21 : 25;
         PurposeGroups.ColumnDefinitions[1].Width = compact ? new(0) : new(1, GridUnitType.Star);
         var groups = new[] { StudyPurpose, RecordingPurpose, ClassroomPurpose, ToolsPurpose };
         for (int i = 0; i < groups.Length; i++)

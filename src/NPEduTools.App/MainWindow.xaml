@@ -71,40 +71,6 @@
         </Grid>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
-    <Style TargetType="ScrollBar">
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
-        <Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}">
-          <Track.DecreaseRepeatButton><RepeatButton x:Name="Decrease" Command="ScrollBar.PageLeftCommand" Style="{StaticResource ScrollPage}" /></Track.DecreaseRepeatButton>
-          <Track.Thumb><Thumb x:Name="Handle"><Thumb.Template><ControlTemplate TargetType="Thumb">
-            <Border Background="Transparent">
-              <Border x:Name="Grip" Background="{DynamicResource TeacherScrollBrush}" CornerRadius="4" Margin="{TemplateBinding Padding}" MinWidth="4" MinHeight="4" />
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource TeacherAccentBrush}" /></Trigger>
-              <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource TeacherAccentHoverBrush}" /></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
-          <Track.IncreaseRepeatButton><RepeatButton x:Name="Increase" Command="ScrollBar.PageRightCommand" Style="{StaticResource ScrollPage}" /></Track.IncreaseRepeatButton>
-        </Track>
-        <ControlTemplate.Triggers>
-          <Trigger Property="Orientation" Value="Vertical">
-            <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="True" />
-            <Setter TargetName="Decrease" Property="Command" Value="{x:Static ScrollBar.PageUpCommand}" />
-            <Setter TargetName="Increase" Property="Command" Value="{x:Static ScrollBar.PageDownCommand}" />
-            <Setter TargetName="Handle" Property="MinHeight" Value="28" />
-            <Setter TargetName="Handle" Property="Padding" Value="5,0" />
-          </Trigger>
-          <Trigger Property="Orientation" Value="Horizontal">
-            <Setter TargetName="Handle" Property="MinWidth" Value="28" />
-            <Setter TargetName="Handle" Property="Padding" Value="0,5" />
-          </Trigger>
-        </ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-      <Style.Triggers>
-        <Trigger Property="Orientation" Value="Vertical"><Setter Property="Width" Value="14" /></Trigger>
-        <Trigger Property="Orientation" Value="Horizontal"><Setter Property="Height" Value="14" /></Trigger>
-      </Style.Triggers>
-    </Style>
     <Style x:Key="Surface" TargetType="Border">
       <Setter Property="Background" Value="White" /><Setter Property="CornerRadius" Value="16" />
       <Setter Property="BorderBrush" Value="#E5EBE7" /><Setter Property="BorderThickness" Value="1" />
@@ -634,6 +600,7 @@
               <DockPanel>
                 <Button DockPanel.Dock="Right" Content="添加快捷项" MinHeight="56" Style="{DynamicResource TeacherButton}" IsEnabled="{Binding IsEnabled, ElementName=AddShortcutButton}"
                         Click="AddShortcutClicked" AutomationProperties.AutomationId="HomeAddShortcut" Margin="12,0,0,0" />
+                <Path Style="{DynamicResource TeacherSymbol}" Data="{DynamicResource SymbolShortcut}" Margin="0,0,12,0"/>
                 <TextBlock Text="添加常用应用、课件或网站，主页和屏边都能打开。" Style="{StaticResource HomeDetail}" VerticalAlignment="Center" />
               </DockPanel>
             </Border>
@@ -761,10 +728,7 @@
                   </DataTemplate></ListBox.ItemTemplate>
                 </ListBox>
                 <StackPanel x:Name="ShortcutEmpty" Margin="14,36" VerticalAlignment="Center" IsHitTestVisible="False">
-                  <Border Width="62" Height="62" Background="{DynamicResource ShortcutWebFill}" CornerRadius="18" Margin="0,0,0,12">
-                    <TextBlock x:Name="ShortcutEmptyGlyph" Text="&#xE8A7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="29"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TeacherAccentBrush}" />
-                  </Border>
+                  <Path x:Name="ShortcutEmptyGlyph" Style="{DynamicResource EmptySymbol}" Data="{DynamicResource SymbolShortcut}"/>
                   <TextBlock x:Name="ShortcutEmptyTitle" TextAlignment="Center" FontSize="19" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" />
                   <TextBlock x:Name="ShortcutEmptyHint" TextAlignment="Center" Margin="0,5,0,0" Style="{DynamicResource SettingsHint}" />
                 </StackPanel>
@@ -1330,9 +1294,7 @@
                                 PanningMode="VerticalOnly" Focusable="True" Padding="22,20" ScrollChanged="NotificationReaderScrolled">
                     <StackPanel x:Name="NotificationReaderArticle" MaxWidth="680" VerticalAlignment="Center" TextElement.FontFamily="{DynamicResource TeacherFont}"
                                 TextElement.Foreground="{DynamicResource TeacherTextBrush}">
-                      <Path x:Name="NotificationEmptyIcon" Width="46" Height="38" Stretch="Uniform" Margin="0,0,0,14"
-                            StrokeThickness="2" StrokeLineJoin="Round" Stroke="{DynamicResource TeacherAccentBrush}"
-                            Data="M3,5 H37 Q40,5 40,8 V30 Q40,33 37,33 H3 Q0,33 0,30 V8 Q0,5 3,5 M1,7 L20,21 L39,7"/>
+                      <Path x:Name="NotificationEmptyIcon" Style="{DynamicResource EmptySymbol}" Data="{DynamicResource SymbolLetter}"/>
                       <TextBlock x:Name="NotificationReaderStatus" Text="暂无可查看的通知" TextAlignment="Center" FontSize="16" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap"
                                  Focusable="True" KeyboardNavigation.IsTabStop="False"
                                  AutomationProperties.AutomationId="NotificationReaderStatus" AutomationProperties.LiveSetting="Polite">

@@ -30,6 +30,8 @@ internal static partial class Program
                 Assert(badge.Text == "当前版本 " + info.Split('+', 2)[0] && badge.Text.Contains(version) && badge.Text.Contains("EVA-02（二号机）"), "about page lost source version or codename");
                 Checks.Add("About badge uses compiled version and unchanged EVA-02 codename");
                 Assert(!badge.Text.Contains("正式版"), "a local build is labelled as a confirmed public release");
+                var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(owner);
+                Checks.Add($"Native WPF DPI {dpi.PixelsPerInchX} with work area {SystemParameters.WorkArea.Size}");
                 Snapshot(owner, "about-current-source.png");
                 var notice = (TextBlock)about.FindName("FontNotice");
                 Assert(notice.IsVisible && notice.Text.Contains("MiSans"), "missing MiSans credit");
@@ -42,5 +44,6 @@ internal static partial class Program
             });
         }
         finally { window.Close(); }
+        RunBrandScaleChecks();
     }
 }

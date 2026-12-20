@@ -37,7 +37,11 @@ internal static partial class Program
             owner.UpdateLayout();
             Assert(date.SelectedDate == new DateTime(2026, 10, 12) && changes > 0, "typed date/Enter no longer commits");
             Assert(watermark.Visibility == Visibility.Collapsed, "watermark covers a selected date");
-            ((Button)date.Template.FindName("PART_Button", date)).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            var pickerButton = (Button)date.Template.FindName("PART_Button", date);
+            Assert(pickerButton.ActualWidth >= 44 && pickerButton.ActualHeight >= 44 &&
+                ((Border)date.Template.FindName("InputSurface", date)).BorderThickness.Left == 2 &&
+                date.FocusVisualStyle is null && editor.FocusVisualStyle is null, "calendar target or focus ring missing");
+            pickerButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             PumpUntil(() => date.IsDropDownOpen, "calendar button no longer opens the popup");
             var popup = (Popup)date.Template.FindName("PART_Popup", date);
             Assert(popup.IsOpen && popup.Child is not null, "native Calendar is missing");
@@ -57,10 +61,25 @@ internal static partial class Program
             Assert(password.Password == "fixture-only" && password.PasswordChar == '●', "password value or native masking changed");
             Snapshot(owner, "input-controls-empty-password.png");
             date.SelectedDate = new DateTime(2026, 10, 12); until.SelectedDate = new DateTime(2026, 10, 30);
+            Assert(password.FocusVisualStyle is null && ((Border)password.Template.FindName("InputSurface", password)).BorderThickness.Left == 2,
+                "masked input has no keyboard focus ring");
             password.Clear(); owner.UpdateLayout();
             Assert(password.Password.Length == 0, "password clear no longer works");
             Snapshot(owner, "input-controls-dates.png");
             Checks.Add("Real WPF styles: compact dates, empty watermark, typed Enter commit, native calendar selection, clear to null; rounded password keeps masked content/focus/clear; no devices");
+            var combo = new ComboBox { Width = 290, ItemsSource = new[] { "课堂模式", "考试模式" }, SelectedIndex = 0 };
+            body.Children.Add(combo);
+            owner.Height = 420;
+            owner.UpdateLayout();
+            combo.Focus();
+            combo.IsDropDownOpen = true;
+            PumpUntil(() => combo.ItemContainerGenerator.ContainerFromIndex(0) is ComboBoxItem { IsVisible: true }, "choice menu did not open");
+            var item = (ComboBoxItem)combo.ItemContainerGenerator.ContainerFromIndex(0);
+            Assert(combo.ActualHeight >= 44 && item.ActualHeight >= 44 && combo.FocusVisualStyle is null &&
+                ((Border)combo.Template.FindName("Surface", combo)).BorderThickness.Left == 2, "choice menu lost its focus or touch target");
+            combo.IsDropDownOpen = false;
+            Assert(combo.SelectedIndex == 0, "opening the menu changed the selection");
+            Checks.Add("Date button and drop-down rows have 44 DIP targets, password, date and menu render one keyboard focus ring");
             owner.Close();
         });
     }

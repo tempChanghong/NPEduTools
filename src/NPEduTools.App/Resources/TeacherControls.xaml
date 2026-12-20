@@ -6,6 +6,26 @@
   <CornerRadius x:Key="WorkspaceControlRadius">8</CornerRadius>
   <CornerRadius x:Key="WorkspaceCardRadius">12</CornerRadius>
   <CornerRadius x:Key="WorkspacePanelRadius">16</CornerRadius>
+  <!-- Single-stroke symbols remain available on Windows 10 without an icon font. -->
+  <Geometry x:Key="SymbolStudy">M12,6 Q7,3 2,5 V19 Q7,17 12,20 Q17,17 22,19 V5 Q17,3 12,6 V20</Geometry>
+  <Geometry x:Key="SymbolRecord">M5,5 H19 Q22,5 22,8 V16 Q22,19 19,19 H5 Q2,19 2,16 V8 Q2,5 5,5 Z M16,12 A4,4 0 1 1 8,12 A4,4 0 1 1 16,12 Z</Geometry>
+  <Geometry x:Key="SymbolClassroom">M2,3 H22 V17 H2 Z M12,17 V21 M7,21 H17 M6,8 H15 M6,12 H11</Geometry>
+  <Geometry x:Key="SymbolShortcut">M10,3 H4 Q2,3 2,5 V20 Q2,22 4,22 H19 Q21,22 21,20 V14 M10,14 L22,2 M14,2 H22 V10</Geometry>
+  <Geometry x:Key="SymbolSearch">M18,10 A8,8 0 1 1 2,10 A8,8 0 1 1 18,10 Z M16,16 L22,22</Geometry>
+  <Geometry x:Key="SymbolWarning">M12,2 L23,21 H1 Z M12,9 V14 M12,17 V17.4</Geometry>
+  <Geometry x:Key="SymbolLetter">M4,4 H20 Q22,4 22,6 V18 Q22,20 20,20 H4 Q2,20 2,18 V6 Q2,4 4,4 M3,6 L12,13 L21,6</Geometry>
+  <Style x:Key="TeacherSymbol" TargetType="Path">
+    <Setter Property="Width" Value="20"/><Setter Property="Height" Value="20"/>
+    <Setter Property="Stretch" Value="Uniform"/><Setter Property="StrokeThickness" Value="1.8"/>
+    <Setter Property="Stroke" Value="{DynamicResource TeacherAccentBrush}"/>
+    <Setter Property="StrokeStartLineCap" Value="Round"/><Setter Property="StrokeEndLineCap" Value="Round"/>
+    <Setter Property="StrokeLineJoin" Value="Round"/><Setter Property="IsHitTestVisible" Value="False"/>
+    <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="HorizontalAlignment" Value="Center"/>
+  </Style>
+  <Style x:Key="EmptySymbol" TargetType="Path" BasedOn="{StaticResource TeacherSymbol}">
+    <Setter Property="Width" Value="34"/><Setter Property="Height" Value="34"/>
+    <Setter Property="StrokeThickness" Value="2.2"/><Setter Property="Margin" Value="0,0,0,12"/>
+  </Style>
   <Style x:Key="WorkspaceGlyph" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
     <Setter Property="FontWeight" Value="Normal" />

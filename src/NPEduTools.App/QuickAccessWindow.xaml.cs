@@ -933,8 +933,10 @@ public partial class QuickAccessWindow : Window
 
     public void SetShortcutStatus(string message, bool available, bool repair, bool error = false)
     {
-        ShortcutEmptyGlyph.Text = available ? "\uE8A7" : "\uE7BA";
-        ShortcutEmptyGlyph.SetResourceReference(TextBlock.ForegroundProperty, available ? "TeacherAccentBrush" : "TeacherWarningBrush");
+        ShortcutEmptyGlyph.SetResourceReference(System.Windows.Shapes.Path.DataProperty,
+            !available ? "SymbolWarning" : "SymbolShortcut");
+        ShortcutEmptyGlyph.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,
+            available ? "TeacherAccentBrush" : "TeacherWarningBrush");
         ShortcutEmptyTitle.Text = available ? "还没有快捷项" : "无法读取快捷项";
         ShortcutEmptyHint.Text = available ? "添加后，可以从主页和屏边打开。" : "原文件已保留。修复配置后，在快捷启动中重新读取。";
         QuickAddShortcut.Visibility = available ? Visibility.Visible : Visibility.Collapsed;

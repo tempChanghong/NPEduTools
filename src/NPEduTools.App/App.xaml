@@ -12,6 +12,7 @@
     <SolidColorBrush x:Key="Muted" Color="#718089" />
     <SolidColorBrush x:Key="Accent" Color="#147D68" />
     <Style TargetType="Button">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
       <Setter Property="FontSize" Value="14" />
@@ -25,9 +26,13 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True" />
-            </Border>
+            <Grid>
+              <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True" />
+              </Border>
+              <Border x:Name="FocusRing" BorderBrush="{TemplateBinding Foreground}" BorderThickness="2" CornerRadius="8"
+                      Margin="2" IsHitTestVisible="False" Visibility="Hidden"/>
+            </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Chrome" Property="Opacity" Value="0.84" />
@@ -39,7 +44,7 @@
                 <Setter TargetName="Chrome" Property="Opacity" Value="0.4" />
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="Chrome" Property="BorderBrush" Value="#36AC99" />
+                <Setter TargetName="FocusRing" Property="Visibility" Value="Visible" />
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -67,25 +72,26 @@
       </Style.Triggers>
     </Style>
     <Style TargetType="TextBox">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
       <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
       <Setter Property="FontSize" Value="14" />
       <Setter Property="Padding" Value="12" />
       <Setter Property="MinHeight" Value="46" />
-      <Setter Property="Background" Value="#F6F8F9" />
-      <Setter Property="Foreground" Value="#202E35" />
-      <Setter Property="BorderBrush" Value="#DCE3E6" />
+      <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource TeacherControlLineBrush}" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="SelectionBrush" Value="#B8DECF" />
+      <Setter Property="SelectionBrush" Value="{DynamicResource TeacherSelectedBrush}" />
       <Setter Property="SelectionOpacity" Value="0.6" />
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
         <Border x:Name="InputSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
           <ScrollViewer x:Name="PART_ContentHost" />
         </Border>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="#9ABDAF" /></Trigger>
-          <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="#147D68" /></Trigger>
-          <Trigger Property="Validation.HasError" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="#B95853" /></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" /></Trigger>
+          <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" /><Setter TargetName="InputSurface" Property="BorderThickness" Value="2" /></Trigger>
+          <Trigger Property="Validation.HasError" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherErrorBrush}" /></Trigger>
           <Trigger Property="IsEnabled" Value="False"><Setter TargetName="InputSurface" Property="Opacity" Value="0.45" /></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>

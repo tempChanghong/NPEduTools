@@ -2,91 +2,89 @@
              AutomationProperties.AutomationId="AboutPage" UseLayoutRounding="True">
   <UserControl.Resources>
     <Style x:Key="AboutBody" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="14" /><Setter Property="Foreground" Value="#61766B" />
-      <Setter Property="TextWrapping" Value="Wrap" /><Setter Property="LineHeight" Value="24" />
+      <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}"/>
+      <Setter Property="FontSize" Value="14"/><Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}"/>
+      <Setter Property="TextWrapping" Value="Wrap"/><Setter Property="LineHeight" Value="23"/>
+    </Style>
+    <Style x:Key="AboutHeading" TargetType="TextBlock" BasedOn="{StaticResource AboutBody}">
+      <Setter Property="FontFamily" Value="{DynamicResource TeacherHeadingFont}"/>
+      <Setter Property="FontSize" Value="19"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="LineHeight" Value="28"/><Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}"/>
+      <Setter Property="Margin" Value="0,0,0,8"/>
     </Style>
     <Style x:Key="AboutCard" TargetType="Border">
-      <Setter Property="Background" Value="White" /><Setter Property="BorderBrush" Value="#E0E9E3" />
-      <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="16" />
-      <Setter Property="Padding" Value="24" /><Setter Property="Margin" Value="0,0,0,16" />
+      <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource TeacherLineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="{DynamicResource WorkspacePanelRadius}"/>
+      <Setter Property="Padding" Value="22,18"/><Setter Property="Margin" Value="0,0,0,14"/>
+    </Style>
+    <Style x:Key="AboutLink" TargetType="Button" BasedOn="{StaticResource TeacherQuiet}">
+      <Setter Property="Padding" Value="10,6"/><Setter Property="Margin" Value="0,0,6,4"/>
+      <Setter Property="MinHeight" Value="44"/>
     </Style>
   </UserControl.Resources>
   <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
-    <StackPanel>
-      <Border Style="{StaticResource AboutCard}" Background="#EAF4EF" BorderBrush="#D7E8DF" Padding="26">
+    <StackPanel TextElement.FontFamily="{DynamicResource TeacherFont}" TextElement.Foreground="{DynamicResource TeacherTextBrush}">
+      <Border Style="{StaticResource AboutCard}">
         <StackPanel>
-          <Grid>
-            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
-            <Border Background="White" CornerRadius="22" Width="96" Height="96" Margin="0,0,22,0" VerticalAlignment="Top">
-              <Image Source="{StaticResource BrandLogo}" Width="76" Height="76" Stretch="Uniform" AutomationProperties.Name="NPEduTools 标志" />
-            </Border>
+          <Grid Margin="0,0,0,14">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <Image Source="{StaticResource BrandLogo}" Width="66" Height="66" Stretch="Uniform" Margin="0,0,16,0" VerticalAlignment="Top"
+                   AutomationProperties.Name="NPEduTools 标志"/>
             <StackPanel Grid.Column="1">
-              <TextBlock Text="为教室大屏而设计" Foreground="#147D68" FontSize="12" Margin="0,0,0,7" />
-              <TextBlock Text="NPEduTools" FontFamily="{DynamicResource TeacherFont}" FontSize="32" FontWeight="SemiBold" Foreground="#203D32" />
-              <TextBlock Text="让课堂操作更顺手" Style="{StaticResource AboutBody}" Margin="0,6,0,0" />
+              <TextBlock Text="NPEduTools" FontSize="30" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
+              <TextBlock x:Name="VersionBadge" Foreground="{DynamicResource TeacherAccentBrush}" FontWeight="Medium" FontSize="15"
+                         Margin="0,4,0,0" TextWrapping="Wrap" AutomationProperties.AutomationId="AboutVersion"/>
             </StackPanel>
           </Grid>
-          <TextBlock Text="在教室大屏上管理录课、自习和点名，接收学校通知。" Style="{StaticResource AboutBody}" Margin="0,20,0,14" />
-          <WrapPanel>
-            <Border Background="#D8EBE1" CornerRadius="8" Padding="10,6" Margin="0,0,8,8"><TextBlock x:Name="VersionBadge" Foreground="#1C604D" FontSize="12" AutomationProperties.AutomationId="AboutVersion" /></Border>
-            <Border Background="White" CornerRadius="8" Padding="10,6" Margin="0,0,8,8"><TextBlock Text="Windows · WPF" Foreground="#526B5D" FontSize="12" /></Border>
-            <Border Background="White" CornerRadius="8" Padding="10,6" Margin="0,0,8,8"><TextBlock Text="GPL-3.0" Foreground="#526B5D" FontSize="12" /></Border>
+          <TextBlock Text="在教室大屏上管理录课、自习和点名，接收学校通知。" Style="{StaticResource AboutBody}"/>
+          <WrapPanel Margin="0,14,0,0">
+            <Button Content="复制版本信息" Click="CopyVersionClicked" Style="{StaticResource TeacherPrimary}" Margin="0,0,8,6" AutomationProperties.AutomationId="AboutCopyVersion"/>
+            <Button Content="反馈问题  ↗" Tag="https://github.com/tempChanghong/NPEduTools/issues" Click="OpenLinkClicked" Style="{StaticResource TeacherButton}" Margin="0,0,8,6" AutomationProperties.AutomationId="AboutFeedback"/>
+            <Button Content="版本与下载  ↗" Tag="https://github.com/tempChanghong/NPEduTools/releases" Click="OpenLinkClicked" Style="{StaticResource AboutLink}" AutomationProperties.AutomationId="AboutReleases"/>
           </WrapPanel>
-          <WrapPanel>
-            <Button Content="星火动力官网  ↗" Tag="https://novark.ink/" Click="OpenLinkClicked" Style="{StaticResource Primary}" Margin="0,0,8,8" AutomationProperties.AutomationId="AboutWebsite" />
-            <Button Content="项目源代码  ↗" Tag="https://github.com/tempChanghong/NPEduTools" Click="OpenLinkClicked" Margin="0,0,8,8" AutomationProperties.AutomationId="AboutRepository" />
-            <Button Content="版本与下载  ↗" Tag="https://github.com/tempChanghong/NPEduTools/releases" Click="OpenLinkClicked" Margin="0,0,8,8" AutomationProperties.AutomationId="AboutReleases" />
-            <Button Content="反馈问题  ↗" Tag="https://github.com/tempChanghong/NPEduTools/issues" Click="OpenLinkClicked" Margin="0,0,8,8" AutomationProperties.AutomationId="AboutFeedback" />
-          </WrapPanel>
+          <TextBlock x:Name="ActionMessage" Foreground="{DynamicResource TeacherAccentBrush}" TextWrapping="Wrap"
+                     AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="AboutActionMessage"/>
+          <TextBlock Text="反馈时可附上版本信息。请勿公开学校配对码、密码或设备令牌。" Style="{StaticResource AboutBody}" FontSize="13" Margin="0,4,0,6"/>
+          <Expander Header="查看构建信息" Style="{DynamicResource TeacherExpander}">
+            <TextBox x:Name="BuildInformation" IsReadOnly="True" TextWrapping="Wrap" Padding="10" FontFamily="Consolas, Microsoft YaHei UI"
+                     FontSize="13" AutomationProperties.AutomationId="AboutBuildInformation"/>
+          </Expander>
         </StackPanel>
       </Border>
       <Border Style="{StaticResource AboutCard}"><StackPanel>
-        <TextBlock Text="由星火动力维护" FontSize="20" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="#203D32" />
-        <TextBlock Text="NOVARK POWER" FontFamily="{DynamicResource TeacherFont}" FontSize="12" Foreground="#147D68" Margin="0,6,0,14" />
-        <WrapPanel>
-          <Button Content="NPClassworks  ↗" Tag="https://github.com/tempChanghong/NPClassworks" Click="OpenLinkClicked" Style="{StaticResource Quiet}" Padding="0,8" Margin="0,0,20,0" />
-          <Button Content="NPClassworksKV  ↗" Tag="https://github.com/tempChanghong/NPClassworksKV" Click="OpenLinkClicked" Style="{StaticResource Quiet}" Padding="0,8" />
-        </WrapPanel>
-      </StackPanel></Border>
-      <Border Style="{StaticResource AboutCard}"><StackPanel>
-        <TextBlock Text="开源与许可" FontSize="20" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="#203D32" />
-        <TextBlock Text="NPEduTools 依据 GNU GPL v3 开放源代码。修改和分发时，请遵守项目许可证及第三方组件各自的许可要求。" Style="{StaticResource AboutBody}" Margin="0,12,0,10" />
-        <TextBlock x:Name="FontNotice" Text="本应用使用小米 MiSans 字体显示中文，使用 Inter 显示英文和数字。MiSans 的版权声明和许可协议随应用提供。" Style="{StaticResource AboutBody}" Margin="0,0,0,10" />
-        <TextBlock Text="ClassIsland、ExamAware2 与 SecRandom 是独立维护的项目；本应用通过接口与它们协作。感谢上游开发者、贡献者，以及参与试用和反馈的教师与同学。" Style="{StaticResource AboutBody}" />
+        <TextBlock Text="服务、隐私与开源许可" Style="{StaticResource AboutHeading}"/>
+        <TextBlock Text="NPEduTools 由星火动力（NOVARK POWER）维护，依据 GNU GPL v3 开放源代码。修改和分发时，请遵守项目及第三方组件各自的许可要求。" Style="{StaticResource AboutBody}"/>
+        <TextBlock Text="三份协议自 2026 年 10 月 4 日起生效。协议和 GPL v3 许可证均可离线阅读。" Style="{StaticResource AboutBody}" Margin="0,8,0,0"/>
+        <TextBlock x:Name="FontNotice" Text="中文使用小米 MiSans，英文和常规数字使用 Inter，大屏时钟和计时读数使用 TCloudNumber。MiSans 的版权声明和许可协议随应用提供。" Style="{StaticResource AboutBody}" Margin="0,8,0,0"/>
         <WrapPanel Margin="0,12,0,0">
-          <Button Content="查看许可证  ↗" Tag="https://github.com/tempChanghong/NPEduTools/blob/main/LICENSE" Click="OpenLinkClicked" Margin="0,0,8,8" AutomationProperties.AutomationId="AboutLicense" />
-          <Button Content="第三方组件与许可  ↗" Tag="https://github.com/tempChanghong/NPEduTools/blob/main/docs/THIRD-PARTY-MATERIALS.md" Click="OpenLinkClicked" Margin="0,0,8,8" AutomationProperties.AutomationId="AboutThirdParty" />
+          <Button Content="离线阅读协议与 GPL v3" Click="AgreementsClicked" Style="{StaticResource TeacherButton}" Margin="0,0,8,4" AutomationProperties.AutomationId="AboutAgreements"/>
+          <Button Content="项目源代码  ↗" Tag="https://github.com/tempChanghong/NPEduTools" Click="OpenLinkClicked" Style="{StaticResource AboutLink}" AutomationProperties.AutomationId="AboutRepository"/>
+          <Button Content="许可证  ↗" Tag="https://github.com/tempChanghong/NPEduTools/blob/main/LICENSE" Click="OpenLinkClicked" Style="{StaticResource AboutLink}" AutomationProperties.AutomationId="AboutLicense"/>
+          <Button Content="第三方组件与许可  ↗" Tag="https://github.com/tempChanghong/NPEduTools/blob/main/docs/THIRD-PARTY-MATERIALS.md" Click="OpenLinkClicked" Style="{StaticResource AboutLink}" AutomationProperties.AutomationId="AboutThirdParty"/>
         </WrapPanel>
       </StackPanel></Border>
       <Border Style="{StaticResource AboutCard}"><StackPanel>
-        <TextBlock Text="感谢这些项目" FontSize="20" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="#203D32" />
-        <TextBlock Text="为课堂协作、媒体录制与原生设备能力提供支持。" Style="{StaticResource AboutBody}" Margin="0,8,0,14" />
+        <TextBlock Text="相关项目与致谢" Style="{StaticResource AboutHeading}"/>
+        <TextBlock Text="ClassIsland、ExamAware2 和 SecRandom 由各自的团队维护。感谢开源项目的贡献者，以及参与试用和反馈的老师与同学。" Style="{StaticResource AboutBody}" Margin="0,0,0,14"/>
         <ItemsControl x:Name="Acknowledgements">
-          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate><DataTemplate>
-            <Button Tag="{Binding Url}" Click="OpenLinkClicked" Width="258" Background="#F0F6F3" Padding="14" Margin="0,0,12,12" HorizontalContentAlignment="Stretch">
-              <StackPanel><TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Foreground="#203D32" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding Description}" Style="{StaticResource AboutBody}" FontSize="12" Margin="0,6,0,0" />
-              </StackPanel>
+            <Button Tag="{Binding Url}" Click="OpenLinkClicked" Style="{StaticResource AboutLink}" Padding="10,7" HorizontalContentAlignment="Stretch">
+              <DockPanel>
+                <TextBlock Text="↗" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                <StackPanel>
+                  <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TeacherTextBrush}" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding Description}" Style="{StaticResource AboutBody}" FontSize="13"/>
+                </StackPanel>
+              </DockPanel>
             </Button>
           </DataTemplate></ItemsControl.ItemTemplate>
         </ItemsControl>
-      </StackPanel></Border>
-      <Border Style="{StaticResource AboutCard}"><StackPanel>
-        <TextBlock Text="服务、隐私与开源许可" FontSize="20" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="#203D32" />
-        <TextBlock Text="三份协议自2026年10月4日起生效。正文与 GPL v3 许可证均可离线阅读。" Style="{StaticResource AboutBody}" Margin="0,8,0,12" />
-        <Button Content="查看协议与 GPL v3" Click="AgreementsClicked" HorizontalAlignment="Left" AutomationProperties.AutomationId="AboutAgreements" />
-      </StackPanel></Border>
-      <Border Style="{StaticResource AboutCard}"><StackPanel>
-        <DockPanel LastChildFill="True">
-          <Button Content="复制版本信息" Click="CopyVersionClicked" DockPanel.Dock="Right" Padding="12,8" AutomationProperties.AutomationId="AboutCopyVersion" />
-          <TextBlock Text="版本信息" FontSize="20" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="#203D32" />
-        </DockPanel>
-        <TextBlock Text="反馈问题时可附上版本信息；请勿公开学校配对码、账号密码或设备令牌。" Style="{StaticResource AboutBody}" FontSize="12" Margin="0,12,0,12" />
-        <Expander Header="查看构建信息">
-          <TextBox x:Name="BuildInformation" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" Padding="4,10" FontFamily="Consolas" FontSize="12" AutomationProperties.AutomationId="AboutBuildInformation" />
-        </Expander>
-        <TextBlock x:Name="ActionMessage" Foreground="#147D68" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.AutomationId="AboutActionMessage" />
+        <WrapPanel Margin="0,10,0,0">
+          <Button Content="星火动力官网  ↗" Tag="https://novark.ink/" Click="OpenLinkClicked" Style="{StaticResource AboutLink}" AutomationProperties.AutomationId="AboutWebsite"/>
+          <Button Content="NPClassworks  ↗" Tag="https://github.com/tempChanghong/NPClassworks" Click="OpenLinkClicked" Style="{StaticResource AboutLink}"/>
+          <Button Content="NPClassworksKV  ↗" Tag="https://github.com/tempChanghong/NPClassworksKV" Click="OpenLinkClicked" Style="{StaticResource AboutLink}"/>
+        </WrapPanel>
       </StackPanel></Border>
     </StackPanel>
   </ScrollViewer>
