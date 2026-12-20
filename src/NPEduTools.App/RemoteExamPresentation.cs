@@ -17,7 +17,7 @@ public static class RemoteExamPresentation
         string target = entry.Target switch { "Exam" => "进入考试", "Daily" => "返回日常", _ => "目标模式待核实" };
         string outcome = entry.Outcome switch
         {
-            "SUCCEEDED" => "切换成功（历史操作结果）", "REJECTED" => "请求未执行", "PARTIAL" => "切换未完成",
+            "SUCCEEDED" => "切换成功", "REJECTED" => "请求未执行", "PARTIAL" => "切换未完成",
             "UNKNOWN" => "结果未知", "CHECKING" => "正在检查", "RUNNING" => "正在执行",
             "WAITING_LOCAL" => "等待现场处理", "RECEIVED" => "请求已收到", _ => "结果待核实"
         };
@@ -34,7 +34,7 @@ public static class RemoteExamPresentation
             _ => "收到未识别的结果，不能确认切换成功。"
         };
         string next = terminalFailure || entry.Outcome == "WAITING_LOCAL" ? reason.NextAction :
-            entry.Outcome == "SUCCEEDED" ? "需要确认当前环境时，点击“核实当前考试状态”或“检查考试环境”。" :
+            entry.Outcome == "SUCCEEDED" ? "" :
             entry.Outcome is "CHECKING" or "RUNNING" or "RECEIVED" ? "等待刷新；此处不会自动重发操作。" :
             "先刷新并核实当前环境，再由学校明确发起新的请求；此处不会自动重试。";
         string ended = entry.LocallyEndedAt is { } time
@@ -55,11 +55,10 @@ public static class RemoteExamPresentation
             return action switch
             {
                 RemoteExamLocalAction.EndPause => new("已解除远程录课暂停",
-                    "仅解除这次远程录课暂停，没有切换软件或修改自启动，也没有清除历史。",
-                    "自动录课仍按原开关、计划和课堂模式执行。需要返回日常模式时，请在「课堂模式」切换。", details),
+                    "本次没有切换软件或修改自启动，也没有清除历史。",
+                    "", details),
                 RemoteExamLocalAction.InspectCurrent => new("当前考试状态已核实",
-                    "本次只核查当前环境，没有执行软件切换。",
-                    "考试结束后，先完整返回日常，再按需要解除远程录课暂停。", details),
+                    "本次没有执行软件切换。", "", details),
                 _ => new("本机检查通过", "本次只检查权限、程序位置和软件连接，没有执行切换或修改自启动。",
                     "远程切换需由学校发起。", details)
             };
@@ -68,16 +67,32 @@ public static class RemoteExamPresentation
             return new("操作结果待核实", "尚未收到明确的执行结果。",
                 "请先刷新核实，暂勿重复操作。系统不会自动重发。", details);
         var reason = Explain(reply.ErrorCode);
-        return new(action == RemoteExamLocalAction.EndPause ? "未能确认暂停已解除" : "本机检查未通过",
-            reason.Message, reason.NextAction, details);
+        string title = action switch
+        {
+            RemoteExamLocalAction.EndPause => "未能确认暂停已解除",
+            RemoteExamLocalAction.InspectCurrent => "未能核实考试状态",
+            _ => "本机检查未通过"
+        };
+        return new(title, reason.Message, reason.NextAction, details);
     }
 
-    public static string Runtime(RemoteExamStatus? state) => state is null
-        ? "当前远程录课暂停状态未知，请等待后台连接恢复。"
-        : state.StorageError is not null
-            ? "考试记录暂时不可用，录课保护仍保留。请先处理存储故障。"
-            : state.AutomaticPaused ? "当前远程录课已暂停，原计划保留。"
-            : "当前没有远程录课暂停；是否开始录课仍取决于原开关、计划及课堂模式。";
+    public static string Runtime(RemoteExamStatus? state) => state switch
+    {
+        null => "远程录课暂停状态未知",
+        { StorageError: not null } => "考试记录不可用，录课保护仍保留",
+        { AutomaticPaused: true } => "学校已暂停自动录课",
+        _ => "学校未暂停自动录课"
+    };
+
+    public static string Guidance(RemoteExamStatus? state, bool inspected) => state switch
+    {
+        null => "等待后台重新连接，或重新检查考试环境。",
+        { StorageError: not null } => "请先处理存储故障，再核实考试状态。",
+        { AutomaticPaused: false } => "是否开始录课取决于原开关、计划及课堂模式。检查环境不会切换软件。",
+        _ when state.PauseOperationId.GetValueOrDefault() == Guid.Empty => "未取得暂停请求编号，请重新核实考试状态。",
+        _ when inspected => "原计划已保留。解除暂停前，请确认已切回日常模式。",
+        _ => "原计划已保留。考试结束后，先切回日常模式，再核实考试状态以解除暂停。"
+    };
 
     public static string RuntimeDetails(RemoteExamStatus? state) => state is null ? "" :
         $"当前暂停请求编号：{state.PauseOperationId?.ToString() ?? "无"}\n状态版本：{state.RuntimeRevision}\n存储错误：{state.StorageError ?? "无"}";

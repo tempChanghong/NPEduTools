@@ -153,16 +153,20 @@ public partial class ClassroomModeWindow : Window
         {
             _verificationAfter = null;
             _awaitingVerification = false;
-            SetOperationFeedback("已重新核实，请查看最新结果。", success: true);
+            if (state.Recovery is not null)
+                SetOperationFeedback(state.Runtime is { } pending
+                    ? $"重试将继续切换到{ModeName(pending.Target)}。"
+                    : "请恢复切换前设置。");
+            else SetOperationFeedback("已重新核实自启动设置。", success: true);
         }
         RenderActualResults(state);
         ModeTitle.Text = ClassroomModePresentation.From(state).Title;
         StatusText.Text = state.Message;
         TrackSwitchResult(state);
-        PauseText.Text = state.AutomaticPaused ? "自动录课已暂停，原计划保留" : "自动录课按原设置与计划判断";
+        PauseText.Text = state.AutomaticPaused ? "自动录课已暂停，原计划保留" : "自动录课按原计划判断";
         UpdateStatusVisibility();
         ActualText.Text = state.Actual is { } actual ?
-            $"核实于 {state.CheckedAt?.ToLocalTime():yyyy-MM-dd HH:mm:ss}（仅代表该时刻）\nClassIsland 管理员自启动：{Enabled(actual.ClassIslandEnabled)}\nExamAware2 登录自启动登记：{Enabled(actual.ExamAwareEnabled)}" : "实际设置尚未核实。只读核实不会启动软件。";
+            $"核实于 {state.CheckedAt?.ToLocalTime():yyyy-MM-dd HH:mm:ss}\nClassIsland 管理员自启动：{Enabled(actual.ClassIslandEnabled)}\nExamAware2 登录自启动登记：{Enabled(actual.ExamAwareEnabled)}" : "自启动设置尚未核实。";
         RecoveryText.Text = state.Recovery is { } recovery ?
             $"恢复目标：{ModeName(recovery.PreviousMode)}；ClassIsland 自启动{Enabled(recovery.Startup.ClassIslandEnabled)}，ExamAware2 自启动{Enabled(recovery.Startup.ExamAwareEnabled)}。恢复完成前保持自动录课暂停。" : "暂无待恢复的切换记录。";
         bool ready = !_sending && !_setupBusy && !state.Busy && state.Phase != "Unavailable";
@@ -213,13 +217,14 @@ public partial class ClassroomModeWindow : Window
     {
         _generation++;
         _state = null;
+        UpdateModeLayout();
         if (_review is not null) InvalidateReview();
         RenderActualResults(null);
         var presentation = ClassroomModePresentation.From(null);
         ModeTitle.Text = presentation.Title;
         PauseText.Text = presentation.Detail;
         RecoveryText.Text = "恢复记录状态未知，连接恢复后重新读取。";
-        SetupSummary.Text = "后台未连接，配置检查结果已失效；连接恢复后请重新检查。";
+        SetupSummary.Text = "检查结果已失效，连接恢复后请重新检查。";
         SetupItems.ItemsSource = null;
         DailyButton.IsEnabled = ExamButton.IsEnabled = RestoreButton.IsEnabled = RefreshButton.IsEnabled = RetryButton.IsEnabled = SwitchRunning.IsEnabled = false;
         SetupRefresh.IsEnabled = !_sending && !_setupBusy;
@@ -279,6 +284,7 @@ public partial class ClassroomModeWindow : Window
                 "RestoreRequired" => "请先恢复未完成的切换，再选择模式。",
                 _ => response.Message
             };
+            UpdateStatusVisibility();
             if (response.Outcome is "Rejected" or "Failed") ShowOperationFeedback(StatusText.Text);
             else if (response is { Outcome: "Accepted", ClassroomMode: { } accepted } && target is not null)
             {
@@ -328,8 +334,11 @@ public partial class ClassroomModeWindow : Window
     private void UpdateStatusVisibility()
     {
         // Keep the feedback across polls without printing the same rejection twice.
-        StatusText.Visibility = OperationFeedbackText.Visibility == Visibility.Visible &&
-            OperationFeedbackText.Text.EndsWith(StatusText.Text, StringComparison.Ordinal)
+        bool repeated = OperationFeedbackText.Visibility == Visibility.Visible &&
+            OperationFeedbackText.Text.EndsWith(StatusText.Text, StringComparison.Ordinal);
+        bool confirmed = _state is { Busy: false, MatchesMode: true, Actual: not null, CheckedAt: not null } &&
+            StatusText.Text is "已核实实际自启动状态。" or "已核实日常模式。" or "已核实考试模式。";
+        StatusText.Visibility = repeated || confirmed || string.IsNullOrWhiteSpace(StatusText.Text)
             ? Visibility.Collapsed : Visibility.Visible;
     }
     private void TrackSwitchResult(ClassroomModeState state)

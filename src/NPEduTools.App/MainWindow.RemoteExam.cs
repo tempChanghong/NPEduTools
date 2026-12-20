@@ -33,16 +33,33 @@ public partial class MainWindow
 
     private void ApplyRemoteExam(RemoteExamStatus? state)
     {
+        var prior = _remoteExamState;
         _remoteExamState = state;
         if (_inspectedPause is not null && _inspectedPause != PauseIdentity(state))
         {
             _inspectedPause = null;
-            ShowRemoteExamFeedback(new("暂停状态已变化", "请重新核实当前考试状态。", "", ""));
+            ReportPauseInvalidation();
         }
-        RemoteExamBinding.Text = state?.Policy.Binding ?? "当前没有可授权的学校绑定。";
+        else if (!_remoteExamBusy && (prior?.Policy.Binding != state?.Policy.Binding ||
+            prior?.Policy.ControlEpoch != state?.Policy.ControlEpoch || prior?.Policy.ConsentId != state?.Policy.ConsentId ||
+            prior?.RuntimeRevision != state?.RuntimeRevision || prior?.StorageError != state?.StorageError ||
+            prior?.AutomaticPaused != state?.AutomaticPaused || prior?.PauseOperationId != state?.PauseOperationId))
+        {
+            // Feedback and copyable diagnostics belong to the previous school or pause.
+            RemoteExamFeedbackPanel.Visibility = RemoteExamCheckDetailsPanel.Visibility = Visibility.Collapsed;
+            RemoteExamCheckDetailsPanel.IsExpanded = false;
+            RemoteExamCheckDetails.Text = RemoteExamCheckMessage.Text = RemoteExamReason.Text = RemoteExamNextStep.Text = "";
+        }
+        RemoteExamBinding.Text = state is null ? "学校信息待确认" : state.Policy.Binding ?? "尚未绑定学校";
         ExamPlanPolicyMessage.Text = state?.PlanPolicy?.Message ?? "后台尚未提供考试方案通道。";
         RemoteExamPolicyMessage.Text = state?.Policy.Message ?? "后台未连接，无法读取本机许可。";
         RemoteExamRuntimeMessage.Text = RemoteExamPresentation.Runtime(state);
+        RemoteExamRuntimeMessage.SetResourceReference(ForegroundProperty, state switch
+        {
+            { StorageError: not null } => "TeacherErrorBrush",
+            null or { AutomaticPaused: true } => "TeacherWarningBrush",
+            _ => "TeacherTextBrush"
+        });
         RemoteExamRuntimeDetails.Text = RemoteExamPresentation.RuntimeDetails(state);
         RemoteExamRuntimeDetailsPanel.Visibility = state is null ? Visibility.Collapsed : Visibility.Visible;
         RemoteExamHistory.ShowHistory(state?.History);
@@ -50,10 +67,19 @@ public partial class MainWindow
         UpdateRemoteExamControls();
     }
 
+    private void ReportPauseInvalidation() => ShowRemoteExamFeedback(
+        _remoteExamState is not { StorageError: null }
+            ? new("暂停状态待确认", "请在连接和记录恢复后重新核实。", "", "")
+            : new("暂停状态已变化", "请重新核实当前考试状态。", "", ""));
+
     private void ShowRemoteExamFeedback(RemoteExamFeedback feedback)
     {
-        RemoteExamCheckMessage.Text = string.Join("\n", new[] { feedback.Title, feedback.Message, feedback.NextAction }
-            .Where(text => text.Length > 0));
+        RemoteExamFeedbackPanel.Visibility = Visibility.Visible;
+        RemoteExamCheckMessage.Text = feedback.Title;
+        RemoteExamReason.Text = feedback.Message;
+        RemoteExamReason.Visibility = feedback.Message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        RemoteExamNextStep.Text = feedback.NextAction;
+        RemoteExamNextStep.Visibility = feedback.NextAction.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         RemoteExamCheckDetails.Text = feedback.Details;
         RemoteExamCheckDetailsPanel.IsExpanded = false;
         RemoteExamCheckDetailsPanel.Visibility = feedback.Details.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -64,6 +90,8 @@ public partial class MainWindow
         RemoteExamCheckButton.IsEnabled = !_remoteExamBusy;
         RemoteExamEndButton.IsEnabled = !_remoteExamBusy && _inspectedPause is not null &&
             _inspectedPause == PauseIdentity(_remoteExamState);
+        RemoteExamEndButton.Visibility = _remoteExamState?.AutomaticPaused == true ? Visibility.Visible : Visibility.Collapsed;
+        RemoteExamGuidance.Text = RemoteExamPresentation.Guidance(_remoteExamState, RemoteExamEndButton.IsEnabled);
         RemotePauseReview.Revalidate();
     }
 
@@ -76,9 +104,9 @@ public partial class MainWindow
         RemotePauseReview.Open(RemoteExamEndButton, RemoteExamOverview,
             new("解除本次自动录课暂停", pause.Binding ?? "本机保留的远程暂停",
                 "仅解除本次自动录课暂停。软件运行状态、Windows 自启动和历史记录保持不变。",
-                "请先在「课堂模式」返回日常。若切换未完成，请先恢复切换前设置并处理现场软件。原计划仍启用且条件满足时，当前课时可能立即开始录制。",
+                "请先在「课堂模式」切回日常。若切换未完成，请先恢复切换前设置并检查软件。原计划仍启用且条件满足时，当前课时可能立即开始录制。",
                 "确认解除暂停"),
-            Current, () => ShowRemoteExamFeedback(new("暂停状态已变化", "未提交操作，请重新核实。", "", "")),
+            Current, ReportPauseInvalidation,
             () => SendRemoteExamAsync(new("end-local", pause.Revision, OperationId: pause.Operation)));
     }
 
@@ -88,7 +116,7 @@ public partial class MainWindow
         _remoteExamBusy = true;
         _inspectedPause = null;
         UpdateRemoteExamControls();
-        ShowRemoteExamFeedback(new("正在请求解除本次自动录课暂停…", "请等待后台确认。", "", ""));
+        ShowRemoteExamFeedback(new("正在解除本次录课暂停…", "", "", ""));
         try
         {
             var reply = await ManagementRequestAsync(new(Protocol.Version, Guid.NewGuid(), "remoteexam.command", RemoteExam: command));
@@ -117,7 +145,7 @@ public partial class MainWindow
         {
             var response = await ManagementRequestAsync(new(Protocol.Version, Guid.NewGuid(),
                 inspecting ? "remoteexam.inspect" : "remoteexam.preflight"));
-            if (inspecting && response.Outcome == "Succeeded")
+            if (inspecting && response is { Outcome: "Succeeded", ErrorCode: null })
                 _inspectedPause = PauseIdentity(response.RemoteExam);
             ApplyRemoteExam(response.RemoteExam);
             ShowRemoteExamFeedback(RemoteExamPresentation.Feedback(response,
@@ -126,8 +154,7 @@ public partial class MainWindow
         catch (Exception error) when (IsManagementError(error))
         {
             ApplyRemoteExam(null);
-            ShowRemoteExamFeedback(new("检查结果未读取", "后台尚未返回检查结果。",
-                "核对后台连接后重新检查；没有请求执行软件切换。", ""));
+            ShowRemoteExamFeedback(new("检查结果未读取", "", "", ""));
         }
         finally { _remoteExamBusy = false; UpdateRemoteExamControls(); }
     }

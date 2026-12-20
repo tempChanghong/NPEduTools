@@ -843,35 +843,50 @@
                 <StackPanel Margin="12,0,12,12">
                   <local:WorkspaceReview x:Name="RemotePauseReview" AutomationProperties.AutomationId="RemotePauseReview"/>
                   <StackPanel x:Name="RemoteExamOverview">
-                    <Border Style="{DynamicResource SettingsGroupSurface}" Padding="16,12">
+                    <Border Background="{DynamicResource TeacherShellContentBrush}" CornerRadius="12" Padding="16,12">
                       <StackPanel>
-                        <TextBlock x:Name="RemoteExamBinding" Text="正在读取当前学校绑定…" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}"/>
-                        <TextBlock x:Name="RemoteExamRuntimeMessage" Text="正在读取本地考试状态…" TextWrapping="Wrap" FontSize="17" FontWeight="SemiBold" Margin="0,6,0,0"/>
-                        <TextBlock Text="考试结束后，请先在「课堂模式」返回日常，再核对暂停状态。此操作仅解除学校本次暂停。是否录课仍取决于开关、计划和课堂模式。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,6,0,0"/>
-                        <WrapPanel Margin="0,4,0,0">
+                        <DockPanel>
+                          <Button DockPanel.Dock="Right" Content="课堂模式 ›" Style="{DynamicResource TeacherQuiet}" MinHeight="56"
+                                  Margin="10,0,0,0" Click="OpenClassroomModeClicked" VerticalAlignment="Center"
+                                  AutomationProperties.AutomationId="RemoteExamOpenClassroom" AutomationProperties.Name="查看或切换课堂模式"/>
+                          <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="RemoteExamBinding" Text="正在读取学校信息…" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}"/>
+                            <TextBlock x:Name="RemoteExamRuntimeMessage" Text="正在读取录课状态…" TextWrapping="Wrap" FontSize="19"
+                                       FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Margin="0,4,0,0"
+                                       AutomationProperties.HeadingLevel="Level3" AutomationProperties.LiveSetting="Polite"/>
+                          </StackPanel>
+                        </DockPanel>
+                        <TextBlock x:Name="RemoteExamGuidance" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" Margin="0,4,0,2"/>
+                        <WrapPanel>
                           <Button x:Name="RemoteExamCheckButton" Content="检查考试环境" Click="RemoteExamCheckClicked" MinHeight="56" Margin="0,8,10,0" Style="{DynamicResource TeacherPrimary}" AutomationProperties.AutomationId="RemoteExamPreflight"/>
-                          <Button x:Name="RemoteExamEndButton" Content="解除本次自动录课暂停" Click="RemoteExamEndClicked" IsEnabled="False" MinHeight="56" Margin="0,8,0,0" Style="{DynamicResource TeacherButton}" AutomationProperties.AutomationId="RemoteExamEndLocal"/>
+                          <Button x:Name="RemoteExamEndButton" Content="解除本次自动录课暂停" Click="RemoteExamEndClicked" MinHeight="56" Margin="0,8,0,0"
+                                  Visibility="Collapsed" IsEnabled="False" Style="{DynamicResource TeacherButton}" AutomationProperties.AutomationId="RemoteExamEndLocal"/>
                         </WrapPanel>
-                        <TextBlock x:Name="RemoteExamCheckMessage" Text="检查后台权限、程序位置、录制状态和软件连接。检查不会切换软件、更改自启动或授权学校。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,10,0,0" AutomationProperties.LiveSetting="Polite"/>
+                        <StackPanel x:Name="RemoteExamFeedbackPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                          <TextBlock x:Name="RemoteExamCheckMessage" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="15" AutomationProperties.LiveSetting="Polite"/>
+                          <TextBlock x:Name="RemoteExamReason" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                          <TextBlock x:Name="RemoteExamNextStep" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource TeacherMutedBrush}"/>
+                        </StackPanel>
                       </StackPanel>
                     </Border>
-                    <TextBlock Text="学校配对即授权考试控制，包括切换考试及日常模式、管理登录自启动、投递方案和请求开始放映。" TextWrapping="Wrap" Margin="0,12,0,0"/>
-                    <Expander x:Name="RemoteExamCheckDetailsPanel" Header="技术详情（请求编号与后台说明）" Visibility="Collapsed" Margin="0,8,0,0">
+                    <TextBlock Text="配对后，学校可切换考试和日常模式、管理登录自启动、发送考试方案并请求放映。"
+                               TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="4,12,4,6"/>
+                    <Expander x:Name="RemoteExamCheckDetailsPanel" Header="本次操作详情" Style="{DynamicResource TeacherExpander}" AutomationProperties.Name="本次操作详情" Visibility="Collapsed" Margin="0,2,0,0">
                       <TextBox x:Name="RemoteExamCheckDetails" Style="{StaticResource TeacherInput}" IsReadOnly="True" TextWrapping="Wrap" VerticalContentAlignment="Top" FontSize="12" AutomationProperties.AutomationId="RemoteExamCheckDetails" />
                     </Expander>
-                    <Expander x:Name="RemoteExamRuntimeDetailsPanel" Header="当前暂停详情" Visibility="Collapsed" Margin="0,8,0,0">
+                    <Expander x:Name="RemoteExamRuntimeDetailsPanel" Header="录课暂停详情" Style="{DynamicResource TeacherExpander}" AutomationProperties.Name="录课暂停详情" Visibility="Collapsed" Margin="0,2,0,0">
                       <TextBox x:Name="RemoteExamRuntimeDetails" Style="{StaticResource TeacherInput}" IsReadOnly="True" TextWrapping="Wrap" VerticalContentAlignment="Top" FontSize="12" AutomationProperties.AutomationId="RemoteExamRuntimeDetails" />
                     </Expander>
-                    <Expander Header="学校控制与切换说明" Margin="0,8,0,0">
+                    <Expander Header="学校控制权限与切换流程" Style="{DynamicResource TeacherExpander}" AutomationProperties.Name="学校控制权限与切换流程" Margin="0,2,0,0">
                       <StackPanel>
                         <TextBlock Text="解绑或学校撤销设备后停止接收新请求。" Margin="0,12,0,0" TextWrapping="Wrap" />
                         <TextBlock x:Name="ExamPlanPolicyMessage" TextWrapping="Wrap" Margin="0,6,0,10" Foreground="{DynamicResource TeacherMutedBrush}" />
-                        <TextBlock Text="学校切入考试时优先执行：正常保存当前录制，暂时收起通知，关闭 ClassIsland 登录自启动、开启 ExamAware2 登录自启动，准备考试看板并退出 ClassIsland。重复请求会核对实际状态、补做缺失步骤，已有放映保留。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,8,0,8" />
-                        <TextBlock Text="学校也可远程返回日常：恢复日常自启动，正常退出 ExamAware2，等待 ClassIsland 就绪后解除远程录课暂停。放映或编辑器阻止退出时保留暂停并报告原因。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,0,0,8" />
+                        <TextBlock Text="进入考试模式时，系统会保存当前录制，暂时收起通知，关闭 ClassIsland 自启动，开启 ExamAware2 自启动。考试看板就绪后退出 ClassIsland。重复请求只补做缺失步骤，保留已有放映。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,8,0,8" />
+                        <TextBlock Text="学校切回日常模式时，系统会恢复日常自启动设置，退出 ExamAware2，等 ClassIsland 就绪后解除录课暂停。如果放映或编辑器阻止退出，录课仍会暂停。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,0,0,8" />
                         <TextBlock x:Name="RemoteExamPolicyMessage" Text="正在检查远程考试权限…" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" />
                       </StackPanel>
                     </Expander>
-                    <Expander Header="历史操作结果" Margin="0,8,0,0"><local:RemoteExamHistoryView x:Name="RemoteExamHistory" /></Expander>
+                    <Expander Header="历史操作结果" Style="{DynamicResource TeacherExpander}" AutomationProperties.Name="历史操作结果" Margin="0,2,0,0"><local:RemoteExamHistoryView x:Name="RemoteExamHistory" /></Expander>
                   </StackPanel>
                 </StackPanel>
               </Expander>

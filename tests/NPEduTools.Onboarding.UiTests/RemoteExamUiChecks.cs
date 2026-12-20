@@ -32,7 +32,7 @@ internal static partial class Program
             var blocks = Descendants<TextBlock>(view).Where(x => x.IsVisible).Select(x => x.Text).ToArray();
             Assert(blocks.Any(x => x.Contains("切换未完成")), "partial title not rendered");
             Assert(blocks.Any(x => x.Contains("登录自启动设置尚未得到确认")), "reason not rendered");
-            Assert(blocks.Any(x => x.Contains("返回日常") && x.Contains("历史操作结果")), "daily receipt not rendered");
+            Assert(blocks.Any(x => x.Contains("返回日常") && x.Contains("切换成功")), "daily receipt not rendered");
             var expanders = Descendants<Expander>(view).ToArray();
             Assert(expanders.Length == 2 && expanders.All(x => !x.IsExpanded), "technical details open by default");
             Assert(!Descendants<TextBox>(view).Any(x => x.IsVisible), "raw detail visible without expanding");
@@ -41,6 +41,12 @@ internal static partial class Program
             var details = Descendants<TextBox>(expanders[0]).Single();
             Assert(details.IsReadOnly && details.IsVisible, "technical details not visible/read-only");
             Assert(details.Text.Contains(id.ToString()) && details.Text.Contains("STARTUP_NOT_READY"), "copyable detail binding missing");
+            details.Select(0, 4);
+            view.ShowHistory(history.Select(entry => entry with { }).ToArray());
+            window.UpdateLayout();
+            Assert(details.IsVisible && expanders[0].IsExpanded && details.SelectionLength == 4,
+                "an unchanged status poll discarded expanded exam history or the teacher's selection");
+            Checks.Add("An identical history poll keeps copyable details expanded and text selected.");
             Snapshot(window, "exam-history-details.png");
             Checks.Add("Real history template renders partial cause and historical daily success; technical details are collapsed and copyable");
 

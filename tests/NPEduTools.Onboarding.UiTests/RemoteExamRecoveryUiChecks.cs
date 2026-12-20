@@ -40,7 +40,7 @@ internal static partial class Program
             [new(Guid.NewGuid(), "SUCCEEDED", "Verify", null, DateTimeOffset.Now, null)]);
         string Text(string name) => ((TextBlock)window.FindName(name)).Text;
         RemoteExamStatus? State() => (RemoteExamStatus?)typeof(MainWindow).GetField("_remoteExamState", flags)!.GetValue(window);
-        void Apply(RemoteExamStatus state) => typeof(MainWindow).GetMethod("ApplyRemoteExam", flags)!.Invoke(window, [state]);
+        void Apply(RemoteExamStatus? state) => typeof(MainWindow).GetMethod("ApplyRemoteExam", flags)!.Invoke(window, [state]);
         void OnError(object sender, DispatcherUnhandledExceptionEventArgs args)
         { eventError = args.Exception; args.Handled = true; } // Test-only observation; never suppress production errors.
         async Task<HostRequest> Read()
@@ -72,7 +72,7 @@ internal static partial class Program
                     "zero-length" => server.WriteAsync(new byte[4], timeout.Token).AsTask(),
                     "empty-message" => Protocol.WriteAsync<HostResponse?>(server, null, timeout.Token),
                     _ => Protocol.WriteAsync(server, new HostResponse(responseKind == "version" ? Protocol.Version + 1 : Protocol.Version,
-                        responseKind == "request-id" ? Guid.NewGuid() : request.RequestId, "Succeeded", null,
+                        responseKind == "request-id" ? Guid.NewGuid() : request.RequestId, "Succeeded", responseKind == "with-error" ? "PREFLIGHT_UNAVAILABLE" : null,
                         "隔离检查回执", RemoteExam: result), timeout.Token)
                 };
                 PumpUntil(() => reply.IsCompleted, "inspection reply did not finish"); reply.GetAwaiter().GetResult();
@@ -100,6 +100,10 @@ internal static partial class Program
                     section.Visibility = Visibility.Visible;
                     section.IsExpanded = true;
                     Apply(initial);
+                    owner.UpdateLayout();
+                    Assert(Button(owner, "RemoteExamEndButton").IsVisible == paused && !Button(owner, "RemoteExamEndButton").IsEnabled &&
+                        (!paused || Text("RemoteExamGuidance").Contains("核实考试状态")),
+                        $"a new pause must require inspection and an idle screen must omit clearance, {window.RemoteExamEndButton.IsVisible}, {window.RemoteExamEndButton.IsEnabled}, {window.RemoteExamGuidance.Text}");
                     Inspect("valid", initial);
                     Assert(State()?.RuntimeRevision == initial.RuntimeRevision && State()?.Policy.ControlEpoch == initial.Policy.ControlEpoch &&
                         State()?.AutomaticPaused == paused && Button(owner, "RemoteExamEndButton").IsEnabled == paused,
@@ -168,6 +172,8 @@ internal static partial class Program
                     }
                     ((ScrollViewer)owner.FindName("SettingsScroll")).ScrollToTop();
                     owner.UpdateLayout();
+                    Reachable(owner, end);
+                    Reachable(owner, Button(owner, "RemoteExamCheckButton"));
                     Snapshot(owner, "remote-pause-overview-840-600.png");
                     Open();
                     Assert(FocusManager.GetFocusedElement(owner) == cancel, "pause review did not focus Cancel");
@@ -212,6 +218,18 @@ internal static partial class Program
                         "clearance did not return to updated overview");
                     Inspect("valid", replacement);
                     Assert(!end.IsEnabled, "a preflight discovering a new pause incorrectly counted as inspection");
+                    Inspect("with-error", replacement);
+                    Assert(!end.IsEnabled && Text("RemoteExamCheckMessage").Contains("待核实"),
+                        "an inspection with an error code enabled clearance");
+                    Inspect("valid", replacement);
+                    Open();
+                    Apply(null);
+                    Assert(!review.IsVisible && !end.IsEnabled && Text("RemoteExamCheckMessage").Contains("待确认") &&
+                        !Text("RemoteExamCheckMessage").Contains("已变化"), "lost connection was reported as a known pause change");
+                    Apply(fresh);
+                    Assert(!window.RemoteExamFeedbackPanel.IsVisible && window.RemoteExamCheckDetails.Text == "" && !end.IsEnabled,
+                        "new school state inherited the previous feedback");
+                    Checks.Add("Errored inspection cannot authorize clearance. Disconnect invalidates review without claiming a changed pause.");
                     Checks.Add("Inline remote pause review dismisses on Escape, collapse or replaced operation and sends one inspected clearance.");
                 }
                 finally { window.Close(); }

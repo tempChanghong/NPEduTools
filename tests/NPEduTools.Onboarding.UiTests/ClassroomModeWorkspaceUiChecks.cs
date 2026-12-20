@@ -96,6 +96,20 @@ internal static partial class Program
 
             Capture(1040, 760, "ready", exam);
             Capture(840, 600, "ready", exam);
+            Assert(page.ModeLabels.IsVisible && !page.StatusText.IsVisible && page.ActualCheckedAtText.IsVisible,
+                "ready state repeated the confirmation or hid the verified timestamp");
+            foreach (var item in new[] { page.SetupClassIslandButton, page.SetupAdminButton, page.SetupExamAwareButton })
+                Assert(item.MinHeight >= 56, "setup action lost its touch target");
+            main.MinWidth = 680;
+            main.Width = 680;
+            main.UpdateLayout();
+            Assert(!page.ModeLabels.IsVisible && Grid.GetRow(page.ExamCard) == 0 &&
+                Descendants<TextBlock>(page.ExamCard).Any(t => t.IsVisible && t.Text == "自动录课"),
+                $"stacked exam choice must show its own labels and lead from daily mode, width={scroll.ActualWidth}, labels={page.ModeLabels.IsVisible}, exam={Grid.GetRow(page.ExamCard)}");
+            Snapshot(main, "classroom-main-stacked.png");
+            main.MinWidth = 840;
+            main.Width = 840;
+            main.UpdateLayout();
             var cancel = Button(page, "CancelModeReview");
             var confirm = Button(page, "ConfirmModeReview");
             Click(main, "ClassroomExam", true);
@@ -194,6 +208,8 @@ internal static partial class Program
             PumpUntil(() => refresh.IsEnabled && retry.IsEnabled && restore.IsEnabled, "verified partial result did not expose the recovery choices");
             Capture(1040, 760, "recovery", retry, feedback);
             Capture(840, 600, "recovery", retry, restore);
+            Assert(!immediate.IsVisible && !exam.IsVisible && page.RecoveryText.IsVisible,
+                "recovery should show the stored target and no new mode choices");
             Click(main, "ClassroomRestore", true);
             main.UpdateLayout();
             Assert(cancel.IsKeyboardFocused && ((TextBlock)page.FindName("ReviewChanges")).Text.Contains("日常模式") &&
@@ -243,6 +259,24 @@ internal static partial class Program
             Assert(host.IsVisible, "settings opened a separate classroom mode window");
             Click(main, "ClassroomModeBack", true);
             PumpUntil(() => !host.IsVisible && settingsEntry.IsKeyboardFocused, "Back did not restore the settings entry");
+            Click(main, "NpepSettingsTab", true);
+            main.RemoteExamSettings.Visibility = Visibility.Visible;
+            main.RemoteExamSettings.IsExpanded = true;
+            main.UpdateLayout();
+            var remoteEntry = Button(main, "RemoteExamOpenClassroom", true);
+            remoteEntry.BringIntoView();
+            main.UpdateLayout();
+            Reachable(main, remoteEntry);
+            Click(main, "RemoteExamOpenClassroom", true);
+            Assert(host.IsVisible && new WindowInteropHelper(main).Handle == hwnd,
+                "remote exam shortcut did not reuse the classroom workspace");
+            Click(main, "ClassroomModeBack", true);
+            PumpUntil(() => !host.IsVisible && remoteEntry.IsKeyboardFocused, "Back lost the remote exam shortcut");
+            main.UpdateLayout();
+            Reachable(main, remoteEntry);
+            Assert(main.RemoteExamSettings.IsExpanded && main.NpepSettingsPanel.IsVisible && switches == 1,
+                "returning to remote exam closed the section or dispatched a switch");
+            Checks.Add("Remote exam opens the existing classroom workspace and restores the school section and focus without applying settings.");
             Click(main, "OpenClassroomMode", true);
             Assert(host.IsVisible && ReferenceEquals(((WorkspacePanel)host.Content).Controller, page), "sidebar lost the original mode workspace");
             PumpUntil(() => restore.IsEnabled, "the recovery action did not return");

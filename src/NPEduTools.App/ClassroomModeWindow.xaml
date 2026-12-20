@@ -4,7 +4,7 @@
  Background="{DynamicResource TeacherPageBrush}" Foreground="{DynamicResource TeacherTextBrush}" FontFamily="{DynamicResource TeacherFont}" Icon="/Assets/npedutools.ico" UseLayoutRounding="True">
  <ScrollViewer x:Name="ModeScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly" SizeChanged="ModeSizeChanged"
                AutomationProperties.Name="课堂模式切换与核实">
-  <StackPanel Margin="18,12,18,18">
+  <StackPanel x:Name="ModePage" Margin="18,12,18,18">
    <!-- 页眉：同窗返回入口与标题同行 -->
    <WrapPanel VerticalAlignment="Center" Margin="0,0,0,10">
     <Button x:Name="ModeBackButton" Visibility="Collapsed" Click="ModeBackClicked" Style="{StaticResource TeacherQuiet}"
@@ -46,18 +46,16 @@
    </Border>
 
    <StackPanel x:Name="ModeOverview">
-    <Border x:Name="StatusCard" Style="{StaticResource SettingsGroupSurface}" Padding="16,10" Margin="0,0,0,4">
+    <Border x:Name="StatusCard" Style="{StaticResource SettingsGroupSurface}" Padding="16,8" Margin="0,0,0,4">
      <StackPanel>
       <DockPanel>
-       <Button x:Name="RefreshButton" DockPanel.Dock="Right" Content="核实实际设置" Style="{StaticResource TeacherQuiet}"
+       <Button x:Name="RefreshButton" DockPanel.Dock="Right" Content="核实自启动" Style="{StaticResource TeacherQuiet}"
                MinHeight="56" Margin="8,0,0,0" Click="RefreshClicked" AutomationProperties.AutomationId="ClassroomRefresh"/>
        <StackPanel VerticalAlignment="Center">
         <WrapPanel>
-         <Border x:Name="ModeBadge" Padding="8,3" CornerRadius="6" Margin="0,0,10,0"
-                 Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1">
-          <TextBlock x:Name="ModeTitle" Text="正在连接…" FontSize="15" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="{DynamicResource TeacherTextBrush}"
+         <TextBlock Text="当前" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource TeacherMutedBrush}"/>
+         <TextBlock x:Name="ModeTitle" Margin="0,0,14,0" Text="正在连接…" FontSize="20" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="{DynamicResource TeacherTextBrush}"
                      TextWrapping="Wrap" AutomationProperties.AutomationId="ClassroomModeTitle" AutomationProperties.LiveSetting="Polite"/>
-         </Border>
          <TextBlock x:Name="ActualCheckedAtText" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
                     VerticalAlignment="Center" AutomationProperties.AutomationId="ClassroomActualCheckedAt"/>
         </WrapPanel>
@@ -72,9 +70,9 @@
        <TextBlock x:Name="ActualExamAwareText" TextWrapping="Wrap" FontSize="13" Margin="0,0,18,2" AutomationProperties.AutomationId="ClassroomActualExamAware"/>
        <TextBlock x:Name="PauseText" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,0,0,2" TextWrapping="Wrap"/>
       </WrapPanel>
-      <TextBlock x:Name="RuntimeProgressText" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TeacherTextBrush}" Margin="0,2,0,2"
+      <TextBlock x:Name="RuntimeProgressText" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource TeacherTextBrush}" Margin="0,2,0,2"
                  AutomationProperties.AutomationId="ClassroomRuntimeProgress" AutomationProperties.LiveSetting="Polite"/>
-      <TextBlock x:Name="RecoveryText" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,2,0,0"/>
+      <TextBlock x:Name="RecoveryText" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="14" Margin="0,2,0,0"/>
 
       <WrapPanel>
        <Button MinHeight="56" x:Name="RetryButton" Content="重试即时切换" Style="{StaticResource TeacherButton}" Click="RetryClicked" Visibility="Collapsed"
@@ -87,85 +85,137 @@
 
     <!-- 宽窗并列，窄窗单列 -->
     <CheckBox x:Name="SwitchRunning" MinHeight="56" Foreground="{DynamicResource TeacherTextBrush}" Style="{StaticResource Switch}" IsChecked="False"
-              Checked="SwitchOptionsChanged" Unchecked="SwitchOptionsChanged" Margin="2,5,2,9"
-              AutomationProperties.AutomationId="ClassroomSwitchRunning" AutomationProperties.Name="同时切换正在运行的软件">
+              Checked="SwitchOptionsChanged" Unchecked="SwitchOptionsChanged" Margin="4,4,4,8"
+              AutomationProperties.AutomationId="ClassroomSwitchRunning" AutomationProperties.Name="同时切换运行中的软件">
      <StackPanel>
-      <TextBlock Text="同时切换正在运行的软件" FontWeight="SemiBold" FontSize="15"/>
+      <TextBlock Text="同时切换运行中的软件" FontWeight="SemiBold" FontSize="15"/>
       <TextBlock x:Name="SwitchHint" TextWrapping="Wrap" FontSize="13" Margin="0,3,0,0" Foreground="{DynamicResource TeacherMutedBrush}"/>
      </StackPanel>
     </CheckBox>
 
-    <Grid x:Name="ModeChoices" Margin="0,0,0,14">
-     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-
-     <Border x:Name="DailyCard" Style="{StaticResource SettingsGroupSurface}" Padding="16,14" Margin="0,0,12,0">
-      <Grid>
-       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-       <StackPanel Orientation="Horizontal">
-        <TextBlock Text="&#xE8F1;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="{DynamicResource TeacherAccentBrush}" VerticalAlignment="Center" Margin="0,0,9,0"/>
-        <TextBlock Text="日常模式" FontSize="18" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
-       </StackPanel>
-       <Grid Grid.Row="1" Margin="0,10,0,12" TextElement.FontSize="14">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <TextBlock Grid.Row="0" Text="ClassIsland" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,2,12,2"/>
-        <TextBlock Grid.Row="0" Grid.Column="1" Text="自启动开启" HorizontalAlignment="Right" Margin="0,2" TextWrapping="Wrap"/>
-        <TextBlock Grid.Row="1" Text="ExamAware2" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,2,12,2"/>
-        <TextBlock Grid.Row="1" Grid.Column="1" Text="自启动关闭" HorizontalAlignment="Right" Margin="0,2" TextWrapping="Wrap"/>
-        <TextBlock Grid.Row="2" Text="自动录课" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,2,12,2"/>
-        <TextBlock Grid.Row="2" Grid.Column="1" Text="按原计划判断" HorizontalAlignment="Right" Margin="0,2" TextWrapping="Wrap"/>
-        <TextBlock Grid.Row="3" Text="学校自习" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,2,12,2"/>
-        <TextBlock Grid.Row="3" Grid.Column="1" Text="日常排程 · ClassIsland 时间" HorizontalAlignment="Right" Margin="0,2" TextWrapping="Wrap"/>
-       </Grid>
-       <TextBlock Grid.Row="2" x:Name="DailyRuntimePreview" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,0,0,10"
-                  AutomationProperties.AutomationId="DailyRuntimePreview"/>
-       <Button Grid.Row="3" x:Name="DailyButton" MinHeight="56" Content="应用日常设置" Click="DailyClicked" Style="{StaticResource TeacherButton}"
-               HorizontalAlignment="Stretch" AutomationProperties.AutomationId="ClassroomDaily" IsEnabled="False"/>
+    <Border x:Name="ModeComparison" Style="{StaticResource SettingsGroupSurface}" Margin="0,0,0,8" Padding="12,10,12,12">
+     <Grid x:Name="ModeChoices" Grid.IsSharedSizeScope="True" TextElement.FontSize="14">
+      <Grid.Resources>
+       <Style x:Key="ModeRow" TargetType="TextBlock">
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Margin" Value="0,3"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+       </Style>
+       <Style x:Key="ModeRowLabel" TargetType="TextBlock" BasedOn="{StaticResource ModeRow}">
+        <Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}"/>
+        <Setter Property="Margin" Value="0,3,12,3"/>
+       </Style>
+       <Style x:Key="CompactModeLabel" TargetType="TextBlock" BasedOn="{StaticResource ModeRowLabel}">
+        <Setter Property="Visibility" Value="Collapsed"/>
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding Visibility, ElementName=ModeLabels}" Value="Collapsed">
+          <Setter Property="Visibility" Value="Visible"/>
+         </DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </Grid.Resources>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Grid x:Name="ModeLabels" Margin="4,0,4,0">
+        <Grid.RowDefinitions>
+         <RowDefinition Height="Auto" SharedSizeGroup="ModeHeader"/>
+         <RowDefinition Height="Auto" SharedSizeGroup="IslandStartup"/>
+         <RowDefinition Height="Auto" SharedSizeGroup="ExamStartup"/>
+         <RowDefinition Height="Auto" SharedSizeGroup="Recording"/>
+         <RowDefinition Height="Auto" SharedSizeGroup="Study"/>
+         <RowDefinition Height="Auto" SharedSizeGroup="Preview"/>
+         <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Text="应用后" Style="{StaticResource ModeRowLabel}"/>
+        <TextBlock Grid.Row="1" Text="ClassIsland" Style="{StaticResource ModeRowLabel}"/>
+        <TextBlock Grid.Row="2" Text="ExamAware2" Style="{StaticResource ModeRowLabel}"/>
+        <TextBlock Grid.Row="3" Text="自动录课" Style="{StaticResource ModeRowLabel}"/>
+        <TextBlock Grid.Row="4" Text="学校自习" Style="{StaticResource ModeRowLabel}"/>
       </Grid>
-     </Border>
 
-     <Border x:Name="ExamCard" Grid.Column="1" Style="{StaticResource SettingsGroupSurface}" Padding="16,14">
-      <Grid>
-       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-       <StackPanel Orientation="Horizontal">
-        <TextBlock Text="&#xE9D5;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="{DynamicResource TeacherAccentBrush}" VerticalAlignment="Center" Margin="0,0,9,0"/>
-        <TextBlock Text="考试模式" FontSize="18" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
-       </StackPanel>
-       <Grid Grid.Row="1" Margin="0,10,0,12" TextElement.FontSize="14">
+      <Border x:Name="DailyCard" Grid.Column="1" Padding="10,0">
+       <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <TextBlock Grid.Row="0" Text="ClassIsland" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,2,12,2"/>
-        <TextBlock Grid.Row="0" Grid.Column="1" Text="自启动暂停" HorizontalAlignment="Right" Margin="0,2" TextWrapping="Wrap"/>
-        <TextBlock Grid.Row="1" Text="ExamAware2" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,2,12,2"/>
-        <TextBlock Grid.Row="1" Grid.Column="1" Text="自启动开启" HorizontalAlignment="Right" Margin="0,2" TextWrapping="Wrap"/>
-        <TextBlock Grid.Row="2" Text="自动录课" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,2,12,2"/>
-        <TextBlock Grid.Row="2" Grid.Column="1" Text="暂停，保留原计划" HorizontalAlignment="Right" Margin="0,2" TextWrapping="Wrap"/>
-        <TextBlock Grid.Row="3" Text="学校自习" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,2,12,2"/>
-        <TextBlock Grid.Row="3" Grid.Column="1" Text="考试排程 · Windows 时间" HorizontalAlignment="Right" Margin="0,2" TextWrapping="Wrap"/>
+        <Grid.RowDefinitions>
+         <RowDefinition Height="Auto" SharedSizeGroup="ModeHeader"/>
+         <RowDefinition Height="Auto" SharedSizeGroup="IslandStartup"/>
+         <RowDefinition Height="Auto" SharedSizeGroup="ExamStartup"/>
+         <RowDefinition Height="Auto" SharedSizeGroup="Recording"/>
+         <RowDefinition Height="Auto" SharedSizeGroup="Study"/>
+         <RowDefinition Height="Auto" SharedSizeGroup="Preview"/>
+         <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,2,0,6" VerticalAlignment="Center">
+         <TextBlock Text="&#xE8F1;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="{DynamicResource TeacherAccentBrush}" VerticalAlignment="Center" Margin="0,0,9,0"/>
+         <TextBlock Text="日常模式" FontSize="18" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
+        </StackPanel>
+        <TextBlock Grid.Row="1" Text="ClassIsland" Style="{StaticResource CompactModeLabel}"/>
+        <TextBlock Grid.Row="1" Grid.Column="1" Text="开启自启动" Style="{StaticResource ModeRow}" AutomationProperties.Name="日常模式，ClassIsland，开启自启动"/>
+        <TextBlock Grid.Row="2" Text="ExamAware2" Style="{StaticResource CompactModeLabel}"/>
+        <TextBlock Grid.Row="2" Grid.Column="1" Text="关闭自启动" Style="{StaticResource ModeRow}" AutomationProperties.Name="日常模式，ExamAware2，关闭自启动"/>
+        <TextBlock Grid.Row="3" Text="自动录课" Style="{StaticResource CompactModeLabel}"/>
+        <TextBlock Grid.Row="3" Grid.Column="1" Text="按原计划判断" Style="{StaticResource ModeRow}" AutomationProperties.Name="日常模式，自动录课，按原计划判断"/>
+        <TextBlock Grid.Row="4" Text="学校自习" Style="{StaticResource CompactModeLabel}"/>
+        <TextBlock Grid.Row="4" Grid.Column="1" Text="日常排程 · ClassIsland 时间" Style="{StaticResource ModeRow}" AutomationProperties.Name="日常模式，学校自习，日常排程 · ClassIsland 时间"/>
+        <TextBlock Grid.Row="5" Grid.ColumnSpan="2" x:Name="DailyRuntimePreview" TextWrapping="Wrap" FontSize="13"
+                   Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,5,0,0" AutomationProperties.AutomationId="DailyRuntimePreview"/>
+        <Button Grid.Row="6" Grid.ColumnSpan="2" x:Name="DailyButton" MinHeight="56" Margin="0,10,0,0"
+                Content="应用日常设置" Click="DailyClicked" Style="{StaticResource TeacherButton}"
+                HorizontalAlignment="Stretch" AutomationProperties.AutomationId="ClassroomDaily" IsEnabled="False"/>
        </Grid>
-       <TextBlock Grid.Row="2" x:Name="ExamRuntimePreview" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,0,0,10"
-                  AutomationProperties.AutomationId="ExamRuntimePreview"/>
-       <Button Grid.Row="3" x:Name="ExamButton" MinHeight="56" Content="应用考试设置" Click="ExamClicked" Style="{StaticResource TeacherButton}"
-               HorizontalAlignment="Stretch" AutomationProperties.AutomationId="ClassroomExam" IsEnabled="False"/>
-      </Grid>
-     </Border>
-    </Grid>
+      </Border>
+
+      <Border x:Name="ExamCard" Grid.Column="2" Padding="10,0">
+       <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+         <RowDefinition Height="Auto" SharedSizeGroup="ModeHeader"/>
+         <RowDefinition Height="Auto" SharedSizeGroup="IslandStartup"/>
+         <RowDefinition Height="Auto" SharedSizeGroup="ExamStartup"/>
+         <RowDefinition Height="Auto" SharedSizeGroup="Recording"/>
+         <RowDefinition Height="Auto" SharedSizeGroup="Study"/>
+         <RowDefinition Height="Auto" SharedSizeGroup="Preview"/>
+         <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,2,0,6" VerticalAlignment="Center">
+         <TextBlock Text="&#xE9D5;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="{DynamicResource TeacherAccentBrush}" VerticalAlignment="Center" Margin="0,0,9,0"/>
+         <TextBlock Text="考试模式" FontSize="18" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
+        </StackPanel>
+        <TextBlock Grid.Row="1" Text="ClassIsland" Style="{StaticResource CompactModeLabel}"/>
+        <TextBlock Grid.Row="1" Grid.Column="1" Text="暂停自启动" Style="{StaticResource ModeRow}" AutomationProperties.Name="考试模式，ClassIsland，暂停自启动"/>
+        <TextBlock Grid.Row="2" Text="ExamAware2" Style="{StaticResource CompactModeLabel}"/>
+        <TextBlock Grid.Row="2" Grid.Column="1" Text="开启自启动" Style="{StaticResource ModeRow}" AutomationProperties.Name="考试模式，ExamAware2，开启自启动"/>
+        <TextBlock Grid.Row="3" Text="自动录课" Style="{StaticResource CompactModeLabel}"/>
+        <TextBlock Grid.Row="3" Grid.Column="1" Text="暂停，保留原计划" Style="{StaticResource ModeRow}" AutomationProperties.Name="考试模式，自动录课，暂停，保留原计划"/>
+        <TextBlock Grid.Row="4" Text="学校自习" Style="{StaticResource CompactModeLabel}"/>
+        <TextBlock Grid.Row="4" Grid.Column="1" Text="考试排程 · Windows 时间" Style="{StaticResource ModeRow}" AutomationProperties.Name="考试模式，学校自习，考试排程 · Windows 时间"/>
+        <TextBlock Grid.Row="5" Grid.ColumnSpan="2" x:Name="ExamRuntimePreview" TextWrapping="Wrap" FontSize="13"
+                   Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,5,0,0" AutomationProperties.AutomationId="ExamRuntimePreview"/>
+        <Button Grid.Row="6" Grid.ColumnSpan="2" x:Name="ExamButton" MinHeight="56" Margin="0,10,0,0"
+                Content="应用考试设置" Click="ExamClicked" Style="{StaticResource TeacherButton}"
+                HorizontalAlignment="Stretch" AutomationProperties.AutomationId="ClassroomExam" IsEnabled="False"/>
+       </Grid>
+      </Border>
+      <Border x:Name="ModeDivider" Grid.Column="2" Width="1" HorizontalAlignment="Left" Background="{DynamicResource TeacherLineBrush}"/>
+     </Grid>
+    </Border>
 
     <!-- 切换前配置检查 -->
-    <Border x:Name="SetupCard" Background="Transparent" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="2,10,2,0">
+    <Border x:Name="SetupCard" Background="Transparent" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="2,4,2,0">
      <StackPanel>
       <DockPanel>
        <Button x:Name="SetupRefresh" MinHeight="56" DockPanel.Dock="Right" Content="重新检查" Style="{StaticResource TeacherQuiet}" Click="SetupRefreshClicked"
                AutomationProperties.AutomationId="ClassroomSetupRefresh"/>
-       <TextBlock Text="切换前配置检查" FontSize="15" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
+       <StackPanel VerticalAlignment="Center">
+        <TextBlock Text="切换前检查" FontSize="15" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
+        <TextBlock x:Name="SetupSummary" Text="正在检查…" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
+                   Margin="0,4,0,6" AutomationProperties.AutomationId="ClassroomSetupSummary"/>
+       </StackPanel>
       </DockPanel>
-      <TextBlock x:Name="SetupSummary" Text="打开页面后自动检查。" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
-                 Margin="0,4,0,6" AutomationProperties.AutomationId="ClassroomSetupSummary"/>
-      <Expander x:Name="SetupDetails" Header="逐项结果与配置入口" Style="{DynamicResource TeacherExpander}"
-                AutomationProperties.AutomationId="ClassroomSetupDetails" AutomationProperties.Name="逐项结果与配置入口">
+      <Expander x:Name="SetupDetails" Header="检查详情与配置" Style="{DynamicResource TeacherExpander}"
+                AutomationProperties.AutomationId="ClassroomSetupDetails" AutomationProperties.Name="检查详情与配置">
        <StackPanel Margin="0,6,0,0">
-        <TextBlock Text="只读取状态，不启动软件、不修改自启动。结果只代表检查时刻，切换时再次核实。" TextWrapping="Wrap"
+        <TextBlock Text="切换前会重新检查。" TextWrapping="Wrap"
                    Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,0,0,8"/>
         <ItemsControl x:Name="SetupItems" AutomationProperties.AutomationId="ClassroomSetupItems">
          <ItemsControl.ItemTemplate>
@@ -180,19 +230,19 @@
          </ItemsControl.ItemTemplate>
         </ItemsControl>
         <WrapPanel Margin="0,10,0,0">
-         <Button x:Name="SetupClassIslandButton" Style="{StaticResource TeacherButton}" Content="ClassIsland 程序位置" Click="SetupClassIslandClicked" Margin="0,0,8,6" AutomationProperties.AutomationId="ClassroomSetupClassIsland"/>
-         <Button x:Name="SetupAdminButton" Style="{StaticResource TeacherButton}" Content="管理员自启动设置" Click="SetupAdminClicked" Margin="0,0,8,6" AutomationProperties.AutomationId="ClassroomSetupAdmin"/>
-         <Button x:Name="SetupExamAwareButton" Style="{StaticResource TeacherButton}" Content="考试看板与桥接" Click="SetupExamAwareClicked" Margin="0,0,0,6" AutomationProperties.AutomationId="ClassroomSetupExamAware"/>
+         <Button x:Name="SetupClassIslandButton" MinHeight="56" Style="{StaticResource TeacherButton}" Content="ClassIsland 程序位置" Click="SetupClassIslandClicked" Margin="0,0,8,6" AutomationProperties.AutomationId="ClassroomSetupClassIsland"/>
+         <Button x:Name="SetupAdminButton" MinHeight="56" Style="{StaticResource TeacherButton}" Content="管理员自启动设置" Click="SetupAdminClicked" Margin="0,0,8,6" AutomationProperties.AutomationId="ClassroomSetupAdmin"/>
+         <Button x:Name="SetupExamAwareButton" MinHeight="56" Style="{StaticResource TeacherButton}" Content="考试看板与桥接" Click="SetupExamAwareClicked" Margin="0,0,0,6" AutomationProperties.AutomationId="ClassroomSetupExamAware"/>
         </WrapPanel>
        </StackPanel>
       </Expander>
      </StackPanel>
     </Border>
-    <Expander Header="查看核实详情与切换说明" Style="{DynamicResource TeacherExpander}" IsExpanded="False"
+    <Expander Header="自启动详情与切换说明" Style="{DynamicResource TeacherExpander}" IsExpanded="False"
                 AutomationProperties.Name="核实详情与切换说明" Margin="0,10,0,0">
        <StackPanel Margin="0,2,0,0">
         <TextBlock x:Name="ActualText" Text="尚未核实" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,8" AutomationProperties.AutomationId="ClassroomActual"/>
-        <TextBlock Text="实际结果只代表核实时刻。自启动登记与当前软件是否运行分别核实。未勾选即时切换时，当前软件不会自动退出；为设置自启动，可能打开 ExamAware2。自动录制正常收尾，手动录制继续。遇到编辑器、放映或弹窗阻止退出时，请处理后重试，不会强制结束进程。手动自习始终使用 Windows 时间。"
+        <TextBlock Text="自启动设置在登录时生效。切换到考试模式时，自动录课正常收尾，手动录课继续。遇到编辑器、放映或弹窗阻止退出时，请先保存并关闭，再重试。手动自习始终使用 Windows 时间。"
                    TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" LineHeight="20"/>
        </StackPanel>
       </Expander>
