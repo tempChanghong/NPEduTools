@@ -3,6 +3,8 @@ using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -296,9 +298,25 @@ internal static partial class Program
                 Volatile.Write(ref simulatedReview, 1);
                 PumpUntil(() => Visible("AcceptReferenceWarning") && !Button(reference, "ConfirmProfile").IsEnabled,
                     "large preview difference did not require confirmation");
-                Capture(840, 600, "warning-narrow", reference, (CheckBox)reference.FindName("AcceptReferenceWarning"), Button(reference, "ConfirmProfile"));
-                ((CheckBox)reference.FindName("AcceptReferenceWarning")).IsChecked = true;
-                Assert(Button(reference, "ConfirmProfile").IsEnabled, "warning checkbox did not permit explicit save");
+                var consent = (CheckBox)reference.FindName("AcceptReferenceWarning");
+                var save = Button(reference, "ConfirmProfile");
+                Capture(840, 600, "warning-narrow", reference, consent, save);
+                var mark = (FrameworkElement)consent.Template.FindName("Mark", consent);
+                var box = (Border)consent.Template.FindName("Box", consent);
+                var edge = consent.InputHitTest(new Point(consent.ActualWidth - 4, consent.ActualHeight / 2));
+                Assert(consent.ActualHeight >= 44 && box.CornerRadius.TopLeft > 0 && !mark.IsVisible &&
+                    edge is DependencyObject hit && (hit == consent || consent.IsAncestorOf(hit)),
+                    "warning lost its rounded checkbox, full-row hit area or initial unchecked state");
+                var peer = new CheckBoxAutomationPeer(consent);
+                var toggle = (IToggleProvider)peer.GetPattern(PatternInterface.Toggle)!;
+                Assert(peer.GetName() == ((TextBlock)consent.Content).Text, "warning lost its accessible label");
+                toggle.Toggle();
+                Assert(mark.IsVisible && save.IsEnabled, "warning checkbox did not permit explicit save");
+                Capture(840, 600, "warning-checked-narrow", reference, consent, save);
+                toggle.Toggle();
+                Assert(!mark.IsVisible && !save.IsEnabled, "clearing consent did not disable save");
+                toggle.Toggle();
+                Checks.Add("The warning uses a full-width accessible checkbox. Checking and clearing it updates both the mark and save action.");
                 Volatile.Write(ref simulatedReview, 2);
                 PumpUntil(() => !Visible("UsbComparison") && !Visible("ConfirmProfile") && !Visible("RepeatClassroom"),
                     "lost contact left comparison or actions visible");

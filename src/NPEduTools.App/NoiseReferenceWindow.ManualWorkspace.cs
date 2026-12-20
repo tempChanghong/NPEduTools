@@ -267,6 +267,9 @@ public partial class NoiseReferenceWindow
         UpdateManualReadingAction();
         ReferenceSampleReading.Visibility = VisibleWhen(!sampling && _manualInputSample is { Quality: "Good" });
         Progress.Visibility = VisibleWhen(sampling);
+        // The segment summary and timestamp already identify a successful reading.
+        SamplingStatus.Visibility = VisibleWhen(!ready || _manualInputSample is null ||
+            draft is null || draft.Samples.Any(sample => sample.Quality != "Good"));
         RemoveSample.IsEnabled &= signedIn && draft is not null;
         RefreshStatus.Content = _step == 1 ? "刷新 / 验证口令" : "刷新状态";
         ManualCredentialStatus.Visibility = VisibleWhen(_step != 1 && _connected && !signedIn);

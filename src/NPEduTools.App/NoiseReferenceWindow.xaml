@@ -124,6 +124,14 @@
      </DataTrigger>
     </Style.Triggers>
    </Style>
+   <Style x:Key="CalibrationCheck" TargetType="CheckBox" BasedOn="{StaticResource RecordingCheck}">
+    <Setter Property="MinHeight" Value="{DynamicResource WorkspaceTouchHeight}"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}"/>
+    <Setter Property="AutomationProperties.Name" Value="{Binding Content.Text, RelativeSource={RelativeSource Self}}"/>
+   </Style>
    <Style x:Key="UsbWarningSurface" TargetType="Border">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0"/>
@@ -133,10 +141,10 @@
      <DataTrigger Binding="{Binding Tag, ElementName=ReferenceRoot}" Value="UsbWorkspace">
       <Setter Property="Background" Value="{DynamicResource TeacherPageBrush}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource TeacherWarningBrush}"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="6"/>
-      <Setter Property="Padding" Value="10,8"/>
-      <Setter Property="Margin" Value="0,0,0,6"/>
+      <Setter Property="BorderThickness" Value="3,0,0,0"/>
+      <Setter Property="CornerRadius" Value="5,9,9,5"/>
+      <Setter Property="Padding" Value="12,0"/>
+      <Setter Property="Margin" Value="0,0,0,8"/>
      </DataTrigger>
     </Style.Triggers>
    </Style>
@@ -491,7 +499,7 @@
           </Expander>
          </WrapPanel>
          <TextBlock x:Name="ReferenceInstructions" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,6,0,0"/>
-         <CheckBox x:Name="SameWindow" Margin="0,10,0,0">
+         <CheckBox x:Name="SameWindow" Style="{StaticResource CalibrationCheck}">
           <TextBlock Text="我确认读数来自所选采样的同一时段，仪表为 A 加权、草稿时间模式、非 MAX，且声场与读数稳定。" TextWrapping="Wrap"/>
          </CheckBox>
          <WrapPanel x:Name="ReadingActions" Margin="0,10,0,0">
@@ -525,7 +533,7 @@
                  AutomationProperties.LiveSetting="Polite"/>
       <TextBlock x:Name="EvaluationStatus" TextWrapping="Wrap" Margin="0,10,0,12" AutomationProperties.LiveSetting="Polite"/>
       <Border x:Name="UsbReviewWarningSurface" Style="{StaticResource UsbWarningSurface}" Visibility="Collapsed">
-       <CheckBox x:Name="AcceptReferenceWarning" Visibility="Collapsed" Checked="WarningSelected" Unchecked="WarningSelected" AutomationProperties.AutomationId="ReferenceWarningAcknowledged">
+       <CheckBox x:Name="AcceptReferenceWarning" Style="{StaticResource CalibrationCheck}" Visibility="Collapsed" Checked="WarningSelected" Unchecked="WarningSelected" AutomationProperties.AutomationId="ReferenceWarningAcknowledged">
         <TextBlock Text="我了解估算可能有偏差，并可能影响噪声提醒。" TextWrapping="Wrap"/>
        </CheckBox>
       </Border>
