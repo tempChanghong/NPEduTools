@@ -64,7 +64,8 @@ public partial class NoiseReferenceWindow : Window
     private bool _autoCheckQueued, _autoCheckStarted, _renderingPreferences;
     private int _step = 1;
     private int _displayedStep;
-    private string SelectedWorkflow => _meterPath is not null && WorkflowChoice.SelectedValue as string == "Field" ? "Field" : "Stable";
+    private string SelectedWorkflow => _meterPath is null ? "Stable" : WorkflowChoice.SelectedValue as string ?? "Classroom";
+    private static readonly Choice[] UsbModes = [new("Classroom", "教室现场校准（Beta）"), new("Stable", "严格校准 · 稳定声场")];
     public NoiseReferenceWindow(string pipe, string? meterPath = null)
     {
         _pipe = pipe; _meterPath = meterPath; InitializeComponent(); DesktopDialogSizing.Attach(this, pipe);
@@ -82,9 +83,9 @@ public partial class NoiseReferenceWindow : Window
             WorkflowNote.Text = "声级计和麦克风按本机时间同期采样，无法确认硬件精确同步。结果仅供估算，不代表标准 LAeq。更换设备或调整输入设置后需重新校准。";
         }
         else AdvancedSettings.IsExpanded = true;
-        WorkflowChoice.ItemsSource = new[] {new Choice("Field","现场校准 · 两段自动（Beta）"),new Choice("Stable","严格校准 · 稳定声场")};
+        WorkflowChoice.ItemsSource = UsbModes;
         WorkflowOptions.Visibility = meterPath is not null ? Visibility.Visible : Visibility.Collapsed;
-        WorkflowChoice.SelectedValue = meterPath is not null ? "Field" : "Stable";
+        WorkflowChoice.SelectedValue = meterPath is not null ? "Classroom" : "Stable";
         TimeMode.ItemsSource = new[] { new Choice("Slow", "SLOW · 慢响应"), new Choice("Fast", "FAST · 快响应") };
         ReferenceInstructions.Text = ManualReferenceInstructions;
         TimeMode.SelectedIndex = 0;
@@ -146,6 +147,13 @@ public partial class NoiseReferenceWindow : Window
     private const string ManualReferenceInstructions = "看 DLY-2202 屏幕中央的 SPL 大数字，右侧须为 A，并与草稿 FAST／SLOW 一致、关闭 MAX 保持。这里没有单独的‘稳定读数’模式：填入本段同期采样期间持续小幅波动的代表读数，范围 30–130 dB(A)；明显起伏时请重采，不要只抄结束瞬间或把最低／最高取中点。最低／最高可成对填写，仅检查波动，本流程不称为 LAeq。";
     private static string Quality(string value) => value switch
     { "Good" => "采样有效", "Interrupted" => "已中断，须重采", "Clipping" => "削波，须重采", "Incomplete" => "采样不足，须重采", _ => "信号异常，须重采" };
+    private static bool MatchesClassroomResult(NoiseReferenceDraft draft, NoiseReferenceEvaluation incoming)
+    {
+        var expected = NoiseReferenceCalibration.Evaluate(draft);
+        return expected.Ready && incoming.Assessment == expected.Assessment &&
+            incoming.OffsetDb == expected.OffsetDb && incoming.CheckErrorDb == expected.CheckErrorDb;
+    }
+
     internal void Render(NoiseReferenceState state)
     {
         // Reject incomplete nested data before caching it: selection events and
@@ -154,20 +162,23 @@ public partial class NoiseReferenceWindow : Window
         if (incomingEvaluation is null || state.Draft is { } incomingDraft &&
             (incomingDraft.Samples is null || incomingDraft.Samples.Any(sample => sample is null)) ||
             incomingEvaluation.Ready && (incomingEvaluation.OffsetDb is not { } candidateOffset || !double.IsFinite(candidateOffset) ||
-                incomingEvaluation.CheckErrorDb is not { } candidateError || !double.IsFinite(candidateError)))
+                incomingEvaluation.CheckErrorDb is not { } candidateError || !double.IsFinite(candidateError) ||
+                state.Draft is { Workflow: "Classroom" } classroomDraft &&
+                !MatchesClassroomResult(classroomDraft, incomingEvaluation)))
             throw new InvalidDataException("参考校准状态格式不兼容，请刷新或更新后台。");
         bool finishedSample = _state?.State == "Sampling" && state.State != "Sampling";
         var previous = _state;
         bool changed = previous?.Revision != state.Revision || previous.InstanceId != state.InstanceId ||
             InUsbWorkspace && previous.DeviceId != state.DeviceId;
-        bool newDraft = previous?.Draft?.Id != state.Draft?.Id;
+        bool newDraft = InUsbWorkspace ? CurrentUsbDraft(previous)?.Id != CurrentUsbDraft(state)?.Id :
+            previous?.Draft?.Id != state.Draft?.Id;
         if (changed && !_busy && !_verifying) OperationMessage.Text = "";
         var previousSelected = (SampleList.SelectedItem as SampleRow)?.Id;
         ObserveUsbInterruption(previous, state);
         _state = state;
         bool usb = state.Draft?.MeterDevicePath is not null || _meterPath is not null;
         var shownDraft = InUsbWorkspace ? CurrentUsbDraft(state) : state.Draft;
-        bool field = shownDraft?.Workflow == "Field";
+        bool field = NoiseReferenceContract.IsAutomaticPair(shownDraft?.Workflow);
         if (changed) AcceptReferenceWarning.IsChecked=false;
         UsbReviewWarningSurface.Visibility = AcceptReferenceWarning.Visibility =
             state.Evaluation.Assessment?.WarningRequired == true && (!InUsbWorkspace || shownDraft is not null)
@@ -187,20 +198,25 @@ public partial class NoiseReferenceWindow : Window
             $"{(state.Error is not null ? "校准不可用" : state.InvalidationReason is not null ? "校准已失效" : NoiseCalibrationPresentation.MethodName(p.Method))} · {p.Instrument} · A/{p.TimeWeighting} · 偏移 {p.OffsetDb:+0.00;-0.00;0.00} dB\n" +
             (NoiseReferenceCalibration.Describe(p) is {} note?note+"\n":"") +
             (state.Error is not null || state.InvalidationReason is not null ? "参考不可用：" + (state.Error ?? state.InvalidationReason) + "；请新建草稿重新校准。" : "正式监测会核对所选设备、输入设置与格式；匹配后另行显示估算 dB(A)，原始 dBFS 保留。");
-        DraftStatus.Text = shownDraft is { } d ? $"当前草稿：{d.Instrument} · A/{d.TimeWeighting} · 波动 ≤ {d.StabilityDb:F1} dB · " +
+        DraftStatus.Text = shownDraft is { Workflow: "Classroom" } room
+            ? $"当前记录：{room.Instrument} · A/{room.TimeWeighting.ToUpperInvariant()} · 已采 {room.Samples.Count(s => s.Quality == "Good")} / 2 段"
+            : shownDraft is { } d ? $"当前草稿：{d.Instrument} · A/{d.TimeWeighting} · 波动 ≤ {d.StabilityDb:F1} dB · " +
             (field?$"自动通过 ≤ {d.CheckToleranceDb:F1} dB，复核硬上限 5 dB":$"复核差值 ≤ {d.CheckToleranceDb:F1} dB") : "请先明确检查门槛并新建草稿。";
         if (InUsbWorkspace && shownDraft is null && state.Draft is not null)
             DraftStatus.Text = "已有其他仪表或麦克风的草稿。继续准备时需明确确认替换，已保存的参考保留。";
         if (newDraft && shownDraft is { } draft && (!_manualWorkspace || ManualDraft(state) is not null))
         {
             _renderingPreferences=true;
+            // Keep an existing v2 draft resumable without offering it for new classroom sessions.
+            WorkflowChoice.ItemsSource = draft.Workflow == "Field"
+                ? UsbModes.Append(new Choice("Field", "旧版现场校准")).ToArray() : UsbModes;
             WorkflowChoice.SelectedValue = draft.Workflow;
             Instrument.Text = draft.Instrument; TimeMode.SelectedValue = draft.TimeWeighting;
             Stability.Text = draft.StabilityDb.ToString(CultureInfo.CurrentCulture);
             CheckTolerance.Text = draft.CheckToleranceDb.ToString(CultureInfo.CurrentCulture);
             _renderingPreferences=false;
         }
-        UpdateWorkflowInstructions(_meterPath is not null && _step == 1 && state.State != "Sampling" ? SelectedWorkflow : state.Draft?.Workflow??SelectedWorkflow);
+        UpdateWorkflowInstructions(SelectedWorkflow);
         Progress.Maximum = NoiseReferenceCalibration.Duration(state.Draft?.Workflow??SelectedWorkflow);
         Progress.Value = state.MeasuredSeconds;
         MeterStatus.Text = state.Meter?.Reading is { } reading ?
@@ -226,6 +242,16 @@ public partial class NoiseReferenceWindow : Window
         var evaluation = state.Evaluation;
         EvaluationStatus.Text = evaluation.Message + (evaluation.OffsetDb is { } offset ?
             $"\n候选偏移 {offset:+0.00;-0.00;0.00} dB · {(field?"第二段偏移复核差值":"第二电平复核差值")} {Number(evaluation.CheckErrorDb)} dB" : "");
+        bool classroom = shownDraft?.Workflow == "Classroom";
+        ClassroomOffset.Visibility = classroom && evaluation.Ready ? Visibility.Visible : Visibility.Collapsed;
+        if (classroom && evaluation.Ready)
+        {
+            var first = shownDraft!.Samples.Single(s => s.Role == "Primary");
+            var second = shownDraft.Samples.Single(s => s.Role == "Check");
+            ClassroomOffset.Text = $"建议修正值　{evaluation.OffsetDb:+0.00;-0.00;0.00} dB";
+            EvaluationStatus.Text = $"声级计　{first.ReferenceDbA:F1} / {second.ReferenceDbA:F1} dB(A)　　麦克风　{first.DigitalDbfs:F1} / {second.DigitalDbfs:F1} dBFS\n" +
+                $"两段修正值相差 {Math.Abs(evaluation.CheckErrorDb!.Value):F2} dB。{evaluation.Message}";
+        }
         if (InUsbWorkspace && shownDraft is null) EvaluationStatus.Text = "当前仪表暂无可复核的同期采样。";
         if (state.Error is not null) OperationMessage.Text = "外部参考文件不可用，原文件已保留；未应用任何新值。";
         if (!_manualWorkspace && _meterPath is not null)
@@ -236,12 +262,21 @@ public partial class NoiseReferenceWindow : Window
             else if (finishedSample && (state.Evaluation.Ready || state.Draft.Samples.Any(s => s.Role == "Check" || s.Quality != "Good")))
                 _step = InUsbWorkspace && _usbNeedsMeterCheck ? 2 : 3;
         }
-        UpdateButtons();
         ContinueFieldSequence(state);
+        UpdateButtons();
     }
     private void UpdateWorkflowInstructions(string workflow)
     {
-        bool field=workflow=="Field";
+        bool field = NoiseReferenceContract.IsAutomaticPair(workflow);
+        if (_meterPath is not null)
+        {
+            bool classroom = workflow == "Classroom";
+            AdvancedSettings.Visibility = classroom ? Visibility.Collapsed : Visibility.Visible;
+            ClassroomGuide.Visibility = classroom ? Visibility.Visible : Visibility.Collapsed;
+            DraftStatus.Visibility = classroom && _state?.Draft is null ? Visibility.Collapsed : Visibility.Visible;
+            BeginDraft.Content = classroom ? _state?.Draft is null ? "开始教室校准" : "重新校准…" : "准备同期采样";
+            ConfirmProfile.Content = workflow == "Classroom" ? "保存并应用" : "确认并保存估算参考";
+        }
         ToleranceLabel.Text=field?"自动通过差值（dB）":"复核允许差值（dB）";
         LimitInstructions.Text=_manualWorkspace ? "允许波动和复核允许差值均填 0.1–5 dB。修改门槛须新建草稿。" :
             field ? "现场模式：允许声场波动 0.1–20 dB，默认 20；自动通过差值 0.1–3 dB，默认 3。超过自动门槛但不超过 5 dB 需明确确认，超过 5 dB 不能保存。这些是工程门槛，不是精度保证。修改后须新建草稿。" :
@@ -252,7 +287,7 @@ public partial class NoiseReferenceWindow : Window
             field ? "两段各 30 秒，含预热共约 70 秒。保持声级计和麦克风的位置及设置不变，无需刻意改变音量。第一段有效后自动采第二段。采样失败、取消、断线或关闭窗口会停止续采。结果不会自动保存。" :
             "先采第一电平，再换一个稳定电平作复核。两段参考至少相差 6 dB；此间隔用于检查输入链路，不是精度承诺。每次先预热 5 秒，再收集约 10 秒统计，总过程最多 20 秒。";
         RoleChoice.Visibility=field?Visibility.Collapsed:Visibility.Visible;
-        StartSample.Content=field?"开始现场校准（两段自动）":"开始本段采样";
+        StartSample.Content = workflow == "Classroom" ? "开始第 1 段" : field ? "开始现场校准（两段自动）" : "开始本段采样";
     }
     private void WorkflowSelected(object sender, SelectionChangedEventArgs e)
     {
@@ -267,27 +302,28 @@ public partial class NoiseReferenceWindow : Window
     private void ContinueFieldSequence(NoiseReferenceState state)
     {
         if (_autoFieldDraft is not {} owned) return;
-        if (state.Draft is not {Workflow:"Field"} draft || draft.Id!=owned || state.Error is not null || state.State is "Busy" or "Unsupported")
+        if (state.Draft is not { } draft || !NoiseReferenceContract.IsAutomaticPair(draft.Workflow) || draft.Id!=owned || state.Error is not null || state.State is "Busy" or "Unsupported")
         { _autoFieldDraft=null; return; }
         if (!_autoCheckStarted && (state.State=="Sampling" ? state.Revision!=_autoPrimaryRevision :
             state.State=="Ready" && state.Revision!=_autoPrimaryRevision+1)) {_autoFieldDraft=null;return;}
         if (state.State!="Ready") return;
         if (draft.Samples.Any(s=>s.Quality!="Good") || draft.Samples.Any(s=>s.Role=="Check")) {_autoFieldDraft=null;return;}
         if (draft.Samples.SingleOrDefault(s=>s.Role=="Primary") is not {} first || _autoCheckQueued || _busy) return;
-        if (!NoiseReferenceContract.MeterEvidenceValid(first.MeterEvidence,"Field") || first.SameWindowConfirmed!=true) {_autoFieldDraft=null;return;}
-        if (first.MaximumDbfs-first.MinimumDbfs>draft.StabilityDb || first.ReferenceMaximumDbA-first.ReferenceMinimumDbA>draft.StabilityDb)
+        if (!NoiseReferenceContract.MeterEvidenceValid(first.MeterEvidence, draft.Workflow) || first.SameWindowConfirmed!=true) {_autoFieldDraft=null;return;}
+        if (draft.Workflow == "Field" && (first.MaximumDbfs-first.MinimumDbfs>draft.StabilityDb ||
+            first.ReferenceMaximumDbA-first.ReferenceMinimumDbA>draft.StabilityDb))
         { _autoFieldDraft=null;OperationMessage.Text="第一段声场波动超过本草稿允许值，自动续采已停止；可调整门槛并新建草稿，原确认参考保留。";return; }
         _autoCheckQueued=true;
         Dispatcher.BeginInvoke(new Action(async()=> {
             if (_lifetime.IsCancellationRequested || !WorkspacePanel.Visible(this) || _autoFieldDraft!=owned || _autoPrimaryRevision is not {} revision ||
                 _state is not {} current || !OwnsFieldContinuation(current,owned,revision,first.Id))
             { _autoFieldDraft=null;return; }
-            await SendAsync("start",role:"Check");
+            await SendAsync("start", role: "Check", confirmedState: current);
         }));
     }
     internal static bool OwnsFieldContinuation(NoiseReferenceState state,Guid draft,long primaryRevision,Guid sample) =>
         primaryRevision>=0 && primaryRevision<long.MaxValue && state.State=="Ready" && state.Revision==primaryRevision+1 && state.Error is null &&
-        state.Draft is {Workflow:"Field"} d && d.Id==draft && d.Samples.Count==1 && d.Samples[0].Id==sample && d.Samples[0].Role=="Primary";
+        state.Draft is { } d && NoiseReferenceContract.IsAutomaticPair(d.Workflow) && d.Id==draft && d.Samples.Count==1 && d.Samples[0].Id==sample && d.Samples[0].Role=="Primary";
     private void UpdateButtons()
     {
         if (BeginDraft is null) return;
@@ -297,7 +333,8 @@ public partial class NoiseReferenceWindow : Window
         bool draft = idle && _state!.Draft is not null;
         bool matchingDraft = draft && _state!.Draft!.MeterDevicePath == _meterPath && _state.Draft.Workflow==SelectedWorkflow;
         if (InUsbWorkspace) matchingDraft &= CurrentUsbDraft(_state) is not null && !_usbNeedsMeterCheck;
-        WorkflowChoice.IsEnabled=idle;
+        WorkflowChoice.IsEnabled = idle && _autoFieldDraft is null;
+        if (_meterPath is not null) TimeMode.IsEnabled = WorkflowChoice.IsEnabled;
         BeginDraft.IsEnabled = idle && _state!.DeviceId is not null;
         StartSample.IsEnabled = matchingDraft && (!InUsbWorkspace || _autoFieldDraft is null);
         CancelSample.IsEnabled = !_busy && !_closing && _connected && _state is { State: "Sampling" } &&
@@ -313,6 +350,10 @@ public partial class NoiseReferenceWindow : Window
             ReferenceHealth.ToolTip = null;
             ProfileStatus.Text = "校准状态待确认 · 旧信息不能证明当前已应用";
             SamplingStatus.Text = "暂时无法确认采样是否停止。请刷新状态。";
+            ClassroomOffset.Visibility = Visibility.Collapsed;
+            EvaluationStatus.Text = "请刷新状态后再核对结果。";
+            UsbReviewWarningSurface.Visibility = AcceptReferenceWarning.Visibility = Visibility.Collapsed;
+            if (AcceptReferenceWarning.IsChecked == true) AcceptReferenceWarning.IsChecked = false;
             MeterStatus.Text = "仪表读数待确认 · 不沿用旧 USB 读数";
         }
         UpdateSteps();
@@ -348,6 +389,7 @@ public partial class NoiseReferenceWindow : Window
         if (_busy || _closing || _verifying || _connected && (_state?.State == "Sampling" || _autoFieldDraft is not null)) return;
         if (!_connected && step != 1) return;
         if (step != 1 && (_state?.Draft?.MeterDevicePath != _meterPath || InUsbWorkspace && CurrentUsbDraft(_state) is null)) return;
+        if (step == 1 && SelectedWorkflow == "Field") WorkflowChoice.SelectedValue = "Classroom";
         _step = step; UpdateButtons(); ReferencePageScroll.ScrollToTop();
     }
     private void SetupClicked(object sender, RoutedEventArgs e) => Navigate(1);
@@ -372,7 +414,7 @@ public partial class NoiseReferenceWindow : Window
             return;
         }
         double? stability = null, tolerance = null;
-        if (action == "begin")
+        if (action == "begin" && SelectedWorkflow != "Classroom")
         {
             if (!double.TryParse(Stability.Text, out double s) || !double.TryParse(CheckTolerance.Text, out double t) ||
                 !NoiseReferenceContract.StabilityLimit(s,SelectedWorkflow) || !NoiseReferenceContract.CheckLimit(t,SelectedWorkflow))
@@ -380,13 +422,22 @@ public partial class NoiseReferenceWindow : Window
             stability = s; tolerance = t;
         }
         var expected = confirmedState ?? _state;
+        string instrument = Instrument.Text.Trim();
+        if (SelectedWorkflow == "Classroom")
+        {
+            // The picker can append a disambiguating suffix to identical device names.
+            instrument = _usbWorkspaceMeter?.Name.Trim() ?? "DLY-2202";
+            if (instrument.Length > 80) instrument = instrument[..64] + "…" + instrument[^15..];
+            if (!NoiseReferenceContract.InstrumentValid(instrument)) instrument = "DLY-2202";
+        }
         var command = new NoiseReferenceCommand(action, expected.InstanceId, expected.Revision, ManagementSecret.Password,
             action is "begin" or "clear" ? null : expected.Draft?.Id,
-            action == "begin" ? Instrument.Text.Trim() : null, action == "begin" ? TimeMode.SelectedValue as string : null,
+            action == "begin" ? instrument : null, action == "begin" ? TimeMode.SelectedValue as string : null,
             stability, tolerance, role, sample, reference, minimum, maximum, action == "reference" && SameWindow.IsChecked == true,
             action == "begin" ? _meterPath : null, action=="begin"?SelectedWorkflow:null,
             action=="confirm" && AcceptReferenceWarning.IsChecked==true);
         if (!NoiseReferenceContract.Valid(command)) { OperationMessage.Text = "请检查口令、草稿和输入值，并确认参考读数的时段与仪表设置。"; return; }
+        NoiseReferenceState? prepared = null;
         long stamp = _order.Advance(); _busy = true; UpdateButtons();
         TaskCompletionSource? pendingStart = action == "start" && _meterPath is not null ? new(TaskCreationOptions.RunContinuationsAsynchronously) : null;
         if (pendingStart is not null) _pendingUsbStart = pendingStart;
@@ -400,13 +451,19 @@ public partial class NoiseReferenceWindow : Window
             if (reply.NoiseProtection is not null) ShowAccess(reply.NoiseProtection);
             if (action == "start" && reply.Outcome == "Accepted" && reply.NoiseReference is { State: "Sampling", Draft: { } owned } started)
             { _ownedSampleDraft = owned.Id; _ownedSamplingRevision = started.Revision;
-              if (!_closing && owned.Workflow=="Field" && role=="Primary") {_autoFieldDraft=owned.Id;_autoPrimaryRevision=started.Revision;_autoCheckQueued=false;_autoCheckStarted=false;}
-              if (owned.Workflow=="Field" && role=="Check") _autoCheckStarted=true;
+              if (!_closing && NoiseReferenceContract.IsAutomaticPair(owned.Workflow) && role=="Primary") {_autoFieldDraft=owned.Id;_autoPrimaryRevision=started.Revision;_autoCheckQueued=false;_autoCheckStarted=false;}
+              if (NoiseReferenceContract.IsAutomaticPair(owned.Workflow) && role=="Check") _autoCheckStarted=true;
             }
             else if(action=="start") _autoFieldDraft=null;
             if (action == "cancel" && reply.Outcome == "Succeeded")
             { _ownedSampleDraft = null; _ownedSamplingRevision = null; }
             if (reply.NoiseReference is { } state) Render(state);
+            if (command is { Action: "begin", Workflow: "Classroom" } && reply.Outcome == "Succeeded" &&
+                reply.NoiseReference is { State: "Ready", Error: null, Draft: { Workflow: "Classroom", Samples.Count: 0 } created } ready &&
+                ready.InstanceId == expected.InstanceId && ready.Revision == expected.Revision + 1 &&
+                created.Id != expected.Draft?.Id && created.DeviceId == expected.DeviceId && ready.DeviceId == expected.DeviceId &&
+                created.Instrument == command.Instrument && created.MeterDevicePath == command.MeterDevicePath && created.TimeWeighting == command.TimeWeighting)
+                prepared = ready;
             if (InUsbWorkspace && reply.ErrorCode is "MANAGEMENT_SECRET_INVALID" or "MANAGEMENT_NOT_CONFIGURED")
             {
                 RestoreCredentials(true);
@@ -431,6 +488,11 @@ public partial class NoiseReferenceWindow : Window
             pendingStart?.TrySetResult();
             UpdateButtons();
         }
+        // Only this click's successful begin receipt can start capture. A poll or reconnect never can.
+        if (prepared is not null && ReferenceEquals(prepared, _state) && _order.Current(stamp) && _connected &&
+            !_closing && !_lifetime.IsCancellationRequested && WorkspacePanel.Visible(this) &&
+            SelectedWorkflow == "Classroom" && StartSample.IsEnabled && ManagementSecret.Password == command.Secret)
+            await SendAsync("start", role: "Primary", confirmedState: prepared);
     }
     private void SampleSelected(object sender, SelectionChangedEventArgs e)
     {
@@ -507,11 +569,12 @@ public partial class NoiseReferenceWindow : Window
             ? draft.MeterDevicePath is null ? "手动参考草稿" : _meterPath is null ? "USB 参考草稿" : "另一台声级计的草稿"
             : draft.DeviceId != state.DeviceId ? "其他麦克风的草稿" : "原参考草稿";
         ReviewReference(BeginDraft, state, new("新建参考草稿", $"{origin} · {draft.Samples.Count} 段采样",
+            SelectedWorkflow == "Classroom" ? "替换后立即开始两段采样，含预热约 70 秒。" :
             _meterPath is null ? "新草稿使用手动填写的同期读数。" : $"新草稿使用当前 USB 声级计 · {_usbWorkspaceMeter?.Name ?? Instrument.Text}",
-            "原草稿的采样统计和同期读数会被替换。已保存的参考配置保留。", "替换草稿"), "begin");
+            "原草稿的采样统计和同期读数会被替换。已保存的参考配置保留。", SelectedWorkflow == "Classroom" ? "替换并开始" : "替换草稿"), "begin");
     }
 
-    private string? SamplingRole() => SelectedWorkflow == "Field"
+    private string? SamplingRole() => NoiseReferenceContract.IsAutomaticPair(SelectedWorkflow)
         ? InUsbWorkspace && CanResumeUsbCheck(_state) ? "Check" : "Primary"
         : RoleChoice.SelectedValue as string;
 
@@ -519,7 +582,7 @@ public partial class NoiseReferenceWindow : Window
     {
         if (!StartSample.IsEnabled || _state is not { } snapshot || InUsbWorkspace && _autoFieldDraft is not null) return;
         var role = SamplingRole();
-        if (InUsbWorkspace && role == "Primary" && SelectedWorkflow == "Field" && CurrentUsbDraft(snapshot)?.Samples.Count > 0)
+        if (InUsbWorkspace && role == "Primary" && NoiseReferenceContract.IsAutomaticPair(SelectedWorkflow) && CurrentUsbDraft(snapshot)?.Samples.Count > 0)
         {
             ReviewReference(StartSample, snapshot, new("重新采集两段", _usbWorkspaceMeter!.Name,
                 "先采参考段，第一段有效后自动采复核段。每段采样 30 秒，请保持仪表和麦克风位置不变。",

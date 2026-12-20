@@ -142,17 +142,19 @@ internal static partial class Program
                     "the handoff changed the native window or lost the original instrument");
                 Capture(840, 600, "prepare-narrow", reference, Button(reference, "BeginDraft"));
                 Click(reference, "BeginDraft");
-                PumpUntil(() => Button(reference, "StartSample").IsVisible && Button(reference, "StartSample").IsEnabled, "draft did not reach sampling");
+                PumpUntil(() => Button(reference, "CancelSample").IsEnabled, "one click did not start the owned pair");
+                Assert(commands.Select(c => c.Action).SequenceEqual(["begin", "start"]) &&
+                    commands.First() is { Workflow: "Classroom", StabilityDb: null, CheckToleranceDb: null },
+                    "one click sent limits or repeated a capture");
                 var original = Status().Draft!;
-                var action = Button(reference, "StartSample");
-                Assert(original.MeterDevicePath == TwoMeterBackend.First && !((ComboBox)reference.FindName("RoleChoice")).IsVisible &&
-                    ((TextBlock)reference.FindName("SamplingStatus")).Text.Contains("第 1 段待采"), "field flow asks for a manual level or lost the selected meter");
+                var action = Button(reference, "CancelSample");
+                Assert(original.Instrument == firstOption.Name && original.MeterDevicePath == TwoMeterBackend.First && !((ComboBox)reference.FindName("RoleChoice")).IsVisible &&
+                    ((TextBlock)reference.FindName("SamplingStatus")).Text.Contains("第 1 段"), "field flow asks for a manual level or lost the selected meter");
                 Capture(840, 600, "sample-narrow", reference, (TextBlock)reference.FindName("SamplingStatus"), action);
                 Capture(1040, FixtureWideHeight, "sample-wide", reference, action);
                 Checks.Add("The school entry uses one main HWND and its three controls. Same-name USB items are distinct, and both layouts retain the meter and current action through preparation and sampling.");
 
-                Click(reference, "StartSample");
-                PumpUntil(() => Button(reference, "CancelSample").IsEnabled, "the owned first reference sample did not start");
+
                 Assert(!Button(main, "WorkspaceUsbConnection").IsEnabled, "the instrument could change during owned sampling");
                 SizeFixtureWindow(main, new Size(840, 600));
                 foreach (var (method, title, target) in new[]

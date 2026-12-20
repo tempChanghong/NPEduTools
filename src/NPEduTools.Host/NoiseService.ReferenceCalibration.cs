@@ -42,7 +42,7 @@ public sealed partial class NoiseService
     private static bool ReferenceDraftValid(NoiseReferenceDraft? d) => d is not null && d.Id != Guid.Empty &&
         NoiseContract.ValidDeviceId(d.DeviceId) && NoiseReferenceContract.InstrumentValid(d.Instrument) &&
         (d.MeterDevicePath is null || NoiseReferenceContract.MeterPathValid(d.MeterDevicePath)) &&
-        NoiseReferenceContract.WorkflowValid(d.Workflow,d.MeterDevicePath) && d.TimeWeighting is "Fast" or "Slow" && NoiseReferenceContract.StabilityLimit(d.StabilityDb,d.Workflow) && NoiseReferenceContract.CheckLimit(d.CheckToleranceDb,d.Workflow) &&
+        NoiseReferenceContract.WorkflowValid(d.Workflow,d.MeterDevicePath) && d.TimeWeighting is "Fast" or "Slow" && NoiseReferenceContract.DraftLimitsValid(d.Workflow, d.StabilityDb, d.CheckToleranceDb) &&
         (d.Signature is null || ReferenceSignature(d.Signature)) && d.Samples is not null && d.Samples.Count <= 2 &&
         d.Samples.All(s => ReferenceSampleValid(s,d.Workflow) && (d.MeterDevicePath is null ? s.MeterEvidence is null :
             !s.SameWindowConfirmed || NoiseReferenceContract.MeterEvidenceValid(s.MeterEvidence,d.Workflow))) &&
@@ -52,15 +52,15 @@ public sealed partial class NoiseService
     {
         var draft = new NoiseReferenceDraft(Guid.NewGuid(), p.DeviceId, p.Instrument, p.TimeWeighting,
             p.StabilityDb, p.CheckToleranceDb, p.Signature, p.Samples, p.MeterDevicePath,p.Workflow);
-        if (p.Samples is null || p.Version != (p.Workflow=="Field"?2:1) || p.Algorithm != ReferenceNoiseMeter.AlgorithmVersion ||
+        if (p.Samples is null || p.Version != NoiseReferenceCalibration.ProfileVersion(p.Workflow) || p.Algorithm != ReferenceNoiseMeter.AlgorithmVersion ||
             !ReferenceDraftValid(draft) ||
             p.Method != (p.MeterDevicePath is null ? "ManualReference" : "UsbReferenceBeta") ||
             p.MeterDevicePath is null && p.Samples.Any(s => s.MeterEvidence is not null) ||
-            p.Statistic != (p.Workflow=="Field"?NoiseReferenceCalibration.FieldStatistic:NoiseReferenceCalibration.Statistic) || !ReferenceSignature(p.Signature) ||
+            p.Statistic != NoiseReferenceCalibration.ProfileStatistic(p.Workflow) || !ReferenceSignature(p.Signature) ||
             p.Samples.Count != 2 || !double.IsFinite(p.OffsetDb)) return false;
         var evaluation = NoiseReferenceCalibration.Evaluate(draft);
         return evaluation.Ready && (evaluation.Assessment?.WarningRequired != true || p.WarningAcknowledged) &&
-            (p.Workflow=="Field" || !p.WarningAcknowledged) && Math.Abs(evaluation.OffsetDb!.Value - p.OffsetDb) < 1e-8;
+            (p.Workflow == "Field" || p.WarningAcknowledged == (evaluation.Assessment?.WarningRequired == true)) && Math.Abs(evaluation.OffsetDb!.Value - p.OffsetDb) < 1e-8;
     }
     private void LoadReference()
     {
@@ -223,7 +223,7 @@ public sealed partial class NoiseService
                 if (cmd.MeterDevicePath is not null && referenceMeterOpen is null)
                     return Reply("REFERENCE_USB_UNSUPPORTED", "当前后台不支持 USB 同期参考采样，请更新后台。");
                 var draft = new NoiseReferenceDraft(Guid.NewGuid(), _selected, cmd.Instrument!, cmd.TimeWeighting!,
-                    cmd.StabilityDb!.Value, cmd.CheckToleranceDb!.Value, null, [], cmd.MeterDevicePath,cmd.Workflow??"Stable");
+                    cmd.StabilityDb ?? 0, cmd.CheckToleranceDb ?? 0, null, [], cmd.MeterDevicePath,cmd.Workflow??"Stable");
                 return SaveReference(draft, _referenceProfile) ? Reply(message: "已新建外部参考草稿；原确认参考保留。") : Reply(_referenceError);
             }
             if (_referenceDraft is not { } d || d.Id != cmd.DraftId || d.DeviceId != _selected)
@@ -243,11 +243,11 @@ public sealed partial class NoiseService
                 var evaluation = NoiseReferenceCalibration.Evaluate(d);
                 if (!evaluation.Ready) return Reply("REFERENCE_CHECK_FAILED", evaluation.Message);
                 if (evaluation.Assessment?.WarningRequired == true && !cmd.WarningAcknowledged)
-                    return Reply("REFERENCE_WARNING_ACK_REQUIRED", "复核差超过自动通过门槛；请阅读当前草稿警告并明确确认，原参考保留。");
+                    return Reply("REFERENCE_WARNING_ACK_REQUIRED", "请先确认本次估算可能有偏差。原参考仍保留。");
                 if (!RecentReferenceSignature || !ReferenceSignature(d.Signature) || d.Signature != _lastReferenceSignature)
                     return Reply("REFERENCE_DEVICE_SETTINGS_CHANGED", "尚无匹配的新鲜采集签名，请在同一输入设置下重采。");
-                var profile = new NoiseReferenceProfile(d.Workflow=="Field"?2:1, ReferenceNoiseMeter.AlgorithmVersion,
-                    d.MeterDevicePath is null ? "ManualReference" : "UsbReferenceBeta", d.Workflow=="Field"?NoiseReferenceCalibration.FieldStatistic:NoiseReferenceCalibration.Statistic,
+                var profile = new NoiseReferenceProfile(NoiseReferenceCalibration.ProfileVersion(d.Workflow), ReferenceNoiseMeter.AlgorithmVersion,
+                    d.MeterDevicePath is null ? "ManualReference" : "UsbReferenceBeta", NoiseReferenceCalibration.ProfileStatistic(d.Workflow),
                     d.DeviceId, d.Signature!, d.Instrument, d.TimeWeighting, evaluation.OffsetDb!.Value,
                     d.StabilityDb, d.CheckToleranceDb, _time.GetUtcNow(), d.Samples, d.MeterDevicePath,d.Workflow,
                     evaluation.Assessment?.WarningRequired == true && cmd.WarningAcknowledged);
@@ -261,7 +261,7 @@ public sealed partial class NoiseService
             var listed = Handle(request with { Capability = "noise.devices", NoiseReference = null });
             if (listed.Outcome != "Succeeded" || listed.NoiseDevices?.Any(x => x.Id == _selected) != true)
                 return Reply("NoiseDeviceUnavailable", "所选麦克风不可用，不会切换其他设备。");
-            if (d.Workflow=="Field" && cmd.Role=="Primary")
+            if (NoiseReferenceContract.IsAutomaticPair(d.Workflow) && cmd.Role=="Primary")
             {
                 // Starting a new pair cannot reuse the previous second segment.
                 d=d with {Samples=[]};
@@ -275,7 +275,7 @@ public sealed partial class NoiseService
             _session = session; _revision++; _referenceRevision++; _lastReferenceSignature = null; _referenceSignatureAt = null;
             _state = "Starting"; _message = "正在打开外部参考采样；不会作为正式噪音会话上报。";
             session.Work = Task.Run(() => RunAsync(session)); session.Watch = Task.Run(() => WatchAsync(session));
-            return Reply(message: d.Workflow=="Field" ? "现场本段采样已受理：预热后采样 30 秒，本段最多 40 秒；采样后仍须复核和确认保存。" :
+            return Reply(message: NoiseReferenceContract.IsAutomaticPair(d.Workflow) ? "现场本段采样已受理：预热后采样 30 秒，本段最多 40 秒；采样后仍须复核和确认保存。" :
                 "参考采样已受理：预热后采样 10 秒，总过程最多 20 秒。", outcome: "Accepted");
         }
     }

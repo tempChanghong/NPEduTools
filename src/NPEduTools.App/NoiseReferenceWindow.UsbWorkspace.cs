@@ -23,7 +23,7 @@ public partial class NoiseReferenceWindow
         RefreshStatus.Content = "刷新状态";
         RefreshStatus.Padding = new Thickness(8, 3, 8, 3);
         RefreshStatus.MinHeight = 32;
-        BeginDraft.Content = "准备同期采样";
+        UpdateWorkflowInstructions(SelectedWorkflow);
         UpdateButtons();
     }
 
@@ -68,14 +68,14 @@ public partial class NoiseReferenceWindow
     private NoiseReferenceDraft? CurrentUsbDraft(NoiseReferenceState? state) =>
         state?.Draft is { } draft && draft.MeterDevicePath == _meterPath && draft.DeviceId == state.DeviceId ? draft : null;
 
-    private static bool UsableFieldSegment(NoiseReferenceSample sample, string role) =>
+    private static bool UsableFieldSegment(NoiseReferenceSample sample, string role, string workflow) =>
         sample.Role == role && sample.Quality == "Good" && sample.SameWindowConfirmed &&
-        NoiseReferenceContract.MeterEvidenceValid(sample.MeterEvidence, "Field");
+        NoiseReferenceContract.MeterEvidenceValid(sample.MeterEvidence, workflow);
 
     private bool CanResumeUsbCheck(NoiseReferenceState? state) =>
-        CurrentUsbDraft(state) is { Workflow: "Field" } draft &&
-        draft.Samples.Any(sample => UsableFieldSegment(sample, "Primary")) &&
-        !draft.Samples.Any(sample => UsableFieldSegment(sample, "Check"));
+        CurrentUsbDraft(state) is { } draft && NoiseReferenceContract.IsAutomaticPair(draft.Workflow) &&
+        draft.Samples.Any(sample => UsableFieldSegment(sample, "Primary", draft.Workflow)) &&
+        !draft.Samples.Any(sample => UsableFieldSegment(sample, "Check", draft.Workflow));
 
     private void RenderUsbSamplingStatus(NoiseReferenceState state, NoiseReferenceDraft? draft)
     {
@@ -85,11 +85,11 @@ public partial class NoiseReferenceWindow
             SamplingStatus.Text = "上次 USB 采样中断。请重新查找原仪表，再核对已记录的采样段。";
             return;
         }
-        if (draft?.Workflow != "Field") return;
+        if (draft is null || !NoiseReferenceContract.IsAutomaticPair(draft.Workflow)) return;
         if (state.State == "Sampling")
         {
             SamplingInstructions.Text = "保持仪表、麦克风位置和输入设置不变。";
-            string segment = draft.Samples.Any(sample => UsableFieldSegment(sample, "Primary")) ? "第 2 段 · 复核" : "第 1 段 · 参考";
+            string segment = draft.Samples.Any(sample => UsableFieldSegment(sample, "Primary", draft.Workflow)) ? "第 2 段 · 复核" : "第 1 段 · 参考";
             SamplingStatus.Text = $"{segment}　|　有效采样 {state.MeasuredSeconds:F1} / {Progress.Maximum:g} 秒。";
         }
         if (state.State != "Ready") return;
@@ -99,7 +99,7 @@ public partial class NoiseReferenceWindow
             SamplingStatus.Text = "第 1 段已记录 · 第 2 段待采。";
             StartSample.Content = "继续第 2 段";
         }
-        else if (draft.Samples.Any(sample => UsableFieldSegment(sample, "Check")))
+        else if (draft.Samples.Any(sample => UsableFieldSegment(sample, "Check", draft.Workflow)))
         {
             SamplingStatus.Text = "两段均已记录，可查看复核结果。";
             StartSample.Content = "重采两段…";
