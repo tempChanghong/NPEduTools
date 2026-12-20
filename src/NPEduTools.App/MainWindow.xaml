@@ -187,11 +187,11 @@
         </Grid.ColumnDefinitions>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <Button x:Name="WorkspaceFoldNavigation" Content="&#xE700;" FontFamily="Segoe MDL2 Assets" ToolTip="折叠左侧导航" Click="FoldWorkspaceSidebarClicked" Style="{DynamicResource TeacherQuiet}" Width="44" Height="44" MinHeight="44" Padding="0" Margin="0,0,10,0" WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.AutomationId="FoldWorkspaceSidebar" AutomationProperties.Name="折叠左侧导航"/>
-          <Button x:Name="ResumeCalibration" Visibility="Collapsed" Click="ResumeCalibrationClicked"
+          <Button x:Name="ResumeCalibration" Height="44" MinHeight="44" Visibility="Collapsed" Click="ResumeCalibrationClicked"
                   Style="{DynamicResource TeacherButton}" Foreground="{DynamicResource TeacherAccentBrush}" FontSize="13"
                   Padding="10,0" Margin="0,0,8,0" WindowChrome.IsHitTestVisibleInChrome="True"
                   AutomationProperties.AutomationId="ResumeCalibration" AutomationProperties.LiveSetting="Polite"/>
-          <Button x:Name="ResumeOnboarding" Content="← 返回初始设置" Visibility="Collapsed" Click="OpenOnboardingClicked"
+          <Button x:Name="ResumeOnboarding" Height="44" MinHeight="44" Content="← 返回初始设置" Visibility="Collapsed" Click="OpenOnboardingClicked"
                   Style="{DynamicResource TeacherButton}" Foreground="{DynamicResource TeacherAccentBrush}" Padding="10,0" Margin="0,0,8,0"
                   WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.AutomationId="ResumeOnboarding" />
         </StackPanel>
@@ -358,22 +358,23 @@
             </Style>
           </Grid.Resources>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-          <StackPanel Margin="4,0,4,8">
-            <DockPanel LastChildFill="False">
+          <StackPanel Margin="10,0,10,4">
+            <DockPanel>
               <Button x:Name="WorkspaceUsbBack" DockPanel.Dock="Left" Content="← 返回自习" Click="ReturnFromCalibrationClicked"
-                      Style="{DynamicResource TeacherButton}" AutomationProperties.AutomationId="UsbCalibrationBack"/>
-              <Button x:Name="WorkspaceUsbPrepare" DockPanel.Dock="Right" Content="采样设置" Click="UsbPreparationClicked"
+                      Style="{DynamicResource TeacherQuiet}" Padding="6,4" FontSize="14" MinHeight="44" AutomationProperties.AutomationId="UsbCalibrationBack"/>
+              <Button x:Name="WorkspaceUsbPrepare" DockPanel.Dock="Right" Content="设置" Padding="8,4" FontSize="14" MinHeight="44" Click="UsbPreparationClicked"
                       Style="{DynamicResource TeacherQuiet}" Visibility="Collapsed"/>
-            </DockPanel>
-            <UniformGrid Columns="3" Margin="0,4,0,4">
+            <UniformGrid Columns="3" MaxWidth="660" Margin="8,0">
               <Button x:Name="WorkspaceUsbConnection" Content="连接仪表" Click="UsbConnectionClicked" Style="{StaticResource UsbStepButton}"
-                      MinHeight="36" AutomationProperties.AutomationId="UsbStepConnection"/>
-              <Button x:Name="WorkspaceUsbSampling" Content="同期采样" Click="UsbSamplingClicked" Style="{StaticResource UsbStepButton}"
-                      MinHeight="36" AutomationProperties.AutomationId="UsbStepSampling"/>
-              <Button x:Name="WorkspaceUsbReview" Content="复核保存" Click="UsbReviewClicked" Style="{StaticResource UsbStepButton}"
-                      MinHeight="36" AutomationProperties.AutomationId="UsbStepReview"/>
+                      MinHeight="44" FontSize="15" Padding="2,4" AutomationProperties.AutomationId="UsbStepConnection"/>
+              <Button x:Name="WorkspaceUsbSampling" Content="2   采集声音" Click="UsbSamplingClicked" Style="{StaticResource UsbStepButton}"
+                      MinHeight="44" FontSize="15" Padding="2,4" AutomationProperties.AutomationId="UsbStepSampling"/>
+              <Button x:Name="WorkspaceUsbReview" Content="3   确认结果" Click="UsbReviewClicked" Style="{StaticResource UsbStepButton}"
+                      MinHeight="44" FontSize="15" Padding="2,4" AutomationProperties.AutomationId="UsbStepReview"/>
             </UniformGrid>
-            <TextBlock x:Name="WorkspaceUsbContext" TextWrapping="Wrap" FontSize="13"
+            </DockPanel>
+            <TextBlock x:Name="WorkspaceUsbContext" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="4,8,4,0"
+                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" FontSize="13"
                        Foreground="{DynamicResource TeacherMutedBrush}" AutomationProperties.AutomationId="UsbCurrentEquipment"/>
           </StackPanel>
           <ContentControl x:Name="WorkspaceCalibrationHost" Grid.Row="1"/>

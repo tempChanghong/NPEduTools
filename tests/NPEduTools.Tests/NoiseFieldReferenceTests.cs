@@ -116,6 +116,20 @@ public sealed class NoiseFieldReferenceTests
         Assert.False(NoiseReferenceCalibration.Evaluate(d with {Samples=[d.Samples[0],Point("Check",-50,60)]}).Ready);
     }
     [Fact]
+    public void Live_reading_requires_a_recent_valid_settled_frame_and_respects_time_weighting()
+    {
+        var collector = new NoiseReferenceCalibration("Check", "Slow", Epoch, "Classroom");
+        collector.Receive(new(.1, .01, .01, .0001, .1, 0, false, false), .1);
+        Assert.Null(collector.LiveDbfs(.1));
+        collector.Receive(new(.1, .01, .01, .0001, .1, 0, false, true), .2);
+        Assert.Equal(-40, collector.LiveDbfs(.3)!.Value, 6);
+        Assert.Null(collector.LiveDbfs(.19));
+        Assert.Null(collector.LiveDbfs(1.21));
+        collector.Receive(new(.1, .01, .01, .0001, .1, 0, true, true), 1.3);
+        Assert.Null(collector.LiveDbfs(1.3));
+    }
+
+    [Fact]
     public void Thirty_second_collector_uses_energy_and_never_finishes_at_the_old_ten_second_limit()
     {
         var collector=new NoiseReferenceCalibration("Primary","Slow",Epoch,"Field");

@@ -27,8 +27,11 @@ public partial class SoundMeterWindow : Window
         _workspaceChanged = changed;
         if (Content is FrameworkElement root) root.Tag = "UsbWorkspace";
         if (FindName("MeterHeadingBlock") is FrameworkElement heading) heading.Visibility = Visibility.Collapsed;
-        OpenReference.Content = "核对采样设置";
-        if (previous is not null) Message.Text = "验证后会按设备编号查找上次仪表。";
+        MeterSelection.Visibility = Visibility.Collapsed;
+        ListDevices.SetResourceReference(StyleProperty, "TeacherPrimary");
+        OpenReference.Content = "下一步";
+        Message.Text = "";
+        if (previous is not null) Message.Text = "验证后将查找上次使用的声级计。";
     }
 
     internal string UsbWorkspaceContext => _busy ? "正在核对管理口令和仪表" :
@@ -66,6 +69,7 @@ public partial class SoundMeterWindow : Window
     private void ResetCredentials()
     {
         _catalogVerified = false;
+        if (_workspaceChanged is not null) MeterSelection.Visibility = Visibility.Collapsed;
         CredentialsPanel.Visibility = Visibility.Visible; ResetVerification.Visibility = Visibility.Collapsed;
         ManagementSecret.Clear(); Devices.ItemsSource = null;
         ReadMeter.IsEnabled = OpenReference.IsEnabled = false;
@@ -140,6 +144,16 @@ public partial class SoundMeterWindow : Window
                 Devices.ItemsSource = devices;
                 Message.Text = (_access?.ManagementSource == "School" ? "本班" : "本机") + "管理口令验证通过。" +
                     (devices.Count == 0 ? "未找到仪表。请检查 USB 连接后重新查找。" : $"找到 {devices.Count} 台仪表。请选择要使用的仪表。");
+                if (_workspaceChanged is not null)
+                {
+                    MeterSelection.Visibility = devices.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                    if (devices.Count == 0)
+                    {
+                        CredentialsPanel.Visibility = Visibility.Visible;
+                        ResetVerification.Visibility = Visibility.Collapsed;
+                    }
+                    Message.Text = devices.Count > 0 ? $"找到 {devices.Count} 台声级计。请选择一台。" : "没有找到声级计。请检查 USB 连接后重试。";
+                }
                 if (_previousMeter is { } previous && _workspaceChanged is not null)
                 {
                     Devices.SelectedItem = devices.FirstOrDefault(device => device.Path == previous.Path);
@@ -180,7 +194,7 @@ public partial class SoundMeterWindow : Window
     private void DeviceSelected(object sender, SelectionChangedEventArgs e)
     {
         var selected = Devices.SelectedItem as SoundMeterDevice;
-        ClearReading(_workspaceChanged is not null && selected is not null ? "已选仪表，可以核对采样设置。" : null);
+        ClearReading(_workspaceChanged is not null && selected is not null ? "已选中声级计。下一步可设置采样方式。" : null);
         if (!_busy) ReadMeter.IsEnabled = OpenReference.IsEnabled = selected is not null;
         _workspaceChanged?.Invoke();
     }

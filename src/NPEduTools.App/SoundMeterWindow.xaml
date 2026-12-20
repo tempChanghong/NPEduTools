@@ -50,26 +50,28 @@
         <Button Style="{StaticResource TeacherQuiet}" x:Name="ResetVerification" DockPanel.Dock="Right" Content="重新验证口令" Click="ResetVerificationClicked" Visibility="Collapsed" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="10,4" FontSize="13" VerticalAlignment="Center" Margin="8,0,0,0"/>
         <TextBlock Text="连接 DLY-2202" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
        </DockPanel>
-       <TextBlock Text="插入 USB 数据线，关闭 SoundLab2；仪表使用 A 加权、关闭 MAX。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,0,0,10"/>
+       <TextBlock Text="用 USB 数据线连接声级计，关闭 SoundLab2。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,0,0,10"/>
        <StackPanel x:Name="CredentialsPanel">
         <TextBlock x:Name="ManagementLabel" Text="管理口令" FontSize="13"/>
         <WrapPanel Margin="0,4,0,0">
          <PasswordBox Style="{StaticResource TeacherInput}" x:Name="ManagementSecret" Width="220" MinHeight="{DynamicResource WorkspaceTouchHeight}" MaxLength="128" Margin="0,0,8,6" AutomationProperties.AutomationId="MeterSecret"/>
-         <Button Style="{StaticResource TeacherButton}" x:Name="ListDevices" Content="验证口令并查找仪表" Click="ListClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="12,5" Margin="0,0,8,6" AutomationProperties.AutomationId="MeterList"/>
+         <Button Style="{StaticResource TeacherButton}" x:Name="ListDevices" Content="验证并查找声级计" Click="ListClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="12,5" Margin="0,0,8,6" AutomationProperties.AutomationId="MeterList"/>
          <Button Style="{StaticResource TeacherButton}" x:Name="ConfigureManagement" Content="设置管理口令" Click="ManagementClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="12,5" Margin="0,0,0,6"/>
         </WrapPanel>
         <TextBlock x:Name="ManagementHint" TextWrapping="Wrap" FontSize="12.5" Margin="0,0,0,10" Foreground="{DynamicResource TeacherMutedBrush}"/>
        </StackPanel>
+       <StackPanel x:Name="MeterSelection">
        <Border Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="0,0,0,10"/>
        <TextBlock Text="声级计" FontSize="13" FontWeight="SemiBold"/>
        <ComboBox Style="{DynamicResource SettingsChoice}" x:Name="Devices" DisplayMemberPath="Name" MinHeight="{DynamicResource WorkspaceTouchHeight}" Margin="0,4,0,10" SelectionChanged="DeviceSelected" AutomationProperties.AutomationId="MeterDevices"/>
        <WrapPanel VerticalAlignment="Center">
         <Button x:Name="OpenReference" Content="下一步：同期采样 (Beta)" Style="{StaticResource TeacherPrimary}" Click="ReferenceClicked" IsEnabled="False" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="16,6" HorizontalAlignment="Left" AutomationProperties.AutomationId="MeterReference"/>
-        <Button Content="重新查找仪表" Style="{StaticResource TeacherQuiet}" Click="ListClicked"
+        <Button Content="重新查找声级计" Style="{StaticResource TeacherQuiet}" Click="ListClicked"
                 Margin="8,0,0,0" Visibility="{Binding Visibility, ElementName=ResetVerification}"
                 IsEnabled="{Binding IsEnabled, ElementName=ListDevices}"/>
        </WrapPanel>
-       <TextBlock x:Name="Message" Focusable="True" KeyboardNavigation.IsTabStop="False" AutomationProperties.LiveSetting="Polite" Text="输入管理口令后查找仪表，再选择设备进入同期采样。此页不会自动采样。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,10,0,0" AutomationProperties.AutomationId="MeterMessage"/>
+       </StackPanel>
+       <TextBlock x:Name="Message" Focusable="True" KeyboardNavigation.IsTabStop="False" AutomationProperties.LiveSetting="Polite" Text="输入管理口令后查找声级计。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,10,0,0" AutomationProperties.AutomationId="MeterMessage"/>
       </StackPanel>
      </Border>
      <Border x:Name="MeterDiagnosticPane" Grid.Row="1" Grid.Column="0" Margin="0,10,0,0" VerticalAlignment="Top">
@@ -79,7 +81,7 @@
          <Button Style="{StaticResource TeacherButton}" x:Name="ReadMeter" Content="连接并读取一次" Click="ReadClicked" IsEnabled="False" HorizontalAlignment="Left" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="12,5" AutomationProperties.AutomationId="MeterRead"/>
          <TextBlock x:Name="Reading" Text="尚未读取" FontSize="22" FontWeight="SemiBold" Margin="0,10,0,4" AutomationProperties.AutomationId="MeterReading"/>
          <TextBlock x:Name="Mode" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"/>
-         <TextBlock Text="诊断读数不用于校准。每次读取后释放连接，三秒后撤下读数；正式校准需同期采样。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12.5" Margin="0,8,0,0"/>
+         <TextBlock Text="仅读取一次，3 秒后隐藏。此读数不用于校准。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12.5" Margin="0,8,0,0"/>
         </StackPanel>
        </Border>
       </Expander>

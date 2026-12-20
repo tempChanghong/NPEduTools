@@ -429,8 +429,8 @@ public partial class MainWindow
     {
         var reference = _workspaceCalibrationController as NoiseReferenceWindow;
         int active = reference?.UsbWorkspaceStep ?? 0;
-        WorkspaceUsbConnection.Content = reference?.UsbNeedsMeterCheck == true ? "重新查找仪表" :
-            reference is null ? "连接仪表" : "更换或重查仪表";
+        WorkspaceUsbConnection.Content = reference?.UsbNeedsMeterCheck == true ? "1   重新查找" : "1   连接设备";
+        WorkspaceUsbConnection.ToolTip = reference is null ? "连接声级计" : "更换或重新查找声级计";
         WorkspaceUsbConnection.IsEnabled = reference is null || reference.CanChangeUsbMeter;
         WorkspaceUsbSampling.IsEnabled = reference?.CanShowUsbSampling == true;
         WorkspaceUsbReview.IsEnabled = reference?.CanShowUsbReview == true;
@@ -442,6 +442,7 @@ public partial class MainWindow
             NoiseReferenceWindow page => page.UsbWorkspaceContext,
             _ => ""
         };
+        WorkspaceUsbContext.Visibility = reference is null ? Visibility.Collapsed : Visibility.Visible;
         UpdateCalibrationReturn();
         RevalidateCalibrationDecision();
         var tabs = new[] { WorkspaceUsbConnection, WorkspaceUsbSampling, WorkspaceUsbReview };

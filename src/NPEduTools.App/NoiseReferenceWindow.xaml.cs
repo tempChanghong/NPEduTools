@@ -179,6 +179,7 @@ public partial class NoiseReferenceWindow : Window
         bool usb = state.Draft?.MeterDevicePath is not null || _meterPath is not null;
         var shownDraft = InUsbWorkspace ? CurrentUsbDraft(state) : state.Draft;
         bool field = NoiseReferenceContract.IsAutomaticPair(shownDraft?.Workflow);
+        if (InUsbWorkspace) RenderLiveReadings(state, shownDraft);
         if (changed) AcceptReferenceWarning.IsChecked=false;
         UsbReviewWarningSurface.Visibility = AcceptReferenceWarning.Visibility =
             state.Evaluation.Assessment?.WarningRequired == true && (!InUsbWorkspace || shownDraft is not null)
@@ -240,17 +241,23 @@ public partial class NoiseReferenceWindow : Window
             if (samples.Count == 1) RoleChoice.SelectedValue = samples[0].Role == "Primary" ? "Check" : "Primary";
         }
         var evaluation = state.Evaluation;
-        EvaluationStatus.Text = evaluation.Message + (evaluation.OffsetDb is { } offset ?
-            $"\n候选偏移 {offset:+0.00;-0.00;0.00} dB · {(field?"第二段偏移复核差值":"第二电平复核差值")} {Number(evaluation.CheckErrorDb)} dB" : "");
-        bool classroom = shownDraft?.Workflow == "Classroom";
-        ClassroomOffset.Visibility = classroom && evaluation.Ready ? Visibility.Visible : Visibility.Collapsed;
-        if (classroom && evaluation.Ready)
+        bool classroomResult = shownDraft?.Workflow == "Classroom" && evaluation.Ready;
+        if (!classroomResult)
+            EvaluationStatus.Text = evaluation.Message + (evaluation.OffsetDb is { } offset ?
+                $"\n候选偏移 {offset:+0.00;-0.00;0.00} dB · {(field?"第二段偏移复核差值":"第二电平复核差值")} {Number(evaluation.CheckErrorDb)} dB" : "");
+        ClassroomOffset.Visibility = classroomResult && !InUsbWorkspace ? Visibility.Visible : Visibility.Collapsed;
+        if (classroomResult && !InUsbWorkspace)
         {
             var first = shownDraft!.Samples.Single(s => s.Role == "Primary");
             var second = shownDraft.Samples.Single(s => s.Role == "Check");
             ClassroomOffset.Text = $"建议修正值　{evaluation.OffsetDb:+0.00;-0.00;0.00} dB";
             EvaluationStatus.Text = $"声级计　{first.ReferenceDbA:F1} / {second.ReferenceDbA:F1} dB(A)　　麦克风　{first.DigitalDbfs:F1} / {second.DigitalDbfs:F1} dBFS\n" +
                 $"两段修正值相差 {Math.Abs(evaluation.CheckErrorDb!.Value):F2} dB。{evaluation.Message}";
+        }
+        if (InUsbWorkspace)
+        {
+            if (changed) ResultDetails.IsExpanded = false;
+            RenderUsbComparison(state, shownDraft);
         }
         if (InUsbWorkspace && shownDraft is null) EvaluationStatus.Text = "当前仪表暂无可复核的同期采样。";
         if (state.Error is not null) OperationMessage.Text = "外部参考文件不可用，原文件已保留；未应用任何新值。";
@@ -276,6 +283,12 @@ public partial class NoiseReferenceWindow : Window
             DraftStatus.Visibility = classroom && _state?.Draft is null ? Visibility.Collapsed : Visibility.Visible;
             BeginDraft.Content = classroom ? _state?.Draft is null ? "开始教室校准" : "重新校准…" : "准备同期采样";
             ConfirmProfile.Content = workflow == "Classroom" ? "保存并应用" : "确认并保存估算参考";
+            if (InUsbWorkspace)
+            {
+                SyncUsbChoices();
+                ClassroomGuide.Text = "自动采集两段，每段 30 秒，含预热约 70 秒。无需刻意保持安静。";
+                if (classroom && _state?.Draft is null) BeginDraft.Content = "开始校准";
+            }
         }
         ToleranceLabel.Text=field?"自动通过差值（dB）":"复核允许差值（dB）";
         LimitInstructions.Text=_manualWorkspace ? "允许波动和复核允许差值均填 0.1–5 dB。修改门槛须新建草稿。" :
@@ -357,6 +370,7 @@ public partial class NoiseReferenceWindow : Window
             MeterStatus.Text = "仪表读数待确认 · 不沿用旧 USB 读数";
         }
         UpdateSteps();
+        if (InUsbWorkspace) UpdateUsbActions();
         ReferenceReview.Revalidate();
         _usbWorkspaceChanged?.Invoke();
     }
@@ -475,7 +489,8 @@ public partial class NoiseReferenceWindow : Window
                 if (action == "begin" && ManualDraft(_state) is not null) _step = 2;
                 if (action == "reference" && ManualReviewReady(ManualDraft(_state))) _step = 3;
             }
-            OperationMessage.Text = CalibrationAccess.Message(reply.ErrorCode, reply.Message, _access);
+            OperationMessage.Text = InUsbWorkspace && reply.Outcome is ("Accepted" or "Succeeded") && action is ("begin" or "start" or "confirm")
+                ? "" : CalibrationAccess.Message(reply.ErrorCode, reply.Message, _access);
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or TimeoutException or System.Text.Json.JsonException)
         { if (_order.Current(stamp) && !_lifetime.IsCancellationRequested) { _autoFieldDraft=null; _connected = false; OperationMessage.Text = _manualWorkspace
@@ -584,9 +599,7 @@ public partial class NoiseReferenceWindow : Window
         var role = SamplingRole();
         if (InUsbWorkspace && role == "Primary" && NoiseReferenceContract.IsAutomaticPair(SelectedWorkflow) && CurrentUsbDraft(snapshot)?.Samples.Count > 0)
         {
-            ReviewReference(StartSample, snapshot, new("重新采集两段", _usbWorkspaceMeter!.Name,
-                "先采参考段，第一段有效后自动采复核段。每段采样 30 秒，请保持仪表和麦克风位置不变。",
-                "当前草稿中的两段采样将被替换。已保存的参考配置保留。", "重采两段"), "start", role);
+            ReviewNewPair(StartSample, snapshot);
             return;
         }
         if (_manualWorkspace && ManualDraft(snapshot)?.Samples.FirstOrDefault(sample => sample.Role == role) is { } previous)

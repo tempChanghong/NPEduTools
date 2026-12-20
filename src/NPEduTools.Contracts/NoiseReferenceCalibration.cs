@@ -15,7 +15,12 @@ public sealed record NoiseReferenceSample(Guid Id, string Role, double Seconds, 
 public sealed record NoiseReferenceMeterEvidence(int Readings, double SpanSeconds, double MaximumGapSeconds,
     double MaximumRoundTripSeconds, double StartSkewSeconds, double EndSkewSeconds, int Range,
     string Timing = "host-bracketed-beta-v1");
-public sealed record NoiseReferenceMeterState(SoundMeterSample? Reading, double? AgeSeconds, string Message);
+public sealed record NoiseReferenceMeterState(SoundMeterSample? Reading, double? AgeSeconds, string Message)
+{
+    // Transient display data, never part of the saved calibration evidence.
+    public double? DigitalDbfs { get; init; }
+    public string? SamplingRole { get; init; }
+}
 public sealed record NoiseReferenceDraft(Guid Id, string DeviceId, string Instrument, string TimeWeighting,
     double StabilityDb, double CheckToleranceDb, string? Signature, IReadOnlyList<NoiseReferenceSample> Samples,
     string? MeterDevicePath = null, string Workflow = "Stable");
@@ -29,7 +34,11 @@ public sealed record NoiseReferenceProfile(int Version, string Algorithm, string
 public sealed record NoiseReferenceState(Guid InstanceId, long Revision, string State, string? DeviceId,
     string? DeviceName, double ProgressSeconds, double MeasuredSeconds, NoiseReferenceDraft? Draft,
     NoiseReferenceEvaluation Evaluation, NoiseReferenceProfile? Profile, bool FreshSignatureMatched, string? Error,
-    string? CaptureMessage = null, string? InvalidationReason = null, NoiseReferenceMeterState? Meter = null);
+    string? CaptureMessage = null, string? InvalidationReason = null, NoiseReferenceMeterState? Meter = null)
+{
+    // Null for older hosts, which only reported failures in CaptureMessage.
+    public bool? MeterInterrupted { get; init; }
+}
 
 public static class NoiseReferenceContract
 {

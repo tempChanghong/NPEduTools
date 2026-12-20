@@ -325,6 +325,7 @@ public sealed partial class NoiseService(Func<string, INoiseCapture> create, Fun
         public NoiseReferenceCalibration? Reference;
         public string? MeterPath;
         public NoiseUsbReference? UsbReference;
+        public bool MeterInterrupted;
         public SoundMeterSample? MeterReading;
         public long? MeterReceived;
         public bool CalibrationInterrupted;
@@ -651,13 +652,19 @@ public sealed partial class NoiseService(Func<string, INoiseCapture> create, Fun
         catch (OperationCanceledException) when (s.Stop.IsCancellationRequested) { }
         catch (NoiseDeviceDisconnectedException) { lock (_sync) DeviceDisconnected(s); }
         catch (Exception error) when (error is not OutOfMemoryException)
-        { lock (_sync) s.Failure = error is SoundMeterException ?
+        {
+          lock (_sync)
+          {
+            if (error is SoundMeterException) s.MeterInterrupted = true;
+            s.Failure = error is SoundMeterException ?
             "USB 声级计读取失败（" + ((SoundMeterException)error).Error + "），本段作废；请关闭 SoundLab2、检查仪表后显式重试。" :
             error is ReferenceUseException ?
             "参考使用标记无法保存，未打开麦克风。请检查配置目录并重新核对参考；不会在无持久失效证据的情况下使用旧参考。" :
             s.Reference is not null && error is ArgumentException ?
             "参考采样不支持当前格式，请使用 44.1–384 kHz 的 PCM16／24／32 或 Float32；未回退到未加权数据。" :
-            "无法采集所选麦克风，请检查设备连接、Windows 麦克风权限或其他程序的独占使用。"; }
+            "无法采集所选麦克风，请检查设备连接、Windows 麦克风权限或其他程序的独占使用。";
+          }
+        }
         finally
         {
             NoiseState finished;
@@ -684,7 +691,7 @@ public sealed partial class NoiseService(Func<string, INoiseCapture> create, Fun
                 if (meter is not null) await meter.DisposeAsync();
             }
             catch (Exception error) when (error is not OutOfMemoryException)
-            { lock (_sync) { _cleanupFailed = true; s.Failure = "USB 连接释放未确认，请重启后台后重试。"; } }
+            { lock (_sync) { _cleanupFailed = true; s.MeterInterrupted = true; s.Failure = "USB 连接释放未确认，请重启后台后重试。"; } }
             lock (_sync)
             {
                 s.EstimateCapture = null;

@@ -23,6 +23,9 @@ public sealed class NoiseReferenceCalibration(string role, string mode, DateTime
     private double _allSeconds, _sampled, _energy, _clipped, _firstWall, _lastWall, _firstSeconds;
     private bool _invalid;
     public double MeasuredSeconds => _sampled;
+    public string SamplingRole => role;
+    public double? LiveDbfs(double elapsed) =>
+        !_invalid && _levels.Count > 0 && elapsed - _lastWall is >= 0 and <= 1 ? _levels[^1] : null;
     public bool Complete => _sampled >= Duration(workflow) - 1e-8;
 
     public void Receive(ReferenceNoiseFrame frame, double elapsed)

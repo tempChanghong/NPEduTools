@@ -81,6 +81,14 @@ public partial class NoiseReferenceWindow
 
     private void ReferenceWorkspaceSizeChanged(object sender, SizeChangedEventArgs e)
     {
+        if (InUsbWorkspace)
+        {
+            bool stack = e.NewSize.Width < 570;
+            UsbOptions.ColumnDefinitions[1].Width = stack ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            Grid.SetColumn(UsbSpeedGroup, stack ? 0 : 1);
+            Grid.SetRow(UsbSpeedGroup, stack ? 1 : 0);
+            UsbSpeedGroup.Margin = stack ? new Thickness(0, 6, 8, 4) : new Thickness(8, 0, 0, 4);
+        }
         if (!_manualWorkspace) return;
         bool wide = e.NewSize.Width >= 750 && WorkspacePanel.DialogOwner(this).ActualWidth >= 930;
         ReferenceSampleLayout.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);

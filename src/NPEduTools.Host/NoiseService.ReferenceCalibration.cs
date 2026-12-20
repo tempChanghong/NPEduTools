@@ -185,7 +185,8 @@ public sealed partial class NoiseService
             sampling ? _session!.Reference!.MeasuredSeconds : 0, _referenceDraft, NoiseReferenceCalibration.Evaluate(_referenceDraft),
             _referenceProfile, _referenceError is null && _referenceInvalidated is null && !_referenceReconnectPending && RecentReferenceSignature && _referenceProfile is { } p && p.DeviceId == _selected && p.Signature == _lastReferenceSignature,
             _referenceError, _session?.Reference is not null ? _message : null, _referenceInvalidated,
-            sampling && _session!.UsbReference is not null ? MeterSnapshot(_session!) : null);
+            sampling && _session!.UsbReference is not null ? MeterSnapshot(_session!) : null)
+        { MeterInterrupted = _session?.MeterInterrupted == true };
     }
     public HostResponse ReferenceHandle(HostRequest request, StudyHostState? study = null)
     {

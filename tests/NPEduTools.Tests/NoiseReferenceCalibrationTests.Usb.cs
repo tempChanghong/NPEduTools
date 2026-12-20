@@ -187,6 +187,8 @@ public sealed partial class NoiseReferenceCalibrationTests
     {
         await using var f = new UsbFixture(); f.Command("begin"); await f.Start(); await f.Frames(70);
         Assert.NotNull(f.State.Meter!.Reading);
+        Assert.Equal(-40, f.State.Meter!.DigitalDbfs!.Value, 6);
+        Assert.Equal("Primary", f.State.Meter!.SamplingRole);
         switch (reason)
         {
             case "Disconnect": f.Backend.DisconnectAt = f.Backend.Reads + 1; break;
@@ -198,6 +200,8 @@ public sealed partial class NoiseReferenceCalibrationTests
         }
         await f.Frames(20); await Until(() => f.Capture!.Disposed && f.Backend.Disposals == f.Backend.Opens);
         Assert.Null(f.State.Meter); Assert.False(f.State.Evaluation.Ready); Assert.Null(f.State.Profile);
+        if (reason is "Disconnect" or "Mode") Assert.True(f.State.MeterInterrupted);
+        if (reason is "Gain" or "Cancel" or "Pause") Assert.False(f.State.MeterInterrupted);
         Assert.NotEqual("Good", f.State.Draft!.Samples.Single().Quality); Assert.Equal(0, f.Reports);
     }
     [Fact]

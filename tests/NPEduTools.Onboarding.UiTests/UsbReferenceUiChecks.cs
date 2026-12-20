@@ -9,7 +9,7 @@ using NPEduTools.Host;
 
 internal static partial class Program
 {
-    private sealed class UsbUiCapture(double digital, bool transient = false) : IReferenceNoiseCapture
+    private sealed class UsbUiCapture(double digital, bool transient = false, bool varying = false) : IReferenceNoiseCapture
     {
         public string DeviceName => "隔离模拟参考麦克风";
         public string Signature => ReferenceNoiseMeter.AlgorithmVersion + "|48000|1|32|gain=.7|mute=False";
@@ -22,7 +22,10 @@ internal static partial class Program
         public void Start() => _timer = new(_ =>
         {
             if (Disposed) return;
-            int n = Interlocked.Increment(ref _frames); double e = Math.Pow(10, (transient && n == 90 ? digital - 28 : digital) / 10);
+            int n = Interlocked.Increment(ref _frames);
+            double db = varying ? digital + 3.5 * Math.Sin(n / 13d) + Math.Sin(n / 4d) :
+                transient && n == 90 ? digital - 28 : digital;
+            double e = Math.Pow(10, db / 10);
             ReferenceFrame?.Invoke(new(.1, e, e, e, .1, 0, false, n > 50));
         }, null, 100, 100);
         public void Dispose() { Interlocked.Exchange(ref _disposed, 1); _timer?.Dispose(); }

@@ -36,6 +36,7 @@ internal static partial class Program
 
     private sealed class TwoMeterConnection(SoundMeterHidDevice device) : ISoundMeterHidConnection
     {
+        private int _reading;
         public SoundMeterHidDevice Device => device;
         public int InputReportLength => 9;
         public int OutputReportLength => 9;
@@ -51,7 +52,7 @@ internal static partial class Program
         {
             token.ThrowIfCancellationRequested();
             report.Span.Clear();
-            BinaryPrimitives.WriteInt16BigEndian(report.Span[1..], device.Path == TwoMeterBackend.First ? (short)600 : (short)770);
+            BinaryPrimitives.WriteInt16BigEndian(report.Span[1..], device.Path == TwoMeterBackend.First ? (short)(600 + 32 * Math.Sin(++_reading * .8)) : (short)770);
             return ValueTask.FromResult(9);
         }
     }
@@ -64,14 +65,14 @@ internal static partial class Program
         Assert(store.Configure(null, secret, false) is null, "isolated credential setup failed");
         var backend = new TwoMeterBackend();
         var meter = new SoundMeterService(() => backend, value => value == secret ? null : "MANAGEMENT_SECRET_INVALID");
-        int formalCapture = 0, unplugged = 0;
+        int formalCapture = 0, unplugged = 0, simulatedReview = 0;
         Guid? firstSample = null;
         var noise = new NoiseService(_ =>
         {
             Interlocked.Increment(ref formalCapture);
             throw new InvalidOperationException("No formal capture");
         }, () => [new("fixture-mic", "隔离模拟麦克风")], directory: folder, management: store,
-            referenceCreate: _ => new UsbUiCapture(-30), referenceMeterOpen: meter.OpenReferenceAsync);
+            referenceCreate: _ => new UsbUiCapture(Volatile.Read(ref unplugged) == 0 ? -30 : -29, varying: true), referenceMeterOpen: meter.OpenReferenceAsync);
         var initial = noise.Snapshot();
         Assert(noise.Handle(new(1, Guid.NewGuid(), "noise.command", Noise: new("select", initial.InstanceId, initial.Revision, "fixture-mic")))
             .Outcome == "Succeeded", "could not select fixture microphone");
@@ -91,6 +92,19 @@ internal static partial class Program
                 {
                     firstSample = first.Id;
                     backend.FirstPresent = false;
+                }
+                // Exercise a high-disagreement preview and a transport failure without saving either.
+                if (request.Capability == "noise.reference.status" && reply.NoiseReference is { Draft: { } draft, Evaluation.Ready: true } ready)
+                {
+                    if (Volatile.Read(ref simulatedReview) == 2)
+                        return new(1, request.RequestId, "Rejected", "REFERENCE_UNAVAILABLE", "fixture disconnected");
+                    if (Volatile.Read(ref simulatedReview) == 1)
+                    {
+                        var altered = draft with { Samples = draft.Samples.Select(s => s.Role == "Check" ? s with
+                            { DigitalDbfs = -21, MinimumDbfs = -25, MaximumDbfs = -17 } : s).ToArray() };
+                        return reply with { NoiseReference = ready with { Draft = altered, Revision = ready.Revision + 1,
+                            Evaluation = NoiseReferenceCalibration.Evaluate(altered) } };
+                    }
                 }
                 return reply;
             }
@@ -140,7 +154,18 @@ internal static partial class Program
                 Assert(new WindowInteropHelper(picker).Handle == nint.Zero && new WindowInteropHelper(reference).Handle == nint.Zero &&
                     new WindowInteropHelper(main).Handle == hwnd && Context().Contains(firstOption.Name),
                     "the handoff changed the native window or lost the original instrument");
-                Capture(840, 600, "prepare-narrow", reference, Button(reference, "BeginDraft"));
+                RadioButton Option(string id) => (RadioButton)reference.FindName(id);
+                TextBlock TextField(string id) => (TextBlock)reference.FindName(id);
+                bool Visible(string id) => ((FrameworkElement)reference.FindName(id)).IsVisible;
+                Assert(Option("ChooseClassroom").IsChecked == true && Option("ChooseSlow").IsChecked == true &&
+                    !Visible("OriginalChoices") && !Visible("ChooseLegacy"), "default USB segments are not exclusive");
+                Option("ChooseStable").IsChecked = Option("ChooseFast").IsChecked = true;
+                Assert(Visible("AdvancedSettings") && ((ComboBox)reference.FindName("TimeMode")).SelectedValue is "Fast" &&
+                    ((ComboBox)reference.FindName("WorkflowChoice")).SelectedValue is "Stable", "strict/fast segments do not update the command");
+                Option("ChooseClassroom").IsChecked = Option("ChooseSlow").IsChecked = true;
+                Assert(!Visible("AdvancedSettings") && commands.IsEmpty, "changing settings started capture or inherited strict checks");
+                Capture(840, 600, "prepare-narrow", reference, Button(reference, "BeginDraft"), Option("ChooseSlow"), Option("ChooseClassroom"));
+                Checks.Add("Touch choices switch both workflows and both time settings without sending a command.");
                 Click(reference, "BeginDraft");
                 PumpUntil(() => Button(reference, "CancelSample").IsEnabled, "one click did not start the owned pair");
                 Assert(commands.Select(c => c.Action).SequenceEqual(["begin", "start"]) &&
@@ -152,6 +177,16 @@ internal static partial class Program
                     ((TextBlock)reference.FindName("SamplingStatus")).Text.Contains("第 1 段"), "field flow asks for a manual level or lost the selected meter");
                 Capture(840, 600, "sample-narrow", reference, (TextBlock)reference.FindName("SamplingStatus"), action);
                 Capture(1040, FixtureWideHeight, "sample-wide", reference, action);
+                Assert(!Visible("StartSample") && Visible("UsbLive") && TextField("LiveMic").Text == "—",
+                    "warming up leaked a microphone reading or exposed start");
+                PumpUntil(() => Status().MeasuredSeconds >= 9 && TextField("LiveMeter").Text != "—" &&
+                    TextField("LiveMic").Text != "—", "no usable live levels after warmup", 22);
+                Assert(TextField("TimeLeft").Text.StartsWith("00:") &&
+                    ((System.Windows.Shapes.Path)reference.FindName("MicTrend")).Data is not null &&
+                    ((System.Windows.Shapes.Path)reference.FindName("MeterTrend")).Data is not null,
+                    "missing countdown or level trends");
+                Capture(840, 600, "live-narrow", reference, TextField("TimeLeft"), TextField("LiveMic"), TextField("LiveMeter"), action);
+                Checks.Add("Warmup omits unsettled frames. Valid data drives separate meter and microphone traces, time and progress.");
                 Checks.Add("The school entry uses one main HWND and its three controls. Same-name USB items are distinct, and both layouts retain the meter and current action through preparation and sampling.");
 
 
@@ -202,6 +237,8 @@ internal static partial class Program
                 Assert(interrupted.Id == original.Id && interrupted.Samples.Any(sample => sample.Id == firstSample && sample.Quality == "Good") &&
                     commands.Count(command => command.Action == "start") == 2 && backend.Opens.SequenceEqual([TwoMeterBackend.First]),
                     "failure discarded the valid segment, silently changed device or retried");
+                Assert(!Visible("UsbLive") && TextField("LiveMeter").Text == "—" && TextField("LiveMic").Text == "—" &&
+                    !Visible("StartSample") && !Visible("CancelSample"), "interruption left stale actions or readings");
                 Capture(840, 600, "interrupted-narrow", reference, (TextBlock)reference.FindName("SamplingStatus"));
 
                 Click(main, "WorkspaceUsbConnection");
@@ -245,7 +282,32 @@ internal static partial class Program
                     "resuming replaced the first segment, wrote a profile, or opened the wrong USB path");
                 Assert(!((Border)reference.FindName("UsbReviewWarningSurface")).IsVisible,
                     "an ordinary successful comparison shows an empty warning surface");
-                Capture(840, 600, "review-narrow", reference, (TextBlock)reference.FindName("EvaluationStatus"), Button(reference, "ConfirmProfile"));
+                var segments = complete.Draft!.Samples.OrderByDescending(s => s.Role == "Primary").ToArray();
+                for (int i = 0; i < 2; i++)
+                {
+                    string suffix = i == 0 ? "" : "Second";
+                    Assert(TextField("ResultMeter" + suffix).Text == $"{segments[i].ReferenceDbA:F1}" &&
+                        TextField("ResultEstimate" + suffix).Text == $"{segments[i].DigitalDbfs + complete.Evaluation.OffsetDb:F1}",
+                        "comparison did not apply the common offset to each measured segment");
+                }
+                Capture(840, 600, "review-narrow", reference, TextField("EvaluationStatus"), Button(reference, "ConfirmProfile"));
+                Click(reference, "RepeatClassroom");
+                FinishCalibrationReview(main, reference, "重新采集两段", false, "result-retry.png");
+                Volatile.Write(ref simulatedReview, 1);
+                PumpUntil(() => Visible("AcceptReferenceWarning") && !Button(reference, "ConfirmProfile").IsEnabled,
+                    "large preview difference did not require confirmation");
+                Capture(840, 600, "warning-narrow", reference, (CheckBox)reference.FindName("AcceptReferenceWarning"), Button(reference, "ConfirmProfile"));
+                ((CheckBox)reference.FindName("AcceptReferenceWarning")).IsChecked = true;
+                Assert(Button(reference, "ConfirmProfile").IsEnabled, "warning checkbox did not permit explicit save");
+                Volatile.Write(ref simulatedReview, 2);
+                PumpUntil(() => !Visible("UsbComparison") && !Visible("ConfirmProfile") && !Visible("RepeatClassroom"),
+                    "lost contact left comparison or actions visible");
+                Assert(TextField("ResultMeter").Text == "" && ((CheckBox)reference.FindName("AcceptReferenceWarning")).IsChecked == false,
+                    "lost contact left readings or consent behind");
+                Volatile.Write(ref simulatedReview, 0);
+                PumpUntil(() => Visible("UsbComparison") && Button(reference, "ConfirmProfile").IsEnabled,
+                    "real comparison did not recover");
+                Checks.Add("Each segment uses the two-window offset. Recalibration is cancellable. A simulated risk preview needs consent and disconnect withdraws it.");
                 Click(main, "WorkspaceUsbSampling");
                 Assert(Equals(Button(main, "WorkspaceUsbSampling").Tag, "active") && Button(main, "WorkspaceUsbReview").IsEnabled,
                     "USB navigation did not immediately return to the sampling step");
@@ -260,6 +322,9 @@ internal static partial class Program
                 PumpUntil(() => Status().Profile?.MeterDevicePath == TwoMeterBackend.First, "the explicit profile save was not recorded");
                 Assert(Status().Profile?.Samples.Any(sample => sample.Id == firstSample) == true && formalCapture == 0,
                     "the saved reference omitted the original evidence or started ordinary study monitoring");
+                PumpUntil(() => TextField("ResultHeading").Text.Contains("已保存") && !Visible("ConfirmProfile"),
+                    "saved result still offered another save");
+                Capture(840, 600, "saved-narrow", reference, TextField("ResultHeading"), Button(reference, "RepeatClassroom"));
                 Click(main, "WorkspaceUsbBack");
                 PumpUntil(() => entry.IsVisible && Keyboard.FocusedElement == entry, "exit did not restore original school action and focus");
                 Checks.Add("Only the explicitly resumed second segment uses the reconnected original USB path. Review and manual save fit both sizes; return restores the original school entry without starting formal monitoring.");

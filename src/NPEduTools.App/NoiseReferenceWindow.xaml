@@ -62,6 +62,44 @@
      </Setter.Value>
     </Setter>
    </Style>
+   <Style x:Key="UsbCaption" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}"/>
+    <Setter Property="TextAlignment" Value="Center"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+   </Style>
+   <Style x:Key="UsbValue" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="30"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+    <Setter Property="TextAlignment" Value="Center"/>
+   </Style>
+   <Style x:Key="UsbTrace" TargetType="Path">
+    <Setter Property="Height" Value="32"/>
+    <Setter Property="Margin" Value="10,4,10,0"/>
+    <Setter Property="Stroke" Value="{DynamicResource TeacherAccentBrush}"/>
+    <Setter Property="StrokeThickness" Value="2"/>
+    <Setter Property="StrokeLineJoin" Value="Round"/>
+    <Setter Property="ClipToBounds" Value="True"/>
+    <Setter Property="ToolTip" Value="最近 12 秒的相对变化，缺失时段留空"/>
+   </Style>
+   <Style x:Key="UsbProgress" TargetType="ProgressBar">
+    <Setter Property="Height" Value="8"/>
+    <Setter Property="Maximum" Value="30"/>
+    <Setter Property="Foreground" Value="{DynamicResource TeacherAccentBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource TeacherLineBrush}"/>
+    <Setter Property="Template">
+     <Setter.Value>
+      <ControlTemplate TargetType="ProgressBar">
+       <Border Background="{TemplateBinding Background}" CornerRadius="4">
+        <Grid x:Name="PART_Track">
+         <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" HorizontalAlignment="Left" CornerRadius="4"/>
+        </Grid>
+       </Border>
+      </ControlTemplate>
+     </Setter.Value>
+    </Setter>
+   </Style>
    <Style x:Key="ReferenceCardStyle" TargetType="Border" BasedOn="{StaticResource SettingsGroupSurface}">
     <Setter Property="Padding" Value="18"/>
     <Setter Property="Margin" Value="0,0,0,12"/>
@@ -263,8 +301,8 @@
 
     <Border x:Name="PreparePanel" Style="{StaticResource ReferenceCardStyle}">
      <StackPanel>
-      <TextBlock Text="准备校准" Style="{StaticResource ReferenceSectionHeading}"/>
-      <TextBlock Text="仪表拾音头放在麦克风附近。使用 A 加权，关闭 MAX，保持设备位置与输入设置不变。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,4,0,8" FontSize="13"/>
+      <TextBlock x:Name="PrepareTitle" Text="准备校准" Style="{StaticResource ReferenceSectionHeading}"/>
+      <TextBlock x:Name="SetupHint" Text="仪表拾音头放在麦克风附近。使用 A 加权，关闭 MAX，保持设备位置与输入设置不变。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,4,0,8" FontSize="13"/>
       <StackPanel x:Name="ReferenceCredentials">
        <TextBlock x:Name="ManagementLabel" Text="管理口令"/>
        <WrapPanel Margin="0,4,0,0">
@@ -274,7 +312,43 @@
        <TextBlock x:Name="ManagementHint" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,2,0,8"/>
       </StackPanel>
       <TextBlock x:Name="VerifiedCredentialHint" Text="已通过连接验证；采样与保存仍由后台核对权限。" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,0,0,8" FontSize="13"/>
-      <WrapPanel>
+      <Grid x:Name="UsbOptions" Visibility="Collapsed" Margin="0,8,0,6">
+       <Grid.Resources>
+        <ResourceDictionary>
+         <ResourceDictionary.MergedDictionaries>
+          <ResourceDictionary Source="Resources/ManualStudyControls.xaml"/>
+         </ResourceDictionary.MergedDictionaries>
+         <Style x:Key="UsbOption" TargetType="RadioButton" BasedOn="{StaticResource ManualTimeChoice}">
+          <Setter Property="MinHeight" Value="46"/>
+          <Setter Property="MinWidth" Value="0"/>
+          <Setter Property="FontSize" Value="14"/>
+          <EventSetter Event="Checked" Handler="UsbOptionSelected"/>
+         </Style>
+        </ResourceDictionary>
+       </Grid.Resources>
+       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+       <StackPanel x:Name="UsbMethodGroup" Margin="0,0,8,4" IsEnabled="{Binding IsEnabled, ElementName=WorkflowChoice}">
+        <TextBlock Text="校准方式" FontWeight="SemiBold" Margin="0,0,0,6"/>
+        <Border Style="{StaticResource ManualStudyChoices}" Margin="0">
+         <UniformGrid Rows="1">
+          <RadioButton x:Name="ChooseClassroom" Tag="Classroom" Content="教室现场" Style="{StaticResource UsbOption}"/>
+          <RadioButton x:Name="ChooseStable" Tag="Stable" Content="严格校准" Style="{StaticResource UsbOption}"/>
+          <RadioButton x:Name="ChooseLegacy" Tag="Field" Content="旧版现场" Visibility="Collapsed" Style="{StaticResource UsbOption}"/>
+         </UniformGrid>
+        </Border>
+       </StackPanel>
+       <StackPanel x:Name="UsbSpeedGroup" Grid.Column="1" Margin="8,0,0,4" IsEnabled="{Binding IsEnabled, ElementName=TimeMode}">
+        <TextBlock Text="响应速度（与声级计一致）" FontWeight="SemiBold" Margin="0,0,0,6"/>
+        <Border Style="{StaticResource ManualStudyChoices}" Margin="0">
+         <UniformGrid Rows="1">
+          <RadioButton x:Name="ChooseSlow" Tag="Slow" Content="SLOW  慢" Style="{StaticResource UsbOption}"/>
+          <RadioButton x:Name="ChooseFast" Tag="Fast" Content="FAST  快" Style="{StaticResource UsbOption}"/>
+         </UniformGrid>
+        </Border>
+       </StackPanel>
+      </Grid>
+      <WrapPanel x:Name="OriginalChoices">
        <StackPanel x:Name="WorkflowOptions" Visibility="Collapsed" Margin="0,0,16,6">
         <TextBlock Text="USB 校准流程"/>
         <ComboBox Style="{DynamicResource SettingsChoice}" x:Name="WorkflowChoice" Width="260" DisplayMemberPath="Name" SelectedValuePath="Id" Margin="0,4,0,0" SelectionChanged="WorkflowSelected"/>
@@ -314,6 +388,30 @@
      <StackPanel x:Name="ReferenceSampleStage">
       <TextBlock x:Name="SamplingHeading" Text="采样与填入同期读数" Style="{StaticResource ReferenceSectionHeading}"/>
       <TextBlock x:Name="SamplingInstructions" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,4,0,10" FontSize="13"/>
+      <StackPanel x:Name="UsbLive" Visibility="Collapsed" Margin="0,0,0,4">
+       <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1.2*"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <StackPanel VerticalAlignment="Center">
+         <TextBlock Text="声级计 · dB(A)" Style="{StaticResource UsbCaption}"/>
+         <TextBlock x:Name="LiveMeter" Style="{StaticResource UsbValue}" AutomationProperties.Name="声级计读数，dB(A)"/>
+         <Path x:Name="MeterTrend" Style="{StaticResource UsbTrace}" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+         <TextBlock x:Name="LivePhase" Style="{StaticResource UsbCaption}" FontWeight="SemiBold"/>
+         <TextBlock x:Name="TimeLeft" Style="{StaticResource UsbValue}" FontSize="44" Foreground="{DynamicResource TeacherAccentBrush}"/>
+         <TextBlock Text="预计剩余时间" Style="{StaticResource UsbCaption}"/>
+        </StackPanel>
+        <StackPanel Grid.Column="2" VerticalAlignment="Center">
+         <TextBlock Text="麦克风 · dBFS" Style="{StaticResource UsbCaption}"/>
+         <TextBlock x:Name="LiveMic" Style="{StaticResource UsbValue}" AutomationProperties.Name="麦克风电平，dBFS"/>
+         <Path x:Name="MicTrend" Style="{StaticResource UsbTrace}" />
+        </StackPanel>
+       </Grid>
+       <UniformGrid Columns="2" Margin="0,15,0,0">
+        <ProgressBar x:Name="FirstProgress" Style="{StaticResource UsbProgress}" Margin="0,0,3,0" AutomationProperties.Name="第 1 段"/>
+        <ProgressBar x:Name="SecondProgress" Style="{StaticResource UsbProgress}" Margin="3,0,0,0" AutomationProperties.Name="第 2 段"/>
+       </UniformGrid>
+      </StackPanel>
       <Grid x:Name="ReferenceSampleLayout">
        <Grid.ColumnDefinitions>
         <ColumnDefinition Width="*"/>
@@ -407,16 +505,33 @@
 
     <Border x:Name="ResultPanel" Style="{StaticResource ReferenceCardStyle}">
      <StackPanel>
-      <TextBlock Text="复核结果" Style="{StaticResource ReferenceSectionHeading}"/>
+      <TextBlock x:Name="ResultHeading" Text="复核结果" Style="{StaticResource ReferenceSectionHeading}"/>
+      <StackPanel x:Name="UsbComparison" Visibility="Collapsed" Margin="0,12,0,0">
+       <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <TextBlock Grid.Column="1" Text="声级计 · dB(A)" Style="{StaticResource UsbCaption}"/>
+        <TextBlock Grid.Column="2" Text="校准后估算 · dB(A)" Style="{StaticResource UsbCaption}"/>
+        <TextBlock Grid.Row="1" Text="第 1 段" Style="{StaticResource UsbCaption}" VerticalAlignment="Center" Margin="8,0"/>
+        <TextBlock Grid.Row="2" Text="第 2 段" Style="{StaticResource UsbCaption}" VerticalAlignment="Center" Margin="8,0"/>
+        <TextBlock Grid.Row="1" Grid.Column="1" x:Name="ResultMeter" Style="{StaticResource UsbValue}" FontSize="26" AutomationProperties.Name="第 1 段声级计"/>
+        <TextBlock Grid.Row="2" Grid.Column="1" x:Name="ResultMeterSecond" Style="{StaticResource UsbValue}" FontSize="26" AutomationProperties.Name="第 2 段声级计"/>
+        <TextBlock Grid.Row="1" Grid.Column="2" x:Name="ResultEstimate" Style="{StaticResource UsbValue}" FontSize="26" Foreground="{DynamicResource TeacherAccentBrush}" AutomationProperties.Name="第 1 段校准后估算"/>
+        <TextBlock Grid.Row="2" Grid.Column="2" x:Name="ResultEstimateSecond" Style="{StaticResource UsbValue}" FontSize="26" Foreground="{DynamicResource TeacherAccentBrush}" AutomationProperties.Name="第 2 段校准后估算"/>
+       </Grid>
+      </StackPanel>
       <TextBlock x:Name="ClassroomOffset" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,8,0,0"
                  FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TeacherAccentBrush}"
                  AutomationProperties.LiveSetting="Polite"/>
-      <TextBlock x:Name="EvaluationStatus" TextWrapping="Wrap" Margin="0,10,0,12"/>
+      <TextBlock x:Name="EvaluationStatus" TextWrapping="Wrap" Margin="0,10,0,12" AutomationProperties.LiveSetting="Polite"/>
       <Border x:Name="UsbReviewWarningSurface" Style="{StaticResource UsbWarningSurface}" Visibility="Collapsed">
        <CheckBox x:Name="AcceptReferenceWarning" Visibility="Collapsed" Checked="WarningSelected" Unchecked="WarningSelected" AutomationProperties.AutomationId="ReferenceWarningAcknowledged">
         <TextBlock Text="我了解估算可能有偏差，并可能影响噪声提醒。" TextWrapping="Wrap"/>
        </CheckBox>
       </Border>
+      <Expander x:Name="ResultDetails" Header="查看详细数据" Visibility="Collapsed" Style="{StaticResource UsbCompactExpander}">
+       <TextBlock x:Name="ResultTechnical" TextWrapping="Wrap" Margin="0,6,0,8"/>
+      </Expander>
      </StackPanel>
     </Border>
 
@@ -431,12 +546,13 @@
     </Expander>
    </StackPanel>
   </ScrollViewer>
-  <Border Grid.Row="1" Visibility="{Binding Visibility, ElementName=ReferencePageScroll}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Background="{DynamicResource TeacherSurfaceBrush}" Padding="12,8">
+  <Border x:Name="ReferenceFooter" Grid.Row="1" Visibility="{Binding Visibility, ElementName=ReferencePageScroll}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Background="{DynamicResource TeacherSurfaceBrush}" Padding="12,8">
    <WrapPanel x:Name="ReferenceFooterActions" HorizontalAlignment="Right" VerticalAlignment="Center">
     <Button x:Name="BeginDraft" Content="新建参考草稿" Click="BeginClicked" Style="{StaticResource UsbFooterPrimary}" Margin="0,2,10,2" Visibility="{Binding Visibility, ElementName=PreparePanel}"/>
     <Button x:Name="ContinueDraft" Content="继续当前草稿" Click="ContinueDraftClicked" Style="{StaticResource UsbFooterButton}" Margin="0,2,10,2" Visibility="Collapsed"/>
     <Button x:Name="StartSample" Content="开始本段采样" Click="StartClicked" Style="{StaticResource UsbFooterPrimary}" Margin="0,2,10,2" AutomationProperties.AutomationId="ReferenceStart" Visibility="{Binding Visibility, ElementName=SamplePanel}"/>
     <Button Style="{StaticResource UsbFooterButton}" x:Name="CancelSample" Content="取消本段" Click="CancelClicked" Margin="0,2,10,2" Visibility="{Binding Visibility, ElementName=SamplePanel}"/>
+    <Button x:Name="RepeatClassroom" Content="重新校准…" Click="RepeatClassroomClicked" Style="{StaticResource UsbFooterButton}" Margin="0,2,10,2" Visibility="Collapsed"/>
     <Button x:Name="ConfirmProfile" Content="确认并保存估算参考" Click="ConfirmClicked" Style="{StaticResource UsbFooterPrimary}" Margin="0,2,10,2" AutomationProperties.AutomationId="ReferenceConfirm" Visibility="{Binding Visibility, ElementName=ResultPanel}"/>
     <Button Style="{StaticResource UsbFooterButton}" x:Name="ReviewSamples" Content="返回采样" Click="SamplingClicked" Margin="0,2,0,2" Visibility="{Binding Visibility, ElementName=ResultPanel}"/>
    </WrapPanel>
