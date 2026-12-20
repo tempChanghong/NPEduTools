@@ -324,29 +324,40 @@
                 <Button x:Name="WorkspaceRefreshReports" Content="刷新报告" MinHeight="55" Click="RefreshWorkspaceReportsClicked"
                         Style="{DynamicResource TeacherButton}" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="12,0,0,0"
                         AutomationProperties.AutomationId="WorkspaceRefreshReports" />
-                <TextBlock Text="本机最近报告" FontSize="22" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap"
-                           VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1" />
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Text="本机最近报告" FontSize="21" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"
+                             AutomationProperties.HeadingLevel="Level1" />
+                  <TextBlock Text="学校定时自习和手动自习各显示最近一场" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" />
+                </StackPanel>
               </DockPanel>
               <ScrollViewer x:Name="WorkspaceReportScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                             PanningMode="VerticalOnly" AutomationProperties.Name="本机自习报告">
-                <ScrollViewer.Resources>
-                  <!-- Use the system scrollbar and its high-contrast colors. -->
-                  <Style TargetType="ScrollBar" />
-                </ScrollViewer.Resources>
                 <StackPanel>
-                  <ContentControl x:Name="WorkspaceSchoolReport" ContentTemplate="{StaticResource StudyWorkspaceReport}" Focusable="True" IsTabStop="False"
-                                  FocusVisualStyle="{x:Null}"
-                                  AutomationProperties.Name="最近的学校定时自习报告"
-                                  AutomationProperties.AutomationId="WorkspaceSchoolReport" />
-                  <ContentControl x:Name="WorkspaceManualReport" ContentTemplate="{StaticResource StudyWorkspaceReport}" Focusable="True" IsTabStop="False"
-                                  FocusVisualStyle="{x:Null}"
-                                  AutomationProperties.Name="最近的手动自习报告"
-                                  AutomationProperties.AutomationId="WorkspaceManualReport" />
-                  <ContentControl x:Name="WorkspaceReportDetails" KeyDown="ReportDetailsKeyDown" ContentTemplate="{StaticResource StudyWorkspaceReportDetails}"
+                  <Grid>
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel x:Name="SchoolReportGroup" KeyboardNavigation.TabNavigation="Local" Grid.Row="0">
+                      <TextBlock x:Name="SchoolReportDay" Style="{StaticResource StudyReportDay}" Visibility="Collapsed" />
+                      <ContentControl x:Name="WorkspaceSchoolReport" ContentTemplate="{StaticResource StudyWorkspaceReport}" Focusable="True" IsTabStop="False"
+                                      FocusVisualStyle="{x:Null}"
+                                      AutomationProperties.Name="最近的学校定时自习报告"
+                                      AutomationProperties.AutomationId="WorkspaceSchoolReport" />
+                    </StackPanel>
+                    <StackPanel x:Name="ManualReportGroup" KeyboardNavigation.TabNavigation="Local" Grid.Row="2">
+                      <TextBlock x:Name="ManualReportDay" Style="{StaticResource StudyReportDay}" Visibility="Collapsed" />
+                      <ContentControl x:Name="WorkspaceManualReport" ContentTemplate="{StaticResource StudyWorkspaceReport}" Focusable="True" IsTabStop="False"
+                                      FocusVisualStyle="{x:Null}"
+                                      AutomationProperties.Name="最近的手动自习报告"
+                                      AutomationProperties.AutomationId="WorkspaceManualReport" />
+                    </StackPanel>
+                    <ContentControl x:Name="WorkspaceReportDetails" KeyboardNavigation.TabNavigation="Local" Grid.Row="3" KeyDown="ReportDetailsKeyDown" ContentTemplate="{StaticResource StudyWorkspaceReportDetails}"
                                   Visibility="Collapsed" Focusable="True" IsTabStop="False" FocusVisualStyle="{x:Null}"
                                   AutomationProperties.Name="{Binding Content.Title, RelativeSource={RelativeSource Self}, StringFormat='{}{0}采样详情'}"
                                   AutomationProperties.AutomationId="WorkspaceReportDetails" />
-                  <TextBlock Text="请在学校管理后台（NPEduConsole）的「学校自习」中选择班级，查看已上传的报告。"
+                  </Grid>
+                  <TextBlock Text="已上传的报告可在学校管理后台（NPEduConsole）的「学校自习」中按班级查看。"
                              Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,10" />
                   <Border x:Name="WorkspaceReportTools" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,6">
                     <WrapPanel>

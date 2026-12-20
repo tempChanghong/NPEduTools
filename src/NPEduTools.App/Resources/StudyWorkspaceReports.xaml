@@ -1,5 +1,13 @@
 <ResourceDictionary xmlns:local="clr-namespace:NPEduTools.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style x:Key="StudyReportDay" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource TeacherHeadingFont}" />
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}" />
+    <Setter Property="Margin" Value="2,0,0,6" />
+    <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+  </Style>
   <Style x:Key="StudyReportMetric" TargetType="StackPanel">
     <Setter Property="Width" Value="160" />
     <Setter Property="MaxWidth" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=WrapPanel}}" />
@@ -78,37 +86,43 @@
                   Visibility="Collapsed"
                   AutomationProperties.AutomationId="StudyReportSamplingDetails"
                   AutomationProperties.Name="{Binding Title, StringFormat='{}{0}采样详情'}" />
-          <TextBlock TextWrapping="Wrap" LineHeight="24" VerticalAlignment="Center"
-                     AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite">
-            <Run Text="{Binding Title, Mode=OneWay}" FontSize="18" FontWeight="SemiBold" /><Run Text="　" /><Run x:Name="ReportStatus"
-                 Text="{Binding Status, Mode=OneWay}" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" />
-          </TextBlock>
+          <StackPanel VerticalAlignment="Center">
+            <WrapPanel>
+              <TextBlock Text="{Binding Title}" FontFamily="{DynamicResource TeacherHeadingFont}" FontSize="18" FontWeight="SemiBold"
+                         AutomationProperties.HeadingLevel="Level3" Margin="0,0,12,0" />
+              <TextBlock x:Name="ReportStatus" Text="{Binding Status}" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold"
+                         AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TeacherMutedBrush}" />
+            </WrapPanel>
+            <TextBlock x:Name="ReportTime" Text="{Binding TimeRange}" AutomationProperties.Name="{Binding WindowText}" Typography.NumeralAlignment="Tabular"
+                       Foreground="{DynamicResource TeacherMutedBrush}" FontWeight="Medium" FontSize="15" Margin="0,3,0,0"
+                       TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.AutomationId="StudyReportWindowText" />
+          </StackPanel>
         </DockPanel>
         <TextBlock x:Name="ReadFailureHint" Text="请检查本机后台连接，再点「刷新报告」。" Foreground="{DynamicResource TeacherMutedBrush}"
                    Margin="0,4,0,0" FontSize="13" TextWrapping="Wrap" Visibility="Collapsed" />
-        <StackPanel x:Name="ReportData" Margin="0,3,0,0" Visibility="Collapsed">
-          <TextBlock Text="{Binding WindowText}" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap"
-                     FontSize="13" AutomationProperties.AutomationId="StudyReportWindowText" />
-          <TextBlock x:Name="NoValidSamplesHint" Text="无有效采样" Foreground="{DynamicResource TeacherWarningBrush}"
+        <StackPanel x:Name="ReportData" Visibility="Collapsed">
+          <TextBlock x:Name="NoValidSamplesHint" Text="无有效采样，无法计算采样时长和覆盖率。" Foreground="{DynamicResource TeacherWarningBrush}"
                      AutomationProperties.AutomationId="StudyReportNoValidSamples"
-                     FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
-          <Border Background="{DynamicResource TeacherShellContentBrush}" Margin="0,8,0,0" Padding="12,8" CornerRadius="9">
+                     FontSize="13" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" />
+          <Border x:Name="MetricsBand" Background="{DynamicResource TeacherShellContentBrush}" Margin="0,8,0,0" Padding="12,8" CornerRadius="9">
             <WrapPanel>
-              <StackPanel Style="{StaticResource StudyReportMetric}">
+              <StackPanel x:Name="SampledMetric" Style="{StaticResource StudyReportMetric}">
                 <TextBlock Text="有效采样时长" />
                 <TextBlock x:Name="SampledTimeValue" Text="{Binding SampledTime}" Style="{StaticResource StudyReportMetricValue}"
                            AutomationProperties.AutomationId="StudyReportSampledTime" />
               </StackPanel>
-              <StackPanel Style="{StaticResource StudyReportMetric}">
+              <StackPanel x:Name="CoverageMetric" Style="{StaticResource StudyReportMetric}">
                 <TextBlock Text="覆盖率" />
                 <TextBlock x:Name="CoverageValue" Text="{Binding Coverage}" Style="{StaticResource StudyReportMetricValue}"
                            AutomationProperties.AutomationId="StudyReportCoverage" />
               </StackPanel>
-              <StackPanel Style="{StaticResource StudyReportMetric}" Margin="0,0,0,2">
-                <TextBlock Text="提醒触发次数" />
-                <TextBlock Text="{Binding ReminderCount}" Style="{StaticResource StudyReportMetricValue}"
-                           AutomationProperties.AutomationId="StudyReportReminderCount" />
-                <TextBlock Text="触发不代表已播放" />
+              <StackPanel x:Name="ReminderMetric" Style="{StaticResource StudyReportMetric}" Margin="0,0,0,2" Width="200">
+                <TextBlock Text="提醒触发次数" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                <WrapPanel>
+                  <TextBlock Text="{Binding ReminderCount}" Style="{StaticResource StudyReportMetricValue}"
+                             AutomationProperties.AutomationId="StudyReportReminderCount" Margin="0,0,10,0"/>
+                  <TextBlock Text="触发不代表已播放" VerticalAlignment="Center"/>
+                </WrapPanel>
               </StackPanel>
             </WrapPanel>
           </Border>
@@ -117,13 +131,18 @@
     </Border>
     <DataTemplate.Triggers>
       <DataTrigger Binding="{Binding HasData}" Value="True">
+        <Setter TargetName="ReportTime" Property="Visibility" Value="Visible" />
         <Setter TargetName="ReportData" Property="Visibility" Value="Visible" />
         <Setter TargetName="SamplingDetailsButton" Property="Visibility" Value="Visible" />
       </DataTrigger>
       <DataTrigger Binding="{Binding HasValidSamples}" Value="False">
         <Setter TargetName="NoValidSamplesHint" Property="Visibility" Value="Visible" />
-        <Setter TargetName="SampledTimeValue" Property="Foreground" Value="{DynamicResource TeacherMutedBrush}" />
-        <Setter TargetName="CoverageValue" Property="Foreground" Value="{DynamicResource TeacherMutedBrush}" />
+        <Setter TargetName="SampledMetric" Property="Visibility" Value="Collapsed" />
+        <Setter TargetName="CoverageMetric" Property="Visibility" Value="Collapsed" />
+        <Setter TargetName="ReminderMetric" Property="Orientation" Value="Horizontal" />
+        <Setter TargetName="ReminderMetric" Property="Width" Value="Auto" />
+        <Setter TargetName="MetricsBand" Property="Padding" Value="0" />
+        <Setter TargetName="MetricsBand" Property="Background" Value="Transparent" />
       </DataTrigger>
       <DataTrigger Binding="{Binding IsDetailsOpen}" Value="True">
         <Setter TargetName="ReportCard" Property="BorderBrush" Value="{DynamicResource TeacherSuccessBrush}" />
@@ -137,7 +156,9 @@
         <Setter TargetName="ReportCard" Property="BorderBrush" Value="{DynamicResource TeacherTextBrush}" />
       </DataTrigger>
       <DataTrigger Binding="{Binding State}" Value="Complete"><Setter TargetName="ReportStatus" Property="Foreground" Value="{DynamicResource TeacherSuccessBrush}" /></DataTrigger>
-      <DataTrigger Binding="{Binding State}" Value="Partial"><Setter TargetName="ReportStatus" Property="Foreground" Value="{DynamicResource TeacherWarningBrush}" /></DataTrigger>
+      <DataTrigger Binding="{Binding State}" Value="Partial">
+        <Setter TargetName="ReportStatus" Property="Foreground" Value="{DynamicResource TeacherWarningBrush}" />
+      </DataTrigger>
       <DataTrigger Binding="{Binding State}" Value="Failed">
         <Setter TargetName="ReportStatus" Property="Foreground" Value="{DynamicResource TeacherErrorBrush}" />
         <Setter TargetName="ReadFailureHint" Property="Visibility" Value="Visible" />

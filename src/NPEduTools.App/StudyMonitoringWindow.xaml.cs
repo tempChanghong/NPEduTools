@@ -152,6 +152,7 @@ public partial class StudyMonitoringWindow : Window
         {
             _nextFirst = false;
             ArrangeOverview(PageScroll.ActualWidth);
+            StudyTimeline.Visibility = Visibility.Collapsed;
             StudyPhase.Text = target.Name;
             StudySchedule.Text = $"当前时段 {StudySchedulePresentation.Span(target.Window)}";
             StudySchedule.Visibility = Visibility.Visible;
@@ -159,11 +160,18 @@ public partial class StudyMonitoringWindow : Window
             StudyNextBanner.Visibility = Visibility.Visible;
             StudyCapture.Text = "本场定时监测正在启动或采集";
         }
+        UpdateScheduleCard();
     }
+
+    private void UpdateScheduleCard() =>
+        StudyScheduleCard.Visibility = StudySchedule.Visibility == Visibility.Visible || StudyTimeline.Visibility == Visibility.Visible ||
+            StopNotice.Visibility == Visibility.Visible || StopRule.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+
     private void StopFeedback(string? message)
     {
         StopNotice.Text = message;
         StopNotice.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateScheduleCard();
         if (message is not null) StopNotice.BringIntoView();
     }
     private void StopScheduledClicked(object sender, RoutedEventArgs e)
@@ -240,6 +248,28 @@ public partial class StudyMonitoringWindow : Window
             }
         }
     }
+    private bool RenderTimeline(StudyHostState state)
+    {
+        // Use the same school-time snapshot for both values. Never extrapolate from the desktop clock.
+        if (state is not { Phase: "Active", SchoolNow: { } now, Window: { } period } ||
+            state.Reason is "EXAM_PAUSED" or "OFFLINE_CONTINUING" || now < period.Start || now >= period.End)
+            return false;
+
+        StudyPeriod.Text = period.Start.Date == period.End.Date
+            ? $"{period.Start:HH:mm} – {period.End:HH:mm}"
+            : StudySchedulePresentation.Span(period);
+        long minutes = (long)Math.Ceiling((period.End - now).TotalMinutes);
+        StudyRemaining.Text = minutes switch
+        {
+            < 60 => $"{minutes} 分钟",
+            _ when minutes % 60 == 0 => $"{minutes / 60} 小时",
+            _ => $"{minutes / 60} 小时 {minutes % 60} 分"
+        };
+        System.Windows.Automation.AutomationProperties.SetName(StudyRemaining, $"本场剩余 {StudyRemaining.Text}");
+        StudyProgress.Value = 100 * (now - period.Start).TotalSeconds / (period.End - period.Start).TotalSeconds;
+        return true;
+    }
+
     internal void Render(StudyHostState? state)
     {
         bool enabled = state is
@@ -269,17 +299,20 @@ public partial class StudyMonitoringWindow : Window
         };
         StudyConfiguration.Text = StudySchedulePresentation.Configuration(state);
         StudyPhase.ToolTip = state?.Reason;
+        bool showProgress = clockConfirmed && RenderTimeline(state!);
+        StudyTimeline.Visibility = showProgress ? Visibility.Visible : Visibility.Collapsed;
         StudySchedule.Text = state switch
         {
             { Mode: "Exam" } when clockPending => "已收到学校安排，Windows 时间尚未确认。当前安排不会自行启动。",
             _ when clockPending => "已收到学校安排，ClassIsland 时间尚未确认。当前安排不会按 Windows 时间自行启动。",
             { Reason: "INVALID_STUDY_CALENDAR" } => "请联系学校管理员核对本班安排。",
             { SchoolNow: { } now } when clockConfirmed =>
-                (state.Window is { } w ? $"当前时段 {StudySchedulePresentation.Span(w)}\n" : "") +
+                (!showProgress && state.Window is { } w ? $"当前时段 {StudySchedulePresentation.Span(w)}\n" : "") +
                 $"{(state.Mode == "Exam" ? "考试模式 · Windows 时间" : "日常模式 · ClassIsland 时间")} {now:yyyy-MM-dd HH:mm:ss}",
             _ => ""
         };
         StudySchedule.Visibility = StudySchedule.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        UpdateScheduleCard();
         StudyNext.Text = StudySchedulePresentation.Next(state);
         StudyNextBanner.Visibility = clockConfirmed ? Visibility.Visible : Visibility.Collapsed;
         StudyNextBanner.SetResourceReference(Border.BackgroundProperty, _nextFirst ? "TeacherShellNavigationBrush" : "TeacherHoverBrush");

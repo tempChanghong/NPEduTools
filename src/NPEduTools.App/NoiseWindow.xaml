@@ -11,7 +11,6 @@
 
     <ScrollViewer x:Name="ManualPageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly"
                   AutomationProperties.Name="手动自习管理">
-      <ScrollViewer.Resources><Style TargetType="ScrollBar" /></ScrollViewer.Resources>
       <Grid Margin="0,0,0,8">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
@@ -24,21 +23,31 @@
           <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <DockPanel Grid.ColumnSpan="2" Margin="2,0,2,12">
-          <Border Width="42" Height="42" Background="{DynamicResource TeacherShellNavigationBrush}" CornerRadius="12"
-                  Margin="0,0,12,0" VerticalAlignment="Top">
-            <TextBlock Text="&#xE736;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="22"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TeacherAccentBrush}" />
+        <Grid Grid.ColumnSpan="2" Margin="2,0,2,10">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <DockPanel VerticalAlignment="Center">
+            <Border Width="42" Height="42" Background="{DynamicResource TeacherShellNavigationBrush}" CornerRadius="12"
+                    Margin="0,0,12,0" VerticalAlignment="Top">
+              <TextBlock x:Name="ManualStateGlyph" Text="&#xE736;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="22"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TeacherAccentBrush}" />
+            </Border>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock x:Name="ManualHeading" FontSize="22" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap"
+                         AutomationProperties.AutomationId="ManualHeading" AutomationProperties.HeadingLevel="Level2" />
+              <TextBlock x:Name="ManualStatus" Style="{StaticResource ManualStudyHint}" Typography.NumeralAlignment="Tabular" Margin="0,3,0,0"
+                         AutomationProperties.AutomationId="ManualStatus" AutomationProperties.LiveSetting="Polite" />
+              <TextBlock x:Name="StateHintText" Style="{StaticResource ManualStudyHint}" Visibility="Collapsed" Margin="0,3,0,0" />
+            </StackPanel>
+          </DockPanel>
+          <Border Grid.Column="1" x:Name="ManualPeriod" Visibility="Collapsed" Padding="18,10" Margin="10,0,0,0" VerticalAlignment="Center"
+                  Background="{DynamicResource TeacherShellNavigationBrush}" CornerRadius="{DynamicResource WorkspaceCardRadius}">
+            <StackPanel>
+              <TextBlock x:Name="ManualPeriodLabel" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" />
+              <TextBlock x:Name="ManualPeriodValue" FontSize="26" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TeacherAccentBrush}" AutomationProperties.AutomationId="ManualPeriodValue" />
+            </StackPanel>
           </Border>
-          <StackPanel VerticalAlignment="Center">
-            <TextBlock x:Name="ManualHeading" Text="开始一节手动自习" FontSize="22" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap"
-                       AutomationProperties.AutomationId="ManualHeading" AutomationProperties.HeadingLevel="Level2" />
-            <TextBlock x:Name="ManualStatus" Text="正在确认手动会话状态…" Style="{StaticResource ManualStudyHint}"
-                       Foreground="{DynamicResource TeacherTextBrush}" FontSize="15" LineHeight="24" Margin="0,5,0,0"
-                       AutomationProperties.AutomationId="ManualStatus" AutomationProperties.LiveSetting="Polite" />
-            <TextBlock x:Name="StateHintText" Style="{StaticResource ManualStudyHint}" Visibility="Collapsed" Margin="0,3,0,0" />
-          </StackPanel>
-        </DockPanel>
+        </Grid>
 
         <Border x:Name="ManualConfiguration" Grid.Column="0" Grid.Row="1" Style="{StaticResource ManualStudyCard}" VerticalAlignment="Top">
           <StackPanel>
@@ -56,8 +65,12 @@
                 <WrapPanel x:Name="StartFields" Visibility="Collapsed" VerticalAlignment="Center">
                   <DatePicker x:Name="ManualStartDate" Width="150" Style="{StaticResource ManualStudyDate}" Margin="0,0,6,4"
                               AutomationProperties.Name="手动开始日期" AutomationProperties.AutomationId="ManualStartDate" />
-                  <TextBox x:Name="ManualStartTime" Text="19:00" Width="74" MinHeight="55" Style="{DynamicResource TeacherInput}" Margin="0,0,0,4"
+                  <Button x:Name="StartEarlier" Content="−5 分" Click="AdjustTimeClicked" Style="{DynamicResource TeacherButton}" Padding="5,0"
+                          MinWidth="55" MinHeight="55" Margin="0,0,0,4" AutomationProperties.Name="开始时间提前 5 分钟" />
+                  <TextBox x:Name="ManualStartTime" Text="19:00" Width="80" FontWeight="Medium" Typography.NumeralAlignment="Tabular" TextAlignment="Center" MinHeight="55" Style="{DynamicResource TeacherInput}" Margin="5,0,5,4"
                            AutomationProperties.Name="手动开始时间 HH:mm" AutomationProperties.AutomationId="ManualStartTime" />
+                  <Button x:Name="StartLater" Content="+5 分" Click="AdjustTimeClicked" Style="{DynamicResource TeacherButton}" Padding="5,0"
+                          MinWidth="55" MinHeight="55" Margin="0,0,0,4" AutomationProperties.Name="开始时间推后 5 分钟" />
                 </WrapPanel>
               </WrapPanel>
             </Border>
@@ -76,14 +89,18 @@
                   <WrapPanel x:Name="EndFields" Visibility="Collapsed" VerticalAlignment="Center">
                     <DatePicker x:Name="ManualEndDate" Width="150" Style="{StaticResource ManualStudyDate}" Margin="0,0,6,4"
                                 AutomationProperties.Name="手动结束日期" AutomationProperties.AutomationId="ManualEndDate" />
-                    <TextBox x:Name="ManualEndTime" Text="21:30" Width="74" MinHeight="55" Style="{DynamicResource TeacherInput}" Margin="0,0,0,4"
+                    <Button x:Name="EndEarlier" Content="−5 分" Click="AdjustTimeClicked" Style="{DynamicResource TeacherButton}" Padding="5,0"
+                            MinWidth="55" MinHeight="55" Margin="0,0,0,4" AutomationProperties.Name="结束时间提前 5 分钟" />
+                    <TextBox x:Name="ManualEndTime" Text="21:30" Width="80" FontWeight="Medium" Typography.NumeralAlignment="Tabular" TextAlignment="Center" MinHeight="55" Style="{DynamicResource TeacherInput}" Margin="5,0,5,4"
                              AutomationProperties.Name="手动结束时间 HH:mm" AutomationProperties.AutomationId="ManualEndTime" />
+                    <Button x:Name="EndLater" Content="+5 分" Click="AdjustTimeClicked" Style="{DynamicResource TeacherButton}" Padding="5,0"
+                            MinWidth="55" MinHeight="55" Margin="0,0,0,4" AutomationProperties.Name="结束时间推后 5 分钟" />
                   </WrapPanel>
                 </WrapPanel>
                 <TextBlock Margin="0,2,0,0">
                   <TextBlock.Style>
                     <Style TargetType="TextBlock" BasedOn="{StaticResource ManualStudyHint}">
-                      <Setter Property="Text" Value="选择手动结束时，最多采集 3 小时。学校定时自习优先。" />
+                      <Setter Property="Text" Value="最多采集 3 小时，学校定时自习优先。" />
                       <Style.Triggers>
                         <DataTrigger Binding="{Binding IsChecked, ElementName=UseEnd}" Value="True">
                           <Setter Property="Text" Value="按 Windows 时间执行，最长 3 小时。学校定时自习优先。" />
@@ -222,8 +239,8 @@
           </Button>
         </WrapPanel>
         <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-          <TextBlock x:Name="ManualDraftSummary" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Visibility="Collapsed"
-                     Foreground="{DynamicResource TeacherTextBrush}" AutomationProperties.AutomationId="ManualDraftSummary" />
+          <TextBlock x:Name="ManualDraftSummary" FontSize="18" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" TextWrapping="Wrap" Visibility="Collapsed"
+                     Foreground="{DynamicResource TeacherAccentBrush}" AutomationProperties.AutomationId="ManualDraftSummary" />
           <TextBlock x:Name="ManualActionHint" Style="{StaticResource ManualStudyHint}" Margin="0,0,0,2"
                      AutomationProperties.AutomationId="ManualActionHint" AutomationProperties.LiveSetting="Polite" />
           <TextBlock x:Name="MessageText" Style="{StaticResource ManualStudyHint}" Foreground="{DynamicResource TeacherWarningBrush}"

@@ -75,6 +75,8 @@ internal static partial class Program
                 var phase = Item<TextBlock>("StudyPhase");
                 var schedule = Item<TextBlock>("StudySchedule");
                 var next = Item<TextBlock>("StudyNext");
+                var remaining = Item<TextBlock>("StudyRemaining");
+                var progress = Item<ProgressBar>("StudyProgress");
                 var capture = Item<TextBlock>("StudyCapture");
                 var presentation = Item<TextBlock>("StudyPresentation");
                 var returning = Item<Button>("ReturnStudyButton");
@@ -95,7 +97,9 @@ internal static partial class Program
                     Assert(!school.IsVisible && Window.GetWindow(scroll) == main &&
                         new[] { "MinimizeWindow", "MaximizeRestoreWindow", "CloseWindow" }.All(id => Find(main, id) is Button { IsVisible: true }),
                         "school overview detached from the main window or lost its caption controls");
-                    foreach (var item in new[] { phase, schedule, next, capture, presentation, equipment, Item<TextBlock>("CalibrationStatus") }) InViewport(item);
+                    Assert(remaining.Text == "2 小时 20 分" && Math.Abs(progress.Value - 100d / 15) < .01,
+                        "school progress or remaining time used a different clock than the confirmed schedule");
+                    foreach (var item in new[] { phase, schedule, next, capture, presentation, remaining, equipment, Item<TextBlock>("CalibrationStatus") }) InViewport(item);
                     foreach (var button in new[] { returning, stopButton, seating })
                     {
                         Rect bounds = Bounds(button, main);
@@ -109,6 +113,17 @@ internal static partial class Program
                         "a low-frequency calibration action is expanded on the overview");
                     Snapshot(main, $"school-active-{width}x{height}.png");
                 }
+                school.Render(active with { Reason = "OFFLINE_CONTINUING" });
+                Assert(!progress.IsVisible && !remaining.IsVisible, "offline snapshot showed live remaining time");
+                school.Render(active with { SchoolNow = window.End });
+                Assert(!progress.IsVisible, "the previous window survived its end");
+                var overnight = window.Start.Date.AddHours(23);
+                var night = new DateTimeOffset(overnight, window.Start.Offset);
+                school.Render(active with { SchoolNow = night.AddMinutes(60), Window = new(night, night.AddMinutes(90)) });
+                Assert(remaining.Text == "30 分钟" && Math.Abs(progress.Value - 100d * 2 / 3) < .01,
+                    "midnight rollover broke remaining school time");
+                school.Render(active);
+                Checks.Add("School timeline uses the active school clock, handles midnight and clears offline or ended progress.");
                 var review = Item<WorkspaceReview>("StopReview");
                 var verification = Item<WorkspaceVerification>("StopVerification");
                 void ReviewStop()
@@ -169,6 +184,7 @@ internal static partial class Program
                 Click(main, "RefreshSchoolStudyOverview", automation: true);
                 PumpUntil(() => phase.Text.Contains("时间") && !returning.IsVisible && equipment.Text.Contains("不可用"),
                     "clock loss did not take priority over stale active data, or the microphone fault is hidden");
+                Assert(!remaining.IsVisible && !progress.IsVisible, "clock loss retained the school countdown");
                 Assert(!capture.Text.Contains("正在采集") && !presentation.Text.Contains("已收起") && !stopButton.IsVisible,
                     "an old capture, display or stop remained live when the school clock was lost");
                 InViewport(phase);

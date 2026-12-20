@@ -5,8 +5,9 @@
   <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
   <StackPanel Margin="20,8">
    <DockPanel Margin="0,0,0,8">
-    <Button Style="{StaticResource TeacherButton}" DockPanel.Dock="Right" Content="刷新状态" Click="RefreshClicked" Padding="14,7" VerticalAlignment="Center" AutomationProperties.AutomationId="RefreshSchoolStudyOverview"/>
-    <TextBlock Text="学校自习安排" FontSize="22" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1"/>
+    <Button Style="{StaticResource TeacherButton}" DockPanel.Dock="Right" Content="刷新状态" MinHeight="55" Click="RefreshClicked" Padding="14,7" VerticalAlignment="Center" AutomationProperties.AutomationId="RefreshSchoolStudyOverview"/>
+    <TextBlock x:Name="StudyPhase" Text="正在读取学校安排…" FontSize="22" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"
+               VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1" AutomationProperties.LiveSetting="Polite"/>
    </DockPanel>
    <Grid Margin="0,0,0,8">
     <Grid.ColumnDefinitions>
@@ -21,26 +22,43 @@
     </Grid.RowDefinitions>
     <Border x:Name="StudyScheduleCard" Grid.Row="0" Grid.Column="0" Style="{StaticResource SettingsGroupSurface}" Padding="16,8" CornerRadius="{DynamicResource WorkspaceCardRadius}" Margin="0,0,0,8">
      <StackPanel>
-      <TextBlock x:Name="StudyPhase" Text="正在读取学校安排…" FontSize="19" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap"
-                 AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite"/>
-      <TextBlock x:Name="StudySchedule" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="14" TextWrapping="Wrap" Margin="0,5,0,0"/>
+      <StackPanel x:Name="StudyTimeline" Visibility="Collapsed" Margin="0,2,0,8">
+       <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+         <TextBlock Text="本场剩余" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+         <TextBlock x:Name="StudyRemaining" FontSize="22" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" Foreground="{DynamicResource TeacherAccentBrush}"
+                    AutomationProperties.AutomationId="StudyRemaining"/>
+        </StackPanel>
+        <TextBlock x:Name="StudyPeriod" Typography.NumeralAlignment="Tabular" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+       </DockPanel>
+       <ProgressBar x:Name="StudyProgress" Margin="0,8,0,0" Minimum="0" Maximum="100" Height="6"
+                    Foreground="{DynamicResource TeacherAccentBrush}" Background="{DynamicResource TeacherLineBrush}" AutomationProperties.Name="本场自习时间进度">
+        <ProgressBar.Template>
+         <ControlTemplate TargetType="ProgressBar">
+          <Border Background="{TemplateBinding Background}" CornerRadius="3">
+           <Grid x:Name="PART_Track"><Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}" CornerRadius="3"/></Grid>
+          </Border>
+         </ControlTemplate>
+        </ProgressBar.Template>
+       </ProgressBar>
+      </StackPanel>
+      <TextBlock x:Name="StudySchedule" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="14" Typography.NumeralAlignment="Tabular" TextWrapping="Wrap"/>
       <TextBlock x:Name="StopRule" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed"/>
       <TextBlock x:Name="StopNotice" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
      </StackPanel>
     </Border>
-    <Border x:Name="StudyRuntimeCard" Grid.Row="1" Grid.Column="0" Style="{StaticResource SettingsGroupSurface}" Padding="16,8" CornerRadius="{DynamicResource WorkspaceCardRadius}" Margin="0,0,0,8">
+    <Border x:Name="StudyRuntimeCard" Grid.Row="1" Grid.Column="0" Style="{StaticResource SettingsGroupSurface}" Padding="16,12" CornerRadius="{DynamicResource WorkspaceCardRadius}" Margin="0,0,0,8">
      <StackPanel>
-      <TextBlock Text="本机执行" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6"/>
       <Grid>
-       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="24"/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <Grid.ColumnDefinitions><ColumnDefinition Width="0.8*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="1.2*"/></Grid.ColumnDefinitions>
        <StackPanel>
         <TextBlock Text="噪音采集" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13"/>
-        <TextBlock x:Name="StudyCapture" Text="采集状态待确认" FontSize="14" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.AutomationId="StudyCaptureStatus"/>
+        <TextBlock x:Name="StudyCapture" Text="采集状态待确认" FontSize="16" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.AutomationId="StudyCaptureStatus"/>
        </StackPanel>
        <Border Grid.Column="1" Width="1" Background="{DynamicResource TeacherLineBrush}" Margin="0,3"/>
        <StackPanel Grid.Column="2">
         <TextBlock Text="全屏展示" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13"/>
-        <TextBlock x:Name="StudyPresentation" Text="展示状态待确认" FontSize="14" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        <TextBlock x:Name="StudyPresentation" Text="展示状态待确认" FontSize="16" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0"/>
        </StackPanel>
       </Grid>
      </StackPanel>
@@ -49,7 +67,7 @@
      <DockPanel>
       <TextBlock Text="&#xE787;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center"
                  Foreground="{DynamicResource TeacherAccentBrush}" Margin="0,0,10,0"/>
-     <TextBlock x:Name="StudyNext" Text="下一次定时自习：学校安排待确认" FontSize="14" TextWrapping="Wrap" AutomationProperties.AutomationId="StudyNextSchedule"/>
+     <TextBlock x:Name="StudyNext" Typography.NumeralAlignment="Tabular" Text="下一次定时自习：学校安排待确认" FontSize="14" TextWrapping="Wrap" AutomationProperties.AutomationId="StudyNextSchedule"/>
      </DockPanel>
     </Border>
    </Grid>

@@ -10,6 +10,8 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
     public StudyReportData? TrendData { get; private init; }
     public bool HasValidSamples { get; private init; }
     public bool IsDetailsOpen { get; init; }
+    public DateTime? LocalStart { get; private init; }
+    public string TimeRange { get; private init; } = "";
     public string WindowText { get; private init; } = "";
     public string SampledTime { get; private init; } = "";
     public string Coverage { get; private init; } = "";
@@ -34,6 +36,8 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
         return new(title, data.Complete ? WorkspaceReportState.Complete : WorkspaceReportState.Partial,
             data.Complete ? "统计完成" : "统计未完成")
         {
+            LocalStart = data.Window.Start.DateTime,
+            TimeRange = SummaryTime(data.Window),
             WindowText = StudySchedulePresentation.Span(data.Window),
             HasValidSamples = hasSamples,
             TrendData = hasSamples && (data.Raw.Trend?.Count > 0 || data.Estimated?.Trend?.Count > 0) ? data : null,
@@ -45,6 +49,17 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
             Clipping = hasSamples ? Percent(data.ClippedPercent) : "—",
             ClockSource = string.IsNullOrWhiteSpace(data.ClockSource) ? "—" : data.ClockSource,
             Notes = string.Join("\n", data.Notes ?? [])
+        };
+    }
+
+    private static string SummaryTime(SchoolNoiseWindow window)
+    {
+        var days = (window.End.Date - window.Start.Date).Days;
+        return days switch
+        {
+            0 => $"{window.Start:HH:mm} – {window.End:HH:mm}",
+            1 => $"{window.Start:HH:mm} – 次日 {window.End:HH:mm}",
+            _ => StudySchedulePresentation.Span(window)
         };
     }
 

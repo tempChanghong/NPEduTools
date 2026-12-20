@@ -20,6 +20,7 @@ public partial class NoiseWindow : Window
     private bool _manualResultUnconfirmed;
     private ManualStudyCommand? _pendingManualCommand;
     private string? _timeValidationMessage;
+    private bool _adjustingTime;
     private long _uiOperation;
     private readonly NoiseCalibrationRead _calibrationRead = new();
     internal Action? OpenWorkspaceDevices { get; init; }
@@ -149,9 +150,20 @@ public partial class NoiseWindow : Window
         bool needsDevice = _connected && canArrange && !captureBusy && Microphone.SelectedItem is not NoiseDevice;
         bool canReturn = live && _returnDisplay.Available;
 
-        ManualHeading.Text = phase == "Idle" && UseStart.IsChecked == true
-            ? "预约手动自习" : ManualStudyPresentation.Heading(_manual);
-        ManualStatus.Text = ManualStudyPresentation.Details(_manual);
+        bool planning = canArrange && !_manualResultUnconfirmed;
+        bool booking = UseStart.IsChecked == true;
+        ManualHeading.Text = planning ? (booking ? "预约手动自习" : "开始手动自习") : ManualStudyPresentation.Heading(_manual);
+        ManualStateGlyph.Text = reservation || planning && booking ? "\uE787" : "\uE736";
+        ManualStatus.Text = planning ? ManualStudyPresentation.LastResult(_manual!) : ManualStudyPresentation.Details(_manual);
+        ManualStatus.FontSize = planning ? 13 : 15;
+        if (live && phase != "Stopping" && _manual is { StartUtc: { } start, EndUtc: { } end } session &&
+            (end - start).TotalMinutes is > 0 and <= 180)
+        {
+            ManualPeriodLabel.Text = session.HasPlannedEnd ? "计划时长" : "最长时长";
+            ManualPeriodValue.Text = $"{Math.Ceiling((end - start).TotalMinutes)} 分钟";
+            ManualPeriod.Visibility = Visibility.Visible;
+        }
+        else ManualPeriod.Visibility = Visibility.Collapsed;
         if (_state?.State == "Idle")
             StateText.Text = !live && Microphone.SelectedItem is NoiseDevice selected ? $"监测麦克风　{selected.Name}" : "";
         var configurationVisibility = live ? Visibility.Collapsed : Visibility.Visible;
@@ -161,6 +173,7 @@ public partial class NoiseWindow : Window
             ArrangeManualPage(ManualPageScroll.ActualWidth);
         }
         ManualConfiguration.IsEnabled = !_busy;
+        StartEarlier.IsEnabled = StartLater.IsEnabled = EndEarlier.IsEnabled = EndLater.IsEnabled = !_manualResultUnconfirmed;
         StartButton.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
         StartButton.Content = UseStart.IsChecked == true ? "保存预约" : "开始自习";
         StartButton.IsEnabled = _connected && !_busy && !_manualResultUnconfirmed && canArrange && !captureBusy && !needsDevice;
@@ -222,7 +235,7 @@ public partial class NoiseWindow : Window
             var localStart = start.ToLocalTime();
             var localEnd = end.ToLocalTime();
             string nextDay = localEnd.Date > localStart.Date ? "次日 " : "";
-            return $"预约预览　{localStart:HH:mm} – {nextDay}{localEnd:HH:mm}　·　{duration.TotalMinutes:0} 分钟";
+            return $"待保存　{localStart:HH:mm} – {nextDay}{localEnd:HH:mm}　·　{duration.TotalMinutes:0} 分钟";
         }
         catch (Exception error) when (error is FormatException or ArgumentException)
         {
@@ -233,6 +246,7 @@ public partial class NoiseWindow : Window
 
     private void ManualDraftChanged()
     {
+        if (_adjustingTime) return;
         RefreshDraftSummary();
         if (_timeValidationMessage is null) return;
         if (MessageText.Text == _timeValidationMessage) MessageText.Text = "";
@@ -393,12 +407,41 @@ public partial class NoiseWindow : Window
         }
         await ManualCommandAsync(new("start", m.InstanceId, m.Revision, DeviceId: device.Id, StartUtc: start, EndUtc: end, HideSeconds: hideSeconds), device.Name);
     }
-    private static DateTimeOffset ReadLocalTime(DatePicker picker, string text)
+    private void AdjustTimeClicked(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _manualResultUnconfirmed) return;
+        bool start = sender == StartEarlier || sender == StartLater;
+        var picker = start ? ManualStartDate : ManualEndDate;
+        var field = start ? ManualStartTime : ManualEndTime;
+        try
+        {
+            // Edit the wall time on the form. Crossing midnight changes only the selected endpoint.
+            var adjusted = DraftTime(picker, field.Text).AddMinutes(sender == StartEarlier || sender == EndEarlier ? -5 : 5);
+            _adjustingTime = true;
+            try
+            {
+                picker.SelectedDate = adjusted.Date;
+                field.Text = adjusted.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+            }
+            finally { _adjustingTime = false; }
+            ManualDraftChanged();
+        }
+        catch (Exception error) when (error is FormatException or ArgumentOutOfRangeException)
+        {
+            _timeValidationMessage = MessageText.Text = "请检查日期，并按 HH:mm 填写时间。";
+            field.Focus();
+        }
+    }
+
+    private static DateTime DraftTime(DatePicker picker, string text)
     {
         if (picker.SelectedDate is not { } date || !TimeSpan.TryParseExact(text.Trim(), @"hh\:mm", System.Globalization.CultureInfo.InvariantCulture, out var time))
             throw new FormatException();
-        return new DateTimeOffset(DateTime.SpecifyKind(date.Date + time, DateTimeKind.Local)).ToUniversalTime();
+        return DateTime.SpecifyKind(date.Date + time, DateTimeKind.Local);
     }
+
+    private static DateTimeOffset ReadLocalTime(DatePicker picker, string text) =>
+        new DateTimeOffset(DraftTime(picker, text)).ToUniversalTime();
     private async void StopClicked(object sender, RoutedEventArgs e)
     {
         if (StopButton.IsEnabled && _manual is { SessionId: not null } m)

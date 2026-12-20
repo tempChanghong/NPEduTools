@@ -60,8 +60,10 @@ internal static partial class Program
             int read = school ? Interlocked.Increment(ref schoolReads) : Interlocked.Increment(ref manualReads);
             if (school && read == 1) await initialSchool.Task.WaitAsync(stop.Token);
             if (read == 2) { await oldRefresh.Task.WaitAsync(stop.Token); Interlocked.Increment(ref oldReplies); }
-            if (school && read >= 4 || !school && read == 3) return new(1, request.RequestId, "Rejected", "UNSUPPORTED", "");
+            if (school && read == 4 || !school && read == 3) return new(1, request.RequestId, "Rejected", "UNSUPPORTED", "");
             var data = read == 3 ? null : school ? schoolData : manualData;
+            if (school && read == 5)
+                data = schoolData with { Window = new(start.AddDays(1), start.AddDays(1).AddMinutes(45)) };
             return new(1, request.RequestId, "Succeeded", null, "", StudyReport: new(Guid.NewGuid(), "fixture", false, "Report", 0, data));
         }, stop.Token));
         var main = PrivateWorkspace(pipe);
@@ -127,6 +129,14 @@ internal static partial class Program
                     InViewport((Button)Find(manual, "StudyReportSamplingDetails"));
                     Snapshot(main, name);
                 }
+                Assert(Bounds(manual, scroll).Top < Bounds(school, scroll).Top &&
+                    ((TextBlock)main.FindName("ManualReportDay")).IsVisible && !((TextBlock)main.FindName("SchoolReportDay")).IsVisible &&
+                    manualView.TimeRange == "23:45 – 次日 00:15", "recent reports lost ordering, shared date or next-day label");
+                OpenDetails(manual);
+                main.UpdateLayout();
+                Assert(Bounds(details, scroll).Top >= Bounds(manual, scroll).Bottom - 1 &&
+                    Bounds(details, scroll).Bottom <= Bounds(school, scroll).Top + 1, "details were detached from the first summary");
+                Press((Button)Find(details, "WorkspaceCloseReportDetails"));
                 OpenDetails(school);
                 main.UpdateLayout();
                 var trend = (StudyReportTrend)Find(details, "WorkspaceReportTrend");
@@ -148,8 +158,8 @@ internal static partial class Program
                 Assert(details.Content is StudyWorkspaceReport { Title: "学校定时自习" } && !((StudyWorkspaceReport)manual.Content).IsDetailsOpen,
                     "the opened details did not switch to the school report");
                 double detailTop = Bounds(details, scroll).Top;
-                double manualBottom = Bounds(manual, scroll).Bottom;
-                Assert(detailTop >= manualBottom - 1, $"the opened details do not follow both summaries ({detailTop:F2} versus {manualBottom:F2})");
+                double schoolBottom = Bounds(school, scroll).Bottom;
+                Assert(detailTop >= schoolBottom - 1, $"the opened details do not follow the school summary ({detailTop:F2} versus {schoolBottom:F2})");
                 var detailText = VisibleReportText(details);
                 Assert(detailText.Any(t => t.Contains("ClassIsland")) && detailText.Contains("4 秒（判定采样 41 分 40 秒）") &&
                     detailText.Any(t => t.Contains("学校定时自习 · 采样详情")) && detailText.Any(t => t.Contains("2026-11-19 18:40")),
@@ -193,6 +203,16 @@ internal static partial class Program
                 OpenDetails(manual);
                 Assert(details.IsVisible && details.Content is StudyWorkspaceReport { Title: "手动自习" },
                     "a failed school report blocked the successful manual report's details");
+                school.MaxWidth = double.PositiveInfinity;
+                Click(main, "WorkspaceRefreshReports");
+                PumpUntil(() => school.Content is StudyWorkspaceReport { State: WorkspaceReportState.Complete } &&
+                    manual.Content is StudyWorkspaceReport { State: WorkspaceReportState.Partial }, "both days did not refresh");
+                main.UpdateLayout();
+                Assert(((TextBlock)main.FindName("SchoolReportDay")).Text == "2026年11月20日" &&
+                    ((TextBlock)main.FindName("ManualReportDay")).IsVisible &&
+                    Bounds(school, scroll).Top < Bounds(manual, scroll).Top && details.TabIndex == 3,
+                    "different days or tab order were lost on refresh");
+                Checks.Add("Summaries group by start day, sort the newest first and keep expanded details next to the selected source.");
                 Checks.Add($"Local study reports in the 1040x{FixtureWideHeight}/840x600 main window: first-screen summaries, one scoped details panel, last field reachable, zero samples distinct, actual manual entry keeps focus and reading position after delayed school arrival, another source may fail independently, and stale refresh cannot restore data.");
                 owner.Close();
 

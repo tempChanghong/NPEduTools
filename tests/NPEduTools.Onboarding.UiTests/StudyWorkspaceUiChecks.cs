@@ -130,7 +130,18 @@ internal static partial class Program
                 var endTime = (TextBox)panel.FindName("ManualEndTime");
                 Assert(preview.Text.Contains("次日 00:15") && preview.Text.Contains("30 分钟"),
                     "cross-midnight preview did not use both dates");
+                var endDay = (DatePicker)panel.FindName("ManualEndDate");
+                endTime.Text = "00:00";
+                Click(panel, "EndEarlier");
+                Assert(endDay.SelectedDate == future.Date && endTime.Text == "23:55" && preview.Text.Contains("10 分钟"),
+                    "touch adjustment across midnight lost the end date");
+                Click(panel, "EndLater");
+                Assert(endDay.SelectedDate == future.AddDays(1).Date && endTime.Text == "00:00" && preview.Text.Contains("次日"),
+                    "forward touch adjustment did not restore the next day");
                 endTime.Text = "00:";
+                Click(panel, "EndLater");
+                Assert(endTime.Text == "00:" && !string.IsNullOrEmpty(((TextBlock)panel.FindName("MessageText")).Text),
+                    "incomplete time silently changed after touch adjustment");
                 Assert(preview.Text.Length == 0, "incomplete time retained an old duration");
                 endTime.Text = "03:15";
                 Assert(preview.Text.Length == 0, "over-limit draft displayed a valid duration");
@@ -161,7 +172,7 @@ internal static partial class Program
                     var side = (FrameworkElement)panel.FindName("ManualSidePanel");
                     Assert(Grid.GetColumn(side) == (width == 1040 ? 1 : 0),
                         $"manual workspace layout did not reflow at {width} with a {scroll.ActualWidth:0}-DIP content viewport");
-                    foreach (string name in new[] { "ManualStartDate", "ManualStartTime", "ManualEndDate", "ManualEndTime", "LevelText" })
+                    foreach (string name in new[] { "ManualStartDate", "ManualStartTime", "ManualEndDate", "ManualEndTime", "StartEarlier", "StartLater", "EndEarlier", "EndLater", "LevelText" })
                         InViewport((FrameworkElement)panel.FindName(name));
                     InViewport(idleReturn);
                     Assert(Window.GetWindow(scroll) == main && !panel.IsVisible &&
@@ -241,6 +252,7 @@ internal static partial class Program
                 string booking = ((TextBlock)panel.FindName("ManualStatus")).Text;
                 Assert(!preview.IsVisible && booking.Contains($"{future:yyyy-MM-dd} 23:45") && booking.Contains($"{future.AddDays(1):yyyy-MM-dd} 00:15") &&
                     booking.Contains("计划结束") && booking.Contains("尚未开始采集"), "cross-day reservation mislabels the scheduled period or capture status");
+                Assert(((TextBlock)panel.FindName("ManualPeriodValue")).Text == "30 分钟", "confirmed duration lost the overnight range");
                 Snapshot(owner, "workspace-manual-reservation.png");
                 Snapshot(owner, "manual-reservation-confirmed-840-600.png");
                 Resize(1040, FixtureWideHeight);
@@ -274,7 +286,9 @@ internal static partial class Program
                 PumpUntil(() => ((Button)panel.FindName("StopButton")).IsEnabled,"returned manual state was not freshly confirmed");
                 ((Button)panel.FindName("StopButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 PumpUntil(() => manual.Status().State == "Cancelled" && ((Button)panel.FindName("StartButton")).IsEnabled, "bound manual cancel did not restore idle form");
-                Assert(((TextBlock)panel.FindName("ManualHeading")).Text == "自习预约已取消" &&
+                Assert(((TextBlock)panel.FindName("ManualHeading")).Text == "预约手动自习" &&
+                    ((TextBlock)panel.FindName("ManualStatus")).Text.Contains("上次预约已取消") &&
+                    preview.IsVisible && preview.Text.Contains("待保存") &&
                     !((TextBlock)panel.FindName("ManualStatus")).Text.Contains("CancelledBeforeStart") && !Button(panel, "ManualReportButton").IsVisible,
                     "cancelled reservation exposed an internal reason or suggested it generated a report");
                 Checks.Add("Actual WPF/private Host: one study entry, progressive manual form, real future reservation/cancel, tab switching preserves session and controller; zero formal capture");

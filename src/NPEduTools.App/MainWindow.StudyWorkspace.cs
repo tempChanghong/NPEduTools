@@ -195,6 +195,9 @@ public partial class MainWindow
 
     private void UpdateWorkspaceReportDetails()
     {
+        int row = Grid.GetRow(_workspaceOpenReport == WorkspaceManualReport ? ManualReportGroup : SchoolReportGroup) + 1;
+        Grid.SetRow(WorkspaceReportDetails, row);
+        WorkspaceReportDetails.TabIndex = row;
         var report = _workspaceOpenReport?.Content as StudyWorkspaceReport;
         WorkspaceReportDetails.Content = report is { HasData: true } ? report : null;
         WorkspaceReportDetails.Visibility = WorkspaceReportDetails.Content is null ? Visibility.Collapsed : Visibility.Visible;
@@ -501,6 +504,30 @@ public partial class MainWindow
         _workspaceReportRead?.Cancel();
         _workspaceReportRead = null; // The owning async operation disposes it after settling.
     }
+    private void ArrangeReportGroups()
+    {
+        // Group by the start date printed by the source clock, including cross-midnight sessions.
+        var schoolReport = (StudyWorkspaceReport)WorkspaceSchoolReport.Content;
+        var manualReport = (StudyWorkspaceReport)WorkspaceManualReport.Content;
+        var school = schoolReport.LocalStart;
+        var manual = manualReport.LocalStart;
+        // Preserve the previous order until we have a date. Put the first readable report above
+        // the placeholder so that a late result never removes space above an open report.
+        bool manualFirst = school is null && manual is null
+            ? Grid.GetRow(ManualReportGroup) == 0 : Nullable.Compare(manual, school) > 0;
+        SetGroup(SchoolReportGroup, SchoolReportDay, school, manualFirst ? 2 : 0, manual);
+        SetGroup(ManualReportGroup, ManualReportDay, manual, manualFirst ? 0 : 2, school);
+
+        static void SetGroup(StackPanel group, TextBlock heading, DateTime? date, int row, DateTime? other)
+        {
+            Grid.SetRow(group, row);
+            System.Windows.Input.KeyboardNavigation.SetTabIndex(group, row);
+            heading.Text = date?.ToString("yyyy年M月d日", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+            heading.Visibility = date.HasValue && (row == 0 || date.Value.Date != other?.Date)
+                ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
     private async Task RefreshWorkspaceReportsAsync()
     {
         CancelWorkspaceReports();
@@ -512,31 +539,34 @@ public partial class MainWindow
         {
             // Each source owns its feedback. A broken or slow reply must not
             // hide the other report, and both requests share navigation cancellation.
-            await Task.WhenAll(ReadReportAsync("study.report.status", "学校定时自习", WorkspaceSchoolReport),
-                ReadReportAsync("manual.study.report.status", "手动自习", WorkspaceManualReport));
+            const string schoolTitle = "学校定时自习", manualTitle = "手动自习";
+            WorkspaceSchoolReport.Content = StudyWorkspaceReport.Loading(schoolTitle);
+            WorkspaceManualReport.Content = StudyWorkspaceReport.Loading(manualTitle);
+            ArrangeReportGroups();
+            UpdateWorkspaceReportDetails();
+            await Task.WhenAll(ReadReportAsync("study.report.status", schoolTitle, WorkspaceSchoolReport),
+                ReadReportAsync("manual.study.report.status", manualTitle, WorkspaceManualReport));
         }
         finally { if (ReferenceEquals(_workspaceReportRead, deadline)) _workspaceReportRead = null; }
 
         async Task ReadReportAsync(string capability, string title, ContentControl target)
         {
-            target.Content = StudyWorkspaceReport.Loading(title);
-            if (ReferenceEquals(_workspaceOpenReport, target)) UpdateWorkspaceReportDetails();
             StudyWorkspaceReport report;
             try { report = StudyWorkspaceReport.FromResponse(title, await HostClient.RequestAsync(_pipe, capability, deadline.Token)); }
             catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or TimeoutException or System.Text.Json.JsonException)
             { report = StudyWorkspaceReport.Failed(title); }
             if (!_lifetime.IsCancellationRequested && generation == _workspaceReportGeneration)
             {
-                // Only compensate for a growing school row if the user is still reading the manual report.
-                ContentControl? anchor = null;
-                if (target == WorkspaceSchoolReport)
-                    anchor = _workspaceOpenReport == WorkspaceManualReport && WorkspaceReportDetails.IsKeyboardFocusWithin
-                        ? WorkspaceReportDetails : WorkspaceManualReport.IsKeyboardFocusWithin ? WorkspaceManualReport : null;
+                // A late reply can move either group. Keep the reader's focused summary or details in place.
+                ContentControl? anchor = WorkspaceReportDetails.IsKeyboardFocusWithin ? WorkspaceReportDetails :
+                    WorkspaceManualReport.IsKeyboardFocusWithin ? WorkspaceManualReport :
+                    WorkspaceSchoolReport.IsKeyboardFocusWithin ? WorkspaceSchoolReport : null;
                 double top = anchor?.TranslatePoint(new Point(), WorkspaceReportScroll).Y ?? 0;
                 bool keepPosition = anchor is not null && top + anchor.ActualHeight > 0 && top < WorkspaceReportScroll.ViewportHeight;
                 bool selected = ReferenceEquals(_workspaceOpenReport, target);
                 target.Content = selected && report.HasData ? report with { IsDetailsOpen = true } : report;
-                if (selected) UpdateWorkspaceReportDetails();
+                ArrangeReportGroups();
+                UpdateWorkspaceReportDetails();
                 if (keepPosition)
                 {
                     WorkspaceReportScroll.UpdateLayout();
