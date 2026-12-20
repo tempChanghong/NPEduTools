@@ -44,20 +44,17 @@ internal static partial class Program
             Assert(widths.Max() - widths.Min() < .01, $"Inter {name} digits changed width");
         }
 
-        foreach (var (family, weight, face) in new[] { (body, FontWeights.Normal, "MiSans Regular"),
-            (body, FontWeights.Medium, "MiSans Regular"), (body, FontWeights.Bold, "MiSans Regular"),
-            (heading, FontWeights.SemiBold, "MiSans Semibold") })
+        foreach (var (family, weight, face) in new[] { (body, FontWeights.Normal, "Regular"),
+            (body, FontWeights.Medium, "Regular"), (body, FontWeights.Bold, "Regular"),
+            (heading, FontWeights.SemiBold, "Semibold") })
         {
             var text = TypographySample(family, weight, "课堂录制", 18);
             var glyphs = TypographyRuns(VisualTreeHelper.GetDrawing(text)!).ToArray();
             Assert(glyphs.Length > 0 && glyphs.All(g => g.GlyphIndices.All(id => id != 0) &&
-                g.GlyphTypeface.FamilyNames.Values.Any(n => n.StartsWith("MiSans") || n.Contains("YaHei") || n.Contains("雅黑"))),
-                "Chinese labels lost their CJK fallback");
-            // Some MiSans versions map numeric weights to heavier faces. Compare the named face when installed.
-            if (new Typeface(face).TryGetGlyphTypeface(out var expected) &&
-                expected.FamilyNames.Values.Any(name => name.StartsWith("MiSans")))
-                Assert(glyphs.All(g => g.GlyphTypeface.FontUri == expected.FontUri &&
-                    g.GlyphTypeface.StyleSimulations == StyleSimulations.None), $"Expected {face} for {weight}");
+                g.GlyphTypeface.FontUri.Scheme == "pack" &&
+                g.GlyphTypeface.FontUri.AbsolutePath.EndsWith($"/MiSans-{face}.otf", StringComparison.OrdinalIgnoreCase) &&
+                g.GlyphTypeface.StyleSimulations == StyleSimulations.None),
+                $"Expected packaged MiSans {face} for {weight}, got {string.Join(", ", glyphs.Select(g => $"{g.GlyphTypeface.FontUri} {g.GlyphTypeface.StyleSimulations}"))}");
         }
         var homework = TypographySample(HomeworkReadingText.ResolveFamily(body.Source), FontWeights.Normal, "WPF7", 22);
         Assert(TypographyRuns(VisualTreeHelper.GetDrawing(homework)!).Any(g =>
@@ -68,6 +65,6 @@ internal static partial class Program
         Assert(TypographyRuns(VisualTreeHelper.GetDrawing(timer)!).Any(g => g.GlyphTypeface.FamilyNames.Values.Contains("TCloudNumber")) &&
                Math.Abs(timer.DesiredSize.Width - TypographySample(display, FontWeights.Bold, "00:00:00", 76).DesiredSize.Width) < .01,
             "display clock changed font or numeral widths");
-        Checks.Add("Actual WPF glyph runs use four packaged Inter weights, CJK fallback, and stable TCloudNumber display digits.");
+        Checks.Add("Actual WPF glyph runs use four packaged Inter weights, two packaged MiSans faces, and stable TCloudNumber display digits.");
     }
 }

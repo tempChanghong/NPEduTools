@@ -7,4 +7,4 @@ Unmodified static TrueType fonts from [the Inter 4.1 release](https://github.com
 - Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
 - [SIL Open Font License 1.1](LICENSE.txt)
 
-MiSans and Microsoft YaHei UI are resolved from the operating system. The display numerals are documented [separately](../../Study/Fonts/SOURCE.md).
+[MiSans](../MiSans/SOURCE.md) is embedded separately. Microsoft YaHei UI is the system fallback. The display numerals are documented [separately](../../Study/Fonts/SOURCE.md).

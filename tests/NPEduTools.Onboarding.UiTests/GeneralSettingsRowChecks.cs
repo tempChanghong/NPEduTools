@@ -152,7 +152,7 @@ internal static partial class Program
         {
             var family = (FontFamily)group.FindResource(key);
             group.Resources[key] = new FontFamily(family.BaseUri, string.Join(",", family.Source.Split(',').Select(
-                name => name.Trim().StartsWith("MiSans", StringComparison.Ordinal) ? "NPEduTools-Absent-Font" : name)));
+                name => name.Contains("#MiSans", StringComparison.Ordinal) ? "NPEduTools-Absent-Font" : name)));
         }
         try
         {

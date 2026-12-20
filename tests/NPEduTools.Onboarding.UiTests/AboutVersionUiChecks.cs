@@ -31,6 +31,12 @@ internal static partial class Program
                 Checks.Add("About badge uses compiled version and unchanged EVA-02 codename");
                 Assert(!badge.Text.Contains("正式版"), "a local build is labelled as a confirmed public release");
                 Snapshot(owner, "about-current-source.png");
+                var notice = (TextBlock)about.FindName("FontNotice");
+                Assert(notice.IsVisible && notice.Text.Contains("MiSans"), "missing MiSans credit");
+                notice.BringIntoView();
+                owner.UpdateLayout();
+                Snapshot(owner, "about-fonts.png");
+                Checks.Add("About identifies MiSans in the application’s license section.");
                 owner.Close();
                 Checks.Add("A semantic version does not claim public release status");
             });
