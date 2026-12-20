@@ -34,7 +34,7 @@ internal static partial class Program
                 Show(idle);
                 var preview = Text("PreviewStatus");
                 Click(owner, "ToggleReal"); // No saved options: validation exits before any recording command.
-                string validation = "请先到“立即录制 → 修改录制设置”配置屏幕、音源和目录";
+                string validation = "请先到“录课控制 → 修改录制设置”配置屏幕、音源和目录";
                 bool visibleValidation = Descendants<TextBlock>(owner).Any(block => block.Text.Contains(validation));
                 Assert(visibleValidation, "missing recording settings were not explained");
 

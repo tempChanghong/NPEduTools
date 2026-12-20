@@ -20,6 +20,8 @@ internal static partial class Program
         var notice = new NpepNotice("library-notice", 4, "本周图书借阅与归还安排",
             string.Concat(Enumerable.Repeat(paragraph, 55)) + "以上为本周安排。", "MINOR", now, now.AddHours(2), "学校图书馆", false);
         var rows = Enumerable.Range(0, 10).Select(i => new NpepNoticeSummary("notice-" + i, 1, $"校内第 {i + 11} 条通知", "MINOR", false, false)).ToArray();
+        var earlier = notice with { PublicationId = "library-earlier", PublishAt = now.AddDays(-1), Source = "教务处", Content = "上周安排" };
+        rows[6] = new(earlier.PublicationId, earlier.Revision, earlier.Title, earlier.Priority, false, false);
         rows[7] = new(notice.PublicationId, notice.Revision, notice.Title, notice.Priority, false, false);
         var closed = new NpepNotice("closed-notice", 2, "已处理的教务提醒", "课前请到教务处领取签到表。", "NORMAL",
             now, now.AddHours(2), "学校教务处", true);
@@ -52,6 +54,9 @@ internal static partial class Program
                 var unopened = (TextBlock)main.FindName("NotificationUnopened");
                 string State(int index) => AutomationProperties.GetItemStatus(NoticeRow(main, index));
                 var row = NoticeRow(main, 7);
+                string Label(int index) => AutomationProperties.GetName(NoticeRow(main, index));
+                Assert(Label(6).EndsWith("本页第 7 条") && Label(7).EndsWith("本页第 8 条") && Label(0) == closed.Title,
+                    "same-title rows lack a local distinction or leaked unverified metadata");
                 Assert(State(0) == "已关闭" && State(7) == "未查看" && unopened.Text == "本页 9 条未查看",
                     "session-only indicator conflated classroom dismissals with unread list entries");
                 row.BringIntoView(); main.UpdateLayout();
@@ -97,10 +102,24 @@ internal static partial class Program
                     "return lost page, list position or the active classroom display");
                 Assert(State(7) == "已查看" && !progress.IsVisible && body.Children.Count == 0, "back retained the reading view or forgot session history");
                 Snapshot(main, "notification-return-840-600.png");
+                Assert(Label(7).Contains(notice.Source) && Label(6).EndsWith("本页第 7 条"), "verified metadata leaked to an unopened row");
+                using (var other = new NoticeExchange(pipe, deadline.Token))
+                {
+                    NoticeRow(main, 6).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    other.Expect(ForNotice(earlier));
+                    other.Reply(inbox with { Current = earlier });
+                    PumpUntil(() => body.Text == earlier.Content, "duplicate title did not open the selected publication");
+                    Click(main, "NotificationReaderBack");
+                    main.UpdateLayout();
+                    Assert(Label(6).Contains(earlier.Source) && Label(6).Contains(earlier.PublishAt.ToLocalTime().ToString("yyyy-MM-dd")) &&
+                        Label(7).Contains(notice.Source) && unopened.Text == "本页 7 条未查看", "verified metadata or read counts crossed publications");
+                    Snapshot(main, "notification-same-title.png");
+                }
+                Checks.Add("Two matching notice titles use page positions before reading and independent verified dates and sources after reading.");
                 var revised = rows.ToArray();
                 revised[7] = revised[7] with { Revision = notice.Revision + 1 };
                 ApplyNoticePage(main, inbox with { Items = revised });
-                Assert(State(7) == "未查看", "a revision reused the earlier version's read marker");
+                Assert(State(7) == "未查看" && !Label(7).Contains(notice.Source), "a revision reused the earlier version's read marker");
                 ApplyNoticePage(main, inbox);
                 Assert(State(7) == "已查看", "returning to the same revision lost its read marker");
                 Checks.Add("Session-only list state tracks verified versions, preserves literal paragraphs and clears scroll progress on return");
@@ -146,7 +165,9 @@ internal static partial class Program
                     try { old.Reply(inbox with { Current = notice }); }
                     catch (IOException) { /* old read is cancelled on a school change */ }
                     PumpUntil(() => NoticeField<CancellationTokenSource>(main, "_notificationReaderRead") is null, "old school read did not clear");
-                    Assert(body.Text.Length == 0 && status.Text.Contains("范围已变化"), "late call exposed another school's notice");
+                    Assert(body.Text.Length == 0 && title.Text.Length == 0 && meta.Text.Length == 0 && Label(0) == other.Title,
+                        "late call exposed another school's notice or cached source");
+                    Assert(status.Text == "通知列表已更新，请重新选择。", "scope change did not prompt a new selection");
                     Click(main, "NotificationReaderBack");
                     main.UpdateLayout();
                     Assert(State(0) == "未查看", "another school inherited a local read marker");

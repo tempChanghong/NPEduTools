@@ -71,6 +71,28 @@ internal static partial class Program
             body.Children.Add(combo);
             owner.Height = 420;
             owner.UpdateLayout();
+            var check = new CheckBox { Content = "未选中", Style = (Style)owner.FindResource("RecordingCheck") };
+            body.Children.Add(check);
+            owner.Height = 480;
+            owner.UpdateLayout();
+            var box = (Border)check.Template.FindName("Box", check);
+            var surface = (Border)combo.Template.FindName("Surface", combo);
+            static double Luminance(Brush brush)
+            {
+                var color = ((SolidColorBrush)brush).Color;
+                return .2126 * color.ScR + .7152 * color.ScG + .0722 * color.ScB;
+            }
+            foreach (var border in new[] { box, surface })
+            {
+                double line = Luminance(border.BorderBrush);
+                foreach (var fill in new[] { border.Background, (Brush)owner.FindResource("TeacherHoverBrush") })
+                {
+                    double background = Luminance(fill);
+                    Assert((Math.Max(line, background) + .05) / (Math.Min(line, background) + .05) >= 3,
+                        "default choice boundary blends into its surface");
+                }
+            }
+            Checks.Add("Rendered empty checkbox and closed combo borders meet 3:1 against their surface and the pale hover fill.");
             combo.Focus();
             combo.IsDropDownOpen = true;
             PumpUntil(() => combo.ItemContainerGenerator.ContainerFromIndex(0) is ComboBoxItem { IsVisible: true }, "choice menu did not open");

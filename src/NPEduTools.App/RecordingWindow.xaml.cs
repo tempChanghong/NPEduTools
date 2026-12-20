@@ -471,7 +471,7 @@ public partial class RecordingWindow : Window
                 "Automatic" => "自动录课",
                 "Manual" => "手动录课",
                 _ => "当前录课"
-            } : "立即录制";
+            } : "录课控制";
         LiveDashboard.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         RecordingClock.Visibility = !live && available && state.Phase != "Idle" ? Visibility.Visible : Visibility.Collapsed;
         RecordingButtons.HorizontalAlignment = live ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;

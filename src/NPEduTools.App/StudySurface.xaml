@@ -290,9 +290,9 @@
          <Border Background="#17211B" BorderBrush="#425448" BorderThickness="1" CornerRadius="14"
           Padding="4" HorizontalAlignment="Center" VerticalAlignment="Center">
           <StackPanel x:Name="ReaderModes" Orientation="Horizontal" KeyboardNavigation.TabNavigation="Once">
-           <RadioButton x:Name="ReaderOnePage" Content="一页布局" GroupName="HomeworkReadingLayout" Style="{StaticResource ReaderMode}" Click="ReaderModeClicked" IsTabStop="False"/>
-           <RadioButton x:Name="ReaderFit" Content="合适布局" GroupName="HomeworkReadingLayout" Style="{StaticResource ReaderMode}" Click="ReaderModeClicked" IsChecked="True"/>
-           <RadioButton x:Name="ReaderEachItem" Content="每项布局" GroupName="HomeworkReadingLayout" Style="{StaticResource ReaderMode}" Click="ReaderModeClicked" IsTabStop="False"/>
+           <RadioButton x:Name="ReaderOnePage" Content="全部放一页" GroupName="HomeworkReadingLayout" Style="{StaticResource ReaderMode}" Click="ReaderModeClicked" IsTabStop="False"/>
+           <RadioButton x:Name="ReaderFit" Content="自动分页" GroupName="HomeworkReadingLayout" Style="{StaticResource ReaderMode}" Click="ReaderModeClicked" IsChecked="True"/>
+           <RadioButton x:Name="ReaderEachItem" Content="逐项看" GroupName="HomeworkReadingLayout" Style="{StaticResource ReaderMode}" Click="ReaderModeClicked" IsTabStop="False"/>
           </StackPanel>
          </Border>
          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -307,6 +307,8 @@
           <Button x:Name="PickHomework" Content="选择作业" Width="170" Style="{StaticResource ReaderAction}" Click="PickHomeworkClicked"/>
           <TextBlock x:Name="ReaderStatus" FontSize="23" Foreground="#B8C6BC" Margin="20,0,0,0" VerticalAlignment="Center" MaxWidth="620" TextWrapping="Wrap"
            AutomationProperties.LiveSetting="Polite"/>
+          <Button x:Name="ReaderAutoPage" Content="切换到自动分页" Width="212" Style="{StaticResource ReaderAction}" Margin="16,0,0,0"
+           Click="ReaderAutoPageClicked" Visibility="Collapsed"/>
           <Button x:Name="ReaderUpdate" Content="查看新版" Width="140" Style="{StaticResource ReaderAction}" Margin="16,0,0,0"
            Click="ReaderUpdateClicked" Visibility="Collapsed"/>
          </StackPanel>

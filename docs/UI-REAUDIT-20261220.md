@@ -4,7 +4,7 @@
 
 **建议先修三个会让老师拿不准下一次点按结果的地方。** 自动安排里「停止并保存」可能停下手动录课，点名页检查完成后原位置可能变成打开软件，主页「展示作业」只在已有全屏可恢复时可用。三处都能沿用现有页面和确认流程。没有发现需要推翻主窗布局的证据。
 
-复审时共列出 11 条建议。第十一轮已落实 01–04，05–11 留待后续。下文的问题描述保留复审时的场景，实施情况见[第十一轮记录](#round11)。前两项有误操作风险，但录课已有二次确认，点名页的「打开」也不会直接抽人。没有证据表明已经丢失视频或误抽学生。
+复审时共列出 11 条建议。[第十一轮](#round11)落实 01–04，[第十二轮](#round12)落实 05–11 及四处文案。09 受列表字段限制，打开通知前只显示同名项在本页的位置。下文的问题描述和原始行号保留复审时的场景。前两项有误操作风险，但录课已有二次确认，点名页的「打开」也不会直接抽人。没有证据表明已经丢失视频或误抽学生。
 
 ## 文案策略卡
 
@@ -59,7 +59,7 @@
 
 **11　把作业布局命名改成可预期的结果。** [「一页布局／合适布局／每项布局」](../src/NPEduTools.App/StudySurface.xaml#L293)可试用「全部放一页／自动分页／逐项看」。[默认已选择合适布局](../src/NPEduTools.App/StudySurface.Reading.cs#L23)，只在手动选一页且内容过密时提供「切换到自动分页」。保留滚动位置和分页逻辑，用长作业、短作业及返回后重新展开验证。
 
-## 建议统一的文案
+## 建议统一的文案（第十二轮已处理）
 
 | 位置 | 现有文字 | 建议 | 原因 |
 | --- | --- | --- | --- |
@@ -96,5 +96,27 @@
 | 04 | [屏边快捷面板](../src/NPEduTools.App/QuickAccessWindow.xaml.cs#L959)按内容宽度切换标题和反馈区域。窄屏给失败原因留出整行，文件名放在原因之后，过长时省略尾部。编辑与管理按钮并排，单列卡片减少内边距。 | [235 × 300 DIP、内容密度 80%](../tests/NPEduTools.Onboarding.UiTests/QuickWorkspaceUiChecks.cs#L341)下显示前三张卡片，错误提示出现前后列表不跳，操作区可见。保留原生触摸接收窗口和收放逻辑。 |
 
 **验证边界**　Release 构建及本地发布通过，610 项相关单元测试和 9 组共 98 项界面检查通过。使用本机独立桌面、隔离配置、模拟后台与 WPF 实际控件。235 × 300 DIP 用于复现 470 × 600 物理像素在 200% 下的可用空间，未更改系统缩放。本轮未复测 Windows 10 来宾、实体触屏或教室投影。
+
+<a id="round12"></a>
+
+## 第十二轮 · 设置、核对和查找
+
+2026-12-20 · 基线 `a572c46` · Codex 与 agy CLI（Gemini Helium High）先核对场景，再按实际补丁复核。保留现有主窗口、学校设备权限、自动录课规则及通知协议。
+
+| 编号 | 页面与操作 | 回归重点 |
+| --- | --- | --- |
+| 05 | [ClassIsland 程序位置](../src/NPEduTools.App/MainWindow.BridgeInspection.cs#L150)只报告已保存位置的可用性。[输入框](../src/NPEduTools.App/MainWindow.xaml.cs#L410)就近标出「新位置尚未保存」。 | [重新检查](../tests/NPEduTools.Onboarding.UiTests/ConnectionWorkspaceUiChecks.cs)保留草稿。改回原位置后标记消失。后台版本变化时保留草稿原版本。[保存与重新读取](../tests/NPEduTools.Onboarding.UiTests/LaunchConfigurationUiChecks.cs)覆盖旧请求晚到、丢失回复和恢复查询。 |
+| 06 | [设备更换](../src/NPEduTools.App/StudyDevicePicker.xaml.cs#L268)未收到结果时，对照「上次保存」「本次选择」，只显示一个结果和就近的「刷新核对」。保留设备锁与校准信息。 | [两支同名麦克风](../tests/NPEduTools.Onboarding.UiTests/StudyDeviceWorkspaceUiChecks.cs)通过短编号区分。读取失败仍可核对，不能重提同一操作。重新读取能区分已保存、仍保存原设备和结果未知。 |
+| 07 | [首次设置](../src/NPEduTools.App/OnboardingWindow.Presentation.cs#L63)中「退出设置」保留进度，「跳过此项」只跳过当前步骤。核对页按状态显示「查看」「修改」「继续设置」「查看申请」。 | [从核对页返回](../tests/NPEduTools.Onboarding.UiTests/OnboardingTaskFlowUiChecks.cs)后焦点回到原按钮。等待学校批准时保留申请，配置写入失败时停留原页。 |
+| 08 | [录制记录](../src/NPEduTools.App/AutoRecordingWindow.Execution.cs#L53)只搜索自动录课。手动视频保留在最近一次录课卡片中。无匹配时「清除筛选」同时重置关键词和分类。 | [用手动视频文件名搜索](../tests/NPEduTools.Onboarding.UiTests/RecordingHistoryDiagnosticsUiChecks.cs)，上方仍显示视频。无自动记录时隐藏计数和清除按钮。 |
+| 09 | [学校通知](../src/NPEduTools.App/MainWindow.NotificationInboxPresentation.cs#L49)只给同页同标题的行加本页序号。主动打开并核实后，在该行显示本地时间和来源，供本次窗口内回看。 | [两条同题通知](../tests/NPEduTools.Onboarding.UiTests/NotificationReaderUiChecks.cs)使用不同来源和日期。各自按学校、发布标识及版本隔离，换版不沿用旧信息。没有逐条请求正文，不改变未查看统计规则。 |
+| 10 | [普通下拉框与空复选框](../src/NPEduTools.App/Resources/RecordingControls.xaml#L36)采用独立边线色 `#75877E`。白底对比度 3.80∶1，浅绿底 `#EDF3EF` 为 3.38∶1。普通分隔线不变，高对比主题沿用系统控件文字色。 | [读取实际控件画刷](../tests/NPEduTools.Onboarding.UiTests/InputControlUiChecks.cs)，分别核对背景及浅绿底达到 3∶1。静态对比度无法代替实际投影检查。 |
+| 11 | [作业阅读](../src/NPEduTools.App/StudySurface.xaml#L293)采用「全部放一页」「自动分页」「逐项看」。默认仍为自动分页。手动单页过密时出现「切换到自动分页」，更新或离线提示优先。 | [手动和学校定时自习](../tests/NPEduTools.Onboarding.UiTests/StudyHomeworkReaderUiChecks.cs)均检查长短作业、切换后保留选中项、返回并重新展开以及键盘导航。 |
+
+**文案策略补充**　老师先判断正在操作的对象、哪些状态已经确认、下一步能做什么。正常状态用短句，未确认时只给一次提示和一个核对动作。页签用「录课控制」，开始按钮保留动作含义。老师主动跳过今天余下的录课与学校暂停分开表达。点名检查将连接状态转为中文，通知失效时提示重新选择。
+
+**通知的限制**　列表摘要没有发布时间和来源。首次查看前的序号仅表示本页位置，刷新排序后可能变化。若要首次加载就显示日期和来源，需要另行扩展摘要协议。未用同步时间推测发布日期。
+
+**本轮验证**　Release 构建和本地发布通过，657 项相关单元测试、15 组共 303 项 WPF 界面检查通过。通知测试另行核对了学校切换后旧标题、正文和来源不再显示。通过已安装的 .NET 在本机独立桌面运行，使用隔离配置和模拟设备或后台。未在本轮复测 Windows 10 来宾、教室投影、实体触屏及读屏软件。
 
 [前十轮设计记录](UI-DESIGN-REVIEW-20261219.md) · [此前文案审查](UX-WRITING-REVIEW-20261219.md)

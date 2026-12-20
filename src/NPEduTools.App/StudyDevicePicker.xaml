@@ -130,7 +130,7 @@
     </DockPanel>
     <TextBlock x:Name="MicrophoneStatus" Style="{StaticResource SavedDeviceText}" Margin="0,0,0,4"/>
     <TextBlock x:Name="CalibrationStatus" Text="校准状态待确认" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,8" AutomationProperties.AutomationId="DeviceCalibrationStatus"/>
-    <Grid>
+    <Grid x:Name="MicrophoneControls">
      <Grid.ColumnDefinitions>
       <ColumnDefinition Width="*"/>
       <ColumnDefinition Width="Auto"/>
@@ -153,7 +153,11 @@
       </Grid>
      </StackPanel>
     </StackPanel>
-    <TextBlock x:Name="DeviceMessage" AutomationProperties.LiveSetting="Polite" Style="{StaticResource OptionalAlertText}" Margin="0,8,0,0" AutomationProperties.AutomationId="StudyDeviceMessage"/>
+    <DockPanel Margin="0,6,0,0">
+     <Button x:Name="VerifyMicrophone" DockPanel.Dock="Right" Style="{StaticResource TeacherButton}" AutomationProperties.Name="刷新核对麦克风" Content="刷新核对"
+             MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="12,6" Margin="8,0,0,0" Click="RefreshClicked" Visibility="Collapsed"/>
+     <TextBlock x:Name="DeviceMessage" AutomationProperties.LiveSetting="Polite" Style="{StaticResource OptionalAlertText}" VerticalAlignment="Center" AutomationProperties.AutomationId="StudyDeviceMessage"/>
+    </DockPanel>
    </StackPanel>
   </Border>
 
@@ -174,7 +178,11 @@
      <Button Style="{StaticResource DeviceAction}" x:Name="SaveCamera" Grid.Column="1" Content="保存摄像头" Click="SaveCameraClicked" Margin="10,0,0,0" Padding="12,7" AutomationProperties.AutomationId="StudySaveCamera" AutomationProperties.Name="保存摄像头"/>
     </Grid>
     <TextBlock x:Name="PendingCameraStatus" Style="{StaticResource PendingDeviceText}" AutomationProperties.AutomationId="StudyPendingCameraStatus"/>
-    <TextBlock x:Name="CameraMessage" AutomationProperties.LiveSetting="Polite" Style="{StaticResource OptionalAlertText}" Margin="0,6,0,0" AutomationProperties.AutomationId="StudyCameraMessage"/>
+    <DockPanel Margin="0,6,0,0">
+     <Button x:Name="VerifyCamera" DockPanel.Dock="Right" Style="{StaticResource TeacherButton}" AutomationProperties.Name="刷新核对摄像头" Content="刷新核对"
+             MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="12,6" Margin="8,0,0,0" Click="RefreshClicked" Visibility="Collapsed"/>
+     <TextBlock x:Name="CameraMessage" AutomationProperties.LiveSetting="Polite" Style="{StaticResource OptionalAlertText}" VerticalAlignment="Center" AutomationProperties.AutomationId="StudyCameraMessage"/>
+    </DockPanel>
     <TextBlock Text="保存时不会打开摄像头。仅在自习监测期间按学校设置拍摄单张照片。设备断开后不会自动切换。" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" FontSize="12" Margin="0,8,0,0"/>
    </StackPanel>
   </Border>

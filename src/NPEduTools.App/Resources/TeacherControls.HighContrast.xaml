@@ -21,6 +21,7 @@
   <SolidColorBrush x:Key="TeacherTextBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
   <SolidColorBrush x:Key="TeacherMutedBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
   <SolidColorBrush x:Key="TeacherLineBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+  <SolidColorBrush x:Key="TeacherChoiceLineBrush" Color="{DynamicResource {x:Static SystemColors.ControlTextColorKey}}" />
   <SolidColorBrush x:Key="TeacherControlLineBrush" Color="{DynamicResource {x:Static SystemColors.ControlTextColorKey}}" />
   <SolidColorBrush x:Key="TeacherAccentBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />
   <SolidColorBrush x:Key="TeacherAccentHoverBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />

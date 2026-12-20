@@ -151,6 +151,7 @@ public partial class OnboardingWindow : Window
 
     private string ReviewStatus(string step)
     {
+        if (step == "school" && _schoolConnection.HasPendingApplication) return _schoolConnection.Title;
         if ((_state.Skipped ?? []).Contains(step)) return step == "school" ? "稍后继续 · " + _schoolConnection.Title : "已跳过，待配置";
         if (!(_state.Reviewed ?? []).Contains(step)) return "尚待处理";
         return step switch
@@ -214,6 +215,12 @@ public partial class OnboardingWindow : Window
         if (_state.Step == "review")
         {
             RefreshReviewItems();
+            if (_reviewFocus is { } returnTo)
+            {
+                _reviewFocus = null;
+                ReviewItems.UpdateLayout();
+                if (returnTo.IsVisible) returnTo.Focus();
+            }
             FinishHint.Text = _state.Features.HasFlag(OnboardingFeatures.Automatic)
                 ? "下一步打开自动录课计划。安排每周或指定日期的录课，核对学校时间后再开启自动录课；试运行只作模拟。完成引导本身不会开启录制。"
                 : "完成后保留主窗口，可从课堂工作台打开常用工具，或展开侧边栏。尚未配置的功能可以稍后继续。";
@@ -286,7 +293,7 @@ public partial class OnboardingWindow : Window
             }
             if (!_schoolConnection.CanFinish)
             {
-                ErrorText.Text = "请完成配对并在本机确认归属；未完成时可选择“跳过此项”或“稍后设置”，申请会保留。";
+                ErrorText.Text = "请完成配对并在本机确认归属。跳过此项或退出设置都会保留申请。";
                 return;
             }
         }

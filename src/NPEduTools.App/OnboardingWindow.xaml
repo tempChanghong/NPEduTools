@@ -191,11 +191,11 @@
             <TextBlock x:Name="ReviewText" Style="{StaticResource Hint}" AutomationProperties.AutomationId="OobeReview" />
             <ItemsControl x:Name="ReviewItems" AutomationProperties.AutomationId="OobeReviewItems"><ItemsControl.ItemTemplate><DataTemplate>
               <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,0,0,1" Padding="0,12"><DockPanel>
-                <Button Content="去处理" Tag="{Binding Step}" Click="ReviewStepClicked" DockPanel.Dock="Right" Style="{StaticResource TeacherQuiet}" Margin="12,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding Title}" />
+                <Button Content="{Binding ActionLabel}" Tag="{Binding Step}" Click="ReviewStepClicked" DockPanel.Dock="Right" Style="{StaticResource TeacherQuiet}" Margin="12,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding ActionName}" />
                 <StackPanel><TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" /><TextBlock Text="{Binding Status}" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" Margin="0,5,0,0" LineHeight="21" /></StackPanel>
               </DockPanel></Border>
             </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-            <TextBlock Style="{StaticResource Hint}" Text="已保存配置、已连接与实际运行是不同状态。完成引导不会自动录课、采集声音、打开摄像头或创建自启动任务。" />
+            <TextBlock Style="{StaticResource Hint}" Text="完成设置不会自动录课、采集声音、打开摄像头或创建自启动任务。" />
             <TextBlock x:Name="FinishHint" Style="{StaticResource Hint}" />
           </StackPanel>
         </StackPanel>
@@ -209,7 +209,7 @@
     </StackPanel>
     <Grid Grid.Row="3" Margin="0,12,0,0">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-      <Button x:Name="LaterButton" Content="稍后设置" MinHeight="56" Click="LaterClicked" Style="{StaticResource TeacherQuiet}" AutomationProperties.AutomationId="OobeLater" />
+      <Button x:Name="LaterButton" Content="退出设置" ToolTip="保留进度，下次继续" MinHeight="56" Click="LaterClicked" Style="{StaticResource TeacherQuiet}" AutomationProperties.AutomationId="OobeLater" />
       <Button x:Name="BackButton" MinHeight="56" Grid.Column="1" Content="上一步" HorizontalAlignment="Left" Click="BackClicked" Style="{StaticResource TeacherQuiet}" AutomationProperties.AutomationId="OobeBack" />
       <Button x:Name="SkipButton" MinHeight="56" Grid.Column="2" Content="跳过此项" Click="SkipClicked" Style="{StaticResource TeacherQuiet}" Margin="0,0,8,0" AutomationProperties.AutomationId="OobeSkip" />
       <Button x:Name="NextButton" MinHeight="56" MinWidth="126" Grid.Column="3" Content="下一步" Click="NextClicked" Style="{StaticResource TeacherPrimary}" AutomationProperties.AutomationId="OobeNext" />

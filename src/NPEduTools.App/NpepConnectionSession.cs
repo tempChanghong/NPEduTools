@@ -79,6 +79,7 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
     public bool BindingConfirmed { get => _bindingConfirmed; set { _bindingConfirmed = value; Changed(); } }
     public bool IsWorking => _working || _state?.Busy == true;
     private bool Available => !_working && _state is { Busy: false };
+    internal bool HasPendingApplication => _state?.State is "PENDING" or "APPROVED" or "CONFIRMING";
     public bool HasPairing => _state?.State == "ACTIVE";
     public long? Revision => _state?.Revision;
     internal Guid? OperationId => _state?.OperationId;

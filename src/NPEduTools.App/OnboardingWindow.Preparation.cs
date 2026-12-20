@@ -87,8 +87,15 @@ public partial class OnboardingWindow
                 return false;
             }
             bool configured = !string.IsNullOrWhiteSpace(state.ExecutablePath) && File.Exists(state.ExecutablePath);
+            string connection = state.Connection switch
+            {
+                "Ready" => "已连接到 SecRandom",
+                "Unavailable" => "暂时无法连接到 SecRandom",
+                "Unchecked" => "尚未检查连接",
+                _ => "连接状态待确认"
+            };
             SecRandomText.Text = configured
-                ? $"程序位置已保存，文件可访问。\n接口：{state!.Connection}。本步不会启动软件、读取名单或执行抽取。\n请在点名页核对 SecRandom V3 接口及名单；屏边「闪抽」会实际抽取一人。"
+                ? $"程序位置已保存，文件可访问。\n{connection}。本步不会启动软件、读取名单或执行抽取。\n请在点名页核对连接和名单。屏边「闪抽」会抽取一人。"
                 : "尚未保存可访问的 SecRandom 程序位置。请打开点名配置，选择「查找已登记的程序」或浏览选择程序，再保存；也可跳过。";
             if (!configured) ErrorText.Text = "请保存 SecRandom 程序位置，或选择“跳过此项”。";
             else ErrorText.Text = "";

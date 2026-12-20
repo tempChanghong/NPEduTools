@@ -67,6 +67,9 @@ internal static partial class Program
             var items = (ItemsControl)window.FindName("ReviewItems");
             Button Action(string step) => FlowElements<Button>(items).Single(b => b.Tag as string == step);
             PumpUntil(() => FlowElements<Button>(items).Any(b => b.Tag as string == "preferences"), "review actions were not rendered");
+            Assert(Equals(Action("preferences").Content, "修改") && Equals(Action("noise").Content, "继续设置") &&
+                Equals(((Button)window.FindName("LaterButton")).Content, "退出设置") &&
+                Equals(((Button)window.FindName("SkipButton")).Content, "跳过此项"), "review action scope is ambiguous");
             var rows = items.ItemsSource;
             var refresh = typeof(OnboardingWindow).GetMethod("RefreshReviewItems", BindingFlags.NonPublic | BindingFlags.Instance)!;
             refresh.Invoke(window, null); Assert(ReferenceEquals(rows, items.ItemsSource), "unchanged status rebuilds review controls and loses focus");
@@ -74,7 +77,9 @@ internal static partial class Program
             Assert(saves.Last().Step == "preferences", "review shortcut did not open the selected step");
             Click(window, "NextButton");
             Assert(saves.Last().Step == "review" && !saves.Last().Completed, "editing from review started the whole walkthrough again or completed prematurely");
-            window.UpdateLayout(); Action("noise").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            window.UpdateLayout();
+            Assert(Action("preferences").IsKeyboardFocused, "return to review lost the original action focus");
+            Action("noise").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Assert(((TextBlock)window.FindName("StepTitle")).Text == "准备自习设备", "study preparation label is inconsistent");
             Snapshot(window, "oobe-study-devices.png");
             Click(window, "SkipButton"); Assert(saves.Last().Step == "review", "skip from review did not return to the summary");
@@ -111,6 +116,8 @@ internal static partial class Program
             session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
             var items = (ItemsControl)window.FindName("ReviewItems");
             Assert(FlowElements<TextBlock>(items).Any(t => t.Text.Contains("等待管理员批准")), "pending school status missing from review");
+            Assert(Equals(FlowElements<Button>(items).Single(b => b.Tag as string == "school").Content, "查看申请"),
+                "pending application offered another setup instead of review");
             Snapshot(window, "oobe-review-pending.png");
             var action = FlowElements<Button>(items).Single(b => b.Tag as string == "preferences");
             action.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));

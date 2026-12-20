@@ -147,6 +147,13 @@ public partial class StudySurface
         UpdateReaderControls();
     }
 
+    private void ReaderAutoPageClicked(object sender, RoutedEventArgs e)
+    {
+        if (!ReaderAcceptsInput || PickerOpen || !ReaderAutoPage.IsVisible) return;
+        ChangeReaderMode(HomeworkReadingLayout.Fit);
+        ReaderFit.Focus();
+    }
+
     private void ReaderUpdateClicked(object sender, RoutedEventArgs e)
     {
         if (!ReaderAcceptsInput || PickerOpen || LatestReaderSnapshot is not { } snapshot ||
@@ -176,9 +183,12 @@ public partial class StudySurface
         bool cached = _timeline.State?.Reason == "OFFLINE_CONTINUING" || !_timeline.Fresh;
         int count = ReaderBody.PageCount;
         int page = ReaderBody.PageIndex;
+        bool dense = !loading && !cached && !update && ReaderBody.Position is not null &&
+            _readingLayout == HomeworkReadingLayout.OnePage && ReaderBody.IsDense;
+        ReaderAutoPage.Visibility = dense ? Visibility.Visible : Visibility.Collapsed;
         ReaderStatus.Text = cached ? "正在显示上次同步的作业" :
             update ? "作业已更新" : !loading && ReaderBody.Position is null ? "今日暂无作业" :
-            _readingLayout == HomeworkReadingLayout.OnePage && ReaderBody.IsDense ? "内容较密，建议切换合适布局" : "";
+            dense ? "内容较密" : "";
         ReaderUpdate.Visibility = update ? Visibility.Visible : Visibility.Collapsed;
         ReaderUpdate.IsEnabled = !loading;
         PickHomework.IsEnabled = !loading && count > 0;

@@ -256,7 +256,7 @@
                        Margin="4,0,16,0" AutomationProperties.HeadingLevel="Level1" />
             <Border HorizontalAlignment="Right" Background="{DynamicResource TeacherShellNavigationBrush}" CornerRadius="12" Padding="4">
               <UniformGrid Columns="3">
-                <Button Style="{StaticResource WorkspaceSegment}" x:Name="RecordingManualTab" Content="立即录制" Click="RecordingManualTabClicked" AutomationProperties.AutomationId="RecordingManualTab" />
+                <Button Style="{StaticResource WorkspaceSegment}" x:Name="RecordingManualTab" Content="录课控制" Click="RecordingManualTabClicked" AutomationProperties.AutomationId="RecordingManualTab" />
                 <Button Style="{StaticResource WorkspaceSegment}" x:Name="RecordingPlanTab" Content="自动安排" Click="RecordingPlanTabClicked" AutomationProperties.AutomationId="RecordingPlanTab" />
                 <Button Style="{StaticResource WorkspaceSegment}" x:Name="RecordingRecordsTab" Content="录制记录" Click="RecordingRecordsTabClicked" AutomationProperties.AutomationId="RecordingRecordsTab" />
               </UniformGrid>
@@ -1041,6 +1041,8 @@
 
                 <Expander x:Name="ClassIslandConfiguration" Header="程序位置" Tag="&#xE8B7;" Style="{StaticResource SettingsDisclosure}" IsExpanded="True" Margin="0,6,0,0" AutomationProperties.AutomationId="ClassIslandConfiguration">
                   <StackPanel Margin="0,8,0,0">
+                    <TextBlock x:Name="ClassIslandPathDraft" Text="新位置尚未保存" Foreground="{DynamicResource TeacherWarningBrush}"
+                               Visibility="Collapsed" FontSize="13" Margin="0,0,0,4" AutomationProperties.LiveSetting="Polite" />
                     <TextBox Style="{StaticResource TeacherInput}" x:Name="ExecutablePathBox" AutomationProperties.AutomationId="ExecutablePath" AutomationProperties.Name="ClassIsland 程序路径" />
                     <WrapPanel Margin="0,10,0,4">
                       <Button Style="{StaticResource TeacherButton}" Content="选择文件" Click="BrowseClicked" Margin="0,0,8,6" MinHeight="{DynamicResource WorkspaceTouchHeight}" AutomationProperties.AutomationId="BrowseExecutable" />
@@ -1180,6 +1182,8 @@
                                     </DockPanel>
                                     <TextBlock x:Name="NoticeRowTitle" Text="{Binding Title}" FontSize="16" LineHeight="23"
                                                Foreground="{DynamicResource TeacherTextBrush}" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="NoticeRowDetail" Visibility="Collapsed" FontSize="13" Margin="0,4,0,0"
+                                               Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap"/>
                                   </StackPanel>
                                 </Button>
                               </Border>

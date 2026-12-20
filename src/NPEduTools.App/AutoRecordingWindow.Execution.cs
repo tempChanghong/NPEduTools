@@ -50,6 +50,13 @@ public partial class AutoRecordingWindow
         RecordSearch.Focus();
     }
 
+    private void ClearRecordFiltersClicked(object sender, RoutedEventArgs e)
+    {
+        RecordFilter.SelectedIndex = 0;
+        RecordSearch.Clear();
+        RecordSearch.Focus();
+    }
+
     private static bool MatchesSearch(RecordingExecution entry, string query) =>
         entry.Subject?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
         entry.Date.ToString("yyyy-MM-dd").Contains(query, StringComparison.Ordinal) ||
@@ -72,11 +79,13 @@ public partial class AutoRecordingWindow
             _ => true
         }).ToArray();
         int attention = matches.Count(NeedsAttention);
-        HistoryCount.Text = _recordFilter == 0 && attention > 0
+        HistoryCount.Text = rows.Length == 0 ? "" : _recordFilter == 0 && attention > 0
             ? $"共 {rows.Length} 条 · {attention} 条需要处理" : $"共 {rows.Length} 条";
         RealEventsEmpty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        RealEventsEmpty.Text = query.Length != 0 ? "没有匹配的自动录课记录" :
-            _recordFilter == 0 ? "暂无自动录课记录" : "此筛选下暂无自动录课记录。";
+        bool noMatch = rows.Length == 0 && _recordRows.Length > 0;
+        RealEventsEmpty.Text = noMatch ? "没有匹配的自动录课记录" : "暂无自动录课记录";
+        ClearRecordFilters.Visibility = noMatch ? Visibility.Visible : Visibility.Collapsed;
+        RecordEmptySymbol.Visibility = noMatch ? Visibility.Collapsed : Visibility.Visible;
         RealEvents.ItemsSource = rows.Select(e => new ExecutionRow(
             $"{e.Subject} · {e.Date:yyyy-MM-dd} {e.Start:HH:mm}", PhaseLabel(e), e.Reason,
             e.Phase == "Recorded" && !string.IsNullOrWhiteSpace(e.OutputFile) ? e.OutputFile : null,
@@ -380,7 +389,7 @@ public partial class AutoRecordingWindow
         try
         {
             var options = RecordingWindow.ReadSavedOptions(_pipe);
-            if (options is null) { SetAutomaticFeedback("请先到“立即录制 → 修改录制设置”配置屏幕、音源和目录，点击“保存录制设置”。"); return; }
+            if (options is null) { SetAutomaticFeedback("请先到“录课控制 → 修改录制设置”配置屏幕、音源和目录，点击“保存录制设置”。"); return; }
             await AutomaticActionAsync("enable", options);
         }
         catch (Exception error) when (error is not OutOfMemoryException) { SetAutomaticFeedback("录制设置无法读取：" + error.Message); }

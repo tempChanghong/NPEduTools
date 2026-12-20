@@ -17,13 +17,18 @@ public partial class MainWindow
     private string? _viewedSchool;
     private readonly Queue<(string Publication, long Revision)> _viewedNotices = new();
 
-    private void RememberViewedNotification(NotificationReaderTarget target)
+    private readonly Dictionary<(string Publication, long Revision), string> _viewedNoticeDetails = new();
+
+    private void RememberViewedNotification(NotificationReaderTarget target, NpepNotice notice)
     {
         if (target.Scope != _viewedSchool) return;
         var key = (target.Summary.PublicationId, target.Summary.Revision);
+        // Only keep metadata from an explicit, verified read. Never fetch a body to label a row.
+        string source = string.IsNullOrWhiteSpace(notice.Source) ? "学校通知" : notice.Source;
+        _viewedNoticeDetails[key] = $"{notice.PublishAt.ToLocalTime():yyyy-MM-dd HH:mm} · {source}";
         if (_viewedNotices.Contains(key)) return;
         _viewedNotices.Enqueue(key);
-        if (_viewedNotices.Count > 512) _viewedNotices.Dequeue();
+        if (_viewedNotices.Count > 512) _viewedNoticeDetails.Remove(_viewedNotices.Dequeue());
     }
 
     private string NotificationRowState(NpepNoticeSummary row)
@@ -38,7 +43,27 @@ public partial class MainWindow
     private void NotificationRowLoaded(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: NpepNoticeSummary row } button)
-            AutomationProperties.SetItemStatus(button, NotificationRowState(row));
+            PresentNotificationRow(button, row, NotificationRowState(row), NotificationInboxItems.Items.IndexOf(row));
+    }
+
+    private void PresentNotificationRow(Button button, NpepNoticeSummary row, string state, int index)
+    {
+        AutomationProperties.SetItemStatus(button, state);
+        var rows = NotificationInboxItems.Items;
+        string detail = "";
+        if (index >= 0 && rows.Cast<NpepNoticeSummary>().Count(other => other.Title.Trim() == row.Title.Trim()) > 1)
+        {
+            detail = $"本页第 {index + 1} 条";
+            if (_viewedNoticeDetails.TryGetValue((row.PublicationId, row.Revision), out var verified))
+                detail += " · " + verified;
+        }
+        AutomationProperties.SetName(button, detail.Length == 0 ? row.Title : row.Title + "，" + detail);
+        if (button.Content is StackPanel panel &&
+            panel.Children.OfType<TextBlock>().FirstOrDefault(element => element.Name == "NoticeRowDetail") is { } label)
+        {
+            label.Text = detail;
+            label.Visibility = detail.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
     }
 
     private void UpdateNotificationRows()
@@ -46,9 +71,10 @@ public partial class MainWindow
         int unopened = 0;
         for (int i = 0; i < NotificationInboxItems.Items.Count; i++)
         {
-            var state = NotificationRowState((NpepNoticeSummary)NotificationInboxItems.Items[i]);
+            var row = (NpepNoticeSummary)NotificationInboxItems.Items[i];
+            var state = NotificationRowState(row);
             if (state == "未查看") unopened++;
-            if (NotificationRowAt(i) is { } button) AutomationProperties.SetItemStatus(button, state);
+            if (NotificationRowAt(i) is { } button) PresentNotificationRow(button, row, state, i);
         }
         NotificationUnopened.Text = unopened > 0 ? $"本页 {unopened} 条未查看" : "";
     }
@@ -118,7 +144,7 @@ public partial class MainWindow
                 ResetNotificationReader();
                 if (restoreFocus) NotificationInboxMessage.Focus();
             }
-            else InvalidateNotificationReader("通知所属范围已变化，请从列表重新选择。");
+            else InvalidateNotificationReader("通知列表已更新，请重新选择。");
         }
         bool replaceRows = !sameScope || !NotificationInboxItems.Items.Cast<NpepNoticeSummary>().SequenceEqual(rows ?? []);
         _inboxScope = scope;
@@ -128,6 +154,7 @@ public partial class MainWindow
         {
             _viewedSchool = scope;
             _viewedNotices.Clear();
+            _viewedNoticeDetails.Clear();
         }
         if (replaceRows)
         {

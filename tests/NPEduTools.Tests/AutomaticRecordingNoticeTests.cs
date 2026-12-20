@@ -89,7 +89,7 @@ public sealed class AutomaticRecordingNoticeTests
         var notice = HomeRecordingPresentation.AutomaticNotice(paused, confirmed: true, restartNeedsEnable: false);
 
         Assert.NotNull(notice);
-        Assert.Contains("暂停", notice.Title);
+        Assert.Contains(nextState == "SkippedToday" ? "已跳过" : "暂停", notice.Title);
         Assert.Contains(pauseSource, notice.Title + notice.Detail);
         Assert.DoesNotContain(Recovering.Message, notice.Detail);
         Assert.Equal("TeacherMutedBrush", notice.Brush);

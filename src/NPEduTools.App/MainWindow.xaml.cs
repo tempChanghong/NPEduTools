@@ -51,6 +51,7 @@ public partial class MainWindow : Window
         ExecutablePathBox.TextChanged += (_, _) =>
         {
             if (!HasClassIslandPathDraft) _classIslandPathDraftRevision = null;
+            UpdatePathDraftIndicator();
         };
         StateChanged += (_, _) => UpdateExamAwareWindowState();
         Closed += (_, _) => ShutdownExitWarning();
@@ -372,7 +373,13 @@ public partial class MainWindow : Window
                 if (!_actionInProgress && !_exitBusy)
                 {
                     var response = await ManagementRequestAsync(new(Protocol.Version, Guid.NewGuid(), "classisland.execution.get", OperationId: _pendingStartId));
-                    if (!token.IsCancellationRequested && CurrentLaunchQuery(generation)) ShowLaunchData(response);
+                    if (!token.IsCancellationRequested && CurrentLaunchQuery(generation))
+                    {
+                        bool reconcile = _hasReadLaunchConfiguration && (!_configurationLoaded ||
+                            response.Launch?.Settings.Revision > _configurationRevision);
+                        ShowLaunchData(response);
+                        if (reconcile && _configurationLoaded) await CheckSavedProgramAsync(response.Launch, generation);
+                    }
                 }
             }
             catch (Exception ex) when (IsManagementError(ex))
@@ -400,11 +407,18 @@ public partial class MainWindow : Window
     private bool HasClassIslandPathDraft =>
         !string.Equals(ExecutablePathBox.Text.Trim(), _savedPath ?? "", StringComparison.OrdinalIgnoreCase);
 
+    private void UpdatePathDraftIndicator()
+    {
+        ClassIslandPathDraft.Visibility = HasClassIslandPathDraft ? Visibility.Visible : Visibility.Collapsed;
+        System.Windows.Automation.AutomationProperties.SetItemStatus(ExecutablePathBox,
+            HasClassIslandPathDraft ? ClassIslandPathDraft.Text : "");
+    }
+
     private void ShowLaunchData(HostResponse response) => ApplyLaunchData(response, rebaseDraft: false);
 
     private void ApplyClassIslandConfiguration(LaunchData data, bool rebaseDraft)
     {
-        if (_configurationLoaded) return;
+        if (_configurationLoaded && data.Settings.Revision <= _configurationRevision) return;
         bool keepDraft = HasClassIslandPathDraft &&
             !string.Equals(ExecutablePathBox.Text.Trim(), data.Settings.ExecutablePath ?? "", StringComparison.OrdinalIgnoreCase);
         if (keepDraft && !rebaseDraft && _hasReadLaunchConfiguration)
@@ -415,6 +429,7 @@ public partial class MainWindow : Window
         _savedPath = data.Settings.ExecutablePath;
         if (_restartOfferedFor != _savedPath) { _restartOfferedFor = null; StartButton.Content = "启动"; }
         if (!keepDraft) ExecutablePathBox.Text = _savedPath ?? "";
+        UpdatePathDraftIndicator();
         _configurationLoaded = true;
         _hasReadLaunchConfiguration = true;
         ConfigurationMessage.Text = keepDraft
@@ -498,6 +513,8 @@ public partial class MainWindow : Window
             {
                 _configurationLoaded = false;
                 ApplyLaunchData(response, rebaseDraft: true);
+                await CheckSavedProgramAsync(response.Launch, generation);
+                if (!CurrentBridgeInspection(generation)) return;
             }
             ConfigurationMessage.Text = response.Message;
         }
@@ -506,6 +523,7 @@ public partial class MainWindow : Window
             if (!_lifetime.IsCancellationRequested)
             {
                 _configurationLoaded = false;
+                ShowClassIslandProgramStatus(null, "保存状态待核实");
                 ConfigurationMessage.Text = "未能确认路径已保存，请重新读取配置后核对。";
             }
         }
@@ -524,6 +542,7 @@ public partial class MainWindow : Window
             if (!CurrentLaunchQuery(generation)) return;
             _configurationLoaded = false;
             ApplyLaunchData(response, rebaseDraft: true);
+            await CheckSavedProgramAsync(response.Launch, generation);
         }
         catch (Exception ex) when (IsManagementError(ex))
         { if (CurrentLaunchQuery(generation)) ConfigurationMessage.Text = "后台未连接，暂时无法读取配置。"; }

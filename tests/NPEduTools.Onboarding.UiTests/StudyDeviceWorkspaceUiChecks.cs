@@ -44,6 +44,7 @@ internal static partial class Program
             "school fixture did not save the initial equipment");
         catalog = [catalog[1], catalog[2]];
         cameraFault = true;
+        int failVerification = 0;
         var changes = new ConcurrentQueue<string>();
         string pipe = "NPEduTools.Test.device-workspace." + Guid.NewGuid().ToString("N");
         using var stop = new CancellationTokenSource();
@@ -54,10 +55,17 @@ internal static partial class Program
                 if (request.Capability == "study.devices.select") Interlocked.Increment(ref cameraWrites);
                 return Task.FromResult(cameras.Handle(request));
             }
-            if (request.Capability == "noise.devices") return Task.FromResult(noise.Handle(request));
+            if (request.Capability == "noise.devices")
+            {
+                if (Interlocked.Exchange(ref failVerification, 0) != 0)
+                    return Task.FromResult(new HostResponse(1, request.RequestId, "Rejected", "NoiseBusy", "隔离读取失败"));
+                return Task.FromResult(noise.Handle(request));
+            }
             if (request.NoiseManagement is { Action: "replace-microphone", DeviceId: { } target })
             {
                 changes.Enqueue(target);
+                if (target == "mic-c")
+                    return Task.FromResult(new HostResponse(1, request.RequestId, "Rejected", "EQUIPMENT_CHANGE_UNCONFIRMED", "隔离未确认更换"));
                 var reply = noise.ManagementHandle(request);
                 if (reply.Outcome == "Succeeded" && Interlocked.Exchange(ref dropReply, 0) == 1)
                     throw new IOException("fixture disconnected after the real Host saved the target");
@@ -118,14 +126,25 @@ internal static partial class Program
                     "refresh changed the candidate identity/label or wrote an unsaved edit");
                 password.Password = secret;
                 confirm.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-                PumpUntil(() => noise.Snapshot().SelectedDeviceId == "mic-b" && message.Text.Contains("结果未确认"),
+                PumpUntil(() => noise.Snapshot().SelectedDeviceId == "mic-b" && message.Text == "更换结果待确认",
                     "the Host did not commit before the simulated lost reply, or the UI claimed completion");
                 Assert(changes.SequenceEqual(["mic-b"]) && !confirm.IsEnabled && password.Password.Length == 0,
                     "a missing reply triggered another write, kept a secret, or allowed a stale save");
-                Capture(840, 600, "receipt-unconfirmed-narrow", scroll, message);
+                var verify = Field<Button>("VerifyMicrophone");
+                Assert(verify.IsVisible && verify.IsEnabled && !mic.IsEnabled && status.Text.StartsWith("上次保存：") &&
+                    candidate.Text == "本次选择：" + options["mic-b"].Name && !candidate.Text.Contains("待刷新"),
+                    "lost receipt obscured the prior selection, target, or safe refresh");
+                Capture(840, 600, "receipt-unconfirmed-narrow", scroll, message, verify);
+                Interlocked.Exchange(ref failVerification, 1);
+                verify.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Assert(!verify.IsEnabled && candidate.Text.StartsWith("本次选择：") && message.Text.Contains("正在核对"),
+                    "checking a lost receipt briefly treated it as an unsaved edit");
+                PumpUntil(() => verify.IsEnabled && message.Text == "更换结果待确认", "failed refresh lost its retry action");
+                Assert(!mic.IsVisible && !confirm.IsEnabled && changes.Count == 1 && candidate.Text.Contains(options["mic-b"].Name),
+                    "failed read re-enabled saving or forgot the requested device");
                 ReturnTo(schoolEntry);
                 Click(schoolPage, "DeviceWorkspaceEntry");
-                PumpUntil(() => status.Text.Contains("已保存") && !status.Text.Contains("不可用") && message.Text.Contains("当前保存设置与本次选择一致"),
+                PumpUntil(() => status.Text.Contains("已保存") && !status.Text.Contains("不可用") && message.Text == "已保存本次选择。" && !verify.IsVisible,
                     "reopening did not read the original attempt against the actual saved device", 8);
                 Assert(Equals(mic.SelectedValue, "mic-b") && changes.SequenceEqual(["mic-b"]) && !camera.IsVisible &&
                     cameraStatus.Text.Contains("无法读取") && cameras.Snapshot().CameraId == "cam-a" && cameraWrites == 0 && captures == 0,
@@ -172,6 +191,20 @@ internal static partial class Program
                     "return from devices lost the settings category, scroll offset or unsaved lead time");
                 Assert(captures == 0 && cameraWrites == 0 && changes.Count == 1, "settings entry wrote devices or started capture");
                 Checks.Add("Settings uses the same picker and restores the active category, draft, reading position and focus without a device write");
+                Click(main, "SettingsDevicesButton");
+                PumpUntil(() => mic.IsEnabled && Equals(mic.SelectedValue, "mic-b"), "saved microphone was not restored");
+                mic.SelectedValue = "mic-c";
+                password.Password = secret;
+                confirm.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => verify.IsVisible && verify.IsEnabled && message.Text == "更换结果待确认", "unconfirmed change has no retry");
+                Assert(status.Text.Contains(options["mic-b"].Name) && candidate.Text.Contains(options["mic-c"].Name),
+                    "same-name microphones cannot be distinguished while verifying");
+                Capture(840, 600, "receipt-same-name", scroll, verify);
+                verify.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => message.Text.Contains("更换未生效") && !verify.IsVisible, "verification failed to distinguish unchanged selection");
+                Assert(changes.SequenceEqual(["mic-b", "mic-c"]) && noise.Snapshot().SelectedDeviceId == "mic-b" &&
+                    password.Password.Length == 0, "a read replayed an unconfirmed change or retained the credential");
+                Checks.Add("Same-name microphone choices remain distinct and a fresh read reports an unchanged selection without resubmitting it.");
                 main.Close();
 
                 T Field<T>(string name) where T : FrameworkElement => (T)picker.FindName(name);

@@ -75,7 +75,7 @@ public sealed class HomeRecordingTests
         Assert.Equal(recovering.Message, HomeRecordingPresentation.Next(recovering, true));
         Assert.Equal(review.Message, HomeRecordingPresentation.Next(review, true));
         Assert.Contains("暂停", HomeRecordingPresentation.Next(review with { SuspendedByMode = true }, true));
-        Assert.Contains("今天已暂停", HomeRecordingPresentation.Next(recovering with { NextState = "SkippedToday" }, true));
+        Assert.Contains("今天余下的自动录课已跳过", HomeRecordingPresentation.Next(recovering with { NextState = "SkippedToday" }, true));
         Assert.Null(HomeRecordingPresentation.ConfirmedNext(recovering));
     }
 

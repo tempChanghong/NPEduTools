@@ -164,7 +164,14 @@ internal static partial class Program
             Ready();
             Assert(body.PageCount == 1 && body.Position?.ItemId == "b" && !Element<FrameworkElement>("ReaderPageNavigation").IsVisible,
                 "One Page lost the selected item or exposed pagination");
+            var autoPage = Element<Button>("ReaderAutoPage");
+            Assert(body.IsDense && autoPage.IsVisible && Equals(fitMode.Content, "自动分页"), "dense one-page view did not offer automatic pagination");
             if (!manual) Snapshot(window, "study-reader-school-one.png");
+            Activate(autoPage);
+            Ready();
+            Assert(fitMode.IsChecked == true && !autoPage.IsVisible && body.Position?.ItemId == "b", "density shortcut lost position or stayed visible");
+            Activate(Element<RadioButton>("ReaderOnePage"));
+            Ready();
 
             clock.Ms += 61000;
             state = state with { Homework = state.Homework! with { SnapshotId = updatedId } };
@@ -204,7 +211,7 @@ internal static partial class Program
 
             Activate(open);
             Ready();
-            Assert(Element<RadioButton>("ReaderOnePage").IsChecked == true, "reopening did not retain the session's chosen layout");
+            Assert(Element<RadioButton>("ReaderOnePage").IsChecked == true && !autoPage.IsVisible, "reopening did not retain the session's chosen layout");
             Activate(pick);
             state = state with { Homework = manual ? null : state.Homework! with { State = "DISABLED", SnapshotId = null } };
             Apply();

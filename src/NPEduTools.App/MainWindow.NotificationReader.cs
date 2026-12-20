@@ -129,7 +129,7 @@ public partial class MainWindow
             }
             if (!initial && notice == _notificationReaderNotice) return;
             _notificationReaderNotice = notice;
-            if (initial) RememberViewedNotification(target);
+            if (initial) RememberViewedNotification(target, notice);
             SetNotificationReaderText("", notice, summary);
             if (initial && Keyboard.FocusedElement is Button { Tag: NpepNoticeSummary row } && row == target.Summary)
                 NotificationReaderTitle.Focus();
@@ -165,6 +165,8 @@ public partial class MainWindow
     {
         if (_notificationReaderTarget is null) return;
         CancelNotificationReaderRead();
+        if (_notificationReaderTarget.Scope == _viewedSchool)
+            _viewedNoticeDetails.Remove((_notificationReaderTarget.Summary.PublicationId, _notificationReaderTarget.Summary.Revision));
         _notificationReaderNotice = null;
         bool restoreFocus = NotificationReaderPane.IsKeyboardFocusWithin && !NotificationReaderBack.IsKeyboardFocused;
         SetNotificationReaderText(message);

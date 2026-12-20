@@ -34,7 +34,7 @@ internal static partial class Program
         {
             await server.WaitForConnectionAsync(deadline.Token);
             var request = await Protocol.ReadAsync<HostRequest>(server, deadline.Token);
-            Assert(request.Capability == capability && Protocol.Validate(request) is null, "unexpected configuration request");
+            Assert(request.Capability == capability && Protocol.Validate(request) is null, $"{scenario}: expected {capability}, received {request.Capability}");
             return request;
         }
         var oldData = new LaunchData(new(1, @"C:\Old\ClassIsland.exe"), null);
@@ -99,12 +99,24 @@ internal static partial class Program
                     }
                     if (scenario != "save-lost")
                     {
+                        Assert(!((TextBlock)window.FindName("ClassIslandPathDraft")).IsVisible &&
+                            ((TextBlock)window.FindName("ClassIslandProgramStatus")).Text.StartsWith("已保存的位置"),
+                            "confirmed save or reload failed to check the new location");
                         string message = ((TextBlock)window.FindName("ConfigurationMessage")).Text;
                         string history = ((TextBlock)window.FindName("LaunchResultText")).Text;
                         bool startAvailable = Button(window, "StartButton").IsEnabled;
                         freshServer.Dispose();
                         using var nextServer = Server();
-                        var nextRead = polling ? Read(nextServer, "classisland.execution.get") : null;
+                        async Task<HostRequest> ReadNextPoll()
+                        {
+                            // The management loop checks startup policy between two execution queries.
+                            var policy = await Read(nextServer, "noise.management.status.classroom-policy");
+                            await Protocol.WriteAsync(nextServer, new HostResponse(Protocol.Version, policy.RequestId, "Succeeded", null,
+                                "隔离课堂策略", NoiseProtection: new(false, false, Guid.NewGuid(), null)), deadline.Token);
+                            nextServer.Disconnect();
+                            return await Read(nextServer, "classisland.execution.get");
+                        }
+                        var nextRead = polling ? ReadNextPoll() : null;
                         if (scenario is "reload-error-save" or "poll-error") oldServer.Disconnect();
                         else Reply(oldServer, oldRead!.GetAwaiter().GetResult(), oldData, "隔离旧读取");
                         PumpUntil(() => polling ? nextRead!.IsCompleted : oldTask!.IsCompleted, "older query did not finish");

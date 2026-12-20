@@ -365,7 +365,7 @@
                   <TextBox x:Name="RecordSearch" TextChanged="RecordSearchChanged" MinHeight="56" Padding="12,4,58,4"
                            VerticalContentAlignment="Center" AutomationProperties.Name="搜索自动录课记录"
                            AutomationProperties.HelpText="按课程、日期、文件名或原因搜索" />
-                  <TextBlock Text="搜索课程、日期或文件名" FontSize="14" Margin="12,0" VerticalAlignment="Center"
+                  <TextBlock Text="搜索自动录课记录" FontSize="14" Margin="12,0" VerticalAlignment="Center"
                              Foreground="{DynamicResource TeacherMutedBrush}" IsHitTestVisible="False">
                     <TextBlock.Style>
                       <Style TargetType="TextBlock">
@@ -530,11 +530,14 @@
                     </DataTemplate>
                   </ListBox.ItemTemplate>
                 </ListBox>
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="500" IsHitTestVisible="False"
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="500"
                             Visibility="{Binding Visibility, ElementName=RealEventsEmpty}">
-                  <Path Style="{DynamicResource EmptySymbol}" Data="{DynamicResource SymbolRecord}"/>
+                  <Path Style="{DynamicResource EmptySymbol}" Data="{DynamicResource SymbolRecord}" x:Name="RecordEmptySymbol"/>
                   <TextBlock x:Name="RealEventsEmpty" Text="暂无自动录课记录" TextAlignment="Center"
                              TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" />
+                  <Button x:Name="ClearRecordFilters" Content="清除筛选" Style="{DynamicResource TeacherQuiet}"
+                          MinHeight="44" Margin="0,4,0,0" HorizontalAlignment="Center" Click="ClearRecordFiltersClicked"
+                          AutomationProperties.HelpText="清空搜索并显示全部自动录课记录" Visibility="Collapsed" />
                 </StackPanel>
               </Grid>
             </Border>

@@ -174,7 +174,7 @@ internal static partial class Program
                     refresh.GetAwaiter().GetResult();
                 }
                 Invoke("ShowConnectionSettings");
-                PumpUntil(() => program.Text == "文件可访问" && time.Text.StartsWith("2026-10-13 19:15:"), "separate path and school-time results did not arrive");
+                PumpUntil(() => program.Text == "已保存的位置可用" && time.Text.StartsWith("2026-10-13 19:15:"), "separate path and school-time results did not arrive");
                 Assert(course.Text == "未核实", "a school-time sample was incorrectly used as proof of the current timetable");
                 RefreshBridge();
                 long secondSample = schoolElapsed.ElapsedMilliseconds;
@@ -194,20 +194,26 @@ internal static partial class Program
                 Assert(course.Text == "课表已启用", "live course observation was not reflected in its dedicated summary");
                 Invoke("ShowClassIslandPathSettings");
                 PumpUntil(() => pathField.IsKeyboardFocused, "path shortcut did not reveal/focus the folded field");
+                var draft = (TextBlock)window.FindName("ClassIslandPathDraft");
+                pathField.Text = "edited-fixture.exe";
+                Assert(draft.IsVisible && draft.Text == "新位置尚未保存", "draft has no inline status");
+                pathField.Text = " " + path.ToUpperInvariant() + " ";
+                Assert(!draft.IsVisible, "normalized saved path looked like an edit");
                 pathField.Text = "edited-fixture.exe";
                 Volatile.Write(ref bridgeFault, 1);
                 RefreshBridge();
-                PumpUntil(() => bridgeSummary.Text == "暂不可用", "bridge loss did not clear the prior observed clock");
-                Assert(course.Text == "课表已启用" && program.Text == "文件可访问", "bridge loss erased the separately confirmed path or course status");
+                PumpUntil(() => bridgeSummary.Text == "暂不可用" && program.Text == "已保存的位置可用", "bridge loss did not clear the prior observed clock");
+                Assert(course.Text == "课表已启用" && program.Text == "已保存的位置可用", "bridge loss erased the separately confirmed path or course status");
                 model.Disconnected("隔离课程接口断开");
                 Assert(course.Text == "未核实", "course summary retained old ready state after course disconnect");
                 Assert(config.IsExpanded && pathField.Text == "edited-fixture.exe", "ClassIsland refresh folded the explicitly requested config or replaced draft");
                 Capture(840, 600, "classisland-offline-with-path-draft-840-600.png");
                 Invoke("SelectSettingsCategory", "General"); Invoke("SelectSettingsCategory", "Connections");
-                typeof(MainWindow).GetField("_configurationLoaded", flags)!.SetValue(main, false);
+                // A newer Host revision can arrive while the saved path and draft are both visible.
                 Invoke("ShowLaunchData", new HostResponse(Protocol.Version, Guid.NewGuid(), "Succeeded", null, "隔离重连配置",
-                    Launch: new(new(2, path), null, null)));
-                Assert(pathField.Text == "edited-fixture.exe" && config.IsExpanded &&
+                    Launch: new(new(2, path + ".changed"), null, null)));
+                Assert(pathField.Text == "edited-fixture.exe" && config.IsExpanded && draft.IsVisible &&
+                    (string?)typeof(MainWindow).GetField("_savedPath", flags)!.GetValue(main) == path + ".changed" &&
                     (long?)typeof(MainWindow).GetField("_classIslandPathDraftRevision", flags)!.GetValue(main) == 1,
                     "navigation or a reloaded Host config discarded or silently rebased the original draft");
                 var bridgeBusy = typeof(MainWindow).GetField("_bridgeInspectionBusy", flags)!;
@@ -216,7 +222,7 @@ internal static partial class Program
                 Click(window, "ClassIslandRefreshButton");
                 PumpUntil(() => time.Text.StartsWith("2026-10-13 19:15:") && !(bool)bridgeBusy.GetValue(main)!,
                     "retrying with the visible action did not restore the school-time display");
-                Assert(pathField.Text == "edited-fixture.exe" && course.Text == "未核实" && Window.GetWindow(refreshButton) == window,
+                Assert(draft.IsVisible && pathField.Text == "edited-fixture.exe" && course.Text == "未核实" && Window.GetWindow(refreshButton) == window,
                     "rechecking the bridge disturbed the path draft, substituted timetable evidence, or left the main window");
                 config.IsExpanded = false;
                 window.MinWidth = window.MinHeight = 0; window.Width = 1280; window.Height = 680;
@@ -252,7 +258,7 @@ internal static partial class Program
             {
                 window.Width = 840; window.Height = 600;
                 typeof(MainWindow).GetMethod("ShowConnectionSettings", flags)!.Invoke(main, null);
-                PumpUntil(() => ((TextBlock)window.FindName("ClassIslandProgramStatus")).Text == "尚未保存",
+                PumpUntil(() => ((TextBlock)window.FindName("ClassIslandProgramStatus")).Text == "尚未保存程序位置",
                     "missing program state did not settle");
                 var path = (TextBox)window.FindName("ExecutablePathBox");
                 var choose = (Button)Find(window, "BrowseExecutable");

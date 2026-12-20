@@ -24,7 +24,20 @@ public partial class StudyDevicePicker : UserControl
     private bool _busy, _rendering, _connected;
     private bool _deviceWorkspace;
     private DeviceAttempt? _microphoneAttempt, _cameraAttempt;
-    private sealed record DeviceAttempt(Guid Instance, long Revision, string? Previous, string? Target);
+    private sealed record DeviceAttempt(Guid Instance, long Revision, string? Previous, string? Target,
+        string PreviousName, string TargetName);
+
+    private DeviceAttempt MicrophoneAttempt(Guid instance, long revision, string? target) =>
+        new(instance, revision, _noise?.SelectedDeviceId, target,
+            _microphones.FirstOrDefault(d => d.Id == _noise?.SelectedDeviceId)?.Name ??
+                (_noise?.SelectedDeviceId is { } id ? "原麦克风不可用 · " + DeviceNumber(id) : "未选择麦克风"),
+            _microphones.FirstOrDefault(d => d.Id == target)?.Name ?? "所选麦克风");
+    private string CameraChoiceName(string? id)
+    {
+        if (id is null) return "暂不使用摄像头";
+        return StudyCamera.Items.OfType<StudyCameraDevice>().FirstOrDefault(device => device.Id == id)?.Name
+            ?? "摄像头不可用 · " + DeviceNumber(id);
+    }
     private NoiseDevice[] _microphones = [];
     private readonly NoiseCalibrationRead _calibrationRead = new();
     public StudyDevicePicker()
@@ -164,31 +177,23 @@ public partial class StudyDevicePicker : UserControl
         // The school overview also reads the picker. Reconcile when the person can see the result.
         if (attempt is null || !IsVisible) return;
         var message = Feedback(camera);
-        if (camera && _camera?.Error is not null)
-        {
-            message.Text = "摄像头保存结果待确认，请在列表恢复后刷新核对。";
-            return;
-        }
+        if (camera && _camera?.Error is not null) return;
         var instance = camera ? _camera?.InstanceId : _noise?.InstanceId;
         var revision = camera ? _camera?.Revision : _noise?.Revision;
         var saved = camera ? _camera?.CameraId : _noise?.SelectedDeviceId;
-        if (instance == attempt.Instance && revision < attempt.Revision)
-        {
-            message.Text = "当前保存状态仍待确认，请刷新核对。";
-            return;
-        }
+        if (instance == attempt.Instance && revision < attempt.Revision) return;
         SetAttempt(camera, null);
         string device = camera ? "摄像头" : "麦克风";
         if (instance != attempt.Instance)
             message.Text = "后台已变化，请核对当前保存的" + device + "。原操作结果未确认。";
         else if (saved == attempt.Target)
         {
-            message.Text = "已重新读取，当前保存设置与本次选择一致。请查看上方设备可用性。";
+            message.Text = "已保存本次选择。";
             message.SetResourceReference(TextBlock.ForegroundProperty, "TeacherSuccessBrush");
         }
         else
-            message.Text = saved == attempt.Previous ? "当前仍保存原" + device + "。请核对候选后决定是否再次保存。" :
-                "当前保存的" + device + "与本次候选不同。请核对当前设备，再决定是否保存候选。";
+            message.Text = saved == attempt.Previous ? "更换未生效，仍保存原" + device + "。" :
+                "已保存的" + device + "与本次选择不同，请核对。";
     }
     private void RenderStatus()
     {
@@ -219,16 +224,16 @@ public partial class StudyDevicePicker : UserControl
         DeviceRefresh.IsEnabled = !_busy;
         bool locked = _camera?.Locked == true;
         bool allowed = _camera?.MicrophoneChangeToken is { } policyToken && policyToken != Guid.Empty;
+        bool micAwaiting = _microphoneAttempt is not null, cameraAwaiting = _cameraAttempt is not null;
         bool editable = !_busy && _connected && Idle;
         bool alternative = _microphones.Any(d => d.Id != _noise?.SelectedDeviceId);
         bool chosen = StudyMicrophone.SelectedValue is string target && target != _noise?.SelectedDeviceId &&
             _microphones.Any(d => d.Id == target);
         EquipmentLockPanel.Visibility = locked ? Visibility.Visible : Visibility.Collapsed;
         SaveMicrophone.Visibility = locked ? Visibility.Collapsed : Visibility.Visible;
-        StudyMicrophone.IsEnabled = editable && (!locked || allowed && alternative);
-        StudyCamera.IsEnabled = editable && !locked;
-        SchoolMicrophoneForm.Visibility = locked && _connected && allowed && Idle && chosen ? Visibility.Visible : Visibility.Collapsed;
-        bool micAwaiting = _microphoneAttempt is not null, cameraAwaiting = _cameraAttempt is not null;
+        StudyMicrophone.IsEnabled = editable && !micAwaiting && (!locked || allowed && alternative);
+        StudyCamera.IsEnabled = editable && !locked && !cameraAwaiting;
+        SchoolMicrophoneForm.Visibility = locked && _connected && allowed && Idle && chosen && !micAwaiting ? Visibility.Visible : Visibility.Collapsed;
         EquipmentSecret.IsEnabled = ConfirmSchoolMicrophone.IsEnabled = editable && locked && allowed && chosen && !micAwaiting;
         if (locked)
             SchoolMicrophoneHint.Text = !_connected ? "学校设备策略待刷新。"
@@ -243,14 +248,15 @@ public partial class StudyDevicePicker : UserControl
         SaveCamera.IsEnabled = editable && !locked && !cameraAwaiting && _camera is { Error: null } &&
             StudyCamera.SelectedValue is string cam && (cam.Length == 0 || _camera.Cameras.Any(d => d.Id == cam)) &&
             (!_deviceWorkspace || cam != (_camera.CameraId ?? ""));
-        CameraControls.Visibility = !_deviceWorkspace || _connected && !locked && _camera is { Error: null }
+        MicrophoneControls.Visibility = micAwaiting ? Visibility.Collapsed : Visibility.Visible;
+        CameraControls.Visibility = !_deviceWorkspace || _connected && !cameraAwaiting && !locked && _camera is { Error: null }
             ? Visibility.Visible : Visibility.Collapsed;
         PendingMicrophoneStatus.Text = _deviceWorkspace && StudyMicrophone.SelectedValue is string candidate &&
             candidate != _noise?.SelectedDeviceId && _microphones.FirstOrDefault(d => d.Id == candidate) is { } next
-            ? $"{next.Name} · {(!_connected || micAwaiting ? "待刷新核对" : locked ? "待口令确认" : "尚未保存")}" : "";
+            ? $"{next.Name} · {(locked ? "待口令确认" : "尚未保存")}" : "";
         PendingCameraStatus.Text = _deviceWorkspace && CameraControls.Visibility == Visibility.Visible &&
             StudyCamera.SelectedItem is StudyCameraDevice choice && choice.Id != (_camera?.CameraId ?? "")
-            ? $"{choice.Name} · {(cameraAwaiting ? "待刷新核对" : "尚未保存")}" : "";
+            ? $"{choice.Name} · 尚未保存" : "";
         if (!_connected)
         {
             CalibrationStatus.Text = "校准状态待确认"; CalibrationStatus.ToolTip = null;
@@ -258,6 +264,24 @@ public partial class StudyDevicePicker : UserControl
             CameraStatus.Text = "摄像头状态待重新读取";
             MicrophoneStatus.SetResourceReference(TextBlock.ForegroundProperty, "TeacherMutedBrush");
             CameraStatus.SetResourceReference(TextBlock.ForegroundProperty, "TeacherMutedBrush");
+        }
+        VerifyMicrophone.Visibility = micAwaiting ? Visibility.Visible : Visibility.Collapsed;
+        VerifyCamera.Visibility = cameraAwaiting ? Visibility.Visible : Visibility.Collapsed;
+        VerifyMicrophone.IsEnabled = VerifyCamera.IsEnabled = !_busy;
+        string result = _busy ? "正在核对更换结果…" : "更换结果待确认";
+        if (_microphoneAttempt is { } micAttempt)
+        {
+            MicrophoneStatus.Text = "上次保存：" + micAttempt.PreviousName;
+            PendingMicrophoneStatus.Text = "本次选择：" + micAttempt.TargetName;
+            DeviceMessage.Text = result;
+            if (locked) SchoolMicrophoneHint.Text = _connected ? "学校已锁定采集设备。" : "上次设备策略：学校已锁定采集设备。";
+        }
+        if (_cameraAttempt is { } cameraAttempt)
+        {
+            CameraStatus.Text = "上次保存：" + cameraAttempt.PreviousName;
+            PendingCameraStatus.Text = "本次选择：" + cameraAttempt.TargetName;
+            CameraMessage.Text = result;
+            if (!_connected && !micAwaiting) DeviceMessage.Text = "";
         }
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -287,13 +311,14 @@ public partial class StudyDevicePicker : UserControl
     }
     private async Task SaveAsync(HostRequest request, bool camera)
     {
-        var token = Begin(); long generation = _generation;
         var message = Feedback(camera);
         if (_deviceWorkspace)
         {
-            SetAttempt(camera, camera && request.StudyCamera is { } cam ? new(cam.InstanceId, cam.Revision, _camera?.CameraId, cam.DeviceId) :
-                request.Noise is { } mic ? new(mic.InstanceId, mic.Revision, _noise?.SelectedDeviceId, mic.DeviceId) : null);
+            SetAttempt(camera, camera && request.StudyCamera is { } cam ? new(cam.InstanceId, cam.Revision, _camera?.CameraId, cam.DeviceId,
+                    CameraChoiceName(_camera?.CameraId), CameraChoiceName(cam.DeviceId)) :
+                request.Noise is { } mic ? MicrophoneAttempt(mic.InstanceId, mic.Revision, mic.DeviceId) : null);
         }
+        var token = Begin(); long generation = _generation;
         try
         {
             var response = await HostClient.RequestAsync(_pipe!, request, token);
@@ -369,7 +394,15 @@ public partial class StudyDevicePicker : UserControl
         EquipmentSecret?.Clear();
         UpdateButtons();
     }
-    private async void RefreshClicked(object sender, RoutedEventArgs e) => await RefreshAsync();
+    private async void RefreshClicked(object sender, RoutedEventArgs e)
+    {
+        bool restore = sender is Button { IsKeyboardFocused: true } && sender != DeviceRefresh;
+        await RefreshAsync();
+        if (!restore || !IsVisible || _busy || Window.GetWindow(this)?.IsActive != true ||
+            System.Windows.Input.Keyboard.FocusedElement is not null) return;
+        var button = (Button)sender;
+        (button.IsVisible ? button : DeviceRefresh).Focus();
+    }
     private async void ConfirmSchoolMicrophoneClicked(object sender, RoutedEventArgs e)
     {
         if (!ConfirmSchoolMicrophone.IsEnabled || _pipe is null || _noise is null ||
@@ -381,8 +414,8 @@ public partial class StudyDevicePicker : UserControl
             DeviceMessage.Text = "本班管理口令须为 8–128 个字符，不含控制字符。"; EquipmentSecret.Focus(); return;
         }
         var instance = _noise.InstanceId;
+        if (_deviceWorkspace) _microphoneAttempt = MicrophoneAttempt(instance, _noise.Revision, target);
         var token = Begin(); long generation = _generation;
-        if (_deviceWorkspace) _microphoneAttempt = new(instance, _noise.Revision, _noise.SelectedDeviceId, target);
         var command = new HostRequest(1, Guid.NewGuid(), "noise.management.command",
             NoiseManagement: new("replace-microphone", Secret: secret, DeviceId: target, PolicyToken: policyToken));
         try
@@ -410,6 +443,7 @@ public partial class StudyDevicePicker : UserControl
         var refresh = RefreshAsync(); long refreshGeneration = _generation;
         await refresh;
         if (refreshGeneration != _generation) return;
+        if (_microphoneAttempt is not null) return;
         if (!_connected || _noise?.InstanceId != instance || _noise.SelectedDeviceId != target || !_microphones.Any(m => m.Id == target))
         { DeviceMessage.Text = "后台已受理本次更换，最新可用麦克风待核对，请刷新。"; return; }
         DeviceMessage.Text = _camera?.Locked == true ? "已更换监测麦克风，学校设备锁定仍生效。" : "已更换监测麦克风。";

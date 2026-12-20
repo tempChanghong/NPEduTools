@@ -70,7 +70,7 @@ internal static partial class HomeRecordingPresentation
             return new("当前模式已暂停自动录课",
                 state.Enabled ? "原计划保留，模式解除后继续按安排执行。" : "原计划保留。总开关未开启，模式恢复后仍需手动开启。", quiet);
         if (state.NextState == "SkippedToday")
-            return new("今天已暂停自动录课", "今天剩余课程已跳过，原计划保留。", quiet);
+            return new("今天余下的自动录课已跳过", "原计划保留，其他日期不受影响。", quiet);
         if (!state.Enabled)
             return new(state.ClientId == Guid.Empty ? "自动录课未开启" : "自动录课已关闭", "计划保留，手动开启后按安排执行。", quiet);
         if (state.NextState == "Recovering")
@@ -86,7 +86,7 @@ internal static partial class HomeRecordingPresentation
     {
         if (!confirmed) return "后台尚未确认录课安排";
         if (state.SuspendedByMode || state.NextState == "Suspended") return "当前模式暂停自动录课，计划保留";
-        if (state.NextState == "SkippedToday") return "今天已暂停自动录课，计划保留";
+        if (state.NextState == "SkippedToday") return "今天余下的自动录课已跳过，计划保留";
         if (state.NextState == "ReviewRequired")
             return string.IsNullOrWhiteSpace(state.Message) ? "自动录课待核对，请检查后重新启用。" : state.Message;
         if (!state.Enabled) return "自动录课未开启；保存安排不会自动开始";

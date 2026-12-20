@@ -152,6 +152,25 @@ internal static partial class Program
             Click(plan, "ClearRecordSearch");
             main.UpdateLayout();
             Assert(list.Items.Count == history.Length && search.Text.Length == 0, "clearing history search lost rows");
+            var reset = (Button)plan.FindName("ClearRecordFilters");
+            const string manualName = "手动录课示例.mp4";
+            var manualVideo = new RecordingState("Saved", "手动录课已保存", OutputFile: Path.Combine(fragments, manualName));
+            ApplyHistory([], manualVideo);
+            Assert(empty.Text == "暂无自动录课记录" && !reset.IsVisible && ((TextBlock)plan.FindName("HistoryCount")).Text == "",
+                "no automatic history looked like a failed search");
+            ApplyHistory(history, manualVideo);
+            filter.SelectedIndex = 1;
+            search.Text = manualName;
+            main.UpdateLayout();
+            Assert(empty.Text == "没有匹配的自动录课记录" && reset.IsVisible && list.Items.Count == 0 &&
+                ((TextBlock)plan.FindName("LatestRecordingTitle")).Text == manualName, "manual result disappeared or was searched as automatic");
+            Reachable(main, reset);
+            Snapshot(main, "history-no-automatic-match.png");
+            Click(plan, "ClearRecordFilters");
+            Assert(filter.SelectedIndex == 0 && search.Text == "" && list.Items.Count == history.Length && !reset.IsVisible,
+                "clear filters did not reset both criteria");
+            ApplyHistory(history);
+            Checks.Add("Manual video stays visible across empty and filtered automatic history. A single action resets both criteria.");
             CheckShareExportReceipt(video);
             CheckShareExportControls(main, plan, Row, state => ApplyHistory(history, state),
                 () => clientType.GetMethod("MarkUnavailable", flags)!.Invoke(client, [null, null]), video, capture);
