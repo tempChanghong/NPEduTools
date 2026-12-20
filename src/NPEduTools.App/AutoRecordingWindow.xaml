@@ -269,7 +269,9 @@
                 <WrapPanel x:Name="Weekdays"><CheckBox Content="一" Tag="1" Margin="0,0,10,6" /><CheckBox Content="二" Tag="2" Margin="0,0,10,6" /><CheckBox Content="三" Tag="3" Margin="0,0,10,6" /><CheckBox Content="四" Tag="4" Margin="0,0,10,6" /><CheckBox Content="五" Tag="5" Margin="0,0,10,6" /><CheckBox Content="六" Tag="6" Margin="0,0,10,6" /><CheckBox Content="日" Tag="0" Margin="0,0,10,6" /></WrapPanel>
                 <TextBlock Text="节次（留空为全部）" Margin="0,8,0,4" /><TextBox x:Name="Numbers" ToolTip="例如：1,2,5" AutomationProperties.AutomationId="AutoLessonNumbers" />
                 <CheckBox x:Name="AllSubjects" Content="全部科目" Margin="0,10,0,6" Checked="SubjectsChanged" Unchecked="SubjectsChanged" AutomationProperties.AutomationId="AutoAllSubjects" />
-                <ListBox x:Name="Subjects" SelectionMode="Multiple" DisplayMemberPath="Name" MinHeight="80" MaxHeight="180" AutomationProperties.AutomationId="AutoSubjects" />
+                <ListBox x:Name="Subjects" SelectionMode="Multiple" MinHeight="80" MaxHeight="180" AutomationProperties.AutomationId="AutoSubjects">
+                  <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate>
+                </ListBox>
                 <TextBlock Text="关闭“全部科目”后，可逐项点击选择。科目来自当前课表。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,6,0,10" />
                 <Button x:Name="ApplyRules" Content="保存每周安排" Style="{DynamicResource TeacherPrimary}" Click="ApplyClicked" Margin="0,4,0,0" HorizontalAlignment="Left" AutomationProperties.AutomationId="AutoApplyRules" />
               </StackPanel>

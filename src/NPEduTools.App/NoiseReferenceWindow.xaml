@@ -83,22 +83,10 @@
     <Setter Property="ClipToBounds" Value="True"/>
     <Setter Property="ToolTip" Value="最近 12 秒的相对变化，缺失时段留空"/>
    </Style>
-   <Style x:Key="UsbProgress" TargetType="ProgressBar">
+   <Style x:Key="UsbProgress" TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
     <Setter Property="Height" Value="8"/>
     <Setter Property="Maximum" Value="30"/>
     <Setter Property="Foreground" Value="{DynamicResource TeacherAccentBrush}"/>
-    <Setter Property="Background" Value="{DynamicResource TeacherLineBrush}"/>
-    <Setter Property="Template">
-     <Setter.Value>
-      <ControlTemplate TargetType="ProgressBar">
-       <Border Background="{TemplateBinding Background}" CornerRadius="4">
-        <Grid x:Name="PART_Track">
-         <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" HorizontalAlignment="Left" CornerRadius="4"/>
-        </Grid>
-       </Border>
-      </ControlTemplate>
-     </Setter.Value>
-    </Setter>
    </Style>
    <Style x:Key="ReferenceCardStyle" TargetType="Border" BasedOn="{StaticResource SettingsGroupSurface}">
     <Setter Property="Padding" Value="18"/>
@@ -166,7 +154,7 @@
      </DataTrigger>
     </Style.Triggers>
    </Style>
-   <Style x:Key="UsbCompactExpander" TargetType="Expander">
+   <Style x:Key="UsbCompactExpander" TargetType="Expander" BasedOn="{StaticResource {x:Type Expander}}">
     <Style.Triggers>
      <DataTrigger Binding="{Binding Tag, ElementName=ReferenceRoot}" Value="UsbWorkspace">
       <Setter Property="FontSize" Value="13"/>
@@ -433,17 +421,7 @@
         <WrapPanel>
          <ComboBox Style="{DynamicResource SettingsChoice}" x:Name="RoleChoice" Width="190" DisplayMemberPath="Name" SelectedValuePath="Id" Margin="0,0,10,6"/>
         </WrapPanel>
-        <ProgressBar x:Name="Progress" Minimum="0" Maximum="10" Height="6" Foreground="{DynamicResource TeacherAccentBrush}" Background="{DynamicResource TeacherPageBrush}" Margin="0,6,0,0">
-         <ProgressBar.Template>
-          <ControlTemplate TargetType="ProgressBar">
-           <Border Background="{TemplateBinding Background}" CornerRadius="3">
-            <Grid x:Name="PART_Track">
-             <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" HorizontalAlignment="Left" CornerRadius="3"/>
-            </Grid>
-           </Border>
-          </ControlTemplate>
-         </ProgressBar.Template>
-        </ProgressBar>
+        <ProgressBar x:Name="Progress" Minimum="0" Maximum="10" Height="6" Foreground="{DynamicResource TeacherAccentBrush}" Background="{DynamicResource TeacherPageBrush}" Margin="0,6,0,0" />
         <TextBlock x:Name="SamplingStatus" TextWrapping="Wrap" Margin="0,8,0,8"/>
         <TextBlock x:Name="ManualSegmentSummary" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Visibility="Collapsed" Margin="0,0,0,8"/>
         <Expander x:Name="SampleDetails" Header="采样记录与诊断" IsExpanded="True" HorizontalContentAlignment="Stretch" Style="{StaticResource ManualFlatExpander}">
@@ -461,11 +439,6 @@
            </TextBlock.Style>
           </TextBlock>
           <ListBox x:Name="SampleList" Height="138" SelectionChanged="SampleSelected" AutomationProperties.AutomationId="ReferenceSamples" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-           <ListBox.ItemContainerStyle>
-            <Style TargetType="ListBoxItem">
-             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            </Style>
-           </ListBox.ItemContainerStyle>
            <ListBox.ItemTemplate>
             <DataTemplate>
              <TextBlock Text="{Binding Description}" TextWrapping="Wrap"/>

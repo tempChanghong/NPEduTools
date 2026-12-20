@@ -301,6 +301,12 @@ internal static partial class Program
                 var consent = (CheckBox)reference.FindName("AcceptReferenceWarning");
                 var save = Button(reference, "ConfirmProfile");
                 Capture(840, 600, "warning-narrow", reference, consent, save);
+                foreach (var name in new[] { "ResultDetails", "SavedReference" })
+                {
+                    var expander = (Expander)reference.FindName(name);
+                    Assert(expander.Template.FindName("HeaderSite", expander) is System.Windows.Controls.Primitives.ToggleButton { ActualHeight: >= 44 },
+                        "USB disclosure reverted to the system template: " + name);
+                }
                 var mark = (FrameworkElement)consent.Template.FindName("Mark", consent);
                 var box = (Border)consent.Template.FindName("Box", consent);
                 var edge = consent.InputHitTest(new Point(consent.ActualWidth - 4, consent.ActualHeight / 2));

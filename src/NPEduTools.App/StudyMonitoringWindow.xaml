@@ -32,15 +32,7 @@
         <TextBlock x:Name="StudyPeriod" Typography.NumeralAlignment="Tabular" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
        </DockPanel>
        <ProgressBar x:Name="StudyProgress" Margin="0,8,0,0" Minimum="0" Maximum="100" Height="6"
-                    Foreground="{DynamicResource TeacherAccentBrush}" Background="{DynamicResource TeacherLineBrush}" AutomationProperties.Name="本场自习时间进度">
-        <ProgressBar.Template>
-         <ControlTemplate TargetType="ProgressBar">
-          <Border Background="{TemplateBinding Background}" CornerRadius="3">
-           <Grid x:Name="PART_Track"><Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}" CornerRadius="3"/></Grid>
-          </Border>
-         </ControlTemplate>
-        </ProgressBar.Template>
-       </ProgressBar>
+                    Foreground="{DynamicResource TeacherAccentBrush}" AutomationProperties.Name="本场自习时间进度" />
       </StackPanel>
       <TextBlock x:Name="StudySchedule" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="14" Typography.NumeralAlignment="Tabular" TextWrapping="Wrap"/>
       <TextBlock x:Name="StopRule" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed"/>

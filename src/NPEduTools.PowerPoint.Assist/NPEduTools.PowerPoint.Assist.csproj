@@ -6,6 +6,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <Page Include="../NPEduTools.App/Resources/ActionControls*.xaml" Link="Resources/%(Filename)%(Extension)" />
     <ProjectReference Include="../NPEduTools.PowerPoint.Diagnostics/NPEduTools.PowerPoint.Diagnostics.csproj" />
   </ItemGroup>
 </Project>

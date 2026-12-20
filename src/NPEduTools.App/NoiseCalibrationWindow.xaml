@@ -187,8 +187,12 @@
                  AutomationProperties.Name="样本明细与重标或删除">
         <StackPanel>
          <ListBox x:Name="SampleList" Height="138" SelectionChanged="SampleSelected"
-                  DisplayMemberPath="Description"
-                  AutomationProperties.AutomationId="CalibrationSamples" AutomationProperties.Name="已采样本列表"/>
+                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                  AutomationProperties.AutomationId="CalibrationSamples" AutomationProperties.Name="已采样本列表">
+          <ListBox.ItemTemplate>
+           <DataTemplate><TextBlock Text="{Binding Description}" TextWrapping="Wrap"/></DataTemplate>
+          </ListBox.ItemTemplate>
+         </ListBox>
          <WrapPanel Margin="0,8,0,0">
           <Button Style="{StaticResource TeacherButton}" x:Name="RelabelSample" Content="按当前选择重新标记"
                   Click="RelabelClicked" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="10,4" FontSize="13"/>

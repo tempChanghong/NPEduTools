@@ -36,7 +36,7 @@
         </Setter.Value>
       </Setter>
     </Style>
-    <Style TargetType="ScrollBar">
+    <Style TargetType="ScrollBar" BasedOn="{StaticResource {x:Type ScrollBar}}">
       <Style.Triggers>
         <Trigger Property="Orientation" Value="Vertical">
           <!-- Keep the full system slot for hit testing and the fixed PPT card's reserved gutter. -->

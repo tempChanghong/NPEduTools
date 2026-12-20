@@ -3,41 +3,6 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Visibility="Collapsed" VerticalAlignment="Top" Focusable="False" KeyboardNavigation.TabNavigation="Cycle"
  Foreground="{DynamicResource TeacherTextBrush}" PreviewKeyDown="ManagementKeyDown">
-  <UserControl.Resources>
-    <Style x:Key="VerificationChoice" TargetType="RadioButton">
-      <Setter Property="MinHeight" Value="48"/>
-      <Setter Property="MinWidth" Value="152"/>
-      <Setter Property="FontSize" Value="15"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="RadioButton">
-            <Border x:Name="Chip" Background="Transparent" CornerRadius="8" Padding="12,5"
-                    BorderThickness="2" BorderBrush="Transparent">
-              <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <TextBlock x:Name="Mark" Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="13"
-                           Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed"/>
-                <ContentPresenter VerticalAlignment="Center"/>
-              </StackPanel>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chip" Property="Background" Value="{DynamicResource TeacherHoverBrush}"/></Trigger>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Chip" Property="Background" Value="{DynamicResource TeacherSelectedBrush}"/>
-                <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
-                <Setter Property="Foreground" Value="{DynamicResource TeacherSelectedTextBrush}"/>
-                <Setter Property="FontWeight" Value="SemiBold"/>
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}"/></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource TeacherTextBrush}"/></Trigger>
-              <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource TeacherDisabledBrush}"/></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-  </UserControl.Resources>
   <Border Style="{DynamicResource SettingsGroupSurface}" Padding="18,14">
     <Grid>
       <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

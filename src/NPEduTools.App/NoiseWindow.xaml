@@ -143,16 +143,8 @@
                            AutomationProperties.AutomationId="ManualSignalLevel" />
                 <TextBlock Text="dBFS" FontSize="13" VerticalAlignment="Center" Margin="5,0,12,0" Foreground="{DynamicResource TeacherMutedBrush}" />
                 <ProgressBar x:Name="LevelBar" Minimum="-100" Maximum="0" Value="-100" Height="7" VerticalAlignment="Center"
-                             Foreground="{DynamicResource TeacherAccentBrush}" Background="{DynamicResource TeacherLineBrush}"
-                             AutomationProperties.Name="实时输入电平 dBFS">
-                  <ProgressBar.Template>
-                    <ControlTemplate TargetType="ProgressBar">
-                      <Border Background="{TemplateBinding Background}" CornerRadius="3">
-                        <Grid x:Name="PART_Track"><Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" HorizontalAlignment="Left" CornerRadius="3" /></Grid>
-                      </Border>
-                    </ControlTemplate>
-                  </ProgressBar.Template>
-                </ProgressBar>
+                             Foreground="{DynamicResource TeacherAccentBrush}"
+                             AutomationProperties.Name="实时输入电平 dBFS" />
               </DockPanel>
               <TextBlock x:Name="StateText" Text="正在连接后台…" Style="{StaticResource ManualStudyHint}" Margin="0,4,0,0"
                          AutomationProperties.AutomationId="ManualConnectionStatus" AutomationProperties.LiveSetting="Polite" />

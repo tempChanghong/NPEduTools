@@ -57,7 +57,11 @@ internal sealed class NoiseManagementDialog : Window
         WindowStartupLocation = hiddenExitOwner ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner;
         Topmost = forLocalUpgrade || hiddenExitOwner || Owner.Topmost;
         ShowInTaskbar = false;
-        Background = System.Windows.Media.Brushes.White; SetResourceReference(FontFamilyProperty, "TeacherFont"); FontSize = 14;
+        SetResourceReference(BackgroundProperty, "TeacherSurfaceBrush");
+        SetResourceReference(ForegroundProperty, "TeacherTextBrush");
+        SetResourceReference(FontFamilyProperty, "TeacherFont");
+        _submit.SetResourceReference(StyleProperty, "TeacherPrimary");
+        FontSize = 14;
         string secretName = state.ManagementSource == "School" ? "本班管理口令" : "本机管理口令";
         string sourceHint = state.ManagementSource == "School"
             ? "使用学校管理员为本班设置的口令，原本机口令已停用。" : "";

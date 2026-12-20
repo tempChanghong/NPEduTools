@@ -83,16 +83,7 @@
     <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
     <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource TeacherControlLineBrush}" />
-    <Setter Property="CalendarStyle">
-      <Setter.Value>
-        <Style TargetType="Calendar">
-          <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
-          <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource TeacherControlLineBrush}" />
-          <Setter Property="BorderThickness" Value="1" />
-        </Style>
-      </Setter.Value>
-    </Setter>
+    <Setter Property="CalendarStyle" Value="{DynamicResource TeacherCalendar}" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="DatePicker">

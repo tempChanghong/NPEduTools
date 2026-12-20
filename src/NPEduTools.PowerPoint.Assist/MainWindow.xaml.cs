@@ -15,6 +15,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        UpdateContrast();
+        SystemParameters.StaticPropertyChanged += SystemSettingsChanged;
+        Closed += (_, _) => SystemParameters.StaticPropertyChanged -= SystemSettingsChanged;
         _assist.StatusChanged += status => Dispatcher.BeginInvoke(() =>
         {
             StatusText.Text = status.Error ?? status.State;
@@ -22,6 +25,24 @@ public partial class MainWindow : Window
         });
         Loaded += (_, _) => _running = RunAsync();
         Closing += OnClosing;
+    }
+    private ResourceDictionary? _contrast;
+    private void SystemSettingsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SystemParameters.HighContrast)) Dispatcher.InvokeAsync(UpdateContrast);
+    }
+    private void UpdateContrast()
+    {
+        if (SystemParameters.HighContrast && _contrast is null)
+        {
+            _contrast = new ResourceDictionary { Source = new Uri("/NPEduTools.PowerPoint.Assist;component/Resources/ActionControls.HighContrast.xaml", UriKind.Relative) };
+            Resources.MergedDictionaries.Add(_contrast);
+        }
+        else if (!SystemParameters.HighContrast && _contrast is not null)
+        {
+            Resources.MergedDictionaries.Remove(_contrast);
+            _contrast = null;
+        }
     }
     private static ProcessStartInfo StartWorker()
     {

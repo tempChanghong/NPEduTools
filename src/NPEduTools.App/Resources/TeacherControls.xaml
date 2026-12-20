@@ -2,8 +2,9 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:local="clr-namespace:NPEduTools.App"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
-  <sys:Double x:Key="WorkspaceTouchHeight">44</sys:Double>
-  <CornerRadius x:Key="WorkspaceControlRadius">8</CornerRadius>
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="ActionControls.xaml" />
+  </ResourceDictionary.MergedDictionaries>
   <CornerRadius x:Key="WorkspaceCardRadius">12</CornerRadius>
   <CornerRadius x:Key="WorkspacePanelRadius">16</CornerRadius>
   <!-- Single-stroke symbols remain available on Windows 10 without an icon font. -->
@@ -44,33 +45,23 @@
   <SolidColorBrush x:Key="ShortcutFileInk" Color="#964D12" />
   <SolidColorBrush x:Key="ShortcutAppFill" Color="#ECEAFB" />
   <SolidColorBrush x:Key="ShortcutAppInk" Color="#5847A2" />
-  <SolidColorBrush x:Key="TeacherPageBrush" Color="#F4F6F5" />
   <LinearGradientBrush x:Key="TeacherShellNavigationBrush" StartPoint="0,0" EndPoint="1,1">
     <GradientStop Color="#E9F3EC" Offset="0" /><GradientStop Color="#E0EEEB" Offset="1" />
   </LinearGradientBrush>
   <SolidColorBrush x:Key="TeacherShellContentBrush" Color="#F5F8F6" />
   <SolidColorBrush x:Key="TeacherShellLineBrush" Color="#DFE9E3" />
-  <SolidColorBrush x:Key="TeacherSurfaceBrush" Color="White" />
-  <SolidColorBrush x:Key="TeacherTextBrush" Color="#202925" />
-  <SolidColorBrush x:Key="TeacherMutedBrush" Color="#52635A" />
-  <SolidColorBrush x:Key="TeacherLineBrush" Color="#DCE3DE" />
-  <SolidColorBrush x:Key="TeacherChoiceLineBrush" Color="#75877E" />
-  <SolidColorBrush x:Key="TeacherControlLineBrush" Color="#AFBDB5" />
-  <SolidColorBrush x:Key="TeacherAccentBrush" Color="#116B58" />
-  <SolidColorBrush x:Key="TeacherAccentHoverBrush" Color="#0F5748" />
-  <SolidColorBrush x:Key="TeacherAccentPressedBrush" Color="#0B483B" />
-  <SolidColorBrush x:Key="TeacherOnAccentBrush" Color="White" />
-  <SolidColorBrush x:Key="TeacherHoverBrush" Color="#EDF3EF" />
-  <SolidColorBrush x:Key="TeacherSelectedBrush" Color="#DDEFE6" />
-  <SolidColorBrush x:Key="TeacherSelectedTextBrush" Color="#105B49" />
+  <SolidColorBrush x:Key="TeacherProgressTrackBrush" Color="#DCE3DE" />
+  <SolidColorBrush x:Key="TeacherProgressOutlineBrush" Color="Transparent" />
   <SolidColorBrush x:Key="TeacherProgressBrush" Color="#116B58" />
   <SolidColorBrush x:Key="TeacherRecordingBrush" Color="#C12738" />
-  <SolidColorBrush x:Key="TeacherScrollBrush" Color="#788E83" />
   <SolidColorBrush x:Key="TeacherSuccessBrush" Color="#286848" />
   <SolidColorBrush x:Key="TeacherWarningBrush" Color="#885407" />
   <SolidColorBrush x:Key="TeacherErrorBrush" Color="#AA3634" />
-  <SolidColorBrush x:Key="TeacherDisabledBrush" Color="#64716A" />
 
+  <Style TargetType="CheckBox" BasedOn="{StaticResource RecordingCheck}">
+    <Setter Property="MinHeight" Value="{DynamicResource WorkspaceTouchHeight}" />
+    <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
+  </Style>
   <Style x:Key="TeacherInput" TargetType="Control">
     <Setter Property="FocusVisualStyle" Value="{x:Null}" />
     <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
@@ -93,59 +84,6 @@
     </Setter>
   </Style>
 
-  <Style x:Key="TeacherButton" TargetType="Button">
-    <!-- The template draws focus for keyboard and programmatic navigation. Do not add a second system adorner. -->
-    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-    <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
-    <Setter Property="FontSize" Value="15" />
-    <Setter Property="FontWeight" Value="Medium" />
-    <Setter Property="MinHeight" Value="{DynamicResource WorkspaceTouchHeight}" />
-    <Setter Property="MinWidth" Value="44" />
-    <Setter Property="Padding" Value="14,6" />
-    <Setter Property="Cursor" Value="Hand" />
-    <Setter Property="VerticalContentAlignment" Value="Center" />
-    <Setter Property="HorizontalContentAlignment" Value="Center" />
-    <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource TeacherControlLineBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="Template">
-      <Setter.Value>
-        <ControlTemplate TargetType="Button">
-          <Grid>
-            <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{DynamicResource WorkspaceControlRadius}" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True" />
-            </Border>
-            <Border x:Name="FocusRing" BorderBrush="{TemplateBinding Foreground}" BorderThickness="2" CornerRadius="6" Margin="2" SnapsToDevicePixels="True" Visibility="Hidden" IsHitTestVisible="False" />
-          </Grid>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="Transparent" /><Setter TargetName="FocusRing" Property="Visibility" Value="Visible" /></Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
-    <Style.Triggers>
-      <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource TeacherHoverBrush}" /></Trigger>
-      <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{DynamicResource TeacherSelectedBrush}" /><Setter Property="Foreground" Value="{DynamicResource TeacherSelectedTextBrush}" /></Trigger>
-      <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource TeacherDisabledBrush}" /><Setter Property="Background" Value="{DynamicResource TeacherPageBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource TeacherLineBrush}" /></Trigger>
-    </Style.Triggers>
-  </Style>
-  <Style x:Key="TeacherPrimary" TargetType="Button" BasedOn="{StaticResource TeacherButton}">
-    <Setter Property="Background" Value="{DynamicResource TeacherAccentBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}" />
-    <Style.Triggers>
-      <Trigger Property="IsMouseOver" Value="True">
-        <Setter Property="Background" Value="{DynamicResource TeacherAccentHoverBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource TeacherAccentHoverBrush}" />
-      </Trigger>
-      <Trigger Property="IsPressed" Value="True">
-        <Setter Property="Background" Value="{DynamicResource TeacherAccentPressedBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource TeacherAccentPressedBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}" />
-      </Trigger>
-    </Style.Triggers>
-  </Style>
   <Style x:Key="TeacherDanger" TargetType="Button" BasedOn="{StaticResource TeacherButton}">
     <Setter Property="Foreground" Value="{DynamicResource TeacherErrorBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource TeacherErrorBrush}" />
