@@ -13,7 +13,7 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border x:Name="Surface" Background="#274237" BorderThickness="2" BorderBrush="Transparent" CornerRadius="10">
+      <Border x:Name="Surface" Background="#203129" BorderThickness="2" BorderBrush="#496457" CornerRadius="12">
        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
       </Border>
       <ControlTemplate.Triggers>
@@ -43,14 +43,14 @@
    <Border x:Name="HorizontalThumb" Height="7" Background="#D9A6EAC8" BorderBrush="#B0101614" BorderThickness="1" CornerRadius="4" Visibility="Collapsed"/>
    <Border x:Name="VerticalThumb" Width="7" Background="#D9A6EAC8" BorderBrush="#B0101614" BorderThickness="1" CornerRadius="4" Visibility="Collapsed"/>
   </Canvas>
-  <Border x:Name="ZoomBar" Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="#354A40" Padding="6,10" Margin="0,6,0,0">
+  <Border x:Name="ZoomBar" Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="#354A40" Padding="6,6" Margin="0,6,0,0">
    <Grid>
     <TextBlock x:Name="GestureHint" Foreground="#BCD1C5" VerticalAlignment="Center" FontSize="15" Margin="6,0"/>
     <Border Background="#172921" CornerRadius="14" Padding="4" HorizontalAlignment="Center">
       <StackPanel Orientation="Horizontal">
        <Button x:Name="Smaller" Style="{StaticResource ZoomAction}" Click="ZoomClicked" Content="−" FontSize="24"
                ToolTip="缩小 (−)" AutomationProperties.Name="缩小座位表"/>
-       <TextBlock x:Name="ScaleLabel" FontSize="17" FontWeight="SemiBold" Width="78" TextAlignment="Center"
+       <TextBlock x:Name="ScaleLabel" Typography.NumeralAlignment="Tabular" FontSize="18" FontWeight="SemiBold" Width="78" TextAlignment="Center"
                   VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
        <Button x:Name="Larger" Style="{StaticResource ZoomAction}" Click="ZoomClicked" Content="＋" FontSize="22"
                ToolTip="放大 (+)" AutomationProperties.Name="放大座位表"/>

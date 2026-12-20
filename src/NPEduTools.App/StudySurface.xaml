@@ -3,19 +3,20 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:local="clr-namespace:NPEduTools.App"
  PreviewKeyDown="StudyOverlayKeyDown"
- FontFamily="{DynamicResource TeacherFont}" FontWeight="Normal" Foreground="White" Background="#02080D">
+ FontFamily="{DynamicResource TeacherFont}" FontWeight="Normal" Foreground="White" Background="#0D1512">
  <UserControl.Resources>
-  <SolidColorBrush x:Key="Muted" Color="#BBC0C4"/>
-  <SolidColorBrush x:Key="StudyToolHoverBorder" Color="#697784"/>
-  <SolidColorBrush x:Key="StudyToolPressed" Color="#20343E"/>
+  <SolidColorBrush x:Key="Muted" Color="#BDD0C6"/>
+  <SolidColorBrush x:Key="StudyToolHoverBorder" Color="#7B9B88"/>
+  <SolidColorBrush x:Key="StudyToolPressed" Color="#2B4135"/>
+  <SolidColorBrush x:Key="StudyMint" Color="#9BE6C1"/>
   <Style x:Key="Panel" TargetType="Border">
-   <Setter Property="Background" Value="#040E15"/><Setter Property="BorderBrush" Value="#18242D"/>
+   <Setter Property="Background" Value="#16221D"/><Setter Property="BorderBrush" Value="#2C4037"/>
    <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="20"/>
   </Style>
   <Style x:Key="Tool" TargetType="Button">
-   <Setter Property="Foreground" Value="#D6D9DB"/><Setter Property="FontFamily" Value="{DynamicResource TeacherFont}"/>
-   <Setter Property="FontSize" Value="21"/><Setter Property="Background" Value="#040E15"/>
-   <Setter Property="BorderBrush" Value="#334047"/><Setter Property="BorderThickness" Value="2"/>
+   <Setter Property="Foreground" Value="#F0F6F2"/><Setter Property="FontFamily" Value="{DynamicResource TeacherFont}"/>
+   <Setter Property="FontSize" Value="23"/><Setter Property="Background" Value="#16221D"/>
+   <Setter Property="BorderBrush" Value="#496457"/><Setter Property="BorderThickness" Value="2"/>
    <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
     <Border x:Name="outline" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="14">
@@ -34,8 +35,8 @@
    <Setter Property="MinWidth" Value="{Binding ActionTarget, RelativeSource={RelativeSource AncestorType=local:StudySurface}}"/>
   </Style>
   <Style x:Key="ReaderAction" TargetType="Button" BasedOn="{StaticResource StudyAction}">
-   <Setter Property="Foreground" Value="#B8C6BC"/>
-   <Setter Property="Background" Value="#17211B"/>
+   <Setter Property="Foreground" Value="#F0F6F2"/>
+   <Setter Property="Background" Value="#203129"/>
    <Setter Property="BorderBrush" Value="#425448"/>
   </Style>
   <Style x:Key="SeatAction" TargetType="Button" BasedOn="{StaticResource Tool}">
@@ -46,7 +47,7 @@
   <Style x:Key="ReaderMode" TargetType="RadioButton">
    <Setter Property="MinHeight" Value="{Binding ActionTarget, RelativeSource={RelativeSource AncestorType=local:StudySurface}}"/>
    <Setter Property="Width" Value="172"/>
-   <Setter Property="Foreground" Value="#B8C6BC"/>
+   <Setter Property="Foreground" Value="#F0F6F2"/>
    <Setter Property="FontSize" Value="24"/>
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
@@ -79,60 +80,73 @@
  </UserControl.Resources>
  <Grid>
   <Ellipse Width="1660" Height="500" VerticalAlignment="Top" Margin="0,-200,0,0" IsHitTestVisible="False">
-   <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#353758FF" Offset="0"/><GradientStop Color="#003758FF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+   <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#302B805D" Offset="0"/><GradientStop Color="#002B805D" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
   </Ellipse>
   <Grid x:Name="StudyBase">
   <Viewbox x:Name="Viewport" Stretch="Uniform" SizeChanged="StudyViewportSizeChanged">
    <Canvas x:Name="LayoutCanvas" Width="1920" Height="1080">
     <Canvas x:Name="StudyOverview" Width="1920" Height="1080">
-    <TextBlock Canvas.Left="40" Canvas.Top="38" Text="NPEduTools" FontSize="27" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"/>
-    <TextBlock x:Name="ClassTitle" Canvas.Left="40" Canvas.Top="89" Text="学校自习" FontSize="42" FontWeight="Bold"/>
-    <TextBlock x:Name="DateSource" Canvas.Left="40" Canvas.Top="152" FontSize="20" Foreground="{StaticResource Muted}"/>
-    <Grid x:Name="SchoolSync" Canvas.Left="1430" Canvas.Top="39" Width="450" Height="30">
+    <StackPanel Canvas.Left="40" Canvas.Top="32" Orientation="Horizontal">
+     <TextBlock x:Name="ClassTitle" Text="学校自习" FontSize="42" FontFamily="{DynamicResource TeacherHeadingFont}"
+                FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level1"/>
+     <Border Width="2" Height="30" Background="#496457" Margin="26,0"/>
+     <TextBlock x:Name="DateSource" FontSize="26" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+    </StackPanel>
+    <Grid x:Name="SchoolSync" Canvas.Left="1420" Canvas.Top="15" Width="460" Height="30">
      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
       <Ellipse x:Name="SyncDot" Width="7" Height="7" Fill="#697883" VerticalAlignment="Center" Margin="0,0,10,0"/>
-      <TextBlock x:Name="SyncText" Text="学校互联待确认" FontSize="19" Foreground="#93A0A9" VerticalAlignment="Center"/>
+      <TextBlock x:Name="SyncText" Text="学校互联待确认" FontSize="21" Foreground="#93A0A9" VerticalAlignment="Center"/>
      </StackPanel>
     </Grid>
-    <Border Canvas.Left="1430" Canvas.Top="84" Width="450" Height="96" Style="{StaticResource Panel}">
-     <TextBlock x:Name="PhaseText" Text="等待有效学校时间" FontSize="36" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    <Border Canvas.Right="40" Canvas.Top="50" Height="48" Padding="0,0,0,0">
+     <TextBlock x:Name="PhaseText" Text="等待有效学校时间" FontSize="32" Foreground="{StaticResource StudyMint}" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
     </Border>
-    <Border Canvas.Left="40" Canvas.Top="222" Width="1110" Height="268" Style="{StaticResource Panel}">
+    <Border Canvas.Left="40" Canvas.Top="110" Width="1110" Height="268">
      <Grid><TextBlock x:Name="Clock" Text="--:--:--" FontFamily="{DynamicResource DisplayDigits}" FontSize="245" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid>
     </Border>
-    <Grid x:Name="SessionCard" Canvas.Left="1190" Canvas.Top="222" Width="690" Height="268">
+    <Grid x:Name="SessionCard" Canvas.Left="1190" Canvas.Top="110" Width="690" Height="268">
      <Border Style="{StaticResource Panel}"/>
      <!-- One closed outline starts at twelve o'clock. Dash lengths use the actual rounded perimeter. -->
      <Path x:Name="ProgressTrack" Data="M345,2 L670,2 A18,18 0 0 1 688,20 L688,248 A18,18 0 0 1 670,266 L20,266 A18,18 0 0 1 2,248 L2,20 A18,18 0 0 1 20,2 L345,2 Z"
-      Stroke="#263640" StrokeThickness="3" Visibility="Collapsed" IsHitTestVisible="False"/>
-     <Path x:Name="ProgressFill" Data="{Binding Data, ElementName=ProgressTrack}" Stroke="#789EAE" StrokeThickness="3"
+      Stroke="#354C41" StrokeThickness="3" Visibility="Collapsed" IsHitTestVisible="False"/>
+     <Path x:Name="ProgressFill" Data="{Binding Data, ElementName=ProgressTrack}" Stroke="#92E4BA" StrokeThickness="4"
       StrokeDashCap="Round" Visibility="Collapsed" IsHitTestVisible="False"/>
-     <StackPanel Margin="34,26,30,20">
-      <Grid Margin="0,0,0,22">
-       <TextBlock Text="本次自习" FontSize="26" Foreground="{StaticResource Muted}"/>
-       <StackPanel x:Name="ProgressInfo" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed">
-        <TextBlock x:Name="ProgressCaption" Text="已完成" FontSize="18" Foreground="#91A0A9" VerticalAlignment="Center" Margin="0,0,10,0"/>
-        <TextBlock x:Name="ProgressPercent" FontSize="22" Foreground="#B4C5CE" FontWeight="Medium" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
+     <Grid Margin="32,18">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <DockPanel>
+       <StackPanel x:Name="ProgressInfo" Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Visibility="Collapsed">
+        <TextBlock x:Name="ProgressCaption" Text="时间进度" FontSize="21" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+        <TextBlock x:Name="ProgressPercent" FontSize="27" Foreground="{StaticResource StudyMint}" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
        </StackPanel>
-      </Grid>
-      <StackPanel Orientation="Horizontal"><TextBlock Text="自习时段" FontSize="29" Foreground="{StaticResource Muted}" Width="155"/><TextBlock x:Name="WindowText" FontSize="33"/></StackPanel>
-      <StackPanel Orientation="Horizontal" Margin="0,23,0,0"><TextBlock x:Name="RemainingLabel" Text="剩余时间" FontSize="29" Foreground="{StaticResource Muted}" Width="155"/><TextBlock x:Name="Remaining" Text="—" FontSize="37" FontFamily="{DynamicResource DisplayDigits}"/></StackPanel>
-      <TextBlock x:Name="SessionNote" FontSize="18" Foreground="{StaticResource Muted}" Margin="0,17,0,0"/>
-     </StackPanel>
+       <TextBlock x:Name="RemainingLabel" Text="剩余时间" FontSize="30" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      </DockPanel>
+      <TextBlock Grid.Row="1" x:Name="Remaining" Text="—" FontSize="104" FontFamily="{DynamicResource DisplayDigits}"
+                 Foreground="{StaticResource StudyMint}" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"
+                 AutomationProperties.LabeledBy="{Binding ElementName=RemainingLabel}"/>
+      <StackPanel Grid.Row="2">
+       <StackPanel Orientation="Horizontal">
+        <TextBlock Text="自习时段" FontSize="23" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,20,0"/>
+        <TextBlock x:Name="WindowText" FontSize="28" FontWeight="Medium" Typography.NumeralAlignment="Tabular"/>
+       </StackPanel>
+       <TextBlock x:Name="SessionNote" FontSize="20" Margin="0,5,0,0" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"
+                  ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+      </StackPanel>
+     </Grid>
     </Grid>
-     <Border Canvas.Left="40" Canvas.Top="508" Width="1840" Height="424" Style="{StaticResource Panel}">
-     <Grid Margin="32,23,32,26">
-       <Grid.RowDefinitions><RowDefinition Height="73"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <Border Canvas.Left="40" Canvas.Top="396" Width="1840" Height="528" Style="{StaticResource Panel}">
+     <Grid Margin="32,12,32,12">
+       <Grid.RowDefinitions><RowDefinition Height="112"/><RowDefinition Height="*"/></Grid.RowDefinitions>
        <Grid>
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <TextBlock Text="今日作业" FontSize="29" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"/>
-          <TextBlock x:Name="WorkUpdateLabel" FontSize="18" Foreground="{StaticResource Muted}" Margin="22,0,0,0" VerticalAlignment="Center"/>
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <DockPanel VerticalAlignment="Center">
+          <TextBlock Text="今日作业" FontSize="34" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"/>
+          <TextBlock x:Name="WorkUpdateLabel" FontSize="21" Foreground="{StaticResource Muted}" Margin="22,0,0,0" VerticalAlignment="Center"/>
           <TextBlock x:Name="BanjianStatus" FontSize="18" Foreground="#E7C289" Margin="20,0,0,0"
-           VerticalAlignment="Center" MaxWidth="370" TextTrimming="CharacterEllipsis" Visibility="Collapsed"
+           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"
+           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
            AutomationProperties.AutomationId="StudyBanjianStatus" AutomationProperties.LiveSetting="Polite"/>
-        </StackPanel>
-        <Canvas>
-         <StackPanel Canvas.Right="0" Canvas.Bottom="0" Orientation="Horizontal">
+        </DockPanel>
+        <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal">
           <TextBlock x:Name="RotationLabel" FontSize="18" Foreground="{StaticResource Muted}" Margin="0,0,22,0" VerticalAlignment="Center"/>
           <Button x:Name="Previous" Content="‹" Width="72" FontSize="38" Style="{StaticResource StudyAction}" Visibility="Collapsed" AutomationProperties.Name="上一页作业"/>
           <TextBlock x:Name="PageLabel" FontSize="21" Foreground="{StaticResource Muted}" Margin="15,0" VerticalAlignment="Center"/>
@@ -140,12 +154,12 @@
           <Button x:Name="OpenHomeworkReader" Width="202" Style="{StaticResource StudyAction}" Margin="16,0,0,0"
            IsEnabled="False" Click="OpenHomeworkReaderClicked" AutomationProperties.Name="放大作业">
            <StackPanel Orientation="Horizontal">
-            <Path Width="22" Height="22" Stretch="Uniform" Stroke="#D6D9DB" StrokeThickness="2" Data="M7,1 H1 V7 M15,1 H21 V7 M21,15 V21 H15 M7,21 H1 V15" Margin="0,0,12,0"/>
+            <Path Width="22" Height="22" Stretch="Uniform" Stroke="#F0F6F2" StrokeThickness="2" Data="M7,1 H1 V7 M15,1 H21 V7 M21,15 V21 H15 M7,21 H1 V15" Margin="0,0,12,0"/>
             <TextBlock Text="放大作业" FontSize="24"/>
            </StackPanel>
           </Button>
           <Button x:Name="OpenBanjianButton" MinWidth="202" Padding="18,0" Style="{StaticResource StudyAction}"
-           Margin="16,0,0,0" Background="#10202A" BorderBrush="#6E95A8" Foreground="#F4F7F9" IsEnabled="False"
+           Margin="16,0,0,0" Background="#213D31" BorderBrush="#548568" Foreground="#F4F7F9" IsEnabled="False"
            Click="OpenBanjianClicked" AutomationProperties.AutomationId="StudyOpenBanjian"
            AutomationProperties.Name="编辑作业" AutomationProperties.HelpText="在班笺中录入或修改本场作业">
            <StackPanel Orientation="Horizontal">
@@ -154,53 +168,70 @@
             <TextBlock x:Name="OpenBanjianText" Text="编辑作业" FontSize="24" FontWeight="Medium"/>
            </StackPanel>
           </Button>
-         </StackPanel>
-        </Canvas>
+        </StackPanel>
       </Grid>
-      <Grid x:Name="HomeworkGrid" Grid.Row="1"><Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions></Grid>
+      <Border Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="#354C41" Margin="0,2,0,0"/>
+      <Grid x:Name="HomeworkGrid" Grid.Row="1" Margin="0,16,0,0"><Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions></Grid>
      </Grid>
     </Border>
-     <Button x:Name="EndButton" Canvas.Left="40" Canvas.Bottom="33" Width="204" Height="77" Style="{StaticResource StudyAction}" BorderBrush="#77565A" Visibility="Collapsed"
+    <StackPanel x:Name="StudyTools" Canvas.Left="40" Canvas.Top="956" Orientation="Horizontal">
+      <Grid Margin="0,0,16,0" Visibility="{Binding Visibility, ElementName=EndButton}">
+       <Button x:Name="EndButton" Width="218" Height="92" Style="{StaticResource StudyAction}" BorderBrush="#77565A" Visibility="Collapsed"
       AutomationProperties.Name="结束手动自习" AutomationProperties.HelpText="长按 2 秒，只结束本次手动自习"
      PreviewMouseLeftButtonDown="EndMouseDown" PreviewMouseLeftButtonUp="EndMouseUp" LostMouseCapture="HoldLost" LostKeyboardFocus="HoldLost"
      PreviewTouchDown="EndTouchDown" PreviewTouchUp="EndTouchUp" LostTouchCapture="HoldLost" PreviewKeyDown="EndKeyDown" PreviewKeyUp="HoldKeyUp">
-      <StackPanel><TextBlock x:Name="EndText" Text="结束手动自习" FontSize="23" HorizontalAlignment="Center"/><TextBlock Text="长按 2 秒 · 提前结束" FontSize="15" HorizontalAlignment="Center"/></StackPanel>
+      <StackPanel><TextBlock x:Name="EndText" Text="结束手动自习" FontSize="23" HorizontalAlignment="Center"/><TextBlock Text="长按 2 秒" FontSize="18" HorizontalAlignment="Center"/></StackPanel>
     </Button>
-     <Button x:Name="HoldButton" Canvas.Left="40" Canvas.Bottom="33" Width="204" Height="77" Style="{StaticResource StudyAction}" IsEnabled="False"
+       <Rectangle x:Name="EndHoldProgress" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,0,14,7"
+                  Height="5" RadiusX="2" RadiusY="2" Fill="#F29894" Visibility="Collapsed" IsHitTestVisible="False"/>
+      </Grid>
+      <Grid Margin="0,0,16,0" Visibility="{Binding Visibility, ElementName=HoldButton}">
+       <Button x:Name="HoldButton" Width="268" Height="92" Style="{StaticResource StudyAction}" IsEnabled="False"
       AutomationProperties.Name="临时使用电脑" AutomationProperties.HelpText="长按 2 秒"
      PreviewMouseLeftButtonDown="HoldMouseDown" PreviewMouseLeftButtonUp="HoldMouseUp" LostMouseCapture="HoldLost" LostKeyboardFocus="HoldLost"
      PreviewTouchDown="HoldTouchDown" PreviewTouchUp="HoldTouchUp" LostTouchCapture="HoldLost" PreviewKeyDown="HoldKeyDown" PreviewKeyUp="HoldKeyUp">
-     <StackPanel><TextBlock x:Name="HoldText" Text="临时使用电脑" FontSize="23" HorizontalAlignment="Center"/><TextBlock x:Name="HoldHint" Text="长按 2 秒 · 闲置 10 分钟" FontSize="15" Margin="0,5,0,0" HorizontalAlignment="Center" Foreground="{StaticResource Muted}"/></StackPanel>
+     <StackPanel><TextBlock x:Name="HoldText" Text="临时使用电脑" FontSize="23" HorizontalAlignment="Center"/><TextBlock x:Name="HoldHint" Text="长按 2 秒 · 闲置 10 分钟返回" FontSize="18" Margin="0,5,0,0" HorizontalAlignment="Center" Foreground="{StaticResource Muted}"/></StackPanel>
     </Button>
-     <Button x:Name="ManageButton" Canvas.Left="266" Canvas.Bottom="33" Width="144" Height="77" Style="{StaticResource StudyAction}" Click="ManageClicked" AutomationProperties.Name="监测管理">
-      <StackPanel Orientation="Horizontal"><Path Width="21" Height="19" Stretch="Uniform" Stroke="#D6D9DB" StrokeThickness="2"
+       <Rectangle x:Name="TemporaryHoldProgress" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,0,14,7"
+                  Height="5" RadiusX="2" RadiusY="2" Fill="#9BE6C1" Visibility="Collapsed" IsHitTestVisible="False"/>
+      </Grid>
+      <Button x:Name="ManageButton" Width="170" Height="92" Style="{StaticResource StudyAction}" Click="ManageClicked" AutomationProperties.Name="监测管理">
+      <StackPanel Orientation="Horizontal"><Path Width="21" Height="19" Stretch="Uniform" Stroke="#F0F6F2" StrokeThickness="2"
        Data="M1,12 H5 L8,5 L12,17 L16,8 L19,12 H23" Margin="0,0,8,0"/><TextBlock Text="监测管理"/></StackPanel>
      </Button>
-     <Button x:Name="SeatingButton" Canvas.Left="432" Canvas.Bottom="33" Width="210" Height="77" Style="{StaticResource StudyAction}" IsEnabled="False" Click="OpenSeatingClicked" AutomationProperties.Name="查看自习座位表">
-      <StackPanel Orientation="Horizontal"><Path Width="20" Height="20" Stretch="Uniform" Stroke="#D6D9DB" StrokeThickness="2"
-       Data="M1,1 H21 V21 H1 Z M1,8 H21 M1,15 H21 M8,1 V21 M15,1 V21" Margin="0,0,9,0"/><TextBlock Text="查看自习座位表"/></StackPanel>
+      <Button x:Name="SeatingButton" Width="242" Margin="16,0,0,0" Height="92" Style="{StaticResource StudyAction}" IsEnabled="False" Click="OpenSeatingClicked" AutomationProperties.Name="查看自习座位表">
+      <StackPanel><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><Path Width="20" Height="20" Stretch="Uniform" Stroke="#F0F6F2" StrokeThickness="2"
+       Data="M1,1 H21 V21 H1 Z M1,8 H21 M1,15 H21 M8,1 V21 M15,1 V21" Margin="0,0,9,0"/><TextBlock Text="座位表"/></StackPanel>
+        <TextBlock x:Name="SeatingStatus" MaxWidth="224" FontSize="17" Margin="0,4,0,0" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+       </StackPanel>
      </Button>
-     <Rectangle x:Name="EndHoldProgress" Canvas.Left="54" Canvas.Bottom="40" Height="4" RadiusX="2" RadiusY="2"
-      Fill="#CE8388" Visibility="Collapsed" IsHitTestVisible="False"/>
-     <Rectangle x:Name="TemporaryHoldProgress" Canvas.Left="54" Canvas.Bottom="40" Height="4" RadiusX="2" RadiusY="2"
-      Fill="#94C2A3" Visibility="Collapsed" IsHitTestVisible="False"/>
-    <TextBlock x:Name="SeatingStatus" Canvas.Left="665" Canvas.Top="991" Width="255" FontSize="17" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
-    <TextBlock x:Name="PhotoStorageStatus" Canvas.Left="655" Canvas.Top="956" Width="321" FontSize="17"
-     TextAlignment="Right" Foreground="#E7C289" Visibility="Collapsed" AutomationProperties.AutomationId="StudyPhotoStorageStatus"
+    </StackPanel>
+    <TextBlock x:Name="PhotoStorageStatus" Canvas.Left="40" Canvas.Top="927" Width="690" FontSize="19"
+     Foreground="#E7C289" Visibility="Collapsed" AutomationProperties.AutomationId="StudyPhotoStorageStatus"
      AutomationProperties.LiveSetting="Polite"/>
-    <Border x:Name="CameraIndicator" Canvas.Left="944" Canvas.Top="994" Width="32" Height="25" BorderBrush="#64717D" BorderThickness="2" CornerRadius="4" ToolTip="摄像头状态待确认">
-     <Ellipse Width="11" Height="11" Stroke="#64717D" StrokeThickness="2"/>
+    <Border x:Name="CalibrationBadge" Canvas.Left="855" Canvas.Top="935" Background="#1A2B23" CornerRadius="6" Padding="9,3">
+     <TextBlock x:Name="CalibrationText" Text="校准状态待确认" FontSize="18" Foreground="{StaticResource Muted}" AutomationProperties.AutomationId="StudyCalibrationStatus"/>
     </Border>
-    <Border x:Name="CalibrationBadge" Canvas.Left="1000" Canvas.Top="941" Background="#0E1921" CornerRadius="5" Padding="8,3">
-     <TextBlock x:Name="CalibrationText" Text="校准状态待确认" FontSize="16" Foreground="{StaticResource Muted}" AutomationProperties.AutomationId="StudyCalibrationStatus"/>
-    </Border>
-    <TextBlock x:Name="PhotoSummary" Canvas.Right="40" Canvas.Top="944" FontSize="18" Foreground="#C8D9D3"
-     AutomationProperties.AutomationId="StudyPhotoSummary" AutomationProperties.LiveSetting="Polite"/>
-    <Grid Canvas.Left="1000" Canvas.Top="975" Width="880" Height="67">
-     <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition/><ColumnDefinition Width="260"/></Grid.ColumnDefinitions>
-     <StackPanel VerticalAlignment="Center"><TextBlock x:Name="NoiseStatus" Text="监测状态待确认" FontSize="24"/><TextBlock x:Name="NoiseDetail" Text="dBFS · 数字信号电平" FontSize="16" Foreground="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap"/></StackPanel>
-     <Canvas x:Name="TrendCanvas" Grid.Column="1" Height="48" Width="360" VerticalAlignment="Center"><Polyline x:Name="Trend" Stroke="#83AAB5" StrokeThickness="2"/></Canvas>
-     <TextBlock x:Name="Dbfs" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Grid.Column="2" FontSize="24" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+    <StackPanel Orientation="Horizontal" Canvas.Right="40" Canvas.Top="936" Height="31">
+     <Border x:Name="CameraIndicator" Width="27" Height="21" BorderBrush="#64717D" BorderThickness="2" CornerRadius="4" Margin="0,0,10,0" ToolTip="摄像头状态待确认">
+      <Ellipse Width="10" Height="10" Stroke="#92A79A" StrokeThickness="2"/>
+     </Border>
+     <TextBlock x:Name="PhotoSummary" FontSize="19" Foreground="#C8D9D3" VerticalAlignment="Center"
+      AutomationProperties.AutomationId="StudyPhotoSummary" AutomationProperties.LiveSetting="Polite"/>
+    </StackPanel>
+    <Grid Canvas.Left="855" Canvas.Top="976" Width="1025" Height="88">
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <StackPanel VerticalAlignment="Center">
+      <TextBlock x:Name="NoiseStatus" Text="监测状态待确认" FontSize="26" FontWeight="SemiBold"/>
+      <TextBlock x:Name="NoiseDetail" Text="dBFS · 数字信号电平" FontSize="19" Foreground="{StaticResource Muted}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+     </StackPanel>
+     <Border x:Name="ThresholdBadge" Grid.Column="1" CornerRadius="12" Padding="18,10" Margin="10,0,20,0"
+             VerticalAlignment="Center" Visibility="Collapsed">
+      <TextBlock x:Name="ThresholdText" FontWeight="SemiBold" FontSize="28" AutomationProperties.LiveSetting="Polite"/>
+     </Border>
+     <Canvas x:Name="TrendCanvas" Grid.Column="2" Height="48" Width="360" VerticalAlignment="Center"/>
+     <TextBlock x:Name="Dbfs" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Grid.Column="2" FontSize="32"
+                VerticalAlignment="Center" HorizontalAlignment="Right"/>
     </Grid>
     </Canvas>
     <Border x:Name="HomeworkReader" Width="1920" Height="1080" Background="#101614" Visibility="Collapsed">
@@ -245,8 +276,8 @@
      </Border.Resources>
      <Grid>
       <Grid x:Name="ReadingInput" KeyboardNavigation.TabNavigation="Cycle">
-       <Grid x:Name="ReadingControls" Margin="72,34,72,24">
-        <Grid.RowDefinitions><RowDefinition Height="141"/><RowDefinition/><RowDefinition Height="167"/></Grid.RowDefinitions>
+       <Grid x:Name="ReadingControls" Margin="72,20,72,20">
+        <Grid.RowDefinitions><RowDefinition Height="126"/><RowDefinition/><RowDefinition Height="122"/></Grid.RowDefinitions>
         <Grid>
          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
           <Image Source="/NPEduTools.App;component/Assets/Study/npclassworks-64.png" Width="58" Height="58"
@@ -266,15 +297,15 @@
          </Border>
          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
           <TextBlock Text="{Binding Text, ElementName=Clock}" FontFamily="{Binding FontFamily, ElementName=Clock}"
-           Foreground="{Binding Foreground, ElementName=Clock}" VerticalAlignment="Center" FontSize="38" Margin="0,0,28,0"/>
-          <Button x:Name="ReturnFromReader" Content="返回自习" Width="176" Style="{StaticResource ReaderAction}" Click="ReturnFromReaderClicked"/>
+           Foreground="{Binding Foreground, ElementName=Clock}" VerticalAlignment="Center" FontSize="44" Margin="0,0,24,0"/>
+          <Button x:Name="ReturnFromReader" Content="返回自习" Width="176" Style="{StaticResource ReaderAction}" Click="ReturnFromReaderClicked" ToolTip="返回自习 (Esc)" AutomationProperties.Name="结束作业阅读并返回自习"/>
          </StackPanel>
         </Grid>
         <local:HomeworkReaderView x:Name="ReaderBody" Grid.Row="1" Focusable="True" AutomationProperties.Name="作业正文"/>
         <Grid Grid.Row="2">
          <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
           <Button x:Name="PickHomework" Content="选择作业" Width="170" Style="{StaticResource ReaderAction}" Click="PickHomeworkClicked"/>
-          <TextBlock x:Name="ReaderStatus" FontSize="21" Foreground="#B8C6BC" Margin="20,0,0,0" VerticalAlignment="Center" MaxWidth="620" TextWrapping="Wrap"
+          <TextBlock x:Name="ReaderStatus" FontSize="23" Foreground="#B8C6BC" Margin="20,0,0,0" VerticalAlignment="Center" MaxWidth="620" TextWrapping="Wrap"
            AutomationProperties.LiveSetting="Polite"/>
           <Button x:Name="ReaderUpdate" Content="查看新版" Width="140" Style="{StaticResource ReaderAction}" Margin="16,0,0,0"
            Click="ReaderUpdateClicked" Visibility="Collapsed"/>
@@ -346,11 +377,11 @@
     </Border>
    </Canvas>
   </Viewbox>
-  <Border x:Name="SeatingOverlay" Background="#101614" Visibility="Collapsed" Padding="14,10,14,0"
+  <Border x:Name="SeatingOverlay" Background="#101614" Visibility="Collapsed" Padding="14,8,14,0"
           IsVisibleChanged="ReaderCoverageChanged" KeyboardNavigation.TabNavigation="Cycle">
    <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-    <Grid Margin="0,0,0,10" SizeChanged="SeatingHeaderResized">
+    <Grid Margin="0,0,0,8" SizeChanged="SeatingHeaderResized">
      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
      <Grid Margin="4,0,0,0" VerticalAlignment="Center">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -365,7 +396,7 @@
        <TextBlock x:Name="SeatingUpdate" TextTrimming="CharacterEllipsis" Margin="10,0" AutomationProperties.LiveSetting="Polite"/>
       </Button>
      </Grid>
-     <TextBlock x:Name="SeatingClock" Grid.Column="1" Text="{Binding Text, ElementName=Clock}" FontSize="34" Margin="6,0"
+     <TextBlock x:Name="SeatingClock" Grid.Column="1" Text="{Binding Text, ElementName=Clock}" FontSize="34" Margin="6,0" Foreground="{Binding Foreground, ElementName=Clock}"
                 FontFamily="{Binding FontFamily, ElementName=Clock}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
      <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
       <Button x:Name="SeatingMore" Content="&#xE712;" FontFamily="Segoe MDL2 Assets" FontSize="21" Width="54" Style="{StaticResource SeatAction}" Click="SeatingMoreClicked" Margin="0,0,10,0"
@@ -415,18 +446,18 @@
   <Viewbox Stretch="Uniform" IsHitTestVisible="False">
    <Canvas Width="1920" Height="1080">
     <Grid x:Name="NoiseEdge" Canvas.Left="0" Canvas.Top="0" Width="1920" Height="1080" Visibility="Collapsed" IsHitTestVisible="False">
-     <Rectangle Height="170" VerticalAlignment="Top"><Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-      <GradientStop Color="#DCE52B3A" Offset="0"/><GradientStop Color="#40D52334" Offset="0.4"/><GradientStop Color="#00D52334" Offset="1"/>
-     </LinearGradientBrush></Rectangle.Fill></Rectangle>
-     <Rectangle Height="170" VerticalAlignment="Bottom"><Rectangle.Fill><LinearGradientBrush StartPoint="0,1" EndPoint="0,0">
-      <GradientStop Color="#DCE52B3A" Offset="0"/><GradientStop Color="#40D52334" Offset="0.4"/><GradientStop Color="#00D52334" Offset="1"/>
-     </LinearGradientBrush></Rectangle.Fill></Rectangle>
-     <Rectangle Width="180" HorizontalAlignment="Left"><Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-      <GradientStop Color="#DCE52B3A" Offset="0"/><GradientStop Color="#40D52334" Offset="0.4"/><GradientStop Color="#00D52334" Offset="1"/>
-     </LinearGradientBrush></Rectangle.Fill></Rectangle>
-     <Rectangle Width="180" HorizontalAlignment="Right"><Rectangle.Fill><LinearGradientBrush StartPoint="1,0" EndPoint="0,0">
-      <GradientStop Color="#DCE52B3A" Offset="0"/><GradientStop Color="#40D52334" Offset="0.4"/><GradientStop Color="#00D52334" Offset="1"/>
-     </LinearGradientBrush></Rectangle.Fill></Rectangle>
+     <Rectangle Fill="{DynamicResource NoiseEdgeBrush}" Height="88" VerticalAlignment="Top"><Rectangle.OpacityMask><LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+      <GradientStop Color="#DC000000" Offset="0"/><GradientStop Color="#40000000" Offset="0.4"/><GradientStop Color="#00000000" Offset="1"/>
+     </LinearGradientBrush></Rectangle.OpacityMask></Rectangle>
+     <Rectangle Fill="{DynamicResource NoiseEdgeBrush}" Height="88" VerticalAlignment="Bottom"><Rectangle.OpacityMask><LinearGradientBrush StartPoint="0,1" EndPoint="0,0">
+      <GradientStop Color="#DC000000" Offset="0"/><GradientStop Color="#40000000" Offset="0.4"/><GradientStop Color="#00000000" Offset="1"/>
+     </LinearGradientBrush></Rectangle.OpacityMask></Rectangle>
+     <Rectangle Fill="{DynamicResource NoiseEdgeBrush}" Width="88" HorizontalAlignment="Left"><Rectangle.OpacityMask><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+      <GradientStop Color="#DC000000" Offset="0"/><GradientStop Color="#40000000" Offset="0.4"/><GradientStop Color="#00000000" Offset="1"/>
+     </LinearGradientBrush></Rectangle.OpacityMask></Rectangle>
+     <Rectangle Fill="{DynamicResource NoiseEdgeBrush}" Width="88" HorizontalAlignment="Right"><Rectangle.OpacityMask><LinearGradientBrush StartPoint="1,0" EndPoint="0,0">
+      <GradientStop Color="#DC000000" Offset="0"/><GradientStop Color="#40000000" Offset="0.4"/><GradientStop Color="#00000000" Offset="1"/>
+     </LinearGradientBrush></Rectangle.OpacityMask></Rectangle>
     </Grid>
      <Border x:Name="StageNotice" Canvas.Left="0" Canvas.Top="0" Width="1920" Height="1080" Visibility="Collapsed" Background="#E02ECC71" IsHitTestVisible="False"
       IsVisibleChanged="ReaderCoverageChanged">

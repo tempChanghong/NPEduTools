@@ -60,7 +60,7 @@ public partial class StudySurface
         SeatingVersion.Text = $"当前版本 {_seatingRevision}";
         UpdateVersionAction();
         UpdateSeatingEditor();
-        SeatingStatus.Text = _seatingImage is null ? "自习座位表暂不可用" : _pendingSeating is not null ? "下次打开会显示新图" : $"自习座位表 · 版本 {_seatingRevision}";
+        SeatingStatus.Text = _seatingImage is null ? (allowed ? "可上传" : "暂不可用") : _pendingSeating is not null ? "新版已就绪" : $"版本 {_seatingRevision}";
     }
     private void OpenSeatingClicked(object sender, RoutedEventArgs e)
     {

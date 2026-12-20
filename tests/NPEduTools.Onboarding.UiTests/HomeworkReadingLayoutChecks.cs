@@ -11,7 +11,7 @@ using NPEduTools.Core;
 
 internal static partial class Program
 {
-    private static readonly Size ReadingArea = new(1776, 714);
+    private static readonly Size ReadingArea = new(1776, 792);
     private static string ReadingFamily => ((FontFamily)Application.Current.FindResource("TeacherFont")).Source;
     private static void RunHomeworkReadingLayoutChecks()
     {

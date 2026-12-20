@@ -11,7 +11,8 @@ public sealed record StudyHomeworkPage(bool Wide, IReadOnlyList<StudyHomeworkPar
 
 public static class StudyHomeworkPages
 {
-    public const double CompactWidth = 535, CompactHeight = 72, WideWidth = 835, WideHeight = 218;
+    // Body only. The overview reserves space for the subject, sources and gutters in both 187 and 374 unit rows.
+    public const double CompactWidth = 535, CompactHeight = 88, WideWidth = 835, WideHeight = 260;
     public static bool IsDisplayable(StudyHomeworkItem item) =>
         !string.IsNullOrWhiteSpace(item.Title) || !string.IsNullOrWhiteSpace(item.Content);
 

@@ -73,7 +73,13 @@ public partial class StudySurface : UserControl
     private SchoolNoiseWindow? _progressWindow;
     private int _progressStep = -1;
     private static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(187, 192, 196));
-    private static readonly Brush Collecting = new SolidColorBrush(Color.FromRgb(148, 194, 163));
+    private static readonly Brush Collecting = FrozenBrush(155, 230, 193);
+    private static readonly Brush MediumEdge = FrozenBrush(255, 177, 48);
+    private static readonly Brush HighEdge = FrozenBrush(229, 43, 58);
+    private static readonly Brush MediumBand = FrozenBrush(255, 215, 139);
+    private static readonly Brush HighBand = FrozenBrush(255, 174, 168);
+    private static readonly Brush MediumBackground = FrozenBrush(66, 49, 23);
+    private static readonly Brush HighBackground = FrozenBrush(82, 32, 36);
 
     public StudySurface(Func<Task> hide, Action manage, bool muted = false, TimeProvider? time = null,
         Func<string, StudyHostState, Task<bool>>? reminderPermission = null,Func<Task>? end=null)
@@ -129,16 +135,20 @@ public partial class StudySurface : UserControl
         ClassTitle.Text=manual?"手动自习":"学校自习";
         EndButton.Visibility=manual?Visibility.Visible:Visibility.Collapsed;EndButton.IsEnabled=fresh && state.Phase=="Active" && !_busy;
         SeatingButton.Visibility = SeatingStatus.Visibility = manual ? Visibility.Collapsed : Visibility.Visible;
-        Canvas.SetLeft(HoldButton, manual ? 266 : 40);
-        Canvas.SetLeft(TemporaryHoldProgress, manual ? 280 : 54);
-        Canvas.SetLeft(ManageButton, manual ? 492 : 266);
-        HoldHint.Text=manual?state.Manual!.HideSeconds is {} seconds?$"长按 2 秒 · 闲置 {seconds/60.0:g} 分钟":"长按 2 秒 · 不自动返回":$"长按 2 秒 · 闲置 {StudyIdleReturn.DefaultSeconds/60} 分钟";
+        int? idleSeconds = manual ? state.Manual!.HideSeconds : StudyIdleReturn.DefaultSeconds;
+        HoldHint.Text = idleSeconds switch
+        {
+            null => "长按 2 秒 · 不自动返回",
+            int seconds when seconds % 60 == 0 => $"长按 2 秒 · 闲置 {seconds / 60} 分钟返回",
+            int seconds => $"长按 2 秒 · 闲置 {seconds} 秒返回"
+        };
         HoldButton.ToolTip=manual && state.Manual!.HideSeconds is null ? "临时收起后不自动返回；后台监测与照片策略继续。" :
             "临时收起后，当前 Windows 会话连续无操作达到设定时长才返回；操作其他软件也会重新计时。后台监测与照片策略继续。";
         Clock.Text = state.SchoolNow?.ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "--:--:--";
         Clock.Foreground = fresh ? Brushes.White : Muted;
         string clockSource = manual || state.ClockSource == "Windows" ? "Windows 本机时间" : "ClassIsland 学校时间";
         DateSource.Text = state.SchoolNow is { } date ? $"{date.ToString("M月d日 dddd", CultureInfo.GetCultureInfo("zh-CN"))} · {clockSource}" : "等待" + clockSource;
+        PhaseText.Foreground = fresh ? Collecting : Muted;
         PhaseText.Text = !fresh
             ? (manual ? "本机状态待同步" : state.PolicyState == "UNAVAILABLE" ? "自习安排待同步" : "学校时间待同步")
             : state.Phase switch { "Preparing" => "准备开始", "Active" => "自习进行中", "Ended" => "本次自习结束", _ => "自习暂停" };
@@ -147,11 +157,18 @@ public partial class StudySurface : UserControl
         Remaining.Text = fresh && state.Phase == "Active" && state.Window is { } window && state.SchoolNow is { } now
             ? TimeSpan.FromSeconds(Math.Max(0, Math.Ceiling((window.End - now).TotalSeconds))).ToString(@"hh\:mm\:ss") : "—";
         RenderProgress(state, fresh);
-        if(manual && !state.Manual!.HasPlannedEnd && state.Window is {} mw && state.SchoolNow is {} mn)
-        {WindowText.Text=$"{mw.Start:HH:mm} – 主动结束";RemainingLabel.Text="已进行";Remaining.Text=TimeSpan.FromSeconds(Math.Max(0,(mn-mw.Start).TotalSeconds)).ToString(@"hh\:mm\:ss");}
+        if (state.Manual is { HasPlannedEnd: false } && state.Window is { } manualWindow)
+        {
+            WindowText.Text = $"{manualWindow.Start:HH:mm} – 主动结束";
+            RemainingLabel.Text = "已进行";
+            Remaining.Text = fresh && state.SchoolNow is { } current
+                ? TimeSpan.FromSeconds(Math.Max(0, (current - manualWindow.Start).TotalSeconds)).ToString(@"hh\:mm\:ss") : "—";
+        }
         SessionNote.Text = _returnError ?? (state.Display?.StageAudioError is not null ? "阶段提示音暂不可用" :
-            state.Reason == "OFFLINE_CONTINUING" ? "本次自习按原安排到点结束" :
-            state.Phase == "Preparing" ? "即将开始自习" : manual?state.Manual!.HasPlannedEnd?"手动自习 · 学校定时自习优先":"实际采集最多三小时 · 学校定时自习优先":"自习安排由学校管理后台设置");
+            state.Reason == "OFFLINE_CONTINUING" ? "按原安排结束" :
+            state.Manual is { HasPlannedEnd: false } ? "最多采集 3 小时 · 学校定时自习优先" :
+            manual ? "学校定时自习优先" : "");
+        SessionNote.Visibility = SessionNote.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         bool capturing = fresh && state.Phase == "Active" && state.Execution is { Owner: "Schedule" or "Manual", State: "Active", SignalFresh: true } execution &&
             _noise is { State: "Active" } noise && (execution.Owner=="Schedule" || manual) && execution.SessionId == noise.SessionId &&
             (noise.Quality == "DigitalSilence" || noise.Quality is "Good" or "Clipping" && noise.CurrentDbfs is { } level && double.IsFinite(level));
@@ -273,7 +290,7 @@ public partial class StudySurface : UserControl
             if (point.Seconds < start) continue;
             if (point.Level is not { } level || !double.IsFinite(level) || point.Quality == "Invalid") { line = null; continue; }
             if (line is null || point.Seconds - prior > 1)
-            { line = new() { Stroke = new SolidColorBrush(Color.FromRgb(131, 170, 181)), StrokeThickness = 2 }; TrendCanvas.Children.Add(line); }
+            { line = new() { Stroke = Collecting, StrokeThickness = 3, StrokeLineJoin = PenLineJoin.Round }; TrendCanvas.Children.Add(line); }
             double y = estimated ? (130 - Math.Clamp(level, 30, 130)) / 100 * 48 : -Math.Clamp(level, -100, 0) / 100 * 48;
             line.Points.Add(new((point.Seconds - start) / 60 * 360, y)); prior = point.Seconds;
         }
@@ -305,6 +322,11 @@ public partial class StudySurface : UserControl
         if (band is not ("Medium" or "High")) band = "None";
         if (_edgeBand == band) return;
         _edgeBand = band;
+        ThresholdText.Text = band switch { "High" => "高线以上", "Medium" => "中线以上", _ => "" };
+        ThresholdText.Foreground = band == "High" ? HighBand : MediumBand;
+        ThresholdBadge.Background = band == "High" ? HighBackground : MediumBackground;
+        ThresholdBadge.Visibility = band == "None" ? Visibility.Collapsed : Visibility.Visible;
+        if (band != "None") NoiseEdge.Resources["NoiseEdgeBrush"] = band == "High" ? HighEdge : MediumEdge;
         NoiseEdge.BeginAnimation(OpacityProperty, null);
         NoiseEdge.Visibility = band == "None" ? Visibility.Collapsed : Visibility.Visible;
         NoiseEdge.Opacity = band == "High" ? .85 : .36;

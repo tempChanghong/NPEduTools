@@ -9,6 +9,7 @@ namespace NPEduTools.App;
 
 public partial class StudySurface
 {
+    private const double OverviewBodySize = 32;
     private StudyHomeworkPager _pager = null!;
     private StudyHomeworkPage[] _pages = [new(false, [])];
     private StudyHomeworkSnapshot? _overviewHomework, _pendingHomework;
@@ -68,7 +69,7 @@ public partial class StudySurface
         var face = new Typeface(HomeworkReadingText.ResolveFamily(family), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         var culture = CultureInfo.GetCultureInfo("zh-CN");
         return StudyHomeworkPages.Build(snapshot.Items, (text, width) =>
-            new FormattedText(text, culture, FlowDirection.LeftToRight, face, 26, Brushes.White, 1) { MaxTextWidth = width }.Height, token);
+            new FormattedText(text, culture, FlowDirection.LeftToRight, face, OverviewBodySize, Brushes.White, 1) { MaxTextWidth = width }.Height, token);
     }
     private async Task PrepareOverviewAsync(StudyHomeworkSnapshot snapshot, string family, CancellationTokenSource pending)
     {
@@ -164,19 +165,20 @@ public partial class StudySurface
                 _ when _overviewPreparationFailed => "今日作业暂时无法排版",
                 _ => _loadedHomework is null ? "今日作业待同步" : "今日暂无作业"
             };
-            var label = new TextBlock { Text = message, FontSize = 26, Foreground = Muted, Margin = new(0, 16, 0, 0) };
-            Grid.SetColumnSpan(label, page.Wide ? 2 : 3); HomeworkGrid.Children.Add(label); return;
+            var label = new TextBlock { Text = message, FontSize = OverviewBodySize, Foreground = Muted,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetRowSpan(label, 2); Grid.SetColumnSpan(label, page.Wide ? 2 : 3); HomeworkGrid.Children.Add(label); return;
         }
         for (int i = 0; i < page.Items.Count; i++)
         {
             var part = page.Items[i];
             var stack = new StackPanel { Margin = new(0, 0, 32, 10) };
-            stack.Children.Add(new TextBlock { Text = part.Item.Subject + (part.Parts > 1 ? $" · {part.Part}/{part.Parts}" : ""), FontSize = 25,
-                FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis });
+            stack.Children.Add(new TextBlock { Text = part.Item.Subject + (part.Parts > 1 ? $" · {part.Part}/{part.Parts}" : ""), FontSize = 28,
+                FontWeight = FontWeights.SemiBold, Foreground = Collecting, TextTrimming = TextTrimming.CharacterEllipsis });
             string sources = string.Join(" · ", part.Item.Sources.Select(source => source.Name));
-            stack.Children.Add(new TextBlock { Text = sources, ToolTip = sources, FontSize = 15, Foreground = Muted,
+            stack.Children.Add(new TextBlock { Text = sources, ToolTip = sources, FontSize = 19, Foreground = Muted,
                 TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(0, 3, 0, 7) });
-            stack.Children.Add(new TextBlock { Text = part.Text, FontSize = 26, FontWeight = FontWeights.Normal, Foreground = Brushes.White,
+            stack.Children.Add(new TextBlock { Text = part.Text, FontSize = OverviewBodySize, HorizontalAlignment = HorizontalAlignment.Left, FontWeight = FontWeights.Normal, Foreground = Brushes.White,
                 TextWrapping = TextWrapping.Wrap, Width = page.Wide ? StudyHomeworkPages.WideWidth : StudyHomeworkPages.CompactWidth });
             Grid.SetColumn(stack, page.Wide ? i : i % 3); Grid.SetRow(stack, page.Wide || page.Tall ? 0 : i / 3);
             if (page.Wide || page.Tall) Grid.SetRowSpan(stack, 2);

@@ -110,7 +110,7 @@ internal static partial class Program
                 body.Position == new HomeworkReadingPosition(first.Item.Id, first.StartOffset),
                 "reader did not open at the overview homework and focus Return");
             Assert(Element<RadioButton>("ReaderFit").IsChecked == true &&
-                Math.Abs(body.ActualWidth - 1776) < 1 && Math.Abs(body.ActualHeight - 714) < 1,
+                Math.Abs(body.ActualWidth - 1776) < 1 && Math.Abs(body.ActualHeight - 792) < 1,
                 "default Fit or reference content dimensions changed");
             Snapshot(window, $"study-reader-{kind}-fit.png");
 

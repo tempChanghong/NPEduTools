@@ -149,7 +149,7 @@ internal static partial class Program
                 Assert(pages.Length == 2 && pages.All(page => page.Items.Count == 3 && page.Items.All(item => item.Parts == 1)), "six medium subjects were fragmented or wasted pages");
                 var grid = (Grid)surface.FindName("HomeworkGrid");
                 Assert(grid.Children.OfType<StackPanel>().All(child => Grid.GetRowSpan(child) == 2), "medium homework did not use the full available height");
-                foreach (var child in grid.Children.OfType<StackPanel>()) { child.Measure(new Size(592, 302)); Assert(child.DesiredSize.Height <= 302, "medium homework overflows"); }
+                CheckHomeworkCardHeight(grid);
                 Snapshot(shown, "study-six-medium-subjects.png");
                 clock.Ms += 2000; typeof(StudySurface).GetMethod("Render", WorkspaceFlags | System.Reflection.BindingFlags.DeclaredOnly)!.Invoke(surface, null);
                 Assert(grid.Children.Count == 3, "temporary local status staleness discarded previously loaded homework");

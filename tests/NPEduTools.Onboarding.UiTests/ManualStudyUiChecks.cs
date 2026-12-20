@@ -25,6 +25,9 @@ internal static partial class Program
                 Assert(Element<Button>("SeatingButton").Visibility==Visibility.Collapsed,"manual study exposed seating control");
                 Assert(Element<TextBlock>("ProgressPercent").Text=="" && Element<TextBlock>("RemainingLabel").Text=="已进行","three-hour ceiling was misrepresented as planned progress");
                 Assert(Element<TextBlock>("HoldHint").Text.Contains("不自动返回"),"no-auto-return setting ignored");Snapshot(w,"manual-no-end.png");
+                Assert(Element<TextBlock>("Remaining").Text != "—", "untimed manual session lost elapsed time");
+                clock.Ms += 1800;
+                PumpUntil(() => Element<TextBlock>("Remaining").Text == "—", "stale manual elapsed time stayed live");
                 state=state with{Manual=state.Manual! with{HasPlannedEnd=true,HideSeconds=600}};surface.Apply(state,noise);
                 Assert(Element<TextBlock>("ProgressPercent").Text.EndsWith("%") && Element<TextBlock>("HoldHint").Text.Contains("10 分钟"),"planned end/default hide ignored");Snapshot(w,"manual-planned-end.png");
                 Assert(Element<TextBlock>("HoldHint").Text.Contains("闲置") && !Element<TextBlock>("HoldHint").Text.Contains("后返回"),"manual return hint still describes elapsed-time return");

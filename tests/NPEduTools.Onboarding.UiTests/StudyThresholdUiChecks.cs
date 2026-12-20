@@ -110,10 +110,15 @@ internal static partial class Program
             Exercise(owner, window =>
             {
                 state = state with { Threshold = new(noise.SessionId!.Value, "Medium") }; surface.Apply(state, noise with { CurrentDbfs = -45 });
+                var badge = (Border)surface.FindName("ThresholdBadge");
+                var label = (TextBlock)surface.FindName("ThresholdText");
+                Color EdgeColor() => ((SolidColorBrush)((System.Windows.Shapes.Rectangle)edge.Children[0]).Fill).Color;
                 PumpUntil(() => edge.Opacity == .36, "medium edge animation did not settle"); Snapshot(window, "study-threshold-medium.png");
+                Assert(badge.IsVisible && label.Text == "中线以上" && EdgeColor().G > 140, "medium warning lost its amber or text cue");
                 Assert(edge.Visibility == Visibility.Visible && stage.Visibility == Visibility.Collapsed && StudyAudio(surface).Requests == 0, "medium edge is not silent");
                 state = state with { Threshold = new(noise.SessionId.Value, "High") }; surface.Apply(state, noise);
                 PumpUntil(() => edge.Opacity == .85, "high edge animation did not settle"); Snapshot(window, "study-threshold-high.png");
+                Assert(badge.IsVisible && label.Text == "高线以上" && EdgeColor().G < 100, "high warning lost its red or text cue");
                 Assert(stage.Visibility == Visibility.Collapsed && StudyAudio(surface).Requests == 0, "instant high band fabricated a qualified notice");
                 state = state with { Threshold = new(noise.SessionId.Value, "High", Guid.NewGuid()) }; surface.Apply(state, noise);
                 Assert(stage.Visibility == Visibility.Collapsed && StudyAudio(surface).Requests == 0, "denied discipline claim displayed or played");
@@ -121,10 +126,10 @@ internal static partial class Program
                 Assert(edge.Visibility == Visibility.Visible && ((TextBlock)surface.FindName("NoiseStatus")).Text == "正在监测" &&
                     ((TextBlock)surface.FindName("NoiseDetail")).Text.Contains("纪律提醒暂不可用") && StudyAudio(surface).Requests == 0,
                     "cooldown journal failure stopped capture visual, hid gradient, or authorized sound");
-                surface.Apply(state, noise with { Quality = "NoData" }); Assert(edge.Visibility == Visibility.Collapsed, "stale microphone kept red edge");
-                surface.Apply(state, noise with { SessionId = Guid.NewGuid() }); Assert(edge.Visibility == Visibility.Collapsed, "unrelated session kept red edge");
+                surface.Apply(state, noise with { Quality = "NoData" }); Assert(edge.Visibility == Visibility.Collapsed && badge.Visibility == Visibility.Collapsed, "stale microphone kept red edge");
+                surface.Apply(state, noise with { SessionId = Guid.NewGuid() }); Assert(edge.Visibility == Visibility.Collapsed && badge.Visibility == Visibility.Collapsed, "unrelated session kept red edge");
                 surface.Apply(state with { Execution = state.Execution! with { Owner = "Manual" } }, noise); Assert(edge.Visibility == Visibility.Collapsed, "manual session got scheduled visual protection");
-                surface.Apply(state, noise); surface.Suspend(); Assert(edge.Visibility == Visibility.Collapsed, "hidden display retained edge animation");
+                surface.Apply(state, noise); surface.Suspend(); Assert(edge.Visibility == Visibility.Collapsed && badge.Visibility == Visibility.Collapsed, "hidden display retained edge animation");
                 Checks.Add("Study thresholds WPF: medium silent gradient, high stronger, unqualified/denied no notice, freshness/session/manual/hide fences");
                 window.Close();
             });
