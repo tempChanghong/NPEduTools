@@ -57,7 +57,8 @@ internal static partial class Program
         }, stop.Token));
 
         var main = IsolatedMainWindow(pipe);
-        var quick = new QuickAccessWindow(pipe, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { }, () => { });
+        int pptActions = 0;
+        var quick = new QuickAccessWindow(pipe, () => pptActions++, () => pptActions++, () => { }, () => { }, _ => { }, () => { }, () => { });
         var quickField = typeof(MainWindow).GetField("_quick", flags)!;
         var capture = typeof(QuickAccessWindow).GetField("_recordingPress", flags)!;
         string preference = (string)typeof(QuickAccessWindow).GetField("_settingsPath", flags)!.GetValue(quick)!;
@@ -95,6 +96,41 @@ internal static partial class Program
                 Assert(pause.IsVisible, $"ordinary handle did not open the recording card: panel={((Border)quick.FindName("PanelSurface")).IsVisible}, pause={pause.Visibility}, status={status.Text}");
             }
             Snapshot(quick, "01-recording-wide.png");
+            if (!nativeInput)
+            {
+                foreach (var action in new[] { ppt, Button(quick, "PowerButton") })
+                {
+                    var origin = action.TranslatePoint(new Point(action.ActualWidth / 2, action.ActualHeight / 2), quick);
+                    var finger = new FixtureTouch(329, quick, origin);
+                    var resting = action.Background;
+                    void Send(RoutedEvent route) => action.RaiseEvent(new TouchEventArgs(finger, Environment.TickCount) { RoutedEvent = route });
+                    try
+                    {
+                        Send(UIElement.PreviewTouchDownEvent);
+                        Assert(action.IsPressed && action.Background != resting, "missing PPT press feedback on " + action.Name);
+                        Snapshot(quick, "ppt-pressed-" + action.Name + ".png");
+                        finger.MoveTo(origin - new Vector(0, action.ActualHeight));
+                        Send(UIElement.PreviewTouchMoveEvent);
+                        Assert(!action.IsPressed && action.Background == resting, "slide-out did not cancel PPT feedback");
+                        finger.MoveTo(origin);
+                        Send(UIElement.PreviewTouchMoveEvent);
+                        Send(UIElement.PreviewTouchUpEvent);
+                        Assert(pptActions == 0 && !action.IsPressed, "sliding back armed a PPT command");
+                        Send(UIElement.PreviewTouchDownEvent);
+                        quick.Update(new TouchAssistState(true, true, false, "已暂停"), "辅助已暂停", true, "就绪", true);
+                        Send(UIElement.PreviewTouchUpEvent);
+                        Assert(pptActions == 0 && !action.IsPressed && !action.TouchesCaptured.Any(),
+                            "status change retained PPT feedback or submitted a stale command");
+                        quick.Update(new TouchAssistState(true, false, false, "已开启"), "辅助已开启", true, "就绪", true);
+                        Send(UIElement.PreviewTouchDownEvent);
+                        Send(UIElement.PreviewTouchUpEvent);
+                        Assert(pptActions == 1 && !action.IsPressed, "fresh PPT tap did not invoke exactly once");
+                        pptActions = 0;
+                    }
+                    finally { finger.Stop(); }
+                }
+                Checks.Add("PPT pause and stop show a pressed state and cancel permanently on slide-out.");
+            }
 
             quick.SetDensity(.8);
             if (!nativeInput)

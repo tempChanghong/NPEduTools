@@ -21,6 +21,9 @@ public partial class StudySeatingUploadWindow : Window
     private CancellationTokenSource? _scopeRead;
     private long _viewGeneration;
     private bool _wideLayout;
+    private sealed record InspectionBookmark(StudySeatingUploadState Scope, string DraftHash,
+        SeatingViewer.ViewPosition Position, UIElement? Focus);
+    private InspectionBookmark? _interruptedInspection;
     private bool _bindingVerified;
     private bool _reloadAfterOperation;
     private bool _busy, _uncertain, _closed, _dismissed;
@@ -155,7 +158,16 @@ public partial class StudySeatingUploadWindow : Window
         EmptyGlyph.Visibility = !visible && !SavedMark.IsVisible ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private async void InspectDraftClicked(object sender, RoutedEventArgs e)
+    internal void RememberInspection()
+    {
+        if (!Inspection.IsVisible || !_bindingVerified || _uncertain || _draft is null || _scope is null) return;
+        _interruptedInspection = new(_scope, _draft.Hash, DraftViewer.CapturePosition(),
+            Inspection.IsKeyboardFocusWithin ? Keyboard.FocusedElement as UIElement : null);
+    }
+
+    private async void InspectDraftClicked(object sender, RoutedEventArgs e) => await OpenInspectionAsync();
+
+    private async Task OpenInspectionAsync(InspectionBookmark? resume = null)
     {
         if (_draft is not { } draft || !InspectDraft.IsEnabled || !InspectDraft.IsVisible) return;
         long generation = _viewGeneration;
@@ -175,6 +187,11 @@ public partial class StudySeatingUploadWindow : Window
             SeatingScroll.Visibility = Visibility.Collapsed;
             Inspection.Visibility = Visibility.Visible;
             DraftViewer.ShowImage(frame);
+            if (resume is not null)
+            {
+                DraftViewer.RestorePosition(resume.Position);
+                if (resume.Focus is { IsVisible: true, IsEnabled: true } focus && focus.Focus()) return;
+            }
             CloseInspectionButton.Focus();
         }
         catch (Exception error) when (error is IOException or NotSupportedException or ArgumentException or FileFormatException)
@@ -209,6 +226,7 @@ public partial class StudySeatingUploadWindow : Window
 
     private void ClearDraft()
     {
+        _interruptedInspection = null;
         _draft = null;
         DraftInfo.Text = "";
         ShowDraft(false);
@@ -231,6 +249,8 @@ public partial class StudySeatingUploadWindow : Window
     private async Task RefreshAsync()
     {
         if (_busy || _scopeRead is not null || _closed || (_uncertain && !Embedded)) return;
+        var resume = _interruptedInspection;
+        _interruptedInspection = null;
         using var read = new CancellationTokenSource();
         _scopeRead = read;
         bool completed = Embedded && FinishButton.Visibility == Visibility.Visible;
@@ -275,7 +295,8 @@ public partial class StudySeatingUploadWindow : Window
             }
             _target = state;
             _scope = state;
-            ScopeText.Text = $"{state.ClassName} · 当前版本 {state.Revision}";
+            ScopeText.Text = state.Revision == 0 ? $"{state.ClassName} · 尚未上传座位表" :
+                $"{state.ClassName} · 当前版本 {state.Revision}";
             ShowDraft(true);
             if (changed)
                 ShowFeedback("上传目标已变更", (retiredUpload
@@ -299,6 +320,12 @@ public partial class StudySeatingUploadWindow : Window
                 UpdateButtons();
             }
         }
+        // A new ticket alone is expected. Never restore across a changed binding, policy or chart.
+        if (resume is not null && _bindingVerified && !_uncertain && _scope is { } current &&
+            SameTarget(resume.Scope, current) && resume.Scope.Version == current.Version &&
+            resume.Scope.Revision == current.Revision && resume.Scope.Hash == current.Hash &&
+            _draft?.Hash == resume.DraftHash && WorkspacePanel.Visible(this))
+            await OpenInspectionAsync(resume);
     }
 
     private static bool SameTarget(StudySeatingUploadState left, StudySeatingUploadState right) =>

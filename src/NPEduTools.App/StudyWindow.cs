@@ -65,7 +65,11 @@ public sealed partial class StudyWindow : Window
             if (IsVisible && !_continuation.CanKeep) HideDisplay();
             else CheckBanjian();
         };
-        if (!manual) _surface.SeatingUploadRequested += OpenSeatingUpload;
+        if (!manual)
+        {
+            _surface.SeatingUploadRequested += OpenSeatingUpload;
+            _surface.SeatingRetryRequested += RetrySeating;
+        }
         Activated += (_, _) =>
         {
             if (_shutdown || _banjianProcess is null && _borrowedBanjianWindow == 0) return;
@@ -108,7 +112,7 @@ public sealed partial class StudyWindow : Window
     {
         if (_state?.Display?.InstanceId != state.Display?.InstanceId || _state?.Window != state.Window ||
             _state?.Version != state.Version || _state?.Mode != state.Mode || _state?.Manual?.SessionId != state.Manual?.SessionId)
-        { DismissSeatingUpload(); _surface.ClearSeating(); _hideRequest = null; _surface.ReturnError(null); _surface.SetBanjianStatus(null); }
+        { DismissSeatingUpload(); ResetSeating(scopeChanged: true); _hideRequest = null; _surface.ReturnError(null); _surface.SetBanjianStatus(null); }
         if (!state.ClockReady || state.PolicyState != "APPLIED" || state.Phase is not ("Preparing" or "Active")) DismissSeatingUpload();
         _state = state; _surface.Apply(state, noise, transportAge, connection, calibration);
         _surface.ApplyPhotos(photos);
@@ -121,7 +125,7 @@ public sealed partial class StudyWindow : Window
         _surface.OpenSeatingEditor(_pipe, this);
     }
     private void DismissSeatingUpload() => _surface.DismissSeatingEditor();
-    public void HideDisplay() { CloseBanjian(); DismissSeatingUpload(); Hide(); _surface.Suspend(); _homeworkRead?.Cancel(); _seatingRead?.Cancel(); }
+    public void HideDisplay() { CloseBanjian(); DismissSeatingUpload(); Hide(); _surface.Suspend(); _homeworkRead?.Cancel(); CancelSeatingRead(); }
     public void ShowDisplay()
     {
         if (_shutdown) return;
@@ -139,7 +143,7 @@ public sealed partial class StudyWindow : Window
             Show();
         }
     }
-    public void Shutdown() { _shutdown = true; CloseBanjian(); DismissSeatingUpload(); _homeworkRead?.Cancel(); _seatingRead?.Cancel(); _seatingKey = null; _surface.ClearSeating(); _surface.Stop(); Close(); }
+    public void Shutdown() { _shutdown = true; CloseBanjian(); DismissSeatingUpload(); _homeworkRead?.Cancel(); CancelSeatingRead(); _seatingKey = null; _surface.ClearSeating(); _surface.Stop(); Close(); }
     private void UpdateHomework(StudyHostState state)
     {
         if (state.Homework is not { State: "READY", SnapshotId: { } id, Chunks: > 0 and <= 128 } homework)

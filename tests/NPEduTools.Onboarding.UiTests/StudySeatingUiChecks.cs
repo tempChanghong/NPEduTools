@@ -111,8 +111,104 @@ internal static partial class Program
         }
         finally { surface.Stop(); window.Close(); }
     }
+    private static void CheckSeatingRevisions()
+    {
+        string pipe = "NPEduTools.Test.seating-revisions." + Guid.NewGuid().ToString("N");
+        var clock = new StudyUiClock();
+        var state = StudyFixture();
+        var images = new[] { SeatImage(Colors.White), SeatImage(Colors.LightGray), SeatImage(Colors.LightBlue) };
+        var seats = images.Select((bytes, i) => new StudySeatingState("READY", state.Version, i + 1,
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)),
+            (bytes.Length + 16383) / 16384, bytes.Length, 800, 480)).ToArray();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fail = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var server = Task.Run(async () =>
+        {
+            foreach (var attempt in new[] { 1, 2, 3, 4 })
+            {
+                var seat = seats[Math.Min(3, attempt) - 1];
+                for (int i = 0; i < seat.Chunks; i++)
+                {
+                    using var stream = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                        PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                    await stream.WaitForConnectionAsync(timeout.Token);
+                    var request = await Protocol.ReadAsync<HostRequest>(stream, timeout.Token);
+                    Assert(request.Capability == "study.seating" && request.StudySeating?.Revision == seat.Revision &&
+                        request.StudySeating.Index == i, "unexpected revision or duplicate read");
+                    if (attempt == 3)
+                    {
+                        entered.SetResult();
+                        await fail.Task.WaitAsync(timeout.Token);
+                        await Protocol.WriteAsync(stream, new HostResponse(1, request.RequestId, "Failed", null, "fixture"), timeout.Token);
+                        break;
+                    }
+                    var bytes = images[seat.Revision - 1];
+                    var data = Convert.ToBase64String(bytes, i * 16384, Math.Min(16384, bytes.Length - i * 16384));
+                    await Protocol.WriteAsync(stream, new HostResponse(1, request.RequestId, "Succeeded", null, "fixture",
+                        SeatingChunk: new(seat.Revision, seat.Hash!, i, seat.Chunks, data)), timeout.Token);
+                }
+            }
+        });
+        var window = new StudyWindow(pipe, () => { }, true, clock) { Width = 540, Height = 700, Topmost = false };
+        var surface = (StudySurface)window.Content;
+        void Apply(int revision) => window.Apply(state with { Seating = seats[revision - 1] }, null);
+        void Press(Button button)
+        {
+            Assert(button.IsVisible && button.IsEnabled, "missing seat action " + button.Name);
+            button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            window.UpdateLayout();
+        }
+        try
+        {
+            Exercise(window, _ =>
+            {
+                Apply(1);
+                PumpUntil(() => surface.SeatingRevision == 1, "initial seat image missing");
+                clock.Ms = 6000;
+                state = state with { SchoolNow = state.SchoolNow!.Value.AddSeconds(6) };
+                Apply(1);
+                Press(surface.SeatingButton);
+                Apply(2);
+                PumpUntil(() => surface.ShowNewSeating.IsVisible, "version 2 missing");
+                Apply(3);
+                PumpUntil(() => entered.Task.IsCompleted, "version 3 was not requested");
+                Assert(surface.SeatingProgress.Text.Contains("当前版本 1") && surface.SeatingProgress.Text.Contains("正在获取版本 3") &&
+                    surface.SeatingUpdate.Text.Contains("2"), "download hid the current or available revision");
+                Snapshot(window, "seating-downloading.png");
+                Press(surface.CloseSeating);
+                Assert(surface.SeatingRevision == 1, "closing promoted an intermediate version during download");
+                Press(surface.SeatingButton);
+                Press(surface.ShowNewSeating);
+                Assert(surface.SeatingRevision == 2 && surface.SeatingProgress.Text.Contains("正在获取版本 3"),
+                    "selecting the verified fallback hid the download");
+                var original = surface.SeatingViewer.Map.Source;
+                fail.SetResult();
+                PumpUntil(() => surface.RetrySeating.IsVisible, "retry missing");
+                Apply(3);
+                Assert(surface.SeatingProgress.Text.Contains("版本 3 获取失败") && surface.SeatingProgress.Text.Contains("当前版本 2") &&
+                    ReferenceEquals(surface.SeatingViewer.Map.Source, original), "failure displaced the visible chart");
+                Snapshot(window, "seating-retry.png");
+                Press(surface.RetrySeating);
+                PumpUntil(() => surface.ShowNewSeating.IsVisible && server.IsCompleted, "manual retry did not finish");
+                server.GetAwaiter().GetResult();
+                Assert(surface.SeatingRevision == 2 && surface.SeatingUpdate.Text.Contains("3") && !surface.RetrySeating.IsVisible,
+                    "download replaced the visible chart before selection");
+                Press(surface.ShowNewSeating);
+                Assert(surface.SeatingRevision == 3 && surface.SeatingProgress.Text == "当前版本 3", "failed to switch to version 3");
+                window.InvalidateSeating();
+                Assert(surface.SeatingHash is null && surface.SeatingProgress.Text == "" && !surface.RetrySeating.IsVisible,
+                    "withdrawal left a stale chart or action");
+                Checks.Add("Seating revisions: delayed third revision, explicit fallback, failure, private pipe retry, switch and withdrawal.");
+                window.Shutdown();
+            });
+        }
+        finally { timeout.Cancel(); window.Shutdown(); }
+    }
+
     private static void RunSeatingPipeChecks()
     {
+        CheckSeatingRevisions();
         string pipe="NPEduTools.Test.seating."+Guid.NewGuid().ToString("N");var fixturePng=Environment.GetEnvironmentVariable("NPEP_SEATING_FIXTURE_PNG");
         var bytes=fixturePng is null?SeatImage(Colors.White):File.ReadAllBytes(fixturePng);var hash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
         int count=(bytes.Length+16383)/16384;var state=StudyFixture() with {Seating=new("READY",new string('a',64),1,hash,count,bytes.Length,800,480)};

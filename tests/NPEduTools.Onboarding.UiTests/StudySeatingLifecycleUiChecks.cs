@@ -16,7 +16,7 @@ internal static partial class Program
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Application.Current.Dispatcher));
         try
         {
-            foreach (var (transition, busy) in new[] { ("Review", false), ("Stage", false), ("LateDraft", false), ("Hide", false), ("Hide", true),
+            foreach (var (transition, busy) in new[] { ("Review", false), ("Stage", false), ("StageRevision", false), ("StageBinding", false), ("LateDraft", false), ("Hide", false), ("Hide", true),
                 ("Ended", false), ("Policy", true), ("Shutdown", true), ("Clock", false) })
                 RunSeatingLifecycleCheck(transition, busy);
         }
@@ -27,6 +27,8 @@ internal static partial class Program
         string pipe="NPEduTools.Test.seating-lifecycle."+Guid.NewGuid().ToString("N");
         using var lifetime=new CancellationTokenSource();
         var sent=new TaskCompletionSource<StudySeatingUploadCommand>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool stage = transition.StartsWith("Stage", StringComparison.Ordinal);
+        int reads = 0;
         var server=Task.Run(async()=>{
             while(!lifetime.IsCancellationRequested) {
                 using var stream=new NamedPipeServerStream(pipe,PipeDirection.InOut,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
@@ -35,18 +37,21 @@ internal static partial class Program
                 if(request.Capability=="study.seating.upload.scoped") {
                     sent.TrySetResult(request.SeatingUpload!);await Task.Delay(Timeout.Infinite,lifetime.Token);continue;
                 }
-                if (transition == "Stage" && request.StudyReminder?.Phase == "Preparing")
+                if (stage && request.StudyReminder?.Phase == "Preparing")
                 {
                     await Protocol.WriteAsync(stream, new HostResponse(1, request.RequestId, "Suppressed", null, "fixture"), lifetime.Token);
                     continue;
                 }
                 Assert(request.Capability == "study.seating.upload.status.scoped", "unexpected classroom request " + request.Capability);
+                bool again = ++reads > 1;
+                int revision = again && transition == "StageRevision" ? 1 : 0;
+                var binding = new string(again && transition == "StageBinding" ? 'c' : 'b', 64);
                 await Protocol.WriteAsync(stream,new HostResponse(1,request.RequestId,"Succeeded",null,"synthetic",
-                    SeatingUpload:new(Guid.NewGuid(),new string('a',64),"one","高二（7）班",0,null,"Ready",new string('b',64))),lifetime.Token);
+                    SeatingUpload:new(Guid.NewGuid(),new string('a',64),"one","高二（7）班",revision,null,"Ready",binding)),lifetime.Token);
             }
         });
         var clock = new StudyUiClock();
-        var state = transition == "Stage" ? StudyFixture("Preparing", -300) : StudyFixture();
+        var state = stage ? StudyFixture("Preparing", -300) : StudyFixture();
         var owner = new StudyWindow(pipe, () => { }, true, clock) { Width = 1100, Height = 700, Topmost = false, Left = 5000, Top = 5000 };
         var surface = (StudySurface)owner.Content;
         void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
@@ -76,7 +81,7 @@ internal static partial class Program
             Assert(surface.SeatingEditor.IsVisible && !surface.StudyBase.IsEnabled &&
                 new WindowInteropHelper(page).Handle == 0 && Window.GetWindow(page.ChooseImage) == owner,
                 "seating opened a second window or left background tools active");
-            if (busy || transition is "Review" or "Stage")
+            if (busy || stage || transition == "Review")
             {
                 string path = Path.Combine(_output, "lifecycle-source.png");
                 DrawSeatingFixture(path);
@@ -105,17 +110,39 @@ internal static partial class Program
                     Assert(!sent.Task.IsCompleted && !page.SaveImage.IsEnabled, "late selection reached the new session");
                     break;
                 case "Stage":
+                case "StageRevision":
+                case "StageBinding":
                     Press(page.InspectDraft);
                     PumpUntil(() => page.Inspection.IsVisible, "stage fixture did not open the draft");
+                    owner.UpdateLayout();
+                    var draft = page.DraftViewer;
+                    draft.Larger.Focus();
+                    Press(draft.Larger);
+                    Press(draft.Larger);
+                    PumpUntil(() => draft.Scroll.ScrollableWidth > 0, "inspection did not zoom");
+                    draft.Scroll.ScrollToHorizontalOffset(105);
+                    PumpUntil(() => Math.Abs(draft.Scroll.HorizontalOffset - 105) < 2, "inspection did not pan");
                     clock.Ms = 180000;
                     owner.Apply(state with { SchoolNow = state.Window!.Start.AddSeconds(-120) }, null);
                     Assert(surface.StageNotice.IsVisible && !surface.SeatingEditor.IsVisible && !surface.SeatingOverlay.IsEnabled &&
                         page.Preview.Source is null && page.DraftViewer.Map.Source is null, "stage left a draft visible or interactive");
                     clock.Ms = 190000;
                     owner.Apply(state with { SchoolNow = state.Window.Start.AddSeconds(-110) }, null);
-                    PumpUntil(() => surface.SeatingEditor.IsVisible && page.SaveImage.IsEnabled, "stage did not restore the verified draft");
-                    Assert(!surface.StageNotice.IsVisible && !page.Inspection.IsVisible && page.Preview.Source is not null &&
-                        !sent.Task.IsCompleted, "stage restored an enlarged image or submitted the draft");
+                    PumpUntil(() => surface.SeatingEditor.IsVisible && page.ChooseImage.IsEnabled, "stage did not recheck the binding");
+                    Assert(!surface.StageNotice.IsVisible && !sent.Task.IsCompleted && reads == 2, "interruption submitted or skipped verification");
+                    if (transition == "Stage")
+                    {
+                        PumpUntil(() => page.Inspection.IsVisible && draft.Larger.IsKeyboardFocused &&
+                            draft.ScaleLabel.Text == "200%" && Math.Abs(draft.Scroll.HorizontalOffset - 105) < 3,
+                            "same-binding inspection did not recover zoom, pan and focus");
+                        Snapshot(owner, "seating-inspection-resumed.png");
+                    }
+                    else
+                    {
+                        Assert(!page.Inspection.IsVisible && draft.Map.Source is null &&
+                            (page.Preview.Source is null) == (transition == "StageBinding"),
+                            "changed target or revision revived an old inspection or lost an eligible draft");
+                    }
                     owner.HideDisplay();
                     break;
                 case "Review":
@@ -161,7 +188,7 @@ internal static partial class Program
                     Snapshot(owner, "seating-update.png");
                     Assert(viewer.Scroll.ActualHeight == mapHeight && viewer.ScaleLabel.Text == "200%", "notification resized the zoomed chart");
                     SizeFixtureWindow(owner, new Size(540, 700));
-                    Assert(surface.SeatingUpdate.Text is "切换新版" or "切换到版本 2" &&
+                    Assert(surface.SeatingUpdate.Text == "切换到 2" &&
                         System.Windows.Automation.AutomationProperties.GetName(surface.ShowNewSeating).Contains("切换到版本 2"),
                         "seating action failed to identify the revision it will switch to");
                     CheckButtonCenters(owner, surface.ShowNewSeating, surface.SeatingMore, surface.CloseSeating);

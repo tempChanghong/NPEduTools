@@ -399,18 +399,25 @@
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
     <Grid Margin="0,0,0,8" SizeChanged="SeatingHeaderResized">
      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+     <Grid.RowDefinitions><RowDefinition Height="50"/><RowDefinition Height="26"/></Grid.RowDefinitions>
      <Grid Margin="4,0,0,0" VerticalAlignment="Center">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-      <Grid.RowDefinitions><RowDefinition x:Name="SeatingTitleRow" Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <TextBlock x:Name="SeatingTitle" VerticalAlignment="Center" Text="自习座位表" FontSize="25" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level1"/>
-      <StackPanel x:Name="SeatingSync" Grid.Row="1" Orientation="Horizontal" Margin="0,2,0,0" HorizontalAlignment="Left" ToolTip="{Binding ToolTip, ElementName=SchoolSync}">
+      <local:TargetedActionButton x:Name="ShowNewSeating" Grid.Column="1" HorizontalAlignment="Left" Visibility="Collapsed" Style="{StaticResource SeatAction}" Margin="12,0,0,0"
+              Background="#1E4234" BorderBrush="#376A54" Foreground="#A6EAC8" MinWidth="84" Click="ShowNewSeatingClicked">
+       <TextBlock x:Name="SeatingUpdate" TextTrimming="CharacterEllipsis" Margin="10,0" AutomationProperties.LiveSetting="Polite"/>
+      </local:TargetedActionButton>
+      <local:TargetedActionButton x:Name="RetrySeating" Grid.Column="1" Style="{StaticResource SeatAction}"
+          HorizontalAlignment="Left" Margin="12,0,0,0" MinWidth="84" Content="重试" Visibility="Collapsed" Click="RetrySeatingClicked"/>
+     </Grid>
+     <Grid Grid.Row="1" Grid.ColumnSpan="3" Margin="4,0,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <StackPanel x:Name="SeatingSync" Orientation="Horizontal" Margin="0,2,0,0" HorizontalAlignment="Left" ToolTip="{Binding ToolTip, ElementName=SchoolSync}">
         <Ellipse Width="8" Height="8" Fill="{Binding Fill, ElementName=SyncDot}" VerticalAlignment="Center" Margin="0,0,7,0"/>
         <TextBlock x:Name="SeatingConnection" Text="{Binding Text, ElementName=SyncText}" FontSize="16" FontWeight="Medium" Foreground="#C3D7CC"/>
       </StackPanel>
-      <Button x:Name="ShowNewSeating" Grid.Column="1" Grid.RowSpan="2" HorizontalAlignment="Left" Visibility="Collapsed" Style="{StaticResource SeatAction}" Margin="12,0,0,0"
-              Background="#1E4234" BorderBrush="#376A54" Foreground="#A6EAC8" MinWidth="84" Click="ShowNewSeatingClicked">
-       <TextBlock x:Name="SeatingUpdate" TextTrimming="CharacterEllipsis" Margin="10,0" AutomationProperties.LiveSetting="Polite"/>
-      </Button>
+      <TextBlock x:Name="SeatingProgress" Grid.Column="1" Margin="20,2,0,0" FontSize="16" Foreground="#A6EAC8"
+          VerticalAlignment="Center" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
      </Grid>
      <TextBlock x:Name="SeatingClock" Grid.Column="1" Text="{Binding Text, ElementName=Clock}" FontSize="34" Margin="6,0" Foreground="{Binding Foreground, ElementName=Clock}"
                 FontFamily="{Binding FontFamily, ElementName=Clock}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -425,8 +432,8 @@
     <Border Grid.Row="1" x:Name="SeatingEmpty" Background="#16201C" CornerRadius="18" Margin="0,0,0,14">
      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="16">
       <TextBlock Text="&#xE8B9;" FontFamily="Segoe MDL2 Assets" FontSize="42" Foreground="#9EDFBD" TextAlignment="Center"/>
-      <TextBlock Text="暂无可查看的座位表" FontSize="24" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextAlignment="Center" Margin="0,18,0,8"/>
-      <TextBlock Text="可上传本班座位表，选择图片后还能放大核对。" FontSize="16" TextAlignment="Center" Foreground="#BCD1C5" TextWrapping="Wrap"/>
+      <TextBlock x:Name="SeatingEmptyTitle" Text="暂无可查看的座位表" FontSize="24" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextAlignment="Center" Margin="0,18,0,8"/>
+      <TextBlock x:Name="SeatingEmptyHint" Text="可上传本班座位表，选择图片后还能放大核对。" FontSize="16" TextAlignment="Center" Foreground="#BCD1C5" TextWrapping="Wrap"/>
       <Button x:Name="FirstSeating" Content="上传座位表" Style="{StaticResource SeatAction}" Background="#9EDFBD" BorderBrush="#9EDFBD"
               Foreground="#102F23" Width="192" HorizontalAlignment="Center" Margin="0,24,0,0" Click="UploadSeatingClicked"/>
      </StackPanel>

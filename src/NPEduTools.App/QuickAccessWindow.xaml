@@ -94,6 +94,14 @@
       <Setter Property="Padding" Value="12,8" />
       <Setter Property="Margin" Value="0,0,0,8" />
     </Style>
+    <Style x:Key="PptStopAction" TargetType="Button" BasedOn="{StaticResource TeacherButton}">
+      <Style.Triggers>
+        <Trigger Property="IsPressed" Value="True">
+          <Setter Property="Background" Value="{DynamicResource TeacherAccentPressedBrush}" />
+          <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
     <Style x:Key="QuickAction" TargetType="Button" BasedOn="{StaticResource TeacherButton}">
       <Setter Property="Background" Value="{DynamicResource TeacherSelectedBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource TeacherSelectedTextBrush}" />
@@ -366,9 +374,9 @@
                   <ColumnDefinition x:Name="PptActionSecondaryColumn" Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-                <Button x:Name="PauseButton" Style="{StaticResource QuickAction}" Content="暂停辅助" Padding="10,0"
+                <local:PptActionButton x:Name="PauseButton" Style="{StaticResource QuickAction}" Content="暂停辅助" Padding="10,0"
                         Visibility="Collapsed" IsEnabled="False" Click="PauseClicked" AutomationProperties.AutomationId="QuickTouchPause" />
-                <Button x:Name="PowerButton" Grid.Column="2" Style="{DynamicResource TeacherButton}" Content="开启辅助" Padding="12,0"
+                <local:PptActionButton x:Name="PowerButton" Grid.Column="2" Style="{DynamicResource TeacherButton}" Content="开启辅助" Padding="12,0"
                         IsEnabled="False" Click="PowerClicked" AutomationProperties.AutomationId="QuickTouchPower" />
               </Grid>
             </Grid>

@@ -6,6 +6,9 @@ namespace NPEduTools.App;
 public partial class StudySurface
 {
     public event Action? SeatingUploadRequested;
+    internal event Action<string>? SeatingRetryRequested;
+    private sealed record SeatingDownload(string Key, int Revision, bool Failed);
+    private SeatingDownload? _download;
     private BitmapSource? _seatingImage, _pendingSeating;
     private string? _seatingScope, _seatingHash, _pendingSeatingHash;
     private int _seatingRevision, _pendingSeatingRevision;
@@ -25,8 +28,31 @@ public partial class StudySurface
         if (_seatingScope is not null) ClearSeating();
         _seatingScope = scope;
     }
+    internal bool TryUseDownloadedSeating(string hash, int revision)
+    {
+        if (!HasSeating(hash, revision)) return false;
+        // If the manifest points back to the displayed chart, retire any superseded switch.
+        if (_pendingSeating is not null && _seatingHash == hash && _seatingRevision == revision)
+        {
+            DiscardPendingSeating();
+            _download = null;
+            RenderSeating();
+        }
+        else SetSeatingDownload(null);
+        return true;
+    }
+
+    internal void SetSeatingDownload(string? key, int revision = 0, bool failed = false)
+    {
+        SeatingDownload? next = key is null ? null : new(key, revision, failed);
+        if (_download == next) return;
+        _download = next;
+        RenderSeating();
+    }
+
     public void ClearSeating()
     {
+        _download = null;
         _seatingImage = _pendingSeating = null; _seatingHash = _pendingSeatingHash = _seatingScope = null; _seatingRevision = _pendingSeatingRevision = 0;
         SeatingUpdate.Text = "";
         // Withdrawal removes the image immediately, but the editor still needs its return page.
@@ -39,10 +65,12 @@ public partial class StudySurface
     }
     public void ApplySeating(string hash, int revision, BitmapSource image)
     {
-        if (HasSeating(hash, revision)) return;
+        _download = null;
+        if (HasSeating(hash, revision)) { RenderSeating(); return; }
         if (SeatingOpen && _seatingImage is not null) {
             _pendingSeating = image; _pendingSeatingHash = hash; _pendingSeatingRevision = revision;
         } else {
+            DiscardPendingSeating();
             _seatingImage = image; _seatingHash = hash; _seatingRevision = revision;
             if (SeatingOpen) SeatingViewer.ShowImage(image);
         }
@@ -56,11 +84,29 @@ public partial class StudySurface
         SeatingEmpty.Visibility = hasImage ? Visibility.Collapsed : Visibility.Visible;
         if (!allowed || !hasImage) CloseSeatingMenu(false);
         SeatingViewer.Visibility = SeatingMore.Visibility = hasImage ? Visibility.Visible : Visibility.Collapsed;
-        ShowNewSeating.Visibility = _pendingSeating is null ? Visibility.Collapsed : Visibility.Visible;
-        SeatingVersion.Text = $"当前版本 {_seatingRevision}";
+        bool failed = _download?.Failed == true;
+        RetrySeating.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
+        RetrySeating.IsEnabled = failed && allowed;
+        RetrySeating.SetTarget(failed ? _download?.Key : null);
+        ShowNewSeating.Visibility = _pendingSeating is not null && !failed ? Visibility.Visible : Visibility.Collapsed;
+        ShowNewSeating.SetTarget(_pendingSeating is null || failed ? null : (_pendingSeatingHash, _pendingSeatingRevision));
+        SeatingVersion.Text = hasImage ? $"当前版本 {_seatingRevision}" : "";
+        string progress = _download is not { } read ? "" :
+            failed ? $"版本 {read.Revision} 获取失败" : $"正在获取版本 {read.Revision}";
+        SeatingProgress.Text = hasImage && progress.Length > 0 ? $"{SeatingVersion.Text}  ·  {progress}" :
+            hasImage ? SeatingVersion.Text : progress;
+        SeatingProgress.Foreground = failed ? SyncWarning : Collecting;
+        if (!hasImage)
+        {
+            SeatingEmptyTitle.Text = _download is null ? "暂无可查看的座位表" : failed ? "座位表获取失败" : "正在获取座位表…";
+            SeatingEmptyHint.Text = _download is null ? "可上传本班座位表，选择图片后还能放大核对。" :
+                failed ? "稍后会自动重试，也可以点上方的“重试”。" : "获取完成后会在这里显示。";
+        }
+        if (failed) System.Windows.Automation.AutomationProperties.SetName(RetrySeating, $"重新获取座位表版本 {_download!.Revision}");
         UpdateVersionAction();
         UpdateSeatingEditor();
-        SeatingStatus.Text = _seatingImage is null ? (allowed ? "可上传" : "暂不可用") : _pendingSeating is not null ? "新版已就绪" : $"版本 {_seatingRevision}";
+        SeatingStatus.Text = _download is not null ? progress : !hasImage ? (allowed ? "可上传" : "暂不可用") :
+            _pendingSeating is not null ? $"版本 {_pendingSeatingRevision} 已就绪" : $"版本 {_seatingRevision}";
     }
     private void OpenSeatingClicked(object sender, RoutedEventArgs e)
     {
@@ -100,12 +146,17 @@ public partial class StudySurface
     private void CloseSeatingView()
     {
         _seatingAutomatic = false;
-        PromotePendingSeating();
+        // A downloaded intermediate revision stays opt-in while a newer one is outstanding.
+        if (_download is null) PromotePendingSeating();
         HideSeatingOverlay();
     }
     private void PromotePendingSeating()
     {
         if (_pendingSeating is { } next) { _seatingImage = next; _seatingHash = _pendingSeatingHash; _seatingRevision = _pendingSeatingRevision; }
+        DiscardPendingSeating();
+    }
+    private void DiscardPendingSeating()
+    {
         _pendingSeating = null; _pendingSeatingHash = null; _pendingSeatingRevision = 0; SeatingUpdate.Text = "";
     }
     private void HideSeatingOverlay()
@@ -126,10 +177,8 @@ public partial class StudySurface
     private void SeatingHeaderResized(object sender, SizeChangedEventArgs e)
     {
         _compactSeating = e.NewSize.Width < 800;
-        Grid.SetColumnSpan(SeatingSync, _compactSeating ? 2 : 1);
-        Grid.SetRowSpan(ShowNewSeating, _compactSeating ? 1 : 2);
         SeatingConnection.FontSize = _compactSeating ? 15 : 16;
-        SeatingTitleRow.MinHeight = _compactSeating ? 50 : 0;
+        SeatingProgress.FontSize = _compactSeating ? 15 : 16;
         SeatingTitle.FontSize = _compactSeating ? 19 : 25;
         SeatingClock.FontSize = _compactSeating ? 24 : 34;
         CloseSeating.Width = _compactSeating ? 92 : 114;
@@ -139,10 +188,10 @@ public partial class StudySurface
 
     private void UpdateVersionAction()
     {
-        SeatingUpdate.Text = _pendingSeating is null ? "" : _compactSeating ? "切换新版" : $"切换到版本 {_pendingSeatingRevision}";
+        SeatingUpdate.Text = _pendingSeating is null ? "" : _compactSeating ? $"切换到 {_pendingSeatingRevision}" : $"切换到版本 {_pendingSeatingRevision}";
         if (_pendingSeating is not null)
         {
-            string label = $"当前版本 {_seatingRevision}，切换到版本 {_pendingSeatingRevision}。下次打开会显示新图。";
+            string label = $"{SeatingProgress.Text}。切换到版本 {_pendingSeatingRevision}。";
             ShowNewSeating.ToolTip = label;
             System.Windows.Automation.AutomationProperties.SetName(ShowNewSeating, label);
         }
@@ -171,9 +220,17 @@ public partial class StudySurface
         if (restoreFocus) SeatingMore.Focus();
     }
 
+    private void RetrySeatingClicked(object sender, RoutedEventArgs e)
+    {
+        if (!SeatingOpen || !RetrySeating.IsEnabled || _download is not { Failed: true } failed) return;
+        CloseSeatingMenu(false);
+        CloseSeating.Focus();
+        SeatingRetryRequested?.Invoke(failed.Key);
+    }
+
     private void ShowNewSeatingClicked(object sender, RoutedEventArgs e)
     {
-        if (!SeatingOpen || !ShowNewSeating.IsEnabled || _pendingSeating is null) return;
+        if (!SeatingOpen || !ShowNewSeating.IsEnabled || !ShowNewSeating.IsVisible || _pendingSeating is null) return;
         CloseSeatingMenu(false);
         PromotePendingSeating();
         SeatingViewer.ShowImage(_seatingImage);
@@ -213,6 +270,7 @@ public partial class StudySurface
         // Stage notices take priority. Recheck the classroom binding before showing a draft again.
         bool show = _editingSeating && !_paused && _timeline.Fresh && StageNotice.Visibility != Visibility.Visible;
         if (show == (SeatingEditor.Visibility == Visibility.Visible)) return;
+        if (!show && _editingSeating && !_paused) SeatingController?.RememberInspection();
         SeatingEditor.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (show) SeatingEditorBack.Focus();
     }

@@ -129,7 +129,7 @@ internal static partial class Program
 
                     void WaitForScope(StudySeatingUploadState scope) =>
                         PumpUntil(() => refresh.IsEnabled && info.Text.Contains(scope.ClassName) &&
-                            info.Text.Contains($"版本 {scope.Revision}"), "upload Ready scope did not arrive");
+                            info.Text.Contains(scope.Revision == 0 ? "尚未上传座位表" : $"版本 {scope.Revision}"), "upload Ready scope did not arrive");
                     void Recheck(StudySeatingUploadState scope)
                     {
                         Click(window, "RefreshScope");

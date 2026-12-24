@@ -30,6 +30,15 @@ public partial class SeatingViewer : UserControl
         SetZoom(1);
     }
 
+    internal readonly record struct ViewPosition(double Scale, Point Centre);
+    internal ViewPosition CapturePosition() => new(_scale, ImagePoint(Centre));
+
+    internal void RestorePosition(ViewPosition position)
+    {
+        UpdateLayout();
+        SetZoom(position.Scale, position.Centre, Centre);
+    }
+
     private void ResizeImage(object sender, SizeChangedEventArgs e)
     {
         CancelGesture();

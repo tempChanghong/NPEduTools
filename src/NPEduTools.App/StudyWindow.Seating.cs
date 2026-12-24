@@ -9,24 +9,48 @@ public sealed partial class StudyWindow
     private CancellationTokenSource? _seatingRead;
     private string? _seatingKey, _seatingRetryKey;
     private long _seatingRetryAt, _seatingSequence;
-    public void InvalidateSeating()
+    private void CancelSeatingRead()
     {
-        _seatingRead?.Cancel();
-        _seatingKey = null;
-        // A repeated empty manifest must not close the first-upload entry.
-        if (_surface.SeatingHash is not null) _surface.ClearSeating();
+        var previous = _seatingRead;
+        _seatingRead = null;
+        previous?.Cancel();
     }
+
+    public void InvalidateSeating() => ResetSeating(scopeChanged: false);
+
+    private void ResetSeating(bool scopeChanged)
+    {
+        _seatingKey = _seatingRetryKey = null;
+        CancelSeatingRead();
+        // A repeated empty manifest must not close the first-upload entry.
+        if (scopeChanged || _surface.SeatingHash is not null) _surface.ClearSeating();
+        else _surface.SetSeatingDownload(null);
+    }
+    private void RetrySeating(string key)
+    {
+        if (_shutdown || !IsVisible || _state is null || _seatingRetryKey != key) return;
+        _seatingRetryKey = null;
+        UpdateSeating(_state);
+    }
+
     private void UpdateSeating(StudyHostState state)
     {
-        if (state.Seating is not { State: "READY", Hash: { } hash, Version: { } version, Chunks: > 0 and <= 128 } seating) {
+        if (state is not { ClockReady: true, PolicyState: "APPLIED", Phase: "Preparing" or "Active" } ||
+            state.Seating is not { State: "READY", Hash: { } hash, Version: { } version, Chunks: > 0 and <= 128,
+                ByteCount: > 0 and <= 2097152 } seating || version != state.Version) {
             InvalidateSeating(); return;
         }
         string scope = $"{state.Display?.InstanceId}/{version}";
         _surface.SeatingScope(scope);
         string key = $"{scope}/{seating.Revision}/{hash}";
-        if (_seatingKey == key && (_surface.HasSeating(hash, seating.Revision) || _seatingRead is { IsCancellationRequested: false })) return;
+        if (_seatingKey == key && _seatingRead is { IsCancellationRequested: false }) return;
         if (_seatingRetryKey == key && System.Diagnostics.Stopwatch.GetElapsedTime(_seatingRetryAt).TotalSeconds < 5) return;
-        _seatingRead?.Cancel(); _seatingKey = key; _seatingRead = new(TimeSpan.FromSeconds(30));
+        _seatingRetryKey = null;
+        _seatingKey = key;
+        CancelSeatingRead();
+        if (_surface.TryUseDownloadedSeating(hash, seating.Revision)) return;
+        _surface.SetSeatingDownload(key, seating.Revision);
+        _seatingRead = new(TimeSpan.FromSeconds(30));
         _ = ReadSeatingAsync(key, seating, _seatingRead);
     }
     private async Task ReadSeatingAsync(string key, StudySeatingState seat, CancellationTokenSource cancellation)
@@ -50,9 +74,17 @@ public sealed partial class StudyWindow
             var frame = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
             if (frame.PixelWidth != seat.Width || frame.PixelHeight != seat.Height) throw new InvalidDataException();
             frame.Freeze();
-            if (!_shutdown && !cancellation.IsCancellationRequested && _seatingKey == key) _surface.ApplySeating(seat.Hash!, seat.Revision, frame);
+            cancellation.Token.ThrowIfCancellationRequested();
+            if (!_shutdown && _seatingKey == key && ReferenceEquals(_seatingRead, cancellation))
+                _surface.ApplySeating(seat.Hash!, seat.Revision, frame);
         } catch (Exception e) when (e is IOException or InvalidDataException or TimeoutException or OperationCanceledException or System.Text.Json.JsonException or UnauthorizedAccessException or FormatException or NotSupportedException or ArgumentException) {
-            if (_seatingKey == key && ReferenceEquals(_seatingRead, cancellation)) { _seatingKey = null; _seatingRetryKey = key; _seatingRetryAt = System.Diagnostics.Stopwatch.GetTimestamp(); }
+            if (!_shutdown && _seatingKey == key && ReferenceEquals(_seatingRead, cancellation))
+            {
+                _seatingKey = null;
+                _seatingRetryKey = key;
+                _seatingRetryAt = System.Diagnostics.Stopwatch.GetTimestamp();
+                _surface.SetSeatingDownload(key, seat.Revision, failed: true);
+            }
         } finally { if (ReferenceEquals(_seatingRead, cancellation)) _seatingRead = null; cancellation.Dispose(); }
     }
     private async Task ReportSeatingAsync()
