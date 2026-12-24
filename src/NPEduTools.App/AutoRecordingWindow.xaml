@@ -81,10 +81,15 @@
                              TextWrapping="Wrap" Margin="0,2,0,0" Visibility="{Binding Visibility, ElementName=NextPlanOverview}" />
                 </StackPanel>
               </Border>
+              <TextBlock x:Name="TodaySkippedSummary" Visibility="Collapsed" TextWrapping="Wrap" FontSize="14"
+                         Foreground="{DynamicResource TeacherMutedBrush}" AutomationProperties.AutomationId="AutoTodaySkippedSummary" />
               <TextBlock x:Name="PlanPending" FontSize="14" Foreground="{DynamicResource TeacherMutedBrush}"
                          TextWrapping="Wrap" Visibility="Collapsed" />
             </StackPanel>
-            <Button x:Name="RealSkip" Grid.Column="1" Content="跳过下一节" Style="{DynamicResource TeacherPrimary}" MinHeight="55" Click="RealSkipClicked"
+            <Button x:Name="ReturnToToday" Grid.Column="1" Content="回到今天" Visibility="Collapsed" Click="ReturnToTodayClicked"
+                    Style="{DynamicResource TeacherButton}" MinHeight="55" Margin="14,0,0,2" VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="AutoReturnToToday" />
+            <local:RecordingPlanButton x:Name="RealSkip" Grid.Column="1" Content="跳过下一节" Style="{DynamicResource TeacherPrimary}" MinHeight="55" Click="RealSkipClicked"
                     AutomationProperties.AutomationId="AutoRealSkip" Margin="14,0,0,2" VerticalAlignment="Center" />
           </Grid>
 
@@ -108,7 +113,7 @@
                    Style="{DynamicResource SettingsHint}" TextWrapping="Wrap"/>
         <Border Height="1" Background="{DynamicResource TeacherShellLineBrush}" Margin="0,3,0,2" />
         <WrapPanel VerticalAlignment="Center">
-          <Button x:Name="RealSkipDay" Content="跳过今天的自动录课" Style="{DynamicResource TeacherQuiet}" Click="RealSkipDayClicked"
+          <local:RecordingPlanButton x:Name="RealSkipDay" Content="跳过今天的自动录课" Style="{DynamicResource TeacherQuiet}" Click="RealSkipDayClicked"
                   AutomationProperties.AutomationId="AutoRealSkipDay" Padding="10,4" Margin="0,0,4,0" />
           <Button Content="录制设置" Style="{DynamicResource TeacherQuiet}" Click="RecordingSettingsClicked"
                   AutomationProperties.AutomationId="AutoRecordingSettings" Padding="10,4" Margin="0,0,4,0" />
@@ -224,7 +229,7 @@
                          Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,0,0,6" />
               <CheckBox x:Name="OnlyExplicit" Content="这天只录手动安排的课程和时段（不使用每周安排）" Click="OnlyExplicitClicked"
                         Margin="0,0,0,6" AutomationProperties.AutomationId="AutoOnlyExplicit" />
-              <Expander Header="另加一次录课（指定时间段）" Style="{DynamicResource TeacherExpander}" AutomationProperties.AutomationId="AutoDatedEditor" AutomationProperties.Name="另加一次录课（指定时间段）">
+              <Expander x:Name="DatedEditor" Header="另加一次录课（指定时间段）" Style="{DynamicResource TeacherExpander}" AutomationProperties.AutomationId="AutoDatedEditor" AutomationProperties.Name="另加一次录课（指定时间段）">
                 <StackPanel Margin="0,4,0,4">
                   <TextBlock Text="仅在所选日期，按学校时间执行。" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" />
                   <WrapPanel Margin="0,6">

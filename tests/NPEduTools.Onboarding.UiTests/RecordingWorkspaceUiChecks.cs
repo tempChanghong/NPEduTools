@@ -245,7 +245,7 @@ internal static partial class Program
                 PumpUntil(() => state.Active && Button(manual, "RecordStop").IsEnabled, "synthetic recording did not start");
                 Assert(((FrameworkElement)manual.FindName("RecordingSettings")).Visibility == Visibility.Collapsed,
                     "live recording still displays setup form");
-                int mutations = requests.Count(r => r.Recording is not null || r.Automatic?.Action is not (null or "lease"));
+                int mutations = requests.Count(r => r.Recording is not null || r.Capability == "recording.automatic" && r.Automatic?.Action != "lease");
                 Click(main, "RecordingPlanTab");
                 var stopFromPlan = Button(plan, "StopCurrent");
                 var priorSize = new Size(main.Width, main.Height);
@@ -265,7 +265,7 @@ internal static partial class Program
                 main.UpdateLayout();
                 Checks.Add("Manual recording stop is identified on the plan, reachable at 760x520 and cancellable without changing the schedule.");
                 CheckRecordingPlanScroll((DataGrid)plan.FindName("Plans"));
-                Assert(state.Active && requests.Count(r => r.Recording is not null || r.Automatic?.Action is not (null or "lease")) == mutations,
+                Assert(state.Active && requests.Count(r => r.Recording is not null || r.Capability == "recording.automatic" && r.Automatic?.Action != "lease") == mutations,
                     "switching to schedule mutated recording state");
                 Click(main, "RecordingRecordsTab");
                 Assert(state.Active && ((TabControl)plan.FindName("AutoSections")).SelectedIndex == 4,
@@ -273,9 +273,9 @@ internal static partial class Program
                 Invoke("HomeNavClicked", main, new RoutedEventArgs());
                 Click(main, "RecordingHomeButton");
                 Assert(state.Active && ((FrameworkElement)main.FindName("RecordingManualHost")).IsVisible, "homepage active recording action opened setup or ended session");
-                Assert(requests.Count(r => r.Recording is not null || r.Automatic?.Action is not (null or "lease")) == mutations, "homepage manager button mutated recording");
+                Assert(requests.Count(r => r.Recording is not null || r.Capability == "recording.automatic" && r.Automatic?.Action != "lease") == mutations, "homepage manager button mutated recording");
                 Invoke("SettingsNavClicked", main, new RoutedEventArgs());
-                Assert(state.Active && requests.Count(r => r.Recording is not null || r.Automatic?.Action is not (null or "lease")) == mutations,
+                Assert(state.Active && requests.Count(r => r.Recording is not null || r.Capability == "recording.automatic" && r.Automatic?.Action != "lease") == mutations,
                     "home/settings navigation stopped or disabled recording");
                 Click(main, "RecordingNav");
                 Assert(ReferenceEquals(manual, Field<RecordingWindow>("_recordingWindow")) && probes == 1, "navigation duplicated controller or reset devices");
@@ -329,7 +329,84 @@ internal static partial class Program
                 var wide = WideFixtureViewport();
                 CaptureRecordingPlanFirstScreen(main, plan, (int)wide.Width, (int)wide.Height, $"automatic-upcoming-{wide.Width}-{wide.Height}.png");
                 CaptureRecordingPlanFirstScreen(main, plan, 840, 600, "automatic-upcoming-840-600.png");
-                Click(plan, "RealSkip");
+                var skip = Button(plan, "RealSkip");
+                var overview = (TextBlock)plan.FindName("NextPlanOverview");
+                void KeyInput(Key key, bool down)
+                {
+                    var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(skip)!, 0, key)
+                        { RoutedEvent = down ? Keyboard.PreviewKeyDownEvent : Keyboard.PreviewKeyUpEvent };
+                    skip.RaiseEvent(args);
+                    if (args.Handled) return;
+                    args.RoutedEvent = down ? Keyboard.KeyDownEvent : Keyboard.KeyUpEvent;
+                    skip.RaiseEvent(args);
+                }
+                void Hold(Key key)
+                {
+                    skip.Focus();
+                    KeyInput(key, true);
+                    Assert(skip.IsPressed, "skip was not held");
+                }
+                void ExpectNoSkip(Key key)
+                {
+                    KeyInput(key, false);
+                    Assert(!skip.IsPressed && Button(plan, "ToggleReal").IsEnabled &&
+                        !requests.Any(r => r.Automatic?.Action == RecordingContract.SkipPlannedUpcoming),
+                        "a cancelled press submitted a skip");
+                }
+                void Publish(UpcomingRecording published)
+                {
+                    automatic = automatic with { Next = published };
+                    PumpUntil(() => skip.IsEnabled && overview.Text.Contains(published.Subject) &&
+                        ((TextBlock)plan.FindName("NextPlanTime")).Text.Contains(published.Start.ToString("HH:mm")),
+                        "replacement lesson did not render");
+                }
+                Hold(Key.Space);
+                Publish(revisedUpcoming);
+                ExpectNoSkip(Key.Space);
+                Assert(((TextBlock)plan.FindName("AutomaticFeedbackText")).Text.Contains("未跳过"),
+                    "changed lesson was not explained");
+                Snapshot(main, "automatic-skip-changed.png");
+                Publish(upcoming);
+                Hold(Key.Enter);
+                Publish(revisedUpcoming with { Subject = upcoming.Subject });
+                Publish(upcoming);
+                ExpectNoSkip(Key.Enter);
+                Hold(Key.Space);
+                Button(plan, "ToggleReal").Focus();
+                ExpectNoSkip(Key.Space);
+                Hold(Key.Space);
+                Volatile.Write(ref offline, true);
+                PumpUntil(() => !skip.IsEnabled, "lost connection retained a skip target");
+                Volatile.Write(ref offline, false);
+                PumpUntil(() => skip.IsEnabled, "restored connection did not refresh skip");
+                ExpectNoSkip(Key.Space);
+                PumpUntil(() => Button(plan, "TomorrowButton").IsEnabled, "school clock did not recover");
+                Hold(Key.Space);
+                Click(plan, "TomorrowButton");
+                main.UpdateLayout();
+                var todayAction = Button(plan, "ReturnToToday");
+                Assert(todayAction.IsVisible && !skip.IsVisible && !Button(plan, "RealSkipDay").IsVisible &&
+                    overview.Text.Contains("今天") && overview.Text.Contains("08:00"), $"tomorrow lost context: return={todayAction.IsVisible} skip={skip.IsVisible} day={Button(plan, "RealSkipDay").IsVisible} text={overview.Text}");
+                CheckButtonCenters(main, todayAction);
+                Snapshot(main, "automatic-tomorrow.png");
+                var savedSize = (main.Width, main.Height);
+                SizeFixtureWindow(main, new Size(840, 600));
+                main.UpdateLayout();
+                Reachable(main, todayAction);
+                CheckButtonCenters(main, todayAction);
+                Snapshot(main, "automatic-tomorrow-840-600.png");
+                (main.Width, main.Height) = savedSize;
+                main.UpdateLayout();
+                Click(plan, "ReturnToToday"); main.UpdateLayout();
+                ExpectNoSkip(Key.Space);
+                Assert(!requests.Any(r => r.Automatic?.Action is "skip-day" or RecordingContract.ResumeSkippedDay),
+                    "date navigation mutated the day");
+                Checks.Add("Zero skip requests on held Space A to B, Enter same-subject A to B to A, focus loss, reconnect and browsing tomorrow");
+                Hold(Key.Space);
+                int polls = requests.Count(r => r.Capability == "recording.status");
+                PumpUntil(() => requests.Count(r => r.Capability == "recording.status") >= polls + 2, "stable poll stalled");
+                Assert(skip.IsPressed, "ordinary polls cancelled the original press");
+                KeyInput(Key.Space, false);
                 PumpUntil(() => requests.Any(r => r.Automatic?.Action == RecordingContract.SkipPlannedUpcoming &&
                     r.Automatic.ExpectedOccurrence == upcoming.SkipTarget), "skip action did not send the displayed occurrence");
                 PumpUntil(() => Button(plan, "RealSkip").IsEnabled &&
@@ -337,7 +414,8 @@ internal static partial class Program
                     ((TextBlock)plan.FindName("AutomaticFeedbackText")).Text.Contains("课表已变"), "changed schedule did not show the replacement and rejection");
                 Assert(requests.Count(r => r.Automatic?.Action == RecordingContract.SkipPlannedUpcoming) == 1,
                     "a stale rejection implicitly skipped the replacement occurrence");
-                Click(plan, "RealSkip");
+                var peer = new System.Windows.Automation.Peers.ButtonAutomationPeer(skip);
+                ((System.Windows.Automation.Provider.IInvokeProvider)peer).Invoke();
                 Assert(state.Active && !requests.Any(r => r.Recording?.Action == "stop"), "skip upcoming ended active recording");
                 PumpUntil(() => Button(plan, "ToggleReal").IsEnabled && !Button(plan, "RealSkip").IsVisible &&
                     ((TextBlock)plan.FindName("AutomaticFeedbackText")).Text.Contains("已跳过"), "skip receipt did not retire stale action");
@@ -348,6 +426,7 @@ internal static partial class Program
                 CheckRecordingDayOverride(main, plan, grid, plansPath);
                 Assert(!automatic.Enabled && requests.Count(r => r.Automatic?.Action == "enable") == 1,
                     "saving daily arrangement enabled recording");
+                Checks.Add("Stable Space release and a separate accessibility Invoke each send exactly the intended occurrence");
                 Checks.Add("Embedded actual controllers/private pipe: synthetic probe, start/pause/resume, page navigation keeps session and shared client; day save does not enable, skip upcoming does not stop current");
                 Snapshot(main, "recording-workspace-today.png");
                 Volatile.Write(ref offline, true);

@@ -62,6 +62,12 @@ public partial class AutoRecordingWindow : Window
         _store = new(StartupPreferencesStore.PathFor(pipe).Replace(".startup.json", ".recording-preview.json", StringComparison.Ordinal));
         bool hadLegacy = File.Exists(StartupPreferencesStore.PathFor(pipe).Replace(".startup.json", ".recording-preview.json", StringComparison.Ordinal));
         InitializeComponent();
+        AutoSections.SelectionChanged += (_, e) =>
+        {
+            if (e.OriginalSource != AutoSections) return;
+            RealSkip.CancelPress();
+            RealSkipDay.CancelPress();
+        };
         DesktopDialogSizing.Attach(this, pipe);
         _realRecording.AutomaticChanged += AutomaticChanged;
         _realRecording.Changed += RecordingChanged;
@@ -141,7 +147,9 @@ public partial class AutoRecordingWindow : Window
             bool changed = source?.Revision != _source?.Revision || source?.Enabled != _source?.Enabled ||
                 source?.Date != _source?.Date || source?.ProfileId != _source?.ProfileId;
             _source = source;
+            var previousDate = _today;
             ObserveCalendar(response.SchoolClock);
+            changed |= previousDate != _today;
             SourceStatus.Text = _source is null ? "日程暂不可用，等待桥接插件提供学校课表" :
                 $"学校日期 {_source.Date:yyyy-MM-dd} · {_source.Name} · {_source.Lessons.Length} 节 · {_source.ClockMessage}";
             if (changed) PopulateSubjects();

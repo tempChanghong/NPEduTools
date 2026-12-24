@@ -180,7 +180,8 @@ internal static partial class Program
                 clock.ConfirmDate();
                 var book = RecordingPlanBook.Create() with { Recurring = [], Dated =
                     [new(Guid.NewGuid(), "数学", schoolDate, new(14, 30), new(15, 15)),
-                     new(Guid.NewGuid(), "数学", schoolDate, new(15, 30), new(16, 15))] };
+                     new(Guid.NewGuid(), "数学", schoolDate, new(15, 30), new(16, 15)),
+                     new(Guid.NewGuid(), "明天的阅读", schoolDate.AddDays(1), new(9, 0), new(9, 40))] };
                 type.GetField("_book", flags)!.SetValue(owner, book);
                 type.GetField("_today", flags)!.SetValue(owner, schoolDate);
                 type.GetField("_viewDate", flags)!.SetValue(owner, schoolDate);
@@ -203,6 +204,44 @@ internal static partial class Program
                 Show(later);
                 Assert(ReferenceEquals(stable, rows.ItemsSource), "identical polls rebuilt the restore button");
                 Snapshot(owner, "automatic-restore-lesson.png");
+                var datePicker = (DatePicker)owner.FindName("PlanDate");
+                var name = (TextBox)owner.FindName("DatedName");
+                var start = (TextBox)owner.FindName("DatedStart");
+                var end = (TextBox)owner.FindName("DatedEnd");
+                var editor = (Expander)owner.FindName("DatedEditor");
+                var grid = (DataGrid)owner.FindName("Plans");
+                var back = Button(owner, "ReturnToToday");
+                var summary = (TextBlock)owner.FindName("TodaySkippedSummary");
+                Guid? Editing() => (Guid?)type.GetField("_editingDated", flags)!.GetValue(owner);
+                name.Text = "今天的草稿";
+                Click(owner, "TomorrowButton");
+                grid.SelectedIndex = 0;
+                Assert(Editing() == book.Dated[2].Id, "tomorrow did not select the saved slot");
+                name.Text = "明天的草稿"; start.Text = "09:10"; end.Text = "09:45"; editor.IsExpanded = true;
+                window.ShowWorkspaceSection(false, false);
+                owner.UpdateLayout();
+                Assert(datePicker.SelectedDate == schoolDate.AddDays(1).ToDateTime(TimeOnly.MinValue) &&
+                    rows.Items.Count == 0 && back.IsVisible && back.IsEnabled && !Button(owner, "RealSkip").IsVisible &&
+                    !Button(owner, "RealSkipDay").IsVisible && summary.IsVisible && summary.Text.Contains("1 节") &&
+                    Text("NextPlanOverview").Contains("今天 15:30"), "reopening tomorrow lost the school-day context");
+                Snapshot(owner, "automatic-return-to-today.png");
+                Click(owner, "ReturnToToday");
+                owner.UpdateLayout();
+                Assert(name.Text == "今天的草稿" && Editing() is null && !editor.IsExpanded &&
+                    !back.IsVisible && !summary.IsVisible && rows.Items.Count == 1 && Button(owner, "RealSkip").IsVisible,
+                    "returning today leaked tomorrow's draft or lost the restorable lesson");
+                Click(owner, "TomorrowButton");
+                Assert(Editing() == book.Dated[2].Id && name.Text == "明天的草稿" &&
+                    start.Text == "09:10" && end.Text == "09:45" && editor.IsExpanded,
+                    "tomorrow lost the unsaved changes or the existing slot identity");
+                Show(later with { Next = null, NextState = "SkippedToday", SkipDate = schoolDate, Resume = new(new string('C', 64), later.Next) });
+                Assert(back.IsVisible && !Button(owner, "RealSkipDay").IsVisible && !summary.IsVisible,
+                    "a skipped day leaked its resume option into tomorrow");
+                Show(later with { Next = null, NextState = "None" });
+                Assert(back.IsVisible && summary.IsVisible && !Button(owner, "RealSkip").IsVisible,
+                    "today became unreachable after skipping its last lesson");
+                Click(owner, "TodayButton");
+                Checks.Add("Browsing another date hides today's skips, shows recovery count and preserves drafts including the original slot ID");
                 Show(later with { Next = null, NextState = "SkippedToday", SkipDate = schoolDate,
                     Resume = new(new string('D', 64), later.Next) });
                 Assert(rows.Items.Count == 0, "day skip exposed individual restores");
@@ -212,6 +251,54 @@ internal static partial class Program
                     Resume = new(new string('E', 64), later.Next) });
                 Assert(!review.IsVisible, "old review applied to a new skip on the same date");
                 Checks.Add("Automatic plan preserves a future teacher skip beyond recent history and expires stale day reviews");
+                Show(later);
+                owner.UpdateLayout();
+                var skip = Button(owner, "RealSkip");
+                int clicks = 0;
+                skip.Click += (_, _) => clicks++;
+                var finger = new FixtureTouch(218, owner, new Point(10, 10));
+                void Touch(RoutedEvent routed) => skip.RaiseEvent(new System.Windows.Input.TouchEventArgs(finger, Environment.TickCount) { RoutedEvent = routed });
+                try
+                {
+                    Touch(UIElement.PreviewTouchDownEvent);
+                    Assert(skip.IsPressed, "fixture could not press the plan action");
+                    finger.MoveTo(new Point(-12, 8));
+                    Touch(UIElement.PreviewTouchMoveEvent);
+                    finger.MoveTo(new Point(8, 8));
+                    Touch(UIElement.PreviewTouchUpEvent);
+                    Assert(clicks == 0, "sliding back in revived a cancelled touch");
+                    Touch(UIElement.PreviewTouchDownEvent);
+                    Show(later with { ClientId = Guid.NewGuid() });
+                    Show(later);
+                    Touch(UIElement.PreviewTouchUpEvent);
+                    Assert(clicks == 0 && !skip.IsPressed, "a different management owner inherited a touch");
+                    Touch(UIElement.PreviewTouchDownEvent);
+                    Show(later);
+                    Touch(UIElement.PreviewTouchUpEvent);
+                    Assert(clicks == 1 && !skip.IsPressed, "a stable touch did not invoke exactly once");
+                }
+                finally { finger.Stop(); }
+                skip.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,
+                    Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = System.Windows.Input.Mouse.PreviewMouseDownEvent });
+                Assert(skip.IsPressed, $"fixture could not press with the mouse (enabled={skip.IsEnabled}, visible={skip.IsVisible}, captured={skip.IsMouseCaptured})");
+                ((TabControl)owner.FindName("AutoSections")).SelectedIndex = 1;
+                Assert(!skip.IsPressed && !skip.IsMouseCaptured && clicks == 1, "leaving the tab kept a mouse press");
+                ((TabControl)owner.FindName("AutoSections")).SelectedIndex = 0;
+                Checks.Add("Touch slide-out, owner replacement, stable tap, and mouse capture cancellation on tab change");
+
+                var midnight = now.Date.AddDays(1);
+                var midnightUtc = new DateTimeOffset(midnight, TimeSpan.Zero);
+                var midnightAt = System.Diagnostics.Stopwatch.GetElapsedTime(0);
+                for (int i = 0; i <= 3; i++)
+                {
+                    var frame = new SchoolClockFrame(connection, bridge, 4 + i, 0, midnightUtc.AddSeconds((i - 3) * .5), 0, "Advancing", "fixture", null);
+                    clock.Accept(frame, midnightAt - TimeSpan.FromSeconds((3 - i) * .5), 0);
+                    type.GetMethod("ObserveCalendar", flags)!.Invoke(owner, [frame]);
+                }
+                type.GetMethod("Render", flags, [typeof(bool)])!.Invoke(owner, [true]);
+                Assert(datePicker.SelectedDate == midnight && !skip.IsVisible && !skip.IsEnabled &&
+                    rows.Items.Count == 0 && name.Text == "明天的草稿", "school midnight kept yesterday's skip or lost the new day's draft");
+                Checks.Add("School midnight drops the old target before the next host poll and restores the new day's draft");
                 Checks.Add("Trial stays independent; preserve mode-pause warning, settings action, empty history, and minimum layout");
                 window.Shutdown();
             });

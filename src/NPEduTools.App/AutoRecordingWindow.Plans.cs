@@ -17,6 +17,8 @@ public partial class AutoRecordingWindow
     private DayForecast? _forecast;
     private Guid _bridgeInstance;
     private Guid? _editingDated;
+    private sealed record DatedDraft(Guid? Id, string Name, string Start, string End, bool Expanded);
+    private readonly Dictionary<DateOnly, DatedDraft> _datedDrafts = [];
     private (DateOnly Date, string Key, string Message, bool Error)? _dayOverrideResult;
     private bool _ready, _setting, _followToday = true, _calendarReading;
     private int _calendarGeneration;
@@ -174,7 +176,6 @@ public partial class AutoRecordingWindow
         if (_today != date || _bridgeInstance != frame.BridgeInstanceId)
         {
             _today = date; _bridgeInstance = frame.BridgeInstanceId; _forecast = null; _calendarGeneration++;
-            RefreshAutomaticControls();
             if (_followToday || _viewDate is null || _viewDate < date || _viewDate > date.AddDays(30)) SetViewDate(date, true);
         }
         if (_viewDate is null) SetViewDate(date, true);
@@ -186,10 +187,38 @@ public partial class AutoRecordingWindow
     }
     private void SetViewDate(DateOnly date, bool follow)
     {
-        _followToday = follow; _viewDate = date; _forecast = null; _calendarGeneration++; _editingDated = null;
+        if (_viewDate != date)
+        {
+            if (AutomaticFeedbackText.Text == ChangedSkipNotice) SetAutomaticFeedback(null);
+            RealSkip.CancelPress();
+            RealSkipDay.CancelPress();
+            Plans.SelectedItem = null;
+            if (_viewDate is { } previous)
+            {
+                // Keep the identity as well as the fields. A draft for tomorrow must never become a new slot today.
+                _datedDrafts[previous] = new(_editingDated, DatedName.Text, DatedStart.Text, DatedEnd.Text, DatedEditor.IsExpanded);
+                _datedDrafts.Remove(date, out var draft);
+                _editingDated = draft?.Id;
+                DatedName.Text = draft?.Name ?? "单次录课";
+                DatedStart.Text = draft?.Start ?? "10:00";
+                DatedEnd.Text = draft?.End ?? "10:40";
+                DatedEditor.IsExpanded = draft?.Expanded == true;
+            }
+        }
+        _followToday = follow; _viewDate = date; _forecast = null; _calendarGeneration++;
         _setting = true; PlanDate.SelectedDate = date.ToDateTime(TimeOnly.MinValue); PlanDate.DisplayDate = date.ToDateTime(TimeOnly.MinValue); _setting = false;
         PopulateSubjects(); Render();
     }
+    private void ReturnToTodayClicked(object sender, RoutedEventArgs e)
+    {
+        if (_shutdown || !BrowsingOtherDate || _clock.Read(Elapsed) is not { CanStart: true, Now: { } now } ||
+            _today is not { } today || DateOnly.FromDateTime(now.Date) != today) return;
+        AutoSections.SelectedIndex = 0;
+        SetViewDate(today, true);
+        DayScroll.ScrollToTop();
+        TodayButton.Focus();
+    }
+
     private async void PlanDateChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (!_ready || _setting || PlanDate.SelectedDate is not { } date) return;
