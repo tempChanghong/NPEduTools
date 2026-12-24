@@ -12,6 +12,7 @@ internal static partial class Program
         SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(Application.Current.Dispatcher));
         try
         {
+            StudyDisplayClockCheck();
             var errors = new List<Exception>();
             foreach (string scenario in new[] { "manual-status-error", "school-report-error", "school-status-error", "withdrawn-with-error", "projection-with-error", "notification-with-error", "clock-with-error", "policy-with-error", "hidden-status-error", "expired-status-error",
                 "sync-offline", "sync-clock", "sync-timeout", "sync-revoked", "sync-hidden", "sync-paused-cache", "sync-suspended-cache", "sync-offline-active", "sync-transport-stopped" })

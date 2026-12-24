@@ -85,6 +85,8 @@ public partial class StudySurface : UserControl
         Func<string, StudyHostState, Task<bool>>? reminderPermission = null,Func<Task>? end=null)
     {
         _hide = hide; _end=end; _manage = manage; _reminderPermission = reminderPermission; _time = time ?? TimeProvider.System; _timeline = new(_time); _audio = new(muted);
+        _displayClock = new(_time);
+        _clockTimer.Tick += (_, _) => { _clockTimer.Stop(); RenderClock(); };
         InitializeComponent();
         InitializeHomework();
         Previous.Visibility = Next.Visibility = Visibility.Collapsed; PageLabel.Text = "";
@@ -108,6 +110,8 @@ public partial class StudySurface : UserControl
             previous.Window != state.Window || previous.Display?.InstanceId != state.Display?.InstanceId || previous.ClockReady != state.ClockReady ||
             previous.Manual?.SessionId != state.Manual?.SessionId)
         { _reminderGeneration++; CancelHold(); }
+        _clockTimer.Stop();
+        _displayClock.Apply(state, transportAge);
         _paused = false; _timeline.Apply(state, transportAge); _noise = noise; _connection = connection; _calibration = calibration; _timer.Start(); Render();
     }
     public void Suspend()
@@ -115,6 +119,8 @@ public partial class StudySurface : UserControl
         _paused = true;
         _reminderGeneration++;
         _timer.Stop();
+        _clockTimer.Stop();
+        _displayClock.Reset();
         CloseReader(false);
         if (_overviewPreparation is not null) DiscardPendingHomework();
         _pager.Advance(false);
@@ -144,26 +150,14 @@ public partial class StudySurface : UserControl
         };
         HoldButton.ToolTip=manual && state.Manual!.HideSeconds is null ? "临时收起后不自动返回；后台监测与照片策略继续。" :
             "临时收起后，当前 Windows 会话连续无操作达到设定时长才返回；操作其他软件也会重新计时。后台监测与照片策略继续。";
-        Clock.Text = state.SchoolNow?.ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "--:--:--";
-        Clock.Foreground = fresh ? Brushes.White : Muted;
-        string clockSource = manual || state.ClockSource == "Windows" ? "Windows 本机时间" : "ClassIsland 学校时间";
-        DateSource.Text = state.SchoolNow is { } date ? $"{date.ToString("M月d日 dddd", CultureInfo.GetCultureInfo("zh-CN"))} · {clockSource}" : "等待" + clockSource;
+        if (!_clockTimer.IsEnabled || !fresh) RenderClock();
         PhaseText.Foreground = fresh ? Collecting : Muted;
         PhaseText.Text = !fresh
             ? (manual ? "本机状态待同步" : state.PolicyState == "UNAVAILABLE" ? "自习安排待同步" : "学校时间待同步")
             : state.Phase switch { "Preparing" => "准备开始", "Active" => "自习进行中", "Ended" => "本次自习结束", _ => "自习暂停" };
         WindowText.Text = state.Window is { } w ? $"{w.Start:HH:mm} – {w.End:HH:mm}" : "—";
-        RemainingLabel.Text = "剩余时间";
-        Remaining.Text = fresh && state.Phase == "Active" && state.Window is { } window && state.SchoolNow is { } now
-            ? TimeSpan.FromSeconds(Math.Max(0, Math.Ceiling((window.End - now).TotalSeconds))).ToString(@"hh\:mm\:ss") : "—";
-        RenderProgress(state, fresh);
         if (state.Manual is { HasPlannedEnd: false } && state.Window is { } manualWindow)
-        {
             WindowText.Text = $"{manualWindow.Start:HH:mm} – 主动结束";
-            RemainingLabel.Text = "已进行";
-            Remaining.Text = fresh && state.SchoolNow is { } current
-                ? TimeSpan.FromSeconds(Math.Max(0, (current - manualWindow.Start).TotalSeconds)).ToString(@"hh\:mm\:ss") : "—";
-        }
         SessionNote.Text = _returnError ?? (state.Display?.StageAudioError is not null ? "阶段提示音暂不可用" :
             state.Reason == "OFFLINE_CONTINUING" ? "按原安排结束" :
             state.Manual is { HasPlannedEnd: false } ? "最多采集 3 小时 · 学校定时自习优先" :
@@ -220,8 +214,49 @@ public partial class StudySurface : UserControl
         RenderAutomaticSeating(); RenderSeating();
         RenderHomework(state, fresh);
         OpenBanjianButton.IsEnabled = OpenBanjian is not null && CanOpenBanjian;
-        NoticeTime.Text = Clock.Text;
         _renderedAt = fresh ? _time.GetTimestamp() : null;
+    }
+    // This timer only paints text. It never renews the presentation heartbeat or drives a cue.
+    private readonly DispatcherTimer _clockTimer = new(DispatcherPriority.Normal);
+    private readonly StudyDisplayClock _displayClock;
+
+    private void RenderClock()
+    {
+        if (_paused || _timeline.State is not { } state) return;
+        var reading = _displayClock.Read();
+        bool local = state.Manual is not null || state.ClockSource == "Windows";
+        bool legacy = !local && state.ClockSample is null;
+        bool synced = _timeline.Fresh && reading.Now.HasValue;
+        var now = synced ? reading.Now : legacy ? state.SchoolNow : null;
+        string source = local ? "Windows 本机时间" : "ClassIsland 学校时间";
+        string text = now?.ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "--:--:--";
+        if (Clock.Text != text) Clock.Text = text;
+        if (NoticeTime.Text != text) NoticeTime.Text = text;
+        Clock.Foreground = synced ? Brushes.White : Muted;
+        DateSource.Text = now is { } date ? $"{date.ToString("M月d日 dddd", CultureInfo.GetCultureInfo("zh-CN"))} · {source}" : "等待" + source;
+
+        bool elapsed = state.Manual is { HasPlannedEnd: false };
+        RemainingLabel.Text = elapsed ? "已进行" : "剩余时间";
+        string remaining = "—";
+        if (synced && state.Phase == "Active" && state.Window is { } window && now is { } current)
+        {
+            if (!elapsed && current >= window.End && state.SchoolNow < window.End)
+                RemainingLabel.Text = "等待结束确认";
+            else
+            {
+                double seconds = elapsed ? Math.Floor((current - window.Start).TotalSeconds)
+                    : Math.Ceiling((window.End - current).TotalSeconds);
+                remaining = TimeSpan.FromSeconds(Math.Max(0, seconds)).ToString(@"hh\:mm\:ss");
+            }
+        }
+        if (Remaining.Text != remaining) Remaining.Text = remaining;
+        RenderProgress(state, synced ? now : null);
+        if (!synced) _clockTimer.Stop();
+        else if (!_clockTimer.IsEnabled && reading.NextTick is { } delay)
+        {
+            _clockTimer.Interval = delay;
+            _clockTimer.Start();
+        }
     }
     private static readonly Brush SyncNormal = FrozenBrush(132, 173, 154);
     private static readonly Brush SyncWarning = FrozenBrush(209, 162, 101);
@@ -240,7 +275,7 @@ public partial class StudySurface : UserControl
         SeatingConnection.Foreground = label.Tone == "Warning" ? SeatingWarningText : SeatingStatusText;
         SyncText.Foreground = label.Tone switch { "Normal" => Muted, "Warning" => SyncWarningText, _ => SyncMutedText };
     }
-    private void RenderProgress(StudyHostState state, bool fresh)
+    private void RenderProgress(StudyHostState state, DateTimeOffset? displayTime)
     {
         if (state.Window is not { } window || window.End <= window.Start || state.Manual is { HasPlannedEnd: false })
         {
@@ -254,14 +289,17 @@ public partial class StudySurface : UserControl
             _progressWindow = window; _progressStep = -1;
             ProgressFill.Visibility = Visibility.Collapsed;
         }
+        bool fresh = displayTime.HasValue;
         ProgressInfo.Visibility = ProgressTrack.Visibility = Visibility.Visible;
         ProgressCaption.Text = fresh ? "时间进度" : "时间待同步 · 上次进度";
         ProgressInfo.ToolTip = fresh ? "本次自习的时间进度" : "时间待同步，保留最近一次确认的进度";
         ProgressInfo.Opacity = ProgressFill.Opacity = fresh ? 1 : .6;
-        if (fresh)
+        if (displayTime is { } now)
         {
-            // Quantize to 0.01% and reuse the fixed path; no animation, extra timer or per-frame geometry.
-            int step = (int)Math.Floor(Math.Clamp(_timeline.Progress, 0, 1) * 10000);
+            // Keep visual progress in step with the countdown. Only a confirmed end may fill the outline.
+            double fraction = (now - window.Start).TotalSeconds / (window.End - window.Start).TotalSeconds;
+            int step = (int)Math.Floor(Math.Clamp(fraction, 0, 1) * 10000);
+            if (state.SchoolNow < window.End) step = Math.Min(step, 9999);
             if (step != _progressStep)
             {
                 _progressStep = step;

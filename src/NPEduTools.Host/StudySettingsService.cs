@@ -154,10 +154,13 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
                 if (_scope is not null && !ConfigurationFresh) _capture?.InvalidateStudy();
                 _state = Empty(_error.Length > 0 ? _error : "CONFIGURATION_STALE"); return;
             }
-            _tracker.Accept(_clock(), elapsed, 0);
+            var frame = _clock();
+            _tracker.Accept(frame, elapsed, 0);
             var reading = _tracker.Read(elapsed);
             _state = new(_version, "APPLIED", "NOT_INTEGRATED", "NOT_INTEGRATED", "Blocked",
-                "SCHOOL_CLOCK_UNAVAILABLE", reading.CanStart, reading.Now, null, null, _settings);
+                "SCHOOL_CLOCK_UNAVAILABLE", reading.CanStart, reading.Now, null, null, _settings,
+                ClockSample: reading.CanStart && _mode == "Daily"
+                    ? new(frame.ConnectionId, frame.BridgeInstanceId, frame.Epoch, frame.Sequence, reading.AgeMs) : null);
             if (_source is "None" or "Disabled")
             { _running = null; _state = _state with { Phase = "Disabled", Reason = _source == "None" ? "NOT_CONFIGURED" : "DISABLED" }; return; }
             if (!reading.CanStart || reading.Now is not { Year: >= 2000 and <= 9998 } now) return;

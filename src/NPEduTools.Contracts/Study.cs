@@ -19,12 +19,15 @@ public sealed record StudySettings(StudySchedule Schedule, StudyPresentation Pre
 {
     public StudySettings ForMode(string mode) => this with { Schedule = mode == "Exam" ? ExamSchedule ?? new("Asia/Shanghai", "", null, [], []) : Schedule, ExamSchedule = null };
 }
+// Only returned by study.status.clock. This describes the exact SchoolNow sample, not a new clock.
+public sealed record StudyClockSample(Guid ConnectionId, Guid BridgeInstanceId, long Epoch, long Sequence, double AgeMs);
 public sealed record StudyHostState(string? Version, string PolicyState, string PresentationState, string CaptureState,
     string Phase, string Reason, bool ClockReady, DateTimeOffset? SchoolNow, SchoolNoiseWindow? Window,
     SchoolNoiseWindow? Next, StudySettings? Settings, StudyCaptureState? Execution = null, StudyDisplayState? Display = null,
     StudyHomeworkState? Homework = null, StudyThresholdState? Threshold = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StudySeatingState? Seating = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ManualStudyState? Manual = null, string Mode = "Daily", string ClockSource = "ClassIsland", bool ProjectionPriority = false);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ManualStudyState? Manual = null, string Mode = "Daily", string ClockSource = "ClassIsland", bool ProjectionPriority = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StudyClockSample? ClockSample = null);
 // Local statistics only. An offer is not a camera action or evidence of audio playback.
 public sealed record StudyThresholdState(Guid SessionId, string Band, Guid? DisciplineId = null, string? ReminderError = null);
 // Local Named Pipe only. HiddenRemainingSeconds is an idle estimate, reset by desktop input.
