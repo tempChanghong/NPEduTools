@@ -156,8 +156,9 @@ public partial class MainWindow
         ApplyShortcutFeedback(ShortcutMessage, _managerShortcuts);
         var railEntry = ShortcutRepairFor(_railShortcuts);
         _quick?.SetShortcutStatus(ShortcutFeedbackText(_railShortcuts), _shortcutsReadable,
-            railEntry is not null, _railShortcuts.Feedback.Error, editable,
-            railEntry is not null && _railShortcuts.Feedback.CanRetry ? () => RetryShortcut(_railShortcuts, railEntry) : null);
+            railEntry, _railShortcuts.Feedback.Error, editable,
+            railEntry is not null && _railShortcuts.Feedback.CanRetry ? () => RetryShortcut(_railShortcuts, railEntry) : null,
+            waiting: _openingShortcuts.Values.Any(launch => launch.Surface == _railShortcuts));
     }
 
     private void SetShortcutMessage(string message, bool error = false)
@@ -518,7 +519,9 @@ public partial class MainWindow
                         ? $"请先设置默认浏览器 · {entry.Name}" : $"请先为这类文件设置默认应用 · {entry.Name}", Error: true),
                     IOException or UnauthorizedAccessException or
                         Win32Exception { NativeErrorCode: 2 or 3 or 5 or 15 or 21 or 32 or 53 or 67 or 1167 }
-                        when entry.Kind == "file" => new($"暂时无法读取文件 · {entry.Name}", entry, Error: true, CanRetry: true),
+                        when entry.Kind == "file" => new(surface == _railShortcuts
+                            ? "暂时无法读取文件"
+                            : $"暂时无法读取文件 · {entry.Name}", entry, Error: true, CanRetry: true),
                     FileNotFoundException when entry.Kind == "app" => new($"请检查程序位置 · {entry.Name}", entry, Error: true),
                     _ => new($"Windows 未能打开“{entry.Name}”，请检查路径、访问权限或默认应用。", entry, Error: true)
                 };

@@ -15,8 +15,8 @@ internal static partial class Program
         CheckQuickClassroomActions();
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
         string pipe = "NPEduTools.Test.quick-workspace." + Guid.NewGuid().ToString("N");
-        int studies = 0, pauses = 0, additions = 0;
-        var quick = new QuickAccessWindow(pipe, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { }, () => { })
+        int studies = 0, pauses = 0, additions = 0, managed = 0;
+        var quick = new QuickAccessWindow(pipe, () => { }, () => { }, () => { }, () => { }, _ => { }, () => managed++, () => { })
         { AddShortcut = () => additions++ };
         var main = IsolatedMainWindow(pipe);
         T Control<T>(string name) where T : FrameworkElement => (T)quick.FindName(name);
@@ -200,6 +200,12 @@ internal static partial class Program
                 quick.OpenPanel(); quick.UpdateLayout();
                 foreach (string name in new[] { "EdgeHandle", "CollapseButton", "RailTools", "RailShortcuts", "LayoutButton" })
                     CheckTouchTarget(name);
+                Click(quick, "RailShortcuts"); quick.UpdateLayout();
+                CheckTouchTarget("ManageShortcutsButton");
+                CheckTouchTarget("LayoutButton");
+                CheckTouchTarget("CollapseButton");
+                Click(quick, "RailTools"); quick.UpdateLayout();
+                Assert(!Button(quick, "ManageShortcutsButton").IsVisible, "shortcut management leaked into classroom tools");
                 Click(quick, "LayoutButton"); quick.UpdateLayout();
                 foreach (string name in new[] { "LayoutBack", "LayoutLeft", "LayoutRight", "LayoutShape", "LayoutMove" })
                     CheckTouchTarget(name);
@@ -232,6 +238,9 @@ internal static partial class Program
                 Assert(marker.IsVisible && marker.HorizontalAlignment ==
                     (RelativeBounds(rail, quick).Left < RelativeBounds(panel, quick).Left ? HorizontalAlignment.Right : HorizontalAlignment.Left),
                     "active marker does not face the panel");
+                Assert(Equals(chrome.Background, rail.FindResource("TeacherSelectedBrush")) &&
+                    Equals(rail.Foreground, rail.FindResource("TeacherSelectedTextBrush")) && marker.Width == 2 &&
+                    Equals(marker.Background, rail.Foreground), "selected rail lost its light fill and inward marker");
                 var resources = Application.Current.Resources;
                 try
                 {
@@ -302,15 +311,16 @@ internal static partial class Program
             CheckSidebarDrawWait(quick);
             quick.SetShortcuts([]);
             quick.OpenPanel(); Click(quick, "RailShortcuts"); quick.UpdateLayout();
-            quick.SetShortcutStatus("读取失败", false, true, true);
+            var missing = new ShortcutEntry(Guid.NewGuid(), "课件", "file", "课堂课件与教学资料汇总.pdf");
+            quick.SetShortcutStatus("读取失败", false, missing, true);
             quick.UpdateLayout();
-            Assert(Control<StackPanel>("ShortcutsEmpty").IsVisible && Control<Button>("ShortcutsFooter").IsVisible &&
+            Assert(Control<StackPanel>("ShortcutsEmpty").IsVisible && Control<Button>("ManageShortcutsButton").IsVisible &&
                 Control<Button>("QuickAddShortcut").Visibility == Visibility.Collapsed && !Control<Button>("ShortcutRepair").IsVisible &&
                 Control<TextBlock>("ShortcutEmptyTitle").Text == "无法读取快捷项" &&
                 Control<TextBlock>("ShortcutEmptyHint").Text.Contains("重新读取"),
                 "a read failure was presented as an empty editable list");
             Snapshot(quick, "quick-shortcuts-unreadable.png");
-            quick.SetShortcutStatus("", true, false);
+            quick.SetShortcutStatus("", true, null);
             quick.UpdateLayout();
             Assert(Control<Button>("QuickAddShortcut").Visibility == Visibility.Visible &&
                 Control<TextBlock>("ShortcutEmptyTitle").Text == "还没有快捷项", "empty list did not recover");
@@ -356,42 +366,111 @@ internal static partial class Program
             var title = Control<TextBlock>("PanelTitle");
             var status = Control<TextBlock>("ShortcutStatus");
             var repair = Control<Button>("ShortcutRepair");
-            var manage = Control<Button>("ShortcutsFooter");
-            var titleBounds = RelativeBounds(title, quick);
+            var manage = Control<Button>("ManageShortcutsButton");
+            var layout = Control<Button>("LayoutButton");
+            var headerCollapse = Control<Button>("CollapseButton");
+            Snapshot(quick, "quick-narrow-shortcuts.png", frame);
+            Assert(!title.IsVisible && manage.IsVisible && RelativeBounds(manage, quick).Right <= RelativeBounds(layout, quick).Left + .01 &&
+                RelativeBounds(layout, quick).Right <= RelativeBounds(headerCollapse, quick).Left + .01 &&
+                RelativeBounds(manage, quick).Bottom <= RelativeBounds(shortcutPage, quick).Top &&
+                !Control<StackPanel>("ShortcutsPanelFooter").IsVisible,
+                $"narrow shortcut header or empty footer is mislaid: {title.IsVisible} {RelativeBounds(manage, quick)} {RelativeBounds(layout, quick)} {RelativeBounds(headerCollapse, quick)} {RelativeBounds(shortcutPage, quick)}");
             var firstCard = RelativeBounds((FrameworkElement)grid.Children[0], quick);
             var thirdCard = RelativeBounds((FrameworkElement)grid.Children[2], quick);
             var offset = shortcutPage.VerticalOffset;
             var originalViewport = shortcutPage.ViewportHeight;
             var retry = Control<Button>("ShortcutRetry");
-            quick.SetShortcutStatus("暂时无法读取文件 · " + longName, true, true, true, retry: () => { });
+            quick.SetShortcutStatus("暂时无法读取文件", true, missing, true, retry: () => { });
             quick.UpdateLayout();
             Snapshot(quick, "quick-narrow-repair.png", frame);
-            Assert(title.Text == "快捷" && title.ActualWidth >= title.FontSize * 2 &&
-                titleBounds.Right <= RelativeBounds(Control<Button>("LayoutButton"), quick).Left &&
+            Assert(Equals(repair.Content, "修改位置") && Equals(retry.Content, "重试") &&
+                Equals(retry.Background, retry.FindResource("TeacherAccentBrush")) &&
                 RelativeBounds(status, quick).Bottom <= RelativeBounds(repair, quick).Top &&
                 status.ActualWidth >= 8 * status.FontSize && status.ActualHeight >= 16 &&
-                RelativeBounds(retry, quick).Right <= RelativeBounds(repair, quick).Left &&
-                RelativeBounds(repair, quick).Right <= RelativeBounds(manage, quick).Left &&
-                originalViewport == shortcutPage.ViewportHeight && offset == shortcutPage.VerticalOffset &&
+                Control<TextBlock>("ShortcutFileStem").Text + Control<TextBlock>("ShortcutFileTail").Text == missing.Target &&
+                RelativeBounds(Control<DockPanel>("ShortcutFile"), quick).Bottom <= RelativeBounds(repair, quick).Top &&
+                RelativeBounds(repair, quick).Right < RelativeBounds(retry, quick).Left &&
+                Math.Abs(repair.ActualWidth - retry.ActualWidth) <= 1.1 &&
+                originalViewport > shortcutPage.ViewportHeight && offset == shortcutPage.VerticalOffset &&
                 firstCard == RelativeBounds((FrameworkElement)grid.Children[0], quick) &&
-                firstCard.Height >= 44 && thirdCard.Bottom <= RelativeBounds(shortcutPage, quick).Bottom + 1,
-                $"compact error moved the list or cropped a target: third bottom {thirdCard.Bottom}, list bottom {RelativeBounds(shortcutPage, quick).Bottom}");
-            foreach (var action in new[] { retry, repair, manage })
+                firstCard.Height >= 43.5 && thirdCard.Bottom <= RelativeBounds(shortcutPage, quick).Bottom + 1,
+                $"compact error moved the list or cropped a target: third bottom {thirdCard.Bottom}, list bottom {RelativeBounds(shortcutPage, quick).Bottom}, status {status.ActualHeight}, buttons {repair.ActualWidth}/{retry.ActualWidth}");
+            foreach (var action in new[] { retry, repair, manage, layout, headerCollapse })
             {
                 var bounds = RelativeBounds(action, quick);
                 Assert(bounds.Width >= 43.5 && bounds.Height >= 43.5 && RelativeBounds(panel, quick).Contains(bounds),
-                    "compact shortcut action clipped or too small");
+                    $"compact shortcut action clipped or too small: {action.Name} {bounds}");
             }
-            quick.SetShortcutStatus("", true, false);
+            try
+            {
+                App.SetTeacherContrast(Application.Current.Resources, true);
+                quick.UpdateLayout();
+                Assert(((SolidColorBrush)retry.Background).Color == SystemColors.HighlightColor &&
+                    ((SolidColorBrush)retry.Foreground).Color == SystemColors.HighlightTextColor,
+                    "shortcut retry ignored the system contrast palette");
+            }
+            finally { App.SetTeacherContrast(Application.Current.Resources, false); }
+            var extended = missing with { Target = "高三数学期末总复习专题辅导与例题详解（教师专用）.pptx" };
+            quick.SetShortcutStatus("暂时无法读取文件", true, extended, true, retry: () => { });
+            quick.UpdateLayout();
+            Snapshot(quick, "quick-long-file.png", frame);
+            Assert(Control<TextBlock>("ShortcutFileTail").Text.EndsWith("专用）.pptx", StringComparison.Ordinal) &&
+                RelativeBounds(panel, quick).Contains(RelativeBounds(Control<TextBlock>("ShortcutFileTail"), quick)) &&
+                System.Windows.Automation.AutomationProperties.GetName(status).Contains(extended.Target),
+                "the extension or the accessible file name was lost");
+            shortcutPage.ScrollToEnd();
+            quick.UpdateLayout();
+            double endOffset = shortcutPage.VerticalOffset;
+            quick.SetShortcutStatus("正在等待 Windows 打开课件…", true, null, waiting: true);
+            quick.UpdateLayout();
+            Assert(endOffset > 0 && Math.Abs(endOffset - shortcutPage.VerticalOffset) < .1 && !retry.IsVisible,
+                "a pending retry moved the last shortcut or kept a stale action");
+            quick.SetShortcutStatus("暂时无法读取文件", true, missing, true, retry: () => { });
+            quick.UpdateLayout();
+            Assert(Math.Abs(endOffset - shortcutPage.VerticalOffset) < .1, "a repeated failure moved the last shortcut");
+            shortcutPage.ScrollToTop();
+            quick.SetShortcutStatus("", true, null);
             frame.Width = originalFrame.Width;
             frame.Height = originalFrame.Height;
             side.Width = originalFrame.Column;
             quick.UpdateLayout();
             Assert(title.Text == "我的快捷" && !repair.IsVisible, "shortcut title or footer did not recover");
-            Checks.Add("Compact 235x300 DIP frame: short header, stable card positions and full-width failure reason above retry, repair and manage.");
+            Checks.Add("Compact 235x300 DIP frame: management in the header, stable cards and two equal-width recovery buttons below the reason and file name.");
             Control<ItemsControl>("ShortcutItems").Width = 250; quick.UpdateLayout(); Invoke("RefreshShortcutColumns");
             Assert(grid.Columns == 1, "narrow shortcuts do not switch to one column");
             Control<ItemsControl>("ShortcutItems").Width = double.NaN;
+            foreach (double density in new[] { .9, 1.0 })
+            {
+                quick.SetDensity(density);
+                quick.UpdateLayout();
+                side.Width = new GridLength(side.Width.Value - (frame.Width - 235) / density);
+                frame.Width = 235;
+                frame.Height = 300;
+                quick.SetShortcutStatus("暂时无法读取文件", true, missing, true, retry: () => { });
+                quick.UpdateLayout();
+                Snapshot(quick, $"quick-tight-{(int)(100 * density)}.png", frame);
+                foreach (var button in new[] { manage, layout, headerCollapse, repair, retry })
+                {
+                    var bounds = RelativeBounds(button, quick);
+                    Assert(button.IsVisible && bounds.Width >= 43.5 && bounds.Height >= 43.5 &&
+                        RelativeBounds(panel, quick).Contains(bounds),
+                        $"clipped shortcut action at {density}: {button.Name} {bounds}, panel={RelativeBounds(panel, quick)}");
+                }
+            }
+            Checks.Add("Shortcuts stay anchored through a slow retry at the bottom. Header and recovery targets remain available at all three densities.");
+            quick.SetShortcutStatus("", true, null);
+            quick.SetDensity(.8);
+            quick.UpdateLayout();
+            Click(quick, "LayoutButton");
+            quick.UpdateLayout();
+            Click(quick, "ManageShortcutsButton");
+            Assert(managed == 0 && !manage.IsVisible && Control<Grid>("LayoutOptions").IsVisible,
+                "a hidden management action interrupted layout settings");
+            Click(quick, "LayoutBack");
+            quick.UpdateLayout();
+            Assert(manage.IsVisible && shortcutPage.IsVisible, "returning from layout lost the shortcut page");
+            Click(quick, "ManageShortcutsButton");
+            Assert(managed == 1 && !panel.IsVisible, "management did not hand off once");
             Click(quick, "RailTools"); quick.UpdateLayout();
             Reachable(quick, Control<Button>("StudyButton"));
             Control<Button>("ClassIslandButton").BringIntoView(); quick.UpdateLayout(); Reachable(quick, Control<Button>("ClassIslandButton"));

@@ -112,7 +112,7 @@ internal static partial class Program
             var panelBounds = RelativeBounds(panel, quick);
             var repairBounds = RelativeBounds(repair, quick);
             Assert(panelBounds.Contains(RelativeBounds(status, quick)) && panelBounds.Contains(repairBounds) &&
-                repairBounds.Height >= 43.5 && panelBounds.Contains(RelativeBounds(Button(quick, "ShortcutsFooter"), quick)),
+                repairBounds.Height >= 43.5 && panelBounds.Contains(RelativeBounds(Button(quick, "ManageShortcutsButton"), quick)),
                 "the opening error and edit action were below the visible first screen");
             Assert(first.PointToScreen(new Point()) == firstLocation && scroll.VerticalOffset == 0 && openCount == 1,
                 "the feedback moved the first card, scrolled the list or opened twice");

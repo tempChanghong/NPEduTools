@@ -64,7 +64,7 @@ public partial class QuickAccessWindow
     {
         foreach (var button in new[] { RailTools, RailShortcuts, RailSecRandom, RailSettings, RailFold })
             WireNavigationButton(button, RailToolsViewport);
-        foreach (var button in new[] { LayoutButton, LayoutBack, CollapseButton })
+        foreach (var button in new[] { ManageShortcutsButton, LayoutButton, LayoutBack, CollapseButton })
             WireNavigationButton(button, null);
 
         // Dragging from Hide on a short layout page must scroll without hiding the rail.

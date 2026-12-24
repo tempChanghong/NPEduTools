@@ -280,12 +280,14 @@ public partial class QuickAccessWindow : Window
 
     private void PanelSurfaceSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (!e.HeightChanged || e.NewSize.Height <= 0) return;
+        if (e.NewSize.Height <= 0) return;
         // Reserve room for both rows of the recording card before the first tap.
         // The PPT strip stays pinned and the stop / return buttons share the same slot.
         // Choose spacing from the panel height so status changes cannot move the controls.
         bool tight = e.NewSize.Height < 410;
-        PanelSurface.Padding = new Thickness(12, tight ? 4 : 12, 12, tight ? 4 : 12);
+        // Trim side margins before shrinking any of the three shortcut header targets.
+        double inset = Math.Clamp(Math.Floor((e.NewSize.Width - 2 - 3 * LayoutButton.MinWidth) / 2), 4, 12);
+        PanelSurface.Padding = new Thickness(inset, tight ? 4 : 12, inset, tight ? 4 : 12);
         PanelHeader.Margin = new Thickness(0, 0, 0, tight ? 4 : 8);
         PptQuickStrip.Margin = new Thickness(0, 0, 6, tight ? 4 : 8);
         PptQuickStrip.Padding = new Thickness(12, tight ? 3 : 10, 12, tight ? 3 : 10);
@@ -320,7 +322,7 @@ public partial class QuickAccessWindow : Window
             {
                 content.LayoutTransform = new ScaleTransform(density, density);
                 double target = MinimumTouchTarget / density;
-                foreach (var button in new[] { LayoutButton, LayoutBack, LayoutLeft, LayoutRight, LayoutShape, LayoutMove, HideSidebarLayout,
+                foreach (var button in new[] { ManageShortcutsButton, LayoutButton, LayoutBack, LayoutLeft, LayoutRight, LayoutShape, LayoutMove, HideSidebarLayout,
                     CollapseButton, PowerButton, PauseButton })
                 {
                     button.MinWidth = target;
@@ -1023,8 +1025,8 @@ public partial class QuickAccessWindow : Window
 
     private void ShortcutRetryClicked(object sender, RoutedEventArgs e) => _retryShortcut?.Invoke();
 
-    public void SetShortcutStatus(string message, bool available, bool repair, bool error = false,
-        bool editable = true, Action? retry = null)
+    public void SetShortcutStatus(string message, bool available, ShortcutEntry? repair, bool error = false,
+        bool editable = true, Action? retry = null, bool waiting = false)
     {
         ShortcutEmptyGlyph.SetResourceReference(System.Windows.Shapes.Path.DataProperty,
             !available ? "SymbolWarning" : "SymbolShortcut");
@@ -1036,30 +1038,47 @@ public partial class QuickAccessWindow : Window
         if (!available)
         {
             // A catalog read failure cannot be fixed by editing a single target.
-            repair = false;
+            repair = null;
             message = "";
         }
+
+        string file = repair is { Kind: "file" } && retry is not null ? Path.GetFileName(repair.Target) : "";
+        bool fileError = file.Length > 0;
+        string description = fileError ? $"{message} · {repair!.Name} · {file}" : message;
+        // Keep the end of a scrolled list anchored during a retry, including a slow Shell handoff.
+        ShortcutsPanelFooter.MinHeight = waiting && ShortcutsPanelFooter.IsVisible ? ShortcutsPanelFooter.ActualHeight : 0;
         ShortcutStatus.Text = message;
-        ShortcutStatus.ToolTip = message;
-        bool hasMessage = !string.IsNullOrEmpty(message);
-        ShortcutStatus.Visibility = hasMessage ? Visibility.Visible : Visibility.Hidden;
-        ShortcutStatus.SetResourceReference(TextBlock.ForegroundProperty, error || repair ? "TeacherErrorBrush" : "TeacherMutedBrush");
+        ShortcutStatus.ToolTip = description;
+        AutomationProperties.SetName(ShortcutStatus, description);
+        ShortcutStatus.SetResourceReference(TextBlock.ForegroundProperty, error || repair is not null ? "TeacherErrorBrush" : "TeacherMutedBrush");
+        ShortcutWarning.Visibility = error ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutFile.Visibility = fileError ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutFile.ToolTip = file;
+        // Keep the lesson number and extension together even when the middle is elided.
+        var stem = Path.GetFileNameWithoutExtension(file);
+        var characters = System.Globalization.StringInfo.ParseCombiningCharacters(stem);
+        int split = characters.Length > 6 ? characters[^3] : stem.Length;
+        ShortcutFileStem.Text = stem[..split];
+        ShortcutFileTail.Text = file[split..];
+
         ShortcutItems.IsEnabled = available;
-        _retryShortcut = repair && editable ? retry : null;
-        ShortcutRetry.Visibility = repair && retry is not null ? Visibility.Visible : Visibility.Collapsed;
+        _retryShortcut = fileError && editable ? retry : null;
+        ShortcutRetry.Visibility = fileError ? Visibility.Visible : Visibility.Collapsed;
         ShortcutRetry.IsEnabled = _retryShortcut is not null;
         ShortcutRepair.IsEnabled = available && editable;
-        ShortcutRepair.Visibility = repair ? Visibility.Visible : Visibility.Collapsed;
-        ArrangeShortcutFooter();
+        ShortcutRepair.Visibility = ShortcutRecoveryActions.Visibility = repair is not null ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutRepair.Content = fileError ? "修改位置" : "编辑此项";
+        ShortcutRepair.ToolTip = fileError ? "在主窗口修改文件位置" : "在主窗口编辑快捷项";
+        Grid.SetColumnSpan(ShortcutRepair, fileError ? 1 : 3);
+        RefreshShortcutFooter();
     }
 
     private void QuickContentSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (!e.WidthChanged || e.NewSize.Width <= 0) return;
         RefreshPanelTitle();
+        ShortcutRepair.FontSize = e.NewSize.Width < 155 ? 13 : 15;
         ArrangeTaskActions(e.NewSize.Width);
-        LayoutButton.Padding = e.NewSize.Width < 230 ? new Thickness(4, 6, 4, 6) : new Thickness(10, 6, 10, 6);
-        ArrangeShortcutFooter();
     }
 
     private void ArrangeTaskActions(double width)
@@ -1088,35 +1107,21 @@ public partial class QuickAccessWindow : Window
 
     private void RefreshPanelTitle()
     {
-        bool shortTitle = QuickPanelContent.ActualWidth is > 0 and < 230;
+        double width = QuickPanelContent.ActualWidth;
+        bool shortTitle = width < (_shortcutsSelected ? 270 : 230);
+        // At minimum density three 44-DIP targets use 165 layout units. Let
+        // the active rail label identify this page before clipping an action.
+        bool compact = _shortcutsSelected && width < 215;
+        PanelTitle.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         PanelTitle.FontSize = shortTitle ? 17 : 21;
         PanelTitle.Text = _shortcutsSelected ? (shortTitle ? "快捷" : "我的快捷") : (shortTitle ? "课堂" : "课堂工具");
+        ManageShortcutsButton.Visibility = _shortcutsSelected ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetColumn(ManageShortcutsButton, compact ? 0 : 1);
     }
 
-    private void ArrangeShortcutFooter()
-    {
-        // Reserve the message line before a tap, so errors never displace a card or the scroll position.
-        double width = QuickPanelContent.ActualWidth;
-        bool stacked = width is > 0 and < 300;
-        bool repair = ShortcutRepair.Visibility == Visibility.Visible;
-        bool separate = repair || (!stacked && ShortcutStatus.Visibility == Visibility.Visible);
-        ShortcutNoticeRow.Height = new GridLength(stacked ? 24 : 0);
-        Grid.SetRow(ShortcutStatus, stacked ? 0 : 1);
-        Grid.SetColumnSpan(ShortcutStatus, stacked ? 4 : 1);
-        ShortcutStatus.TextWrapping = stacked ? TextWrapping.NoWrap : TextWrapping.Wrap;
-        bool retry = ShortcutRetry.Visibility == Visibility.Visible;
-        Grid.SetColumn(ShortcutRetry, stacked ? 0 : 1);
-        Grid.SetColumn(ShortcutRepair, stacked && !retry ? 0 : 2);
-        string repairLabel = retry ? "重新选择文件" : "编辑此项";
-        ShortcutRepair.Content = retry && width < 340 ? (width < 195 ? "重选" : "重选文件") : repairLabel;
-        AutomationProperties.SetName(ShortcutRepair, repairLabel);
-        ShortcutRepair.ToolTip = repairLabel;
-        ShortcutRepair.Padding = new Thickness(stacked ? 4 : 8, 5, stacked ? 4 : 8, 5);
-        ShortcutRepair.Margin = stacked && !retry ? new Thickness(0, 0, 4, 0) : new Thickness(4, 0, 4, 0);
-        Grid.SetColumn(ShortcutsFooter, separate ? 3 : 0);
-        Grid.SetColumnSpan(ShortcutsFooter, separate ? 1 : 4);
-        ShortcutsFooter.Content = separate ? "管理" : "管理快捷启动  ›";
-    }
+    private void RefreshShortcutFooter() =>
+        ShortcutsPanelFooter.Visibility = _shortcutsSelected && ShortcutStatus.Text.Length > 0
+            ? Visibility.Visible : Visibility.Collapsed;
 
     internal void CompleteShortcutHandoff(long view)
     {
@@ -1148,12 +1153,14 @@ public partial class QuickAccessWindow : Window
         }
         _shortcutsSelected = shortcuts;
         ToolsPage.Visibility = PptQuickStrip.Visibility = shortcuts ? Visibility.Collapsed : Visibility.Visible;
-        ShortcutsPage.Visibility = ShortcutsPanelFooter.Visibility = shortcuts ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutsPage.Visibility = shortcuts ? Visibility.Visible : Visibility.Collapsed;
+        RefreshShortcutFooter();
         RefreshPanelTitle();
         RefreshRail();
     }
     private void RefreshRail()
     {
+        EdgeHandle.SetResourceReference(Button.BackgroundProperty, _expanded ? "TeacherPageBrush" : "TeacherSelectedBrush");
         string activeTag = _placement.LeftSide ? "active-right" : "active-left";
         RailTools.Tag = _expanded && !_shortcutsSelected ? activeTag : null;
         RailShortcuts.Tag = _expanded && _shortcutsSelected ? activeTag : null;
@@ -1185,7 +1192,12 @@ public partial class QuickAccessWindow : Window
         Collapse(false);
         (AddShortcut ?? _manageShortcuts)();
     }
-    private void ManageShortcutsClicked(object sender, RoutedEventArgs e) { Collapse(false); _manageShortcuts(); }
+    private void ManageShortcutsClicked(object sender, RoutedEventArgs e)
+    {
+        if (!ManageShortcutsButton.IsVisible || !_expanded || !CanShowEntry) return;
+        Collapse(false);
+        _manageShortcuts();
+    }
     private void RepairShortcutClicked(object sender, RoutedEventArgs e) { Collapse(false); _repairShortcut(); }
     private void CollapseClicked(object sender, RoutedEventArgs e) => Collapse();
 
