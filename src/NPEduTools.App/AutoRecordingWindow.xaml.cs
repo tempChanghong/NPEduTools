@@ -12,8 +12,10 @@ namespace NPEduTools.App;
 public partial class AutoRecordingWindow : Window
 {
     private sealed record SubjectOption(Guid Id, string Name);
-    private sealed record PlanRow(string Key, int Number, string Subject, string ClassTime, string CaptureTime, string Status, string SimulationStatus, bool Scheduled, bool Skipped)
+    private sealed record PlanRow(string Key, LessonSlot Lesson, string ClassTime, string CaptureTime, string Status, string SimulationStatus, bool Scheduled, bool Skipped)
     {
+        public int Number => Lesson.Number;
+        public string Subject => Lesson.Subject;
         public string CaptureLabel => Skipped ? "已跳过" : Scheduled ? "录 " + CaptureTime : CaptureTime;
     }
     internal Action? WorkspaceReturn { get; init; }
@@ -209,24 +211,34 @@ public partial class AutoRecordingWindow : Window
         SkipLesson.IsEnabled = _writable && _viewDate == _today;
         OnlyExplicit.IsEnabled = _writable && ViewSource is { ProfileId: var profile } && profile != Guid.Empty;
         OnlyExplicit.IsChecked = _book.Days.Any(d => d.Date == _viewDate && d.ProfileId == ViewSource?.ProfileId && d.OnlyExplicit);
-        if (!rows) { RefreshDayOverride(); return; }
+        RefreshDatedTarget();
+        if (!rows)
+        {
+            if (!_writable) DayOverrideActions.IsEnabled = DayMargins.IsEnabled = false;
+            return;
+        }
         DateStatus.Text = _viewDate is not { } selectedDate ? "等待学校日期；也可选明确日期编辑草稿" : $"{selectedDate:yyyy-MM-dd} · " +
             (_viewDate != _today ? _forecast is null ? "预计课表未加载；可编辑固定时段" : "预计课表，到当天重新核对" :
                 ViewSource is null ? "当天课表暂不可用；可编辑固定时段" :
                 !ViewSource.Enabled ? "ClassIsland 当天课表未启用" : "当天生效安排（ClassIsland 学校时间）");
-        string? selected = (Plans.SelectedItem as PlanRow)?.Key;
+        var selected = Plans.SelectedItem as PlanRow;
         var viewPlans = ViewPlans;
         int unresolved = viewPlans.Count(p => p.Conflict), adjusted = viewPlans.Count(p => !p.Conflict && !string.IsNullOrEmpty(p.OverlapNotice));
         PlanOverlapBanner.Visibility = unresolved + adjusted > 0 ? Visibility.Visible : Visibility.Collapsed;
         PlanOverlapStatus.Text = (adjusted > 0 ? $"下一节录课优先，已调整 {adjusted} 项重叠时段。" : "") +
             (unresolved > 0 ? $"{unresolved} 项待调整冲突，暂不录制。" : "");
-        var items = viewPlans.Select(p => new PlanRow(p.Key, p.Lesson.Number, p.Lesson.Subject,
-            $"{p.Lesson.Start:HH:mm}–{p.Lesson.End:HH:mm}", p.Selected ? $"{p.Start:HH:mm}–{p.End:HH:mm}" : "不安排录制",
+        var items = viewPlans.Select(p => new PlanRow(p.Key, p.Lesson,
+            $"{p.Lesson.Start:HH:mm}–{p.Lesson.End:HH:mm}", p.Conflict ? "暂不录制" : p.Selected ? $"{p.Start:HH:mm}–{p.End:HH:mm}" : "不安排录制",
             (p.Conflict ? "待调整冲突 · " : !string.IsNullOrEmpty(p.OverlapNotice) ? "重叠已处理 · " : "") +
                 (string.IsNullOrEmpty(p.Sources) ? "" : p.Sources + " · ") + p.Reason,
-            _preview.State.Active?.Plan.Key == p.Key ? "模拟录制中" : _preview.IsMarked(ViewSource?.ProfileId ?? Guid.Empty, p, viewPlans) ? "已试运行 / 已模拟跳过" : "未模拟", p.Selected, _skippedKeys.Contains(p.Key))).ToArray();
-        Plans.ItemsSource = items;
-        if (selected is not null) Plans.SelectedItem = items.FirstOrDefault(i => i.Key == selected);
+            _preview.State.Active?.Plan.Key == p.Key ? "模拟录制中" : _preview.IsMarked(ViewSource?.ProfileId ?? Guid.Empty, p, viewPlans) ? "已试运行 / 已模拟跳过" : "未模拟", p.Selected && !p.Conflict, _skippedKeys.Contains(p.Key))).ToArray();
+        _refreshingPlans = true;
+        try
+        {
+            Plans.ItemsSource = items;
+            if (selected is not null) Plans.SelectedItem = items.FirstOrDefault(i => i.Key == selected.Key && i.Number == selected.Number);
+        }
+        finally { _refreshingPlans = false; }
         RefreshDayOverride();
         Events.ItemsSource = _preview.State.Events.Reverse().Select(e => $"{(e.At is { } at ? at.ToString("MM-dd HH:mm:ss") + " 学校时间" : "学校时间未知")}  {e.Action} · {e.Subject}｜{e.Message.Replace("预演", "试运行", StringComparison.Ordinal)}").ToArray();
     }

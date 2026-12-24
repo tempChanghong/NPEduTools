@@ -216,32 +216,52 @@
 
             <!-- 紧邻课表的单日三操作与行内反馈（独立于总开关） -->
             <StackPanel Grid.Row="3" Margin="0,6,0,0">
+              <WrapPanel VerticalAlignment="Center">
+                <TextBlock x:Name="DayPreview" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,10,6"
+                           AutomationProperties.AutomationId="AutoDayPreview" AutomationProperties.LiveSetting="Polite" />
+                <Grid x:Name="DayMarginPicker" Width="230" Visibility="Collapsed" Margin="0,0,0,6">
+                  <ComboBox x:Name="DayMargins" SelectionChanged="DayMarginsChanged" AutomationProperties.Name="当天录制的课前与课后时长"
+                            AutomationProperties.AutomationId="AutoDayMargins" />
+                  <TextBlock Text="选择录制时长" Margin="12,0,32,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                             Foreground="{DynamicResource TeacherMutedBrush}">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding SelectedIndex, ElementName=DayMargins}" Value="-1"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
+                </Grid>
+              </WrapPanel>
               <WrapPanel x:Name="DayOverrideActions">
-                <Button Content="当天录制这节课" Tag="Include" Style="{DynamicResource TeacherButton}" Click="OverrideClicked" Padding="12,5" Margin="0,0,6,4" AutomationProperties.AutomationId="AutoInclude" />
-                <Button Content="当天不录这节课" Tag="Exclude" Style="{DynamicResource TeacherButton}" Click="OverrideClicked" Padding="12,5" Margin="0,0,6,4" AutomationProperties.AutomationId="AutoExclude" />
-                <Button Content="恢复每周安排" Tag="Inherit" Style="{DynamicResource TeacherQuiet}" Click="OverrideClicked" Padding="10,5" Margin="0,0,0,4" AutomationProperties.AutomationId="AutoInherit" />
+                <Button Content="当天录制这节课" x:Name="DayInclude" Tag="Include" Style="{DynamicResource TeacherButton}" Click="OverrideClicked" Padding="12,5" Margin="0,0,6,4" AutomationProperties.AutomationId="AutoInclude" />
+                <Button Content="当天不录这节课" x:Name="DayExclude" Tag="Exclude" Style="{DynamicResource TeacherButton}" Click="OverrideClicked" Padding="12,5" Margin="0,0,6,4" AutomationProperties.AutomationId="AutoExclude" />
+                <Button Content="恢复每周安排" x:Name="DayInherit" Tag="Inherit" Style="{DynamicResource TeacherQuiet}" Click="OverrideClicked" Padding="10,5" Margin="0,0,0,4" AutomationProperties.AutomationId="AutoInherit" />
               </WrapPanel>
               <TextBlock x:Name="DayOverrideFeedback" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TeacherAccentBrush}" Margin="0,2,0,4"
                          AutomationProperties.AutomationId="AutoDayOverrideFeedback" AutomationProperties.LiveSetting="Polite">
                 <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers></Style></TextBlock.Style>
               </TextBlock>
-              <TextBlock Text="选中课程后保存当天安排；采用当前每周规则的课前与课后时长，不会开启自动录课。" FontSize="12" TextWrapping="Wrap"
+              <TextBlock Text="这里只改当天安排，不会开启自动录课。" FontSize="12" TextWrapping="Wrap"
                          Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,0,0,6" />
               <CheckBox x:Name="OnlyExplicit" Content="这天只录手动安排的课程和时段（不使用每周安排）" Click="OnlyExplicitClicked"
                         Margin="0,0,0,6" AutomationProperties.AutomationId="AutoOnlyExplicit" />
-              <Expander x:Name="DatedEditor" Header="另加一次录课（指定时间段）" Style="{DynamicResource TeacherExpander}" AutomationProperties.AutomationId="AutoDatedEditor" AutomationProperties.Name="另加一次录课（指定时间段）">
+              <Expander x:Name="DatedEditor" Header="单次录课时段" Style="{DynamicResource TeacherExpander}" AutomationProperties.AutomationId="AutoDatedEditor" AutomationProperties.Name="单次录课时段">
                 <StackPanel Margin="0,4,0,4">
-                  <TextBlock Text="仅在所选日期，按学校时间执行。" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" />
+                  <TextBlock x:Name="DatedTarget" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"
+                             AutomationProperties.AutomationId="AutoDatedTarget" />
                   <WrapPanel Margin="0,6">
                     <TextBox x:Name="DatedName" Text="单次录课" Width="130" ToolTip="录课名称" AutomationProperties.Name="录课名称" AutomationProperties.AutomationId="AutoDatedName" Margin="0,0,6,4" />
                     <TextBox x:Name="DatedStart" Text="10:00" Width="75" ToolTip="开始时间，格式 HH:mm" AutomationProperties.Name="开始时间" AutomationProperties.AutomationId="AutoDatedStart" Margin="0,0,4,4" />
                     <TextBlock Text="至" VerticalAlignment="Center" Margin="0,0,4,4" />
                     <TextBox x:Name="DatedEnd" Text="10:40" Width="75" ToolTip="结束时间，格式 HH:mm" AutomationProperties.Name="结束时间" AutomationProperties.AutomationId="AutoDatedEnd" Margin="0,0,6,4" />
-                    <Button Content="新时段" Style="{DynamicResource TeacherButton}" Click="NewDatedClicked" Padding="10,5" Margin="0,0,6,4" />
-                    <Button Content="保存时段" Style="{DynamicResource TeacherButton}" Click="SaveDatedClicked" Padding="10,5" Margin="0,0,6,4" AutomationProperties.AutomationId="AutoSaveDated" />
-                    <Button Content="删除选中时段" Style="{DynamicResource TeacherQuiet}" Click="DeleteDatedClicked" Padding="10,5" Margin="0,0,0,4" AutomationProperties.AutomationId="AutoDeleteDated" />
+                    <Button x:Name="NewDated" Content="新时段" AutomationProperties.AutomationId="AutoNewDated" Style="{DynamicResource TeacherButton}" Click="NewDatedClicked" Padding="10,5" Margin="0,0,6,4" />
+                    <Button x:Name="SaveDated" Content="保存新时段" Style="{DynamicResource TeacherButton}" Click="SaveDatedClicked" Padding="10,5" Margin="0,0,6,4" AutomationProperties.AutomationId="AutoSaveDated" />
+                    <Button x:Name="DeleteDated" Content="删除此时段" Style="{DynamicResource TeacherQuiet}" Click="DeleteDatedClicked" Padding="10,5" Margin="0,0,0,4" AutomationProperties.AutomationId="AutoDeleteDated" />
                   </WrapPanel>
-                  <TextBlock Text="固定时段按输入时间录制，不提前、不续录，也不按科目排除。" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" />
+                  <TextBlock Text="按学校时间准时开始和结束，不受科目排除设置影响。" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" />
                 </StackPanel>
               </Expander>
             </StackPanel>

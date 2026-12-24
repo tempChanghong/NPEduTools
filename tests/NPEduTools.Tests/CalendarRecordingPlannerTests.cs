@@ -60,6 +60,38 @@ public sealed class CalendarRecordingPlannerTests
         book = book with { Overrides = [Override(after: 1)] };
         plan = Assert.Single(CalendarRecordingPlanner.Build(book, Date, Day())); Assert.False(plan.Conflict); Assert.Equal(Start.AddMinutes(41), plan.End);
     }
+    [Fact] public void DayMarginsUseOnlyDistinctEligibleSavedCourseRules()
+    {
+        var day = Day();
+        var first = new RecurringRecordingRule(Guid.NewGuid(), "本节", true, new(1, 3));
+        var other = first with { Id = Guid.NewGuid(), Filter = new(4, 6) };
+        var book = RecordingPlanBook.Create() with { Recurring = [
+            first, first with { Id = Guid.NewGuid() }, other with { Enabled = false },
+            other with { Id = Guid.NewGuid(), ProfileId = Guid.NewGuid() },
+            other with { Id = Guid.NewGuid(), From = Date.AddDays(1) },
+            other with { Id = Guid.NewGuid(), FixedStart = new(8, 0), FixedEnd = new(9, 0) },
+            other with { Id = Guid.NewGuid(), Filter = new(5, 7, LessonNumbers: [2]) }
+        ] };
+        Assert.Equal((1, 3), Assert.Single(CalendarRecordingPlanner.DayMarginOptions(book, day, day.Lessons[0])));
+        Assert.Empty(CalendarRecordingPlanner.DayMarginOptions(book, day, Day("体育").Lessons[0]));
+        book = book with { Recurring = [first, other], Days = [new(Date, Profile, true)] };
+        Assert.Equal(new[] { (1, 3), (4, 6) }, CalendarRecordingPlanner.DayMarginOptions(book, day, day.Lessons[0]));
+    }
+
+    [Fact] public void SavedDayMarginsFollowOverlappingSubjectChangeButNotMovedLessonsOrExclusions()
+    {
+        var day = Day("物理");
+        var book = RecordingPlanBook.Create() with { Overrides = [Override(after: 9)] };
+        Assert.Equal((2, 9), Assert.Single(CalendarRecordingPlanner.DayMarginOptions(book, day, day.Lessons[0])));
+        var plan = Assert.Single(CalendarRecordingPlanner.Build(book, Date, day));
+        Assert.True(plan.Selected);
+        Assert.Contains("数学 → 物理", plan.Reason);
+        var moved = day.Lessons[0] with { Start = Start.AddHours(1), End = Start.AddHours(2) };
+        Assert.Equal((2, 5), Assert.Single(CalendarRecordingPlanner.DayMarginOptions(book, day, moved)));
+        book = book with { Recurring = [], Overrides = [Override("Exclude")] };
+        Assert.Empty(CalendarRecordingPlanner.DayMarginOptions(book, day, day.Lessons[0]));
+    }
+
     [Fact] public void MovedOrMissingCourseDoesNotSilentlyRetargetDateOverride()
     {
         var book = RecordingPlanBook.Create() with { Overrides = [Override()] };

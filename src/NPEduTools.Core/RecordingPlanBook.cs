@@ -74,6 +74,25 @@ public static class CalendarRecordingPlanner
     }
     private static bool OnDate(RecurringRecordingRule r, DateOnly date) => r.Enabled &&
         (r.Filter.Weekdays & (1 << (int)date.DayOfWeek)) != 0 && (r.From is null || date >= r.From) && (r.Until is null || date <= r.Until);
+    private static bool MatchesLesson(RecurringRecordingRule r, Guid profile, LessonSlot lesson) =>
+        !r.IsFixed && (r.ProfileId is null || r.ProfileId == profile) &&
+        (r.Filter.LessonNumbers is not { Length: > 0 } || r.Filter.LessonNumbers.Contains(lesson.Number)) &&
+        (r.Filter.AllSubjects || r.ProfileId == profile && r.Filter.SubjectIds?.Contains(lesson.SubjectId) == true);
+
+    private static bool Overlaps(LessonDateOverride bound, LessonSlot lesson) =>
+        bound.OriginalStart < lesson.End && lesson.Start < bound.OriginalEnd;
+
+    // Use stored margins, never the fitted window: a neighbouring lesson can move again.
+    public static (int Before, int After)[] DayMarginOptions(RecordingPlanBook book, DaySchedule source, LessonSlot lesson)
+    {
+        var bound = book.Overrides.FirstOrDefault(o => o.Date == source.Date && o.ProfileId == source.ProfileId && o.Number == lesson.Number);
+        // Excluding a lesson requires no margin choice. Its placeholder values must not resolve a conflict.
+        if (bound is { Mode: "Include" } && Overlaps(bound, lesson)) return [(bound.BeforeMinutes, bound.AfterMinutes)];
+        return book.Recurring.Where(r => OnDate(r, source.Date) && MatchesLesson(r, source.ProfileId, lesson) &&
+                Allowed(book, r, source.ProfileId, lesson))
+            .Select(r => (r.Filter.BeforeMinutes, r.Filter.AfterMinutes)).Distinct().ToArray();
+    }
+
     public static PlannedRecording[] Build(RecordingPlanBook book, DateOnly date, DaySchedule? source)
     {
         if (Validate(book) is { } error) throw new InvalidDataException(error);
@@ -90,10 +109,8 @@ public static class CalendarRecordingPlanner
             {
                 var lesson = p.Lesson;
                 var bound = overrides.FirstOrDefault(o => o.Number == lesson.Number);
-                bool mapped = bound is not null && bound.OriginalStart < lesson.End && lesson.Start < bound.OriginalEnd;
-                var matching = rules.Where(r => !r.IsFixed && (r.ProfileId is null || r.ProfileId == source.ProfileId) &&
-                    (r.Filter.LessonNumbers is not { Length: > 0 } || r.Filter.LessonNumbers.Contains(lesson.Number)) &&
-                    (r.Filter.AllSubjects || r.ProfileId == source.ProfileId && r.Filter.SubjectIds?.Contains(lesson.SubjectId) == true)).ToArray();
+                bool mapped = bound is not null && Overlaps(bound, lesson);
+                var matching = rules.Where(r => MatchesLesson(r, source.ProfileId, lesson)).ToArray();
                 var allowed = matching.Where(r => Allowed(book, r, source.ProfileId, lesson)).ToArray();
                 bool selected = !only && allowed.Length != 0;
                 bool conflict = false;
@@ -113,7 +130,9 @@ public static class CalendarRecordingPlanner
                         selected = bound.Mode == "Include"; conflict = false;
                         before = bound.BeforeMinutes; after = bound.AfterMinutes; sources = "指定日期安排";
                         reason = selected ? "单日明确录制（覆盖周期及默认排除）" : "单日明确不录";
-                        if (bound.Subject != lesson.Subject || bound.OriginalStart != lesson.Start || bound.OriginalEnd != lesson.End) reason += "；课程内容/时间已变化";
+                        if (bound.Subject != lesson.Subject)
+                            reason = $"{bound.Subject} → {lesson.Subject} · 沿用本节{(selected ? "录制" : "不录")}安排";
+                        if (bound.OriginalStart != lesson.Start || bound.OriginalEnd != lesson.End) reason += "；上课时间已变化";
                     }
                 }
                 if (!source.Enabled || !lesson.Enabled) { selected = false; reason = !source.Enabled ? "课表未启用" : "课程停用或科目未定义"; }

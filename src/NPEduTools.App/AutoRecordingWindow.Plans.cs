@@ -17,9 +17,10 @@ public partial class AutoRecordingWindow
     private DayForecast? _forecast;
     private Guid _bridgeInstance;
     private Guid? _editingDated;
-    private sealed record DatedDraft(Guid? Id, string Name, string Start, string End, bool Expanded);
-    private readonly Dictionary<DateOnly, DatedDraft> _datedDrafts = [];
-    private (DateOnly Date, string Key, string Message, bool Error)? _dayOverrideResult;
+    private sealed record DatedDraft(string Name, string Start, string End);
+    private readonly Dictionary<(DateOnly Date, Guid? Id), DatedDraft> _datedDrafts = [];
+    private readonly Dictionary<DateOnly, (Guid? Id, bool Expanded)> _datedViews = [];
+    private bool _refreshingPlans, _datedDeleted;
     private bool _ready, _setting, _followToday = true, _calendarReading;
     private int _calendarGeneration;
     private DaySchedule? ViewSource => _viewDate == _today ? _source : _forecast?.Schedule;
@@ -193,19 +194,18 @@ public partial class AutoRecordingWindow
             RealSkip.CancelPress();
             RealSkipDay.CancelPress();
             Plans.SelectedItem = null;
-            if (_viewDate is { } previous)
+            var previous = _viewDate;
+            _viewDate = date;
+            if (previous is { } oldDate)
             {
-                // Keep the identity as well as the fields. A draft for tomorrow must never become a new slot today.
-                _datedDrafts[previous] = new(_editingDated, DatedName.Text, DatedStart.Text, DatedEnd.Text, DatedEditor.IsExpanded);
-                _datedDrafts.Remove(date, out var draft);
-                _editingDated = draft?.Id;
-                DatedName.Text = draft?.Name ?? "单次录课";
-                DatedStart.Text = draft?.Start ?? "10:00";
-                DatedEnd.Text = draft?.End ?? "10:40";
-                DatedEditor.IsExpanded = draft?.Expanded == true;
+                RememberDatedDraft(oldDate);
+                _datedViews[oldDate] = (_editingDated, DatedEditor.IsExpanded);
+                _datedViews.Remove(date, out var view);
+                LoadDatedDraft(date, view.Id);
+                DatedEditor.IsExpanded = view.Expanded;
             }
         }
-        _followToday = follow; _viewDate = date; _forecast = null; _calendarGeneration++;
+        _followToday = follow; _forecast = null; _calendarGeneration++;
         _setting = true; PlanDate.SelectedDate = date.ToDateTime(TimeOnly.MinValue); PlanDate.DisplayDate = date.ToDateTime(TimeOnly.MinValue); _setting = false;
         PopulateSubjects(); Render();
     }
@@ -267,26 +267,6 @@ public partial class AutoRecordingWindow
             }
         }
     }
-    private void OverrideClicked(object sender, RoutedEventArgs e)
-    {
-        if (_viewDate is not { } date || ViewSource is not { } source || Plans.SelectedItem is not PlanRow row) return;
-        if (ViewPlans.FirstOrDefault(p => p.Key == row.Key) is not { Fixed: false } plan) return;
-        string mode = (string)((Button)sender).Tag;
-        ChangeBook(b =>
-        {
-            var remaining = b.Overrides.Where(o => !(o.Date == date && o.ProfileId == source.ProfileId && o.Number == plan.Lesson.Number));
-            if (mode == "Inherit") return b with { Overrides = remaining.ToArray() };
-            if (!plan.Lesson.Enabled) throw new InvalidDataException("课程已停用或不存在，只能恢复继承以清除旧安排。");
-            return b with { Overrides = remaining.Append(new(Guid.NewGuid(), source.ProfileId, date, plan.Lesson.Number,
-                plan.Lesson.Start, plan.Lesson.End, plan.Lesson.Subject, mode, (int)LeadMinutes.SelectedItem, (int)TailMinutes.SelectedItem)).ToArray() };
-        }, mode == "Inherit" ? $"{row.Subject} · 已恢复每周安排。" :
-            $"{row.Subject} · 已保存当天{(mode == "Include" ? "录制" : "不录")}，执行前会核对生效课表。",
-            (message, error) =>
-            {
-                _dayOverrideResult = (date, row.Key, message, error);
-                RefreshDayOverride();
-            });
-    }
     private void OnlyExplicitClicked(object sender, RoutedEventArgs e)
     {
         if (_viewDate is not { } date || ViewSource is not { ProfileId: var profile } || profile == Guid.Empty) return;
@@ -295,38 +275,86 @@ public partial class AutoRecordingWindow
     }
     private void PlanSelected(object sender, SelectionChangedEventArgs e)
     {
-        if (!_ready) return;
+        if (!_ready || _refreshingPlans) return;
         RefreshDayOverride();
-        if (Plans.SelectedItem is not PlanRow row) return;
-        var item = _book.Dated.FirstOrDefault(d => row.Key == $"fixed/{d.Id:N}/{d.Date:yyyy-MM-dd}");
-        // Refreshing the selected row's status must not reload over an unsaved draft.
-        if (item is not null && item.Id == _editingDated) return;
-        _editingDated = item?.Id;
-        if (item is not null) { DatedName.Text = item.Name; DatedStart.Text = item.Start.ToString("HH:mm"); DatedEnd.Text = item.End.ToString("HH:mm"); }
+        if (_viewDate is not { } date || Plans.SelectedItem is not PlanRow { Number: 0 } row) return;
+        var item = _book.Dated.FirstOrDefault(d => d.Date == date && row.Key == $"fixed/{d.Id:N}/{date:yyyy-MM-dd}");
+        // Browsing a course or a recurring fixed window must never turn an edit into an insert.
+        if (item is null) return;
+        DatedEditor.IsExpanded = true;
+        if (item.Id == _editingDated) return;
+        RememberDatedDraft(date);
+        LoadDatedDraft(date, item.Id);
     }
-    private void RefreshDayOverride()
+
+    private void RememberDatedDraft(DateOnly date)
     {
-        var row = Plans.SelectedItem as PlanRow;
-        DayOverrideActions.IsEnabled = _writable && ViewSource is not null && row is not null &&
-            !row.Key.StartsWith("fixed/", StringComparison.Ordinal);
-        if (_dayOverrideResult is { } result && result.Date == _viewDate && result.Key == row?.Key)
-        {
-            DayOverrideFeedback.Text = result.Message;
-            DayOverrideFeedback.SetResourceReference(TextBlock.ForegroundProperty, result.Error ? "TeacherErrorBrush" : "TeacherAccentBrush");
-        }
-        else DayOverrideFeedback.Text = "";
+        if (!_datedDeleted) _datedDrafts[(date, _editingDated)] = new(DatedName.Text, DatedStart.Text, DatedEnd.Text);
     }
-    private void NewDatedClicked(object sender, RoutedEventArgs e) { _editingDated = null; Plans.SelectedItem = null; DatedName.Text = "单次录课"; }
+
+    private DatedRecording? EditedSlot => _book.Dated.FirstOrDefault(d => d.Id == _editingDated && d.Date == _viewDate);
+
+    private void LoadDatedDraft(DateOnly date, Guid? id)
+    {
+        _datedDeleted = false;
+        _editingDated = id;
+        _datedDrafts.Remove((date, id), out var draft);
+        var item = EditedSlot;
+        DatedName.Text = draft?.Name ?? item?.Name ?? "单次录课";
+        DatedStart.Text = draft?.Start ?? item?.Start.ToString("HH:mm") ?? "10:00";
+        DatedEnd.Text = draft?.End ?? item?.End.ToString("HH:mm") ?? "10:40";
+        RefreshDatedTarget();
+    }
+
+    private void RefreshDatedTarget()
+    {
+        var item = EditedSlot;
+        DatedTarget.Text = _viewDate is null ? "请选择录课日期。" :
+            _datedDeleted ? "已删除。请选择已有时段或点「新时段」。" :
+            item is not null ? $"正在修改 · {item.Name} · {item.Date:yyyy-MM-dd} {item.Start:HH:mm}–{item.End:HH:mm}" :
+            _editingDated is not null ? "原时段已变更或删除，请重新选择。" : $"新增时段 · {_viewDate:yyyy-MM-dd}";
+        NewDated.IsEnabled = _writable && (_editingDated is not null || _datedDeleted);
+        DatedName.IsEnabled = DatedStart.IsEnabled = DatedEnd.IsEnabled = !_datedDeleted;
+        SaveDated.Content = _editingDated is null ? "保存新时段" : "保存修改";
+        SaveDated.IsEnabled = _writable && !_datedDeleted && _viewDate is not null && (_editingDated is null || item is not null);
+        DeleteDated.IsEnabled = _writable && item is not null;
+    }
+
+    private void NewDatedClicked(object sender, RoutedEventArgs e)
+    {
+        if (_viewDate is not { } date) return;
+        Plans.SelectedItem = null;
+        if (_editingDated is not null) RememberDatedDraft(date);
+        LoadDatedDraft(date, null);
+        DatedName.Focus();
+        DatedName.SelectAll();
+    }
+
     private void SaveDatedClicked(object sender, RoutedEventArgs e)
     {
-        if (_viewDate is not { } date) { ErrorText.Text = "请先选择一个明确日期。"; return; }
-        Guid id = _editingDated ?? Guid.NewGuid();
-        if (ChangeBook(b => b with { Dated = b.Dated.Where(d => d.Id != id).Append(new(id, DatedName.Text.Trim(), date, ParseTime(DatedStart.Text), ParseTime(DatedEnd.Text))).ToArray() }, "指定日期的固定时段已保存。")) _editingDated = id;
+        if (_viewDate is not { } date) { ErrorText.Text = "请先选择录课日期。"; return; }
+        if (_datedDeleted) return;
+        var editing = _editingDated;
+        Guid id = editing ?? Guid.NewGuid();
+        if (!ChangeBook(b =>
+        {
+            if (editing is not null && !b.Dated.Any(d => d.Id == id && d.Date == date))
+                throw new InvalidDataException("原时段已变更或删除，请重新选择。");
+            var slot = new DatedRecording(id, DatedName.Text.Trim(), date, ParseTime(DatedStart.Text), ParseTime(DatedEnd.Text));
+            return b with { Dated = editing is null ? [.. b.Dated, slot] : b.Dated.Select(d => d.Id == id ? slot : d).ToArray() };
+        }, "指定日期的固定时段已保存。")) { RefreshDatedTarget(); return; }
+        LoadDatedDraft(date, id);
     }
+
     private void DeleteDatedClicked(object sender, RoutedEventArgs e)
     {
-        if (_editingDated is not { } id) return;
-        if (ChangeBook(b => b with { Dated = b.Dated.Where(d => d.Id != id).ToArray() }, "单日固定时段已删除。")) _editingDated = null;
+        if (EditedSlot is not { } item) return;
+        if (!ChangeBook(b => b with { Dated = b.Dated.Where(d => d.Id != item.Id).ToArray() }, "单日固定时段已删除。")) return;
+        // A second tap after deletion must not create a default slot or submit a parked draft.
+        _editingDated = null;
+        _datedDeleted = true;
+        DatedName.Text = DatedStart.Text = DatedEnd.Text = "";
+        RefreshDatedTarget();
     }
     private void ExclusionsClicked(object sender, RoutedEventArgs e) => ChangeBook(b => b with {
         ExcludedNames = ExcludedNames.Text.Split(['\r', '\n', ',', '，', ';', '；'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
