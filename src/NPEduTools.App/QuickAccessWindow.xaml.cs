@@ -327,7 +327,7 @@ public partial class QuickAccessWindow : Window
                     button.MinHeight = target;
                 }
                 foreach (var button in new[] { StudyButton, RecordingButton, RecordingPause, RecordingStop, RecordingConfirmStop,
-                    RecordingCancelStop, AutomaticSkipDay, AutomaticSkipNext, StudyReturn })
+                    RecordingCancelStop, AutomaticSkipDay, AutomaticResumeDay, AutomaticSkipNext, UndoUpcoming, StudyReturn })
                     button.MinHeight = target;
                 CancelRecordingPress();
                 CancelLayoutSidePress();
@@ -925,7 +925,9 @@ public partial class QuickAccessWindow : Window
     { _openRecording = open; _recordingAction = command; _openRecordingPlan = plan; _skipAutomaticToday = skipToday; }
     public void UpdateAutomaticRecording(AutomaticRecordingState state, bool stateAvailable)
     {
-        if (stateAvailable && (state.NextState == "SkippedToday" || state.ClientId != _automaticOwner)) SkipFeedback(null);
+        if (stateAvailable && (state.SkipDate != _automaticSnapshot?.SkipDate || state.ClientId != _automaticOwner ||
+            state.NextState == "SkippedToday" && _automaticSnapshot?.NextState != "SkippedToday")) SkipFeedback(null);
+        _automaticSnapshot = stateAvailable ? state : null;
         AutomaticStatus.Text = state.Message;
         _automaticOwner = state.ClientId;
         UpdateUpcoming(state, stateAvailable);
@@ -937,6 +939,10 @@ public partial class QuickAccessWindow : Window
     private void RefreshSkipDay()
     {
         RefreshUpcoming();
+        bool resume = ResumeDay is not null && _automaticSnapshot is
+            { Enabled: true, SuspendedByMode: false, NextState: "SkippedToday", SkipDate: not null };
+        AutomaticResumeDay.Visibility = resume ? Visibility.Visible : Visibility.Collapsed;
+        AutomaticResumeDay.IsEnabled = resume && !_skipPending && _currentRecording is not null;
         AutomaticSkipDay.IsEnabled = _canSkipDay && !_skipPending && !SkipCoolingDown && _currentRecording is not null;
         AutomaticReview.Revalidate();
         AutomaticSkipDay.Visibility = _canSkipDay
@@ -947,6 +953,30 @@ public partial class QuickAccessWindow : Window
     {
         AutomaticFeedback.Text = text ?? "";
         AutomaticFeedback.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void AutomaticResumeDayClicked(object sender, RoutedEventArgs e)
+    {
+        if (!AutomaticResumeDay.IsEnabled || _automaticSnapshot?.SkipDate is not { } date || ResumeDay is not { } resume) return;
+        var owner = _automaticOwner;
+        SkipFeedback(null);
+        DismissRecordingConfirmation(refocus: false);
+        if (_automaticSnapshot.Resume is not { } preview)
+        {
+            SkipFeedback(_automaticSnapshot.Error ?? "暂时无法核对今天的安排，请稍后重试或更新录课后台。");
+            return;
+        }
+        AutomaticRecordingReview.ResumeDay(AutomaticReview, AutomaticResumeDay, ToolsPage, date, preview,
+            () => _expanded && !_closing && !_shortcutsSelected && _moveOrigin is null &&
+                AutomaticResumeDay.IsEnabled && owner == _automaticOwner && _automaticSnapshot?.SkipDate == date && _automaticSnapshot.Resume == preview,
+            SkipFeedback, async () =>
+            {
+                _skipPending = true;
+                RefreshSkipDay();
+                try { await resume(date, preview.Target); }
+                catch (Exception error) when (error is not OutOfMemoryException) { SkipFeedback(error.Message); }
+                finally { _skipPending = false; RefreshSkipDay(); }
+            });
     }
 
     private async void AutomaticSkipDayClicked(object sender, RoutedEventArgs e)

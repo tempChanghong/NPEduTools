@@ -12,9 +12,9 @@ namespace NPEduTools.App;
 public partial class AutoRecordingWindow : Window
 {
     private sealed record SubjectOption(Guid Id, string Name);
-    private sealed record PlanRow(string Key, int Number, string Subject, string ClassTime, string CaptureTime, string Status, string SimulationStatus, bool Scheduled)
+    private sealed record PlanRow(string Key, int Number, string Subject, string ClassTime, string CaptureTime, string Status, string SimulationStatus, bool Scheduled, bool Skipped)
     {
-        public string CaptureLabel => Scheduled ? "录 " + CaptureTime : CaptureTime;
+        public string CaptureLabel => Skipped ? "已跳过" : Scheduled ? "录 " + CaptureTime : CaptureTime;
     }
     internal Action? WorkspaceReturn { get; init; }
     private Button? _settingsOrigin;
@@ -185,6 +185,7 @@ public partial class AutoRecordingWindow : Window
     private void Render(bool rows = true)
     {
         SaveMargins.IsEnabled = _writable && SelectedRule is { IsFixed: false } && RuleKind.SelectedIndex == 0;
+        rows |= RefreshSkippedLessons();
         PreviewStatus.Text = TrialStatus(_preview.Status);
         var clock = _clock.Read(Elapsed);
         ClockStatus.Text = clock.Now is { } now ?
@@ -215,7 +216,7 @@ public partial class AutoRecordingWindow : Window
             $"{p.Lesson.Start:HH:mm}–{p.Lesson.End:HH:mm}", p.Selected ? $"{p.Start:HH:mm}–{p.End:HH:mm}" : "不安排录制",
             (p.Conflict ? "待调整冲突 · " : !string.IsNullOrEmpty(p.OverlapNotice) ? "重叠已处理 · " : "") +
                 (string.IsNullOrEmpty(p.Sources) ? "" : p.Sources + " · ") + p.Reason,
-            _preview.State.Active?.Plan.Key == p.Key ? "模拟录制中" : _preview.IsMarked(ViewSource?.ProfileId ?? Guid.Empty, p, viewPlans) ? "已试运行 / 已模拟跳过" : "未模拟", p.Selected)).ToArray();
+            _preview.State.Active?.Plan.Key == p.Key ? "模拟录制中" : _preview.IsMarked(ViewSource?.ProfileId ?? Guid.Empty, p, viewPlans) ? "已试运行 / 已模拟跳过" : "未模拟", p.Selected, _skippedKeys.Contains(p.Key))).ToArray();
         Plans.ItemsSource = items;
         if (selected is not null) Plans.SelectedItem = items.FirstOrDefault(i => i.Key == selected);
         RefreshDayOverride();

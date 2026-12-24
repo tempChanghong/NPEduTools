@@ -60,7 +60,9 @@ internal static partial class Program
         int sequence = 0, mutations = 0;
         var server = Task.Run(() => WorkspaceProxy(pipe, request =>
         {
-            if (request.Recording is not null || request.Automatic?.Action is not (null or "lease")) Interlocked.Increment(ref mutations);
+            if (request.Recording is not null || request.Automatic?.Action is not (null or "lease") &&
+                !(request.Capability == "recording.status" && request.Automatic.Action == RecordingContract.ReadRestoreOptions &&
+                  Protocol.Validate(request) is null)) Interlocked.Increment(ref mutations);
             var now = new DateTimeOffset(2026, 10, 22, 8, 10, 0, TimeSpan.Zero).Add(elapsed.Elapsed);
             SchoolClockFrame? clock = request.Capability == "classisland.school-clock"
                 ? new(connection, bridge, Interlocked.Increment(ref sequence), 0, now, 0, "Advancing", "Synthetic school clock") : null;

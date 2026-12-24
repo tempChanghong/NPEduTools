@@ -156,6 +156,18 @@
             </WrapPanel>
 
             <StackPanel Grid.Row="1">
+              <ItemsControl x:Name="SkippedLessons" AutomationProperties.AutomationId="AutoSkippedLessons">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel Margin="0,0,0,6" HorizontalAlignment="Left">
+                      <Button DockPanel.Dock="Right" Content="恢复这节" Click="RestoreLessonClicked" Margin="16,0,0,0"
+                              Style="{DynamicResource TeacherButton}" Padding="12,5" MinHeight="44"
+                              AutomationProperties.Name="{Binding ActionName}" AutomationProperties.AutomationId="AutoRestoreLesson" />
+                      <TextBlock Text="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold" />
+                    </DockPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
               <Border x:Name="PlanOverlapBanner" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherWarningBrush}"
                       BorderThickness="3,0,0,0" CornerRadius="4" Padding="10,5" Margin="0,0,0,6" Visibility="Collapsed">
                 <TextBlock x:Name="PlanOverlapStatus" TextWrapping="Wrap" Foreground="{DynamicResource TeacherWarningBrush}" FontSize="12"
@@ -178,6 +190,9 @@
                               <Style TargetType="TextBlock">
                                 <Setter Property="Foreground" Value="{DynamicResource TeacherAccentBrush}" />
                                 <Style.Triggers>
+                                  <DataTrigger Binding="{Binding Skipped}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}" />
+                                  </DataTrigger>
                                   <DataTrigger Binding="{Binding Scheduled}" Value="False">
                                     <Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}" />
                                   </DataTrigger>

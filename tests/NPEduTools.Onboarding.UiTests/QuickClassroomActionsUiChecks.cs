@@ -30,17 +30,24 @@ internal static partial class Program
         var manual = school with { ManualStudy = session, Study = hidden with { Manual = session } };
         var scheduled = MainWindow.QuickStudyTarget(school, manual)!;
         var local = MainWindow.QuickStudyTarget(outside, manual)!;
+        var date = DateOnly.FromDateTime(start.Date);
+        var entry = new RecordingExecution("first", Guid.Empty, date, true, start, lesson.End, lesson.Subject, Guid.NewGuid(),
+            "Skipped", "老师跳过", SkipReceipt: new(lesson.SkipTarget!, Guid.Empty));
+        var currentPlan = another with { Recent = [entry] };
         var currentSchool = school;
         var sent = new ConcurrentQueue<HostRequest>();
         using var stop = new CancellationTokenSource();
         var server = Task.Run(() => WorkspaceProxy(pipe, request =>
         {
-            if (request.Automatic?.Action == RecordingContract.SkipPlannedUpcoming || request.StudyHide is not null) sent.Enqueue(request);
+            if (request.Automatic?.Action is RecordingContract.SkipPlannedUpcoming or RecordingContract.RestoreSkippedLesson
+                or RecordingContract.ResumeSkippedDay || request.StudyHide is not null) sent.Enqueue(request);
+            if (request.Automatic?.Action is RecordingContract.RestoreSkippedLesson or RecordingContract.ResumeSkippedDay)
+                Volatile.Write(ref currentPlan, schedule);
             var result = request.Capability switch
             {
                 "study.status" => Volatile.Read(ref currentSchool),
                 "manual.study.status" => manual,
-                _ => new HostResponse(1, request.RequestId, "Succeeded", null, "完成", Recording: recording, Automatic: another)
+                _ => new HostResponse(1, request.RequestId, "Succeeded", null, "完成", Recording: recording, Automatic: Volatile.Read(ref currentPlan))
             };
             return Task.FromResult(result with { RequestId = request.RequestId });
         }, stop.Token));
@@ -140,7 +147,36 @@ internal static partial class Program
             Assert(!((Button)quick.FindName("AutomaticSkipDay")).IsEnabled, "day skip not guarded while next lesson changes");
             Assert(sent.TryDequeue(out var command) && command.Automatic?.ExpectedOccurrence == lesson.SkipTarget &&
                 Protocol.Validate(command) is null && sent.IsEmpty && !skip.IsEnabled && !main.IsVisible, "skip not pinned or repeated onto the next lesson");
+            var undo = (Button)quick.FindName("UndoUpcoming");
+            quick.UpdateLayout(); undo.BringIntoView(); quick.UpdateLayout();
+            Assert(undo.IsVisible && undo.IsEnabled, "missing undo for acknowledged skip");
             Snapshot(quick, "quick-classroom-skipped.png", (Grid)quick.FindName("SidebarFrame"));
+            Press(undo); Release(undo); Click(quick, "UndoUpcoming");
+            PumpUntil(() => ((TextBlock)quick.FindName("UpcomingFeedback")).Text.Contains("已恢复"), "no undo receipt");
+            Assert(sent.TryDequeue(out var restore) && restore.Automatic?.SessionId == entry.SessionId &&
+                restore.Automatic.ExpectedOccurrence == lesson.SkipTarget && Protocol.Validate(restore) is null &&
+                !undo.IsVisible && sent.IsEmpty && !main.IsVisible, "undo restored a different math class or sent twice");
+            var day = schedule with { SkipDate = date, Next = null, NextState = "SkippedToday",
+                Resume = new(new string('C', 64), lesson) };
+            Volatile.Write(ref currentPlan, day);
+            quick.UpdateAutomaticRecording(day, true);
+            ((Expander)quick.FindName("AutomaticRecordingDetails")).IsExpanded = true;
+            quick.UpdateLayout();
+            var review = (WorkspaceReview)quick.FindName("AutomaticReview");
+            Click(quick, "AutomaticResumeDay");
+            Assert(review.IsVisible && review.Notice.Text.Contains("立即") && review.Target.Text.Contains("10月12日") &&
+                review.Detail.Text.Contains("单独跳过") && review.Detail.Text.Contains("14:30") && sent.IsEmpty, "resume missing school date, scope or warning");
+            quick.UpdateAutomaticRecording(day with { SkipDate = date.AddDays(1) }, true);
+            Assert(!review.IsVisible && sent.IsEmpty, "resume confirmation survived a date change");
+            quick.UpdateAutomaticRecording(day, true);
+            Click(quick, "AutomaticResumeDay"); quick.UpdateLayout();
+            Snapshot(quick, "quick-resume-day.png", (Grid)quick.FindName("SidebarFrame"));
+            review.AcceptButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            PumpUntil(() => !((Button)quick.FindName("AutomaticResumeDay")).IsVisible, "day was not resumed");
+            Assert(sent.TryDequeue(out var resumed) && resumed.Automatic?.ExpectedDate == date &&
+                resumed.Automatic.ExpectedOccurrence == day.Resume.Target && resumed.Automatic.Action == RecordingContract.ResumeSkippedDay && Protocol.Validate(resumed) is null && sent.IsEmpty,
+                "day resume not scoped to school date");
+            Checks.Add("Undo targets the original math lesson. Day resume rechecks the school date before sending.");
             PumpUntil(() => skip.IsEnabled, "skip remained disabled after receipt");
             Checks.Add("Quick recording: stale and legacy targets rejected, exact upcoming occurrence over named pipe, double tap blocked after fast reply");
         }

@@ -363,12 +363,69 @@ public partial class AutoRecordingWindow
     {
         bool available = !_automaticChanging && _realRecording.StateAvailable && _realRecording.AutomaticAvailable;
         ToggleReal.IsEnabled = RealSkipDay.IsEnabled = available;
+        if (SkippedToday) RealSkipDay.IsEnabled = available && _realRecording.Automatic is
+            { Enabled: true, SuspendedByMode: false, NextState: "SkippedToday", SkipDate: not null };
+        if (RefreshSkippedLessons()) Render();
         RealSkipDay.Content = SkippedToday ? "恢复今天的自动录课" : "跳过今天的自动录课";
         RealSkipDay.ToolTip = SkippedToday ? "恢复今天余下的自动录课安排。" : "只跳过学校日期当天的自动录课。";
         AutomaticReview.Revalidate();
         RealSkip.Visibility = _realRecording.AutomaticAvailable && _displayedUpcoming ? Visibility.Visible : Visibility.Collapsed;
         RealSkip.IsEnabled = available && _displayedSkipTarget is not null;
     }
+    private sealed record SkippedRow(Guid Owner, RecordingExecution Entry, DateTimeOffset Start)
+    {
+        public string Label => $"已跳过 · {Start:HH:mm} · {Entry.Subject}";
+        public string ActionName => $"恢复 {Start:HH:mm} 的{Entry.Subject}录课";
+    }
+
+    private SkippedRow[] RestorableLessons()
+    {
+        var state = _realRecording.Automatic;
+        var clock = _clock.Read(Elapsed);
+        if (!_realRecording.AutomaticAvailable || !_realRecording.StateAvailable || !state.Enabled ||
+            state.SuspendedByMode || SkippedToday || !clock.CanStart || clock.Now is not { } now ||
+            _today is not { } date || _viewDate != date || DateOnly.FromDateTime(now.Date) != date) return [];
+        var source = _source?.Date == date ? _source : null;
+        var effective = now.AddMilliseconds(clock.AgeMs);
+        return (from entry in state.Recent.Concat(state.OlderSkips ?? [])
+                where HasTeacherSkip(entry) && entry.Date == date && entry.SkipReceipt!.ProfileId == (source?.ProfileId ?? Guid.Empty)
+                join plan in _plans on entry.Key equals plan.Key
+                where plan.Selected && !plan.Conflict && plan.Start > effective && plan.Lesson.Subject == entry.Subject &&
+                    (plan.Fixed || source is { Enabled: true, ClockVerified: true })
+                orderby plan.Start
+                select new SkippedRow(state.ClientId, entry, plan.Start)).ToArray();
+    }
+
+    private HashSet<string> _skippedKeys = [];
+    private bool RefreshSkippedLessons()
+    {
+        SkippedLessons.IsEnabled = !_automaticChanging;
+        var rows = RestorableLessons();
+        if (SkippedLessons.ItemsSource is not SkippedRow[] current || !current.SequenceEqual(rows))
+            SkippedLessons.ItemsSource = rows;
+
+        var state = _realRecording.Automatic;
+        var keys = _realRecording.AutomaticAvailable && _viewDate == _today
+            ? state.Recent.Concat(state.OlderSkips ?? []).Where(e => HasTeacherSkip(e) && e.Date == _today)
+                .Select(e => e.Key).ToHashSet() : [];
+        if (_skippedKeys.SetEquals(keys)) return false;
+        _skippedKeys = keys;
+        return true;
+    }
+
+    private async void RestoreLessonClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { IsVisible: true, IsEnabled: true, DataContext: SkippedRow row }) return;
+        if (!RestorableLessons().Contains(row))
+        {
+            RefreshSkippedLessons();
+            SetAutomaticFeedback("录课安排已变化，请重新核对。");
+            return;
+        }
+        await AutomaticActionAsync(RecordingContract.RestoreSkippedLesson,
+            expectedOccurrence: row.Entry.SkipReceipt!.Occurrence, reviewedSession: row.Entry.SessionId);
+    }
+
     private static bool HasTeacherSkip(RecordingExecution entry) => entry is { Phase: "Skipped", SkipReceipt: { } receipt } &&
         RecordingContract.IsUpcomingTarget(receipt.Occurrence) && (entry.Fixed || receipt.ProfileId == entry.ProfileId);
     private static string PhaseLabel(RecordingExecution entry) => entry.Phase switch
@@ -384,7 +441,7 @@ public partial class AutoRecordingWindow
             pending ? "TeacherMutedBrush" : "TeacherErrorBrush");
         AutomaticFeedbackText.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
     }
-    private async Task AutomaticActionAsync(string action, RecordingOptions? options = null, string? expectedOccurrence = null, Guid? reviewedSession = null)
+    private async Task AutomaticActionAsync(string action, RecordingOptions? options = null, string? expectedOccurrence = null, Guid? reviewedSession = null, DateOnly? expectedDate = null)
     {
         if (_automaticChanging || !_realRecording.StateAvailable || !_realRecording.AutomaticAvailable) return;
         var upcoming = HomeRecordingPresentation.ConfirmedNext(_realRecording.Automatic);
@@ -393,10 +450,14 @@ public partial class AutoRecordingWindow
         _automaticChanging = true; SetAutomaticFeedback("正在等待后台确认…", pending: true); RefreshAutomaticControls();
         try
         {
-            await _realRecording.SetAutomaticAsync(action, options, expectedOccurrence, reviewedSession);
-            SetAutomaticFeedback(action == RecordingContract.SkipPlannedUpcoming
-                ? string.IsNullOrWhiteSpace(skippedSubject) ? "已跳过" : $"已跳过 {skippedSubject}"
-                : null, succeeded: true);
+            await _realRecording.SetAutomaticAsync(action, options, expectedOccurrence, reviewedSession, expectedDate);
+            SetAutomaticFeedback(action switch
+            {
+                RecordingContract.SkipPlannedUpcoming => string.IsNullOrWhiteSpace(skippedSubject) ? "已跳过" : $"已跳过 {skippedSubject}",
+                RecordingContract.RestoreSkippedLesson => "已恢复这节课的自动录课",
+                RecordingContract.ResumeSkippedDay => "已恢复今天的自动录课安排",
+                _ => null
+            }, succeeded: true);
         }
         catch (Exception error) when (error is not OutOfMemoryException) { SetAutomaticFeedback(error.Message); }
         finally { _automaticChanging = false; RefreshAutomaticControls(); }
@@ -432,7 +493,19 @@ public partial class AutoRecordingWindow
     }
     private async void RealSkipDayClicked(object sender, RoutedEventArgs e)
     {
-        if (SkippedToday) await AutomaticActionAsync("resume-day");
-        else await ReviewAutomaticActionAsync(RealSkipDay, "skip-day");
+        if (!SkippedToday) { await ReviewAutomaticActionAsync(RealSkipDay, "skip-day"); return; }
+        if (_realRecording.Automatic.SkipDate is not { } date) return;
+        var owner = _realRecording.Automatic.ClientId;
+        SetAutomaticFeedback(null);
+        if (_realRecording.Automatic.Resume is not { } preview)
+        {
+            SetAutomaticFeedback(_realRecording.Automatic.Error ?? "暂时无法核对今天的安排，请稍后重试或更新录课后台。");
+            return;
+        }
+        AutomaticRecordingReview.ResumeDay(AutomaticReview, RealSkipDay, AutomaticActions, date, preview,
+            () => !_shutdown && RealSkipDay.IsEnabled && _realRecording.Automatic.ClientId == owner &&
+                _realRecording.Automatic.SkipDate == date && _realRecording.Automatic.Resume == preview,
+            message => SetAutomaticFeedback(message),
+            () => AutomaticActionAsync(RecordingContract.ResumeSkippedDay, expectedOccurrence: preview.Target, expectedDate: date));
     }
 }

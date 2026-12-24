@@ -60,12 +60,19 @@ internal sealed class RecordingClient : IAsyncDisposable
     {
         try
         {
+            bool legacy = false;
             while (!_lifetime.IsCancellationRequested)
             {
                 long generation = _generation;
                 try
                 {
-                    var response = await RequestAsync("recording.status");
+                    var response = await RequestAsync("recording.status", legacy ? null : new(RecordingContract.ReadRestoreOptions, _client));
+                    if (!legacy && response.ErrorCode == "UnexpectedParameters")
+                    {
+                        // Older Hosts understand plain status only. Never downgrade a mutation.
+                        legacy = true;
+                        response = await RequestAsync("recording.status");
+                    }
                     if (response.Outcome != "Succeeded" || response.Recording is null || response.Automatic is null)
                         throw new InvalidDataException("后台未返回完整的录课状态。");
                     await _dispatcher.InvokeAsync(() => { if (!_closing && !_sending && generation == _generation) Apply(response); },
@@ -295,7 +302,7 @@ internal sealed class RecordingClient : IAsyncDisposable
         }
         return null;
     }
-    public async Task SetAutomaticAsync(string action, RecordingOptions? options = null, string? expectedOccurrence = null, Guid? reviewedSession = null)
+    public async Task SetAutomaticAsync(string action, RecordingOptions? options = null, string? expectedOccurrence = null, Guid? reviewedSession = null, DateOnly? expectedDate = null)
     {
         if (_closing) return;
         await _commands.WaitAsync(_lifetime.Token);
@@ -303,7 +310,10 @@ internal sealed class RecordingClient : IAsyncDisposable
         {
             if (_closing) return;
             _generation++; _sending = true;
-            var response = await RequestAsync("recording.automatic", automatic: new(action, _client, options, expectedOccurrence, SessionId: reviewedSession));
+            var response = await RequestAsync("recording.automatic", automatic: new(action, _client, options, expectedOccurrence, SessionId: reviewedSession, ExpectedDate: expectedDate));
+            bool restoring = action is RecordingContract.RestoreSkippedLesson or RecordingContract.ResumeSkippedDay;
+            if (restoring && response.ErrorCode is "InvalidAutomaticCommand" or "InvalidRequest")
+                throw new InvalidOperationException("当前后台不支持恢复，请更新录课后台。");
             if (reviewedSession.HasValue && response.ErrorCode == "InvalidAutomaticCommand")
                 throw new InvalidOperationException("后台不支持核对当前录课，请更新后台后再操作。");
             if (_closing) return;
@@ -313,6 +323,9 @@ internal sealed class RecordingClient : IAsyncDisposable
                 throw new InvalidDataException("后台未返回自动录课状态；" + response.Message);
             Apply(response);
             if (response.Outcome != "Succeeded") throw new InvalidOperationException(response.Message);
+            if ((action == RecordingContract.ResumeSkippedDay && response.Automatic.SkipDate == expectedDate) ||
+                (action == RecordingContract.RestoreSkippedLesson && response.Automatic.Recent.Any(e => e.SessionId == reviewedSession)))
+                throw new InvalidDataException("恢复结果与后台安排不一致。");
         }
         catch (Exception error) when (error is IOException or InvalidDataException or OperationCanceledException or TimeoutException or JsonException or UnauthorizedAccessException)
         {

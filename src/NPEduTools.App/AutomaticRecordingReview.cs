@@ -6,6 +6,16 @@ namespace NPEduTools.App;
 
 internal static class AutomaticRecordingReview
 {
+    internal static void ResumeDay(WorkspaceReview review, Button source, FrameworkElement overview,
+        DateOnly date, RecordingDayResume resume, Func<bool> current, Action<string> feedback, Func<Task> accept) =>
+        review.Open(source, overview, new(
+            "恢复今天的自动录课？",
+            $"学校日期 · {date:yyyy年M月d日}",
+            (resume.First is { } first ? $"首节 · {first.Start:HH:mm}–{first.End:HH:mm} {first.Subject}" : "今天暂无可录课次") +
+                "\n单独跳过的课次保持不变。",
+            "如果现在仍在录制时段，可能立即开始录课。",
+            "恢复今天"), current, () => feedback("学校日期或录课状态已变化，请重新核对。"), accept);
+
     internal static void ReviewStop(WorkspaceReview review, Button source, FrameworkElement overview,
         RecordingClient client, Action<string> feedback)
     {

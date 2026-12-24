@@ -167,6 +167,51 @@ internal static partial class Program
                 Snapshot(owner, "automatic-status-minimum.png");
                 Assert(((TextBlock)owner.FindName("AutomaticFeedbackText")).ActualHeight > 0, "minimum window loses operation feedback");
                 Assert(Button(owner, "AutoHide", true).ActualHeight > 0, "minimum window loses footer controls");
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var type = typeof(AutoRecordingWindow);
+                var clock = (SchoolClockTracker)type.GetField("_clock", flags)!.GetValue(owner)!;
+                var schoolDate = new DateOnly(2026, 10, 12);
+                var now = new DateTimeOffset(2026, 10, 12, 14, 0, 0, TimeSpan.Zero);
+                var at = System.Diagnostics.Stopwatch.GetElapsedTime(0);
+                Guid connection = Guid.NewGuid(), bridge = Guid.NewGuid();
+                for (int i = 0; i < 3; i++)
+                    clock.Accept(new(connection, bridge, i + 1, 0, now.AddSeconds(i * .5), 0, "Advancing", "fixture", null),
+                        at - TimeSpan.FromSeconds(1 - i * .5), 0);
+                clock.ConfirmDate();
+                var book = RecordingPlanBook.Create() with { Recurring = [], Dated =
+                    [new(Guid.NewGuid(), "数学", schoolDate, new(14, 30), new(15, 15)),
+                     new(Guid.NewGuid(), "数学", schoolDate, new(15, 30), new(16, 15))] };
+                type.GetField("_book", flags)!.SetValue(owner, book);
+                type.GetField("_today", flags)!.SetValue(owner, schoolDate);
+                type.GetField("_viewDate", flags)!.SetValue(owner, schoolDate);
+                type.GetMethod("RebuildPlans", flags)!.Invoke(owner, null);
+                type.GetMethod("Render", flags, [typeof(bool)])!.Invoke(owner, [true]);
+                ((TabControl)owner.FindName("AutoSections")).SelectedIndex = 0;
+                var first = CalendarRecordingPlanner.Build(book, schoolDate, null)[0];
+                var skipped = new RecordingExecution(first.Key, Guid.Empty, schoolDate, true, first.Start, first.End,
+                    "数学", Guid.NewGuid(), "Skipped", "老师跳过", SkipReceipt: new(new string('A', 64), Guid.Empty));
+                var later = active with { ClientId = Guid.NewGuid(), Recent = [], OlderSkips = [skipped],
+                    Message = "自动录课已开启", Next = new("数学", first.Start.AddHours(1), first.End.AddHours(1), SkipTarget: new string('B', 64)) };
+                type.GetMethod("SetAutomaticFeedback", flags)!.Invoke(owner, [null, false, false]);
+                Show(later);
+                owner.UpdateLayout();
+                owner.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
+                var rows = (ItemsControl)owner.FindName("SkippedLessons");
+                Assert(rows.Items.Count == 1 && Descendants<Button>(rows).Single(b => Equals(b.Content, "恢复这节")).IsEnabled,
+                    "future skipped lesson unavailable after the brief receipt");
+                var stable = rows.ItemsSource;
+                Show(later);
+                Assert(ReferenceEquals(stable, rows.ItemsSource), "identical polls rebuilt the restore button");
+                Snapshot(owner, "automatic-restore-lesson.png");
+                Show(later with { Next = null, NextState = "SkippedToday", SkipDate = schoolDate,
+                    Resume = new(new string('D', 64), later.Next) });
+                Assert(rows.Items.Count == 0, "day skip exposed individual restores");
+                Click(owner, "RealSkipDay");
+                Assert(review.IsVisible && review.Detail.Text.Contains("15:30"), "day review missing first affected lesson");
+                Show(later with { Next = null, NextState = "SkippedToday", SkipDate = schoolDate,
+                    Resume = new(new string('E', 64), later.Next) });
+                Assert(!review.IsVisible, "old review applied to a new skip on the same date");
+                Checks.Add("Automatic plan preserves a future teacher skip beyond recent history and expires stale day reviews");
                 Checks.Add("Trial stays independent; preserve mode-pause warning, settings action, empty history, and minimum layout");
                 window.Shutdown();
             });

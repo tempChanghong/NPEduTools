@@ -65,6 +65,10 @@ public partial class MainWindow
     {
         if (_quick is null) return;
         _quick.OpenRecordingResult = ShowRecordingResult;
+        _quick.RestoreLesson = entry => _recording.SetAutomaticAsync(RecordingContract.RestoreSkippedLesson,
+            expectedOccurrence: entry.SkipReceipt!.Occurrence, reviewedSession: entry.SessionId);
+        _quick.ResumeDay = (date, target) => _recording.SetAutomaticAsync(RecordingContract.ResumeSkippedDay,
+            expectedOccurrence: target, expectedDate: date);
         _quick.SkipUpcoming = target => _recording.SetAutomaticAsync(RecordingContract.SkipPlannedUpcoming, expectedOccurrence: target);
         _quick.SetRecordingActions(ShowRecording, (action, target, phase) => _ = _recording.SendFromSidebarAsync(action, target, phase),
             ShowRecordingPlan, session => _recording.SetAutomaticAsync("skip-day", reviewedSession: session));

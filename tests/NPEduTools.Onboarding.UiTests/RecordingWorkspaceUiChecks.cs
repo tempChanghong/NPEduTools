@@ -96,7 +96,7 @@ internal static partial class Program
                             _ => state
                         };
                     }
-                    else if (request.Automatic is { } autoCommand && autoCommand.Action is not "lease")
+                    else if (request.Capability == "recording.automatic" && request.Automatic is { } autoCommand && autoCommand.Action is not "lease")
                     {
                         automatic = automatic with { Enabled = autoCommand.Action == "enable" || automatic.Enabled && autoCommand.Action != "disable", ClientId = autoCommand.ClientId };
                         if (autoCommand.Action == "enable") automatic = automatic with

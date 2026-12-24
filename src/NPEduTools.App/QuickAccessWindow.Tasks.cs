@@ -10,6 +10,11 @@ internal sealed record QuickStudyReturn(StudyHideCommand Display, Guid? ManualSe
 public partial class QuickAccessWindow
 {
     private sealed record UpcomingTarget(Guid Owner, UpcomingRecording Lesson) : TaskTarget;
+    private sealed record UndoTarget(Guid Owner, RecordingExecution Entry, UpcomingRecording Lesson) : TaskTarget;
+    private AutomaticRecordingState? _automaticSnapshot;
+    private UndoTarget? _undoSkip;
+    internal Func<RecordingExecution, Task>? RestoreLesson { get; set; }
+    internal Func<DateOnly, string, Task>? ResumeDay { get; set; }
     private sealed record ReturnTarget(QuickStudyReturn Study) : TaskTarget;
 
     internal Func<string, Task>? SkipUpcoming { get; set; }
@@ -19,6 +24,7 @@ public partial class QuickAccessWindow
     private long _studyReadAt;
     private bool _returnPending;
     private long? _skipReceiptAt;
+    private bool CanUndo => _skipReceiptAt is { } at && Stopwatch.GetElapsedTime(at).TotalSeconds < 6;
     private bool SkipCoolingDown => _skipReceiptAt is { } at && Stopwatch.GetElapsedTime(at).TotalSeconds < 1.5;
 
     private void UpdateUpcoming(AutomaticRecordingState state, bool available)
@@ -38,6 +44,12 @@ public partial class QuickAccessWindow
 
     private void RefreshUpcoming()
     {
+        if (_undoSkip is { } undo && (!CanUndo || _automaticSnapshot is not { Enabled: true, SuspendedByMode: false } state ||
+            state.ClientId != undo.Owner || state.SkipDate == undo.Entry.Date || !state.Recent.Contains(undo.Entry)))
+            _undoSkip = null;
+        if (_undoSkip is null && _recordingPress?.Button == UndoUpcoming) CancelRecordingPress();
+        UndoUpcoming.Visibility = _undoSkip is null ? Visibility.Collapsed : Visibility.Visible;
+        UndoUpcoming.IsEnabled = _undoSkip is not null && !_skipPending && _currentRecording is not null && _recordingConfirmation is null;
         bool show = _upcoming is not null && _upcoming != _skipped && _currentRecording is not null && SkipUpcoming is not null;
         if (!show && _recordingPress?.Button == AutomaticSkipNext) CancelRecordingPress();
         UpcomingRow.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
@@ -57,6 +69,7 @@ public partial class QuickAccessWindow
     {
         if (_skipPending || SkipUpcoming is null || SkipCoolingDown || AutomaticReview.IsVisible) return;
         _skipReceiptAt = null;
+        _undoSkip = null;
         _skipPending = true;
         RefreshSkipDay();
         var lesson = target.Lesson;
@@ -65,6 +78,13 @@ public partial class QuickAccessWindow
         {
             await SkipUpcoming(lesson.SkipTarget!);
             _skipped = target;
+            if (RestoreLesson is not null && _automaticSnapshot is { } state && state.ClientId == target.Owner &&
+                state.Recent.FirstOrDefault(e => e.Phase == "Skipped" && e.SkipReceipt?.Occurrence == lesson.SkipTarget &&
+                    e.Date == DateOnly.FromDateTime(lesson.Start.Date)) is { } entry)
+            {
+                _undoSkip = new(target.Owner, entry, lesson);
+                AutomationProperties.SetName(UndoUpcoming, $"撤销跳过 {lesson.Start:HH:mm} 的{lesson.Subject}");
+            }
             UpcomingMessage($"已跳过 {lesson.Start:M月d日 HH:mm} · {lesson.Subject}", "TeacherSuccessBrush");
         }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -74,6 +94,34 @@ public partial class QuickAccessWindow
         finally
         {
             // A fast host reply can put another valid lesson beneath the same finger.
+            _skipReceiptAt = Stopwatch.GetTimestamp();
+            _skipPending = false;
+            RefreshSkipDay();
+        }
+    }
+
+    private async void UndoUpcomingAsync(UndoTarget target)
+    {
+        if (!CanUndo) { RefreshUpcoming(); return; }
+        if (_skipPending || RestoreLesson is null || AutomaticReview.IsVisible || _undoSkip != target) return;
+        _skipPending = true;
+        _skipReceiptAt = null;
+        _undoSkip = null;
+        RefreshSkipDay();
+        UpcomingMessage("正在恢复这节课…", "TeacherMutedBrush");
+        try
+        {
+            await RestoreLesson(target.Entry);
+            var lesson = target.Lesson;
+            _skipped = null;
+            UpcomingMessage($"已恢复 {lesson.Start:HH:mm} · {lesson.Subject}", "TeacherSuccessBrush");
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            UpcomingMessage(error is InvalidOperationException ? error.Message : "无法确认恢复结果，请核对自动录课计划。", "TeacherWarningBrush");
+        }
+        finally
+        {
             _skipReceiptAt = Stopwatch.GetTimestamp();
             _skipPending = false;
             RefreshSkipDay();
@@ -147,11 +195,11 @@ public partial class QuickAccessWindow
     private void ExpireQuickActions()
     {
         if (!_returnPending && _studyReturn is not null && !FreshStudyRead) UpdateStudyReturn(null, 0);
-        if (_skipReceiptAt is not { } at) return;
-        var age = Stopwatch.GetElapsedTime(at);
-        if (age.TotalSeconds >= 6)
+        if (_skipReceiptAt is null) return;
+        if (!CanUndo)
         {
             _skipReceiptAt = null;
+            _undoSkip = null;
             UpcomingMessage("", "TeacherMutedBrush");
         }
         RefreshSkipDay();

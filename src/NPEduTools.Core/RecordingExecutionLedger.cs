@@ -4,10 +4,17 @@ using NPEduTools.Contracts;
 
 namespace NPEduTools.Core;
 
+public sealed record RestoredRecordingSkip(RecordingExecution Skipped, DateTimeOffset RestoredAt);
+
 public sealed record RecordingLedgerDocument(int Version, RecordingExecution[] Entries, DateOnly? SkipDate = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<Guid, string>? ExpectedRecoveryDirectories { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RestoredRecordingSkip[]? RestoredSkips { get; init; }
+
+    // Outstanding reviews must expire on a new skip or a service restart.
+    [JsonIgnore] public Guid DayRevision { get; init; } = Guid.NewGuid();
 }
 
 /// <summary>Single Host writer. Flush + atomic replacement commits each start intent before any recorder command.</summary>
@@ -30,6 +37,14 @@ public sealed class RecordingExecutionLedger(string path)
             e.Phase is not ("Starting" or "Recording" or "Paused" or "Finalizing" or "Recorded" or "Skipped" or "Missed" or "Conflict" or "Failed" or "Interrupted" or "Unconfirmed")) ||
             doc.Entries.Select(e => e.SessionId).Distinct().Count() != doc.Entries.Length || doc.Entries.Select(e => e.Key).Distinct().Count() != doc.Entries.Length)
             throw new InvalidDataException("执行账本损坏或版本未知，原文件已保留。");
+        if (doc.RestoredSkips is { } restored &&
+            (restored.Length > 4096 || restored.Any(r => r?.Skipped is not { Phase: "Skipped", SkipReceipt: { } receipt } e ||
+                !RecordingContract.IsUpcomingTarget(receipt.Occurrence) || e.SessionId == Guid.Empty ||
+                string.IsNullOrEmpty(e.Key) || e.Key.Length > 256 || e.Date != DateOnly.FromDateTime(r.RestoredAt.Date) ||
+                (!e.Fixed && e.ProfileId != receipt.ProfileId)) ||
+             restored.Select(r => r.Skipped.SessionId).Concat(doc.Entries.Select(e => e.SessionId)).Distinct().Count() !=
+                restored.Length + doc.Entries.Length))
+            throw new InvalidDataException("跳过录课的撤销记录无效，原文件已保留。");
         Document = doc;
         var recovered = doc.Entries.Select(DescribeRestart).ToArray();
         if (!recovered.SequenceEqual(doc.Entries)) Commit(doc with { Entries = recovered });
@@ -113,7 +128,22 @@ public sealed class RecordingExecutionLedger(string path)
         remaining.Remove(session);
         return remaining.Count == 0 ? null : remaining;
     }
-    public void SkipDate(DateOnly? date) => Commit(Document with { SkipDate = date });
+    // Keep the receipt for replay protection without blocking Contains() or reusing the execution key.
+    public void RestoreSkip(RecordingExecution skipped, DateTimeOffset at)
+    {
+        if (skipped is not { Phase: "Skipped", SkipReceipt: not null } || !Document.Entries.Contains(skipped) ||
+            skipped.Date != DateOnly.FromDateTime(at.Date))
+            throw new InvalidOperationException("这节课的跳过记录已变化，请重新核对。");
+        var history = Document.RestoredSkips ?? [];
+        if (history.Length >= 4096) throw new InvalidDataException("撤销记录已满，未恢复本节录课。");
+        Commit(Document with
+        {
+            Entries = Document.Entries.Where(e => e.SessionId != skipped.SessionId).ToArray(),
+            RestoredSkips = [.. history, new(skipped, at)]
+        });
+    }
+
+    public void SkipDate(DateOnly? date) => Commit(Document with { SkipDate = date, DayRevision = Guid.NewGuid() });
     private void Commit(RecordingLedgerDocument next)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(next);

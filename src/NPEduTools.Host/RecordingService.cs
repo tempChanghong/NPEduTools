@@ -116,13 +116,21 @@ public sealed partial class RecordingService : IAsyncDisposable
         if (next.Start <= now.AddMilliseconds(clock.AgeMs) || _ledger.Contains(snapshot.Profile, next, snapshot.Plans)) return (null, "Pending");
         return (new(next.Lesson.Subject, next.Start, next.End, SkipTarget: UpcomingTarget(next, snapshot.Profile)), "Ready");
     }
-    private static string UpcomingTarget(PlannedRecording plan, Guid profile) =>
-        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+    private string UpcomingTarget(PlannedRecording plan, Guid profile)
+    {
+        var target = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
             Profile = profile, Date = DateOnly.FromDateTime(plan.Lesson.Start.Date), plan.Key,
             plan.Lesson.Number, plan.Lesson.SubjectId, plan.Lesson.Subject,
             LessonStart = plan.Lesson.Start, LessonEnd = plan.Lesson.End, plan.Start, plan.End
         })));
+        // A delayed retry of the original skip must not re-skip a restored lesson.
+        var restored = _ledger.Document.RestoredSkips?.LastOrDefault(item =>
+            item.Skipped.Date == DateOnly.FromDateTime(plan.Lesson.Start.Date) &&
+            item.Skipped.Key == plan.Key && item.Skipped.SkipReceipt?.ProfileId == profile);
+        return restored is null ? target : Convert.ToHexString(SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(new { target, restored.Skipped.SessionId })));
+    }
 
     private PlannedRecording? SetUpcoming(PlannedRecording[] plans, DaySchedule? source, DateTimeOffset effectiveNow)
     {
@@ -140,7 +148,12 @@ public sealed partial class RecordingService : IAsyncDisposable
     }
     public async Task<HostResponse> HandleAsync(HostRequest request)
     {
-        if (request.Capability == "recording.status") return Reply(request);
+        if (request.Capability == "recording.status")
+        {
+            var reply = Reply(request);
+            return request.Automatic?.Action == RecordingContract.ReadRestoreOptions
+                ? reply with { Automatic = WithRestoreOptions(reply.Automatic!) } : reply;
+        }
         if (request.Capability == "recording.automatic" && request.Automatic is { } automatic)
         {
             if (automatic.Action == "lease") return ReceiveLease(request, automatic.ClientId);
@@ -360,6 +373,9 @@ public sealed partial class RecordingService : IAsyncDisposable
                         return UnboundSkip(request);
                     case RecordingContract.SkipPlannedUpcoming:
                         return SkipPlannedUpcoming(request, command.ExpectedOccurrence);
+                    case RecordingContract.ResumeSkippedDay:
+                    case RecordingContract.RestoreSkippedLesson:
+                        return RestoreAutomatic(request, command);
                 }
             }
             return Reply(request);

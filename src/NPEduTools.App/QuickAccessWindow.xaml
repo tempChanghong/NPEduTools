@@ -450,8 +450,13 @@
                         Style="{DynamicResource TeacherPrimary}" Click="AutomaticSkipNextClicked"
                         AutomationProperties.AutomationId="QuickAutoSkipNext" />
               </Grid>
-              <TextBlock x:Name="UpcomingFeedback" Margin="0,6,0,0" Visibility="Collapsed" TextWrapping="Wrap"
-                         AutomationProperties.AutomationId="QuickUpcomingFeedback" AutomationProperties.LiveSetting="Polite" />
+              <DockPanel>
+                <Button x:Name="UndoUpcoming" DockPanel.Dock="Right" Content="撤销" MinWidth="78" MinHeight="55" Margin="6,6,0,0"
+                        Style="{DynamicResource TeacherButton}" Click="AutomaticSkipNextClicked" Visibility="Collapsed"
+                        AutomationProperties.AutomationId="QuickUndoUpcoming" />
+                <TextBlock x:Name="UpcomingFeedback" Margin="0,6,0,0" Visibility="Collapsed" VerticalAlignment="Center" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="QuickUpcomingFeedback" AutomationProperties.LiveSetting="Polite" />
+              </DockPanel>
               <Expander x:Name="AutomaticRecordingDetails" FontSize="14" Style="{DynamicResource TeacherExpander}" IsExpanded="False"
                         Margin="0,6,0,0" Header="自动安排" AutomationProperties.AutomationId="QuickAutomaticRecordingDetails">
                 <StackPanel>
@@ -459,6 +464,8 @@
                   <TextBlock x:Name="AutomaticFeedback" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,6,0,0"
                              Foreground="{DynamicResource TeacherWarningBrush}" AutomationProperties.LiveSetting="Polite"/>
                   <Button x:Name="AutomaticSkipDay" Style="{DynamicResource TeacherButton}" Content="跳过今天的自动录课" Click="AutomaticSkipDayClicked" Visibility="Collapsed" Margin="0,6,0,0" AutomationProperties.AutomationId="QuickAutoSkipDay" />
+                  <Button x:Name="AutomaticResumeDay" Style="{DynamicResource TeacherButton}" Content="恢复今天的自动录课"
+                          Click="AutomaticResumeDayClicked" Visibility="Collapsed" Margin="0,6,0,0" AutomationProperties.AutomationId="QuickAutoResumeDay" />
                   <Button Content="自动录课计划  →" Click="RecordingPlanClicked" Style="{DynamicResource TeacherQuiet}" HorizontalAlignment="Left" Padding="8,6" AutomationProperties.AutomationId="QuickRecordingPlan" />
                 </StackPanel>
               </Expander>

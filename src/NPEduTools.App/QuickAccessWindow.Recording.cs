@@ -27,7 +27,7 @@ public partial class QuickAccessWindow
 
     private void InitializeRecordingControls()
     {
-        foreach (var button in new[] { RecordingButton, RecordingPause, RecordingStop, RecordingConfirmStop, RecordingCancelStop, AutomaticSkipNext, StudyReturn })
+        foreach (var button in new[] { RecordingButton, RecordingPause, RecordingStop, RecordingConfirmStop, RecordingCancelStop, AutomaticSkipNext, UndoUpcoming, StudyReturn })
         {
             button.PreviewTouchDown += (_, e) =>
             {
@@ -123,6 +123,7 @@ public partial class QuickAccessWindow
     {
         if (button == RecordingButton) return _recordingLink;
         if (button == AutomaticSkipNext) return _upcoming;
+        if (button == UndoUpcoming) return _undoSkip;
         if (button == StudyReturn) return _studyReturn;
         return _recordingTarget;
     }
@@ -135,6 +136,7 @@ public partial class QuickAccessWindow
     private void InvokeTaskButton(Button button, TaskTarget pressed)
     {
         if (!CanActOnTask(button, pressed)) return;
+        if (pressed is UndoTarget undo) { UndoUpcomingAsync(undo); return; }
         if (pressed is UpcomingTarget upcoming) { SkipUpcomingAsync(upcoming); return; }
         if (pressed is ReturnTarget study) { ReturnToStudyAsync(study); return; }
         if (pressed is RecordingLink link)

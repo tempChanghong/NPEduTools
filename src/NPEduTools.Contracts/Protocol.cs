@@ -330,14 +330,21 @@ public static class Protocol
                     cmd.Options is not null || cmd.Control is not { SessionId: var id, Owner: "Manual" or "Automatic" } || id == Guid.Empty)) return "InvalidRecordingCommand";
         }
         else if (request.Recording is not null) return "UnexpectedParameters";
-        if (request.Capability == "recording.automatic")
+        if (request.Capability == "recording.status" && request.Automatic is { } restoreRead)
+        {
+            if (restoreRead.ClientId == Guid.Empty || restoreRead != new AutomaticRecordingCommand(RecordingContract.ReadRestoreOptions, restoreRead.ClientId))
+                return "UnexpectedParameters";
+        }
+        else if (request.Capability == "recording.automatic")
         {
             if (request.Automatic is not { } cmd || cmd.ClientId == Guid.Empty ||
                 cmd.Action is not ("enable" or "disable" or "lease" or "skip-day" or "resume-day" or "skip-next" or "skip-upcoming"
-                    or "recheck" or RecordingContract.SkipPlannedUpcoming or RecordingContract.SetBitrateBudgetAction) ||
-                (cmd.Action == "recheck" ? cmd.SessionId is not { } sessionId || sessionId == Guid.Empty :
+                    or "recheck" or RecordingContract.SkipPlannedUpcoming or RecordingContract.SetBitrateBudgetAction
+                    or RecordingContract.RestoreSkippedLesson or RecordingContract.ResumeSkippedDay) ||
+                (cmd.Action == RecordingContract.ResumeSkippedDay) != cmd.ExpectedDate.HasValue ||
+                (cmd.Action is "recheck" or RecordingContract.RestoreSkippedLesson ? cmd.SessionId is not { } sessionId || sessionId == Guid.Empty :
                     cmd.Action is not ("disable" or "skip-day") && cmd.SessionId is not null) ||
-                (cmd.Action == RecordingContract.SkipPlannedUpcoming ? !RecordingContract.IsUpcomingTarget(cmd.ExpectedOccurrence) : cmd.ExpectedOccurrence is not null) ||
+                (cmd.Action is RecordingContract.SkipPlannedUpcoming or RecordingContract.RestoreSkippedLesson or RecordingContract.ResumeSkippedDay ? !RecordingContract.IsUpcomingTarget(cmd.ExpectedOccurrence) : cmd.ExpectedOccurrence is not null) ||
                 (cmd.Action == RecordingContract.SetBitrateBudgetAction
                     ? cmd.MaximumMegabytesPerHour is not { } budget || !RecordingContract.IsRecordingBudget(budget)
                     : cmd.MaximumMegabytesPerHour is not null) ||
