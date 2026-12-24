@@ -20,7 +20,7 @@ public partial class AutoRecordingWindow
     private sealed record DatedDraft(string Name, string Start, string End);
     private readonly Dictionary<(DateOnly Date, Guid? Id), DatedDraft> _datedDrafts = [];
     private readonly Dictionary<DateOnly, (Guid? Id, bool Expanded)> _datedViews = [];
-    private bool _refreshingPlans, _datedDeleted;
+    private bool _refreshingPlans;
     private bool _ready, _setting, _followToday = true, _calendarReading;
     private int _calendarGeneration;
     private DaySchedule? ViewSource => _viewDate == _today ? _source : _forecast?.Schedule;
@@ -216,21 +216,20 @@ public partial class AutoRecordingWindow
             if (AutomaticFeedbackText.Text == ChangedSkipNotice) SetAutomaticFeedback(null);
             RealSkip.CancelPress();
             RealSkipDay.CancelPress();
+            if (_viewDate is { } previous) _datedViews[previous] = (_editingDated, DatedOpen);
+            ParkDatedEditor();
             Plans.SelectedItem = null;
-            var previous = _viewDate;
+            DayFeedback(DayPolicyFeedback, "");
             _viewDate = date;
-            if (previous is { } oldDate)
-            {
-                RememberDatedDraft(oldDate);
-                _datedViews[oldDate] = (_editingDated, DatedEditor.IsExpanded);
-                _datedViews.Remove(date, out var view);
-                LoadDatedDraft(date, view.Id);
-                DatedEditor.IsExpanded = view.Expanded;
-            }
         }
         _followToday = follow; _forecast = null; _calendarGeneration++;
         _setting = true; PlanDate.SelectedDate = date.ToDateTime(TimeOnly.MinValue); PlanDate.DisplayDate = date.ToDateTime(TimeOnly.MinValue); _setting = false;
         PopulateSubjects(); Render();
+        if (_datedViews.Remove(date, out var view) && view.Expanded)
+        {
+            if (view.Id is { } id) SelectSlot(id, date);
+            else LoadDatedDraft(date, null);
+        }
     }
     private void ReturnToTodayClicked(object sender, RoutedEventArgs e)
     {
@@ -290,95 +289,232 @@ public partial class AutoRecordingWindow
             }
         }
     }
+    private void DayFeedback(TextBlock target, string text, bool error = false)
+    {
+        target.Text = text;
+        target.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        target.SetResourceReference(TextBlock.ForegroundProperty, FeedbackBrush(error));
+        if (target == DatedFeedback && text.Length != 0) target.BringIntoView();
+    }
+
     private void OnlyExplicitClicked(object sender, RoutedEventArgs e)
     {
-        if (_viewDate is not { } date || ViewSource is not { ProfileId: var profile } || profile == Guid.Empty) return;
-        ChangeBook(b => b with { Days = b.Days.Where(d => d.Date != date || d.ProfileId != profile)
-            .Append(new(date, profile, OnlyExplicit.IsChecked == true)).ToArray() }, "当天周期规则继承方式已保存。");
+        if (_viewDate is not { } date || ViewSource is not { ProfileId: var profile, Date: var day } ||
+            day != date || profile == Guid.Empty || !_writable) { Render(); return; }
+        bool only = OnlyExplicit.IsChecked == true;
+        if (!ChangeBook(b => b with { Days = b.Days.Where(d => d.Date != date || d.ProfileId != profile)
+            .Append(new(date, profile, only)).ToArray() }, only ? "当天已停用每周安排，单次录课和单独指定的课程仍保留。" : "当天已恢复每周安排，单节设置仍保留。",
+            (text, error) => DayFeedback(DayPolicyFeedback, text, error))) Render();
     }
+
+    private bool DatedOpen => DatedEditor.Visibility == Visibility.Visible;
+    private DatedRecording? SelectedSlot => Plans.SelectedItem is PlanRow { Number: 0 } row && _viewDate is { } date
+        ? _book.Dated.FirstOrDefault(d => d.Date == date && row.Key == SlotKey(d.Id, date)) : null;
+    private static string SlotKey(Guid id, DateOnly date) => $"fixed/{id:N}/{date:yyyy-MM-dd}";
+    private TextBox? _pickingTime;
+    private Guid? _deletingDated;
+
     private void PlanSelected(object sender, SelectionChangedEventArgs e)
     {
         if (!_ready || _refreshingPlans) return;
+        ParkDatedEditor();
+        if (SelectedSlot is { } item) LoadDatedDraft(item.Date, item.Id);
         RefreshDayOverride();
         RefreshSubjectActions();
-        if (_viewDate is not { } date || Plans.SelectedItem is not PlanRow { Number: 0 } row) return;
-        var item = _book.Dated.FirstOrDefault(d => d.Date == date && row.Key == $"fixed/{d.Id:N}/{date:yyyy-MM-dd}");
-        // Browsing a course or a recurring fixed window must never turn an edit into an insert.
-        if (item is null) return;
-        DatedEditor.IsExpanded = true;
-        if (item.Id == _editingDated) return;
-        RememberDatedDraft(date);
-        LoadDatedDraft(date, item.Id);
+        RefreshDatedTarget();
+        if (Plans.IsKeyboardFocusWithin && (DatedOpen || CourseEditor.Visibility == Visibility.Visible))
+            (DatedOpen ? DatedEditor : CourseEditor).BringIntoView();
     }
 
-    private void RememberDatedDraft(DateOnly date)
+    private void ParkDatedEditor()
     {
-        if (!_datedDeleted) _datedDrafts[(date, _editingDated)] = new(DatedName.Text, DatedStart.Text, DatedEnd.Text);
+        if (DatedOpen && _viewDate is { } date)
+            _datedDrafts[(date, _editingDated)] = new(DatedName.Text, DatedStart.Text, DatedEnd.Text);
+        CloseDatedEditor();
     }
 
-    private DatedRecording? EditedSlot => _book.Dated.FirstOrDefault(d => d.Id == _editingDated && d.Date == _viewDate);
+    private void CloseDatedEditor()
+    {
+        _editingDated = null;
+        DatedEditor.Visibility = Visibility.Collapsed;
+        DatedName.Text = DatedStart.Text = DatedEnd.Text = "";
+        CloseDatedTime();
+        CancelDatedDelete();
+        DayFeedback(DatedFeedback, "");
+    }
 
     private void LoadDatedDraft(DateOnly date, Guid? id)
     {
-        _datedDeleted = false;
+        var item = SelectedSlot;
+        if (_viewDate != date || id != item?.Id || id is null && Plans.SelectedItem is not null) return;
         _editingDated = id;
         _datedDrafts.Remove((date, id), out var draft);
-        var item = EditedSlot;
         DatedName.Text = draft?.Name ?? item?.Name ?? "单次录课";
         DatedStart.Text = draft?.Start ?? item?.Start.ToString("HH:mm") ?? "10:00";
         DatedEnd.Text = draft?.End ?? item?.End.ToString("HH:mm") ?? "10:40";
+        DatedEditor.Visibility = Visibility.Visible;
         RefreshDatedTarget();
     }
 
+    private bool CanEditDated => _writable && DatedOpen && _viewDate.HasValue &&
+        (_editingDated is { } id ? SelectedSlot?.Id == id : Plans.SelectedItem is null);
+
     private void RefreshDatedTarget()
     {
-        var item = EditedSlot;
-        DatedTarget.Text = _viewDate is null ? "请选择录课日期。" :
-            _datedDeleted ? "已删除。请选择已有时段或点「新时段」。" :
-            item is not null ? $"正在修改 · {item.Name} · {item.Date:yyyy-MM-dd} {item.Start:HH:mm}–{item.End:HH:mm}" :
-            _editingDated is not null ? "原时段已变更或删除，请重新选择。" : $"新增时段 · {_viewDate:yyyy-MM-dd}";
-        NewDated.IsEnabled = _writable && (_editingDated is not null || _datedDeleted);
-        DatedName.IsEnabled = DatedStart.IsEnabled = DatedEnd.IsEnabled = !_datedDeleted;
-        SaveDated.Content = _editingDated is null ? "保存新时段" : "保存修改";
-        SaveDated.IsEnabled = _writable && !_datedDeleted && _viewDate is not null && (_editingDated is null || item is not null);
-        DeleteDated.IsEnabled = _writable && item is not null;
+        NewDated.IsEnabled = _writable && _viewDate.HasValue && (!DatedOpen || _editingDated.HasValue);
+        NewDated.Content = _viewDate is { } date && _datedDrafts.ContainsKey((date, null)) ? "继续添加录课" : "＋ 添加单次录课";
+        var item = SelectedSlot;
+        DatedTarget.Text = item is null ? $"添加单次录课 · {_viewDate:yyyy-MM-dd}" :
+            $"修改时段 · {item.Name} · {item.Date:yyyy-MM-dd} {item.Start:HH:mm}–{item.End:HH:mm}";
+        DatedName.IsEnabled = DatedStart.IsEnabled = DatedEnd.IsEnabled = PickStart.IsEnabled = PickEnd.IsEnabled =
+            CanEditDated && _deletingDated is null;
+        SaveDated.Content = item is null ? "添加录课" : "保存修改";
+        SaveDated.IsEnabled = CanEditDated && _pickingTime is null && _deletingDated is null;
+        DeleteDated.Visibility = item is null ? Visibility.Collapsed : Visibility.Visible;
+        DeleteDated.IsEnabled = CanEditDated && item is not null && _pickingTime is null;
+        ConfirmDatedDelete.IsEnabled = CanEditDated && _deletingDated.HasValue && _deletingDated == item?.Id;
     }
 
     private void NewDatedClicked(object sender, RoutedEventArgs e)
     {
-        if (_viewDate is not { } date) return;
+        if (_viewDate is not { } date || !NewDated.IsEnabled) return;
+        ParkDatedEditor();
         Plans.SelectedItem = null;
-        if (_editingDated is not null) RememberDatedDraft(date);
         LoadDatedDraft(date, null);
+        DatedEditor.BringIntoView();
         DatedName.Focus();
         DatedName.SelectAll();
     }
 
+    private void CancelDatedClicked(object sender, RoutedEventArgs e)
+    {
+        CloseDatedEditor();
+        Plans.SelectedItem = null;
+        RefreshDatedTarget();
+        NewDated.Focus();
+    }
+
+    private void DatedChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_ready || !DatedOpen) return;
+        DayFeedback(DatedFeedback, "");
+        if (_pickingTime == sender) { CloseDatedTime(); RefreshDatedTarget(); }
+    }
+
+    private void PickDatedTime(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditDated || _deletingDated.HasValue) return;
+        var input = sender == PickStart ? DatedStart : DatedEnd;
+        if (_pickingTime == input) { CloseDatedTime(); RefreshDatedTarget(); return; }
+        _pickingTime = input;
+        TimeTarget.Text = sender == PickStart ? "开始时间" : "结束时间";
+        DatedHour.ItemsSource ??= Enumerable.Range(0, 24).Select(i => i.ToString("00")).ToArray();
+        DatedMinute.ItemsSource ??= Enumerable.Range(0, 60).Select(i => i.ToString("00")).ToArray();
+        bool valid = TimeOnly.TryParseExact(input.Text.Trim(), ["HH:mm", "H:mm"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var value);
+        DatedHour.SelectedIndex = valid ? value.Hour : -1;
+        DatedMinute.SelectedIndex = valid ? value.Minute : -1;
+        ApplyDatedTime.IsEnabled = valid;
+        DatedTimePicker.Visibility = Visibility.Visible;
+        DatedActions.Visibility = Visibility.Collapsed;
+        RefreshDatedTarget();
+        DatedTimePicker.BringIntoView();
+        DatedHour.Focus();
+    }
+
+    private void DatedTimeChanged(object sender, SelectionChangedEventArgs e) =>
+        ApplyDatedTime.IsEnabled = DatedHour.SelectedIndex >= 0 && DatedMinute.SelectedIndex >= 0;
+
+    private void CloseDatedTime()
+    {
+        _pickingTime = null;
+        DatedActions.Visibility = Visibility.Visible;
+        DatedTimePicker.Visibility = Visibility.Collapsed;
+    }
+
+    private void CloseDatedTimeClicked(object sender, RoutedEventArgs e)
+    {
+        var target = _pickingTime;
+        CloseDatedTime();
+        RefreshDatedTarget();
+        target?.Focus();
+    }
+
+    private void ApplyDatedTimeClicked(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditDated || _pickingTime is not { } input || DatedHour.SelectedIndex < 0 || DatedMinute.SelectedIndex < 0) return;
+        CloseDatedTimeClicked(sender, e);
+        input.Text = $"{DatedHour.SelectedItem}:{DatedMinute.SelectedItem}";
+    }
+
     private void SaveDatedClicked(object sender, RoutedEventArgs e)
     {
-        if (_viewDate is not { } date) { SetPlanFeedback("请先选择录课日期。"); return; }
-        if (_datedDeleted) return;
+        if (!CanEditDated || !SaveDated.IsEnabled || _viewDate is not { } date) return;
         var editing = _editingDated;
         Guid id = editing ?? Guid.NewGuid();
         if (!ChangeBook(b =>
         {
             if (editing is not null && !b.Dated.Any(d => d.Id == id && d.Date == date))
                 throw new InvalidDataException("原时段已变更或删除，请重新选择。");
-            var slot = new DatedRecording(id, DatedName.Text.Trim(), date, ParseTime(DatedStart.Text), ParseTime(DatedEnd.Text));
+            var name = DatedName.Text.Trim();
+            if (name.Length is 0 or > 80) throw new InvalidDataException("录课名称需填写 1 至 80 个字符。");
+            var start = ParseTime(DatedStart.Text);
+            var end = ParseTime(DatedEnd.Text);
+            if (start >= end) throw new InvalidDataException("结束时间须晚于开始时间，并在同一天。");
+            var slot = new DatedRecording(id, name, date, start, end);
             return b with { Dated = editing is null ? [.. b.Dated, slot] : b.Dated.Select(d => d.Id == id ? slot : d).ToArray() };
-        }, "指定日期的固定时段已保存。")) { RefreshDatedTarget(); return; }
-        LoadDatedDraft(date, id);
+        }, editing is null ? "已添加单次录课。" : "已保存时段修改。", (text, error) => DayFeedback(DatedFeedback, text, error))) return;
+        _refreshingPlans = true;
+        try { SelectSlot(id, date); }
+        finally { _refreshingPlans = false; }
+        if (SelectedSlot?.Id == id) _editingDated = id;
+        else
+        {
+            CloseDatedEditor();
+            DayFeedback(DatedFeedback, "已保存，请刷新课表查看时段。");
+        }
+        RefreshDatedTarget();
+        RefreshDayOverride();
+        RefreshSubjectActions();
     }
+
+    private void SelectSlot(Guid id, DateOnly date) =>
+        Plans.SelectedItem = Plans.Items.OfType<PlanRow>().FirstOrDefault(row => row.Key == SlotKey(id, date));
 
     private void DeleteDatedClicked(object sender, RoutedEventArgs e)
     {
-        if (EditedSlot is not { } item) return;
-        if (!ChangeBook(b => b with { Dated = b.Dated.Where(d => d.Id != item.Id).ToArray() }, "单日固定时段已删除。")) return;
-        // A second tap after deletion must not create a default slot or submit a parked draft.
-        _editingDated = null;
-        _datedDeleted = true;
-        DatedName.Text = DatedStart.Text = DatedEnd.Text = "";
+        if (!CanEditDated || !DeleteDated.IsEnabled || SelectedSlot is not { } item) return;
+        _deletingDated = item.Id;
+        DayFeedback(DatedFeedback, "");
+        DeleteDatedPrompt.Text = $"删除「{item.Name}」{item.Start:HH:mm}–{item.End:HH:mm}？";
+        DatedActions.Visibility = Visibility.Collapsed;
+        DatedDeleteReview.Visibility = Visibility.Visible;
         RefreshDatedTarget();
+        KeepDated.Focus();
+    }
+
+    private void CancelDatedDelete()
+    {
+        _deletingDated = null;
+        DatedActions.Visibility = Visibility.Visible;
+        DatedDeleteReview.Visibility = Visibility.Collapsed;
+    }
+
+    private void KeepDatedClicked(object sender, RoutedEventArgs e)
+    {
+        CancelDatedDelete();
+        RefreshDatedTarget();
+        DeleteDated.Focus();
+    }
+
+    private void ConfirmDatedDeleteClicked(object sender, RoutedEventArgs e)
+    {
+        if (!CanEditDated || SelectedSlot is not { } item || _deletingDated != item.Id) return;
+        CancelDatedDelete();
+        RefreshDatedTarget();
+        if (!ChangeBook(b => b with { Dated = b.Dated.Where(d => d.Id != item.Id).ToArray() },
+            "单日固定时段已删除。", (text, error) => DayFeedback(DatedFeedback, text, error))) return;
+        RefreshDatedTarget();
+        NewDated.Focus();
     }
     private void ExclusionsClicked(object sender, RoutedEventArgs e) => ChangeBook(b => b with {
         ExcludedNames = ExcludedNames.Text.Split(['\r', '\n', ',', '，', ';', '；'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

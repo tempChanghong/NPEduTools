@@ -208,16 +208,17 @@ internal static partial class Program
                 var name = (TextBox)owner.FindName("DatedName");
                 var start = (TextBox)owner.FindName("DatedStart");
                 var end = (TextBox)owner.FindName("DatedEnd");
-                var editor = (Expander)owner.FindName("DatedEditor");
+                var editor = (Border)owner.FindName("DatedEditor");
                 var grid = (DataGrid)owner.FindName("Plans");
                 var back = Button(owner, "ReturnToToday");
                 var summary = (TextBlock)owner.FindName("TodaySkippedSummary");
                 Guid? Editing() => (Guid?)type.GetField("_editingDated", flags)!.GetValue(owner);
+                Click(owner, "NewDated");
                 name.Text = "今天的草稿";
                 Click(owner, "TomorrowButton");
                 grid.SelectedIndex = 0;
                 Assert(Editing() == book.Dated[2].Id, "tomorrow did not select the saved slot");
-                name.Text = "明天的草稿"; start.Text = "09:10"; end.Text = "09:45"; editor.IsExpanded = true;
+                name.Text = "明天的草稿"; start.Text = "09:10"; end.Text = "09:45";
                 window.ShowWorkspaceSection(false, false);
                 owner.UpdateLayout();
                 Assert(datePicker.SelectedDate == schoolDate.AddDays(1).ToDateTime(TimeOnly.MinValue) &&
@@ -227,12 +228,12 @@ internal static partial class Program
                 Snapshot(owner, "automatic-return-to-today.png");
                 Click(owner, "ReturnToToday");
                 owner.UpdateLayout();
-                Assert(name.Text == "今天的草稿" && Editing() is null && !editor.IsExpanded &&
+                Assert(name.Text == "今天的草稿" && Editing() is null && editor.IsVisible && grid.SelectedItem is null &&
                     !back.IsVisible && !summary.IsVisible && rows.Items.Count == 1 && Button(owner, "RealSkip").IsVisible,
                     "returning today leaked tomorrow's draft or lost the restorable lesson");
                 Click(owner, "TomorrowButton");
                 Assert(Editing() == book.Dated[2].Id && name.Text == "明天的草稿" &&
-                    start.Text == "09:10" && end.Text == "09:45" && editor.IsExpanded,
+                    start.Text == "09:10" && end.Text == "09:45" && editor.IsVisible && grid.SelectedIndex == 0,
                     "tomorrow lost the unsaved changes or the existing slot identity");
                 Show(later with { Next = null, NextState = "SkippedToday", SkipDate = schoolDate, Resume = new(new string('C', 64), later.Next) });
                 Assert(back.IsVisible && !Button(owner, "RealSkipDay").IsVisible && !summary.IsVisible,

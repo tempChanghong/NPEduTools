@@ -16,7 +16,8 @@ public partial class AutoRecordingWindow : Window
     {
         public int Number => Lesson.Number;
         public string Subject => Lesson.Subject;
-        public string CaptureLabel => Skipped ? "已跳过" : Scheduled ? "录 " + CaptureTime : CaptureTime;
+        public string CaptureLabel => Skipped ? "已跳过" : !Scheduled ? CaptureTime :
+            Number == 0 && ClassTime == CaptureTime ? "按时段录制" : "录 " + CaptureTime;
     }
     internal Action? WorkspaceReturn { get; init; }
     private Button? _settingsOrigin;
@@ -223,11 +224,11 @@ public partial class AutoRecordingWindow : Window
         TomorrowButton.Tag = selectedDay == 1 ? "active" : null;
         AfterTomorrowButton.Tag = selectedDay == 2 ? "active" : null;
         SkipLesson.IsEnabled = _writable && _viewDate == _today;
-        OnlyExplicit.IsEnabled = _writable && ViewSource is { ProfileId: var profile } && profile != Guid.Empty;
+        OnlyExplicit.IsEnabled = _writable && ViewSource is { ProfileId: var profile, Date: var day } && day == _viewDate && profile != Guid.Empty;
         OnlyExplicit.IsChecked = _book.Days.Any(d => d.Date == _viewDate && d.ProfileId == ViewSource?.ProfileId && d.OnlyExplicit);
-        RefreshDatedTarget();
         if (!rows)
         {
+            RefreshDatedTarget();
             if (!_writable)
             {
                 DayOverrideActions.IsEnabled = DayMargins.IsEnabled = false;
@@ -247,8 +248,7 @@ public partial class AutoRecordingWindow : Window
             (unresolved > 0 ? $"{unresolved} 项待调整冲突，暂不录制。" : "");
         var items = viewPlans.Select(p => new PlanRow(p.Key, p.Lesson,
             $"{p.Lesson.Start:HH:mm}–{p.Lesson.End:HH:mm}", p.Conflict ? "暂不录制" : p.Selected ? $"{p.Start:HH:mm}–{p.End:HH:mm}" : "不安排录制",
-            (p.Conflict ? "待调整冲突 · " : !string.IsNullOrEmpty(p.OverlapNotice) ? "重叠已处理 · " : "") +
-                (string.IsNullOrEmpty(p.Sources) ? "" : p.Sources + " · ") + p.Reason,
+            DayPlanDescription(p),
             _preview.State.Active?.Plan.Key == p.Key ? "模拟录制中" : _preview.IsMarked(ViewSource?.ProfileId ?? Guid.Empty, p, viewPlans) ? "已试运行 / 已模拟跳过" : "未模拟", p.Selected && !p.Conflict, _skippedKeys.Contains(p.Key))).ToArray();
         _refreshingPlans = true;
         try
@@ -258,6 +258,8 @@ public partial class AutoRecordingWindow : Window
                 i.Lesson.SubjectId == selected.Lesson.SubjectId);
         }
         finally { _refreshingPlans = false; }
+        if (DatedOpen && _editingDated is { } editing && SelectedSlot?.Id != editing) CloseDatedEditor();
+        RefreshDatedTarget();
         RefreshDayOverride();
         RefreshSubjectActions();
         Events.ItemsSource = _preview.State.Events.Reverse().Select(e => $"{(e.At is { } at ? at.ToString("MM-dd HH:mm:ss") + " 学校时间" : "学校时间未知")}  {e.Action} · {e.Subject}｜{e.Message.Replace("预演", "试运行", StringComparison.Ordinal)}").ToArray();

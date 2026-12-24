@@ -467,8 +467,16 @@ internal static partial class Program
                     Reachable(main, Button(plan, "ToggleReal"));
                     var scroll = (ScrollViewer)plan.FindName("DayScroll");
                     Assert(scroll.ViewportHeight >= 100, "compact day page has no usable scroll viewport");
+                    // The school schedule polls independently of recording state after reconnect.
+                    PumpUntil(() => grid.IsVisible && grid.Items.Count == 4 && Button(plan, "TomorrowButton").IsEnabled,
+                        "school schedule did not recover after reconnect", 8);
                     scroll.ScrollToBottom(); main.UpdateLayout();
-                    var include = (Button)Find(planContent(plan), "AutoInclude"); include.BringIntoView(); main.UpdateLayout(); Reachable(main, include);
+                    grid.SelectedIndex = 0;
+                    main.UpdateLayout(); // Measure the newly opened course editor before scrolling to it.
+                    var include = (RadioButton)Find(planContent(plan), "AutoInclude");
+                    include.BringIntoView();
+                    main.UpdateLayout();
+                    Reachable(main, include);
                     Snapshot(main, $"recording-workspace-{size.Width}-{size.Height}.png");
                 }
                 Assert(state.Phase == "Saved" && requests.Count(r => r.Recording?.Action == "start") == 1,
@@ -552,8 +560,8 @@ internal static partial class Program
         var expectedDate = date.AddDays(1).ToDateTime(TimeOnly.MinValue);
         Assert(datePicker.SelectedDate == expectedDate, "test failed to choose tomorrow");
         grid.SelectedIndex = 2;
-        var editor = (Expander)Find(planContent(plan), "AutoDatedEditor");
-        editor.IsExpanded = true;
+        var editor = (Border)Find(planContent(plan), "AutoDatedEditor");
+        Click(plan, "NewDated");
         var draft = (TextBox)plan.FindName("DatedName");
         draft.Text = "明天的临时草稿";
         var scroll = (ScrollViewer)plan.FindName("DayScroll");
@@ -570,15 +578,15 @@ internal static partial class Program
         Click(manual, "ReturnRecordingSettings");
         PumpUntil(() => settings.IsKeyboardFocused && Math.Abs(scroll.VerticalOffset - offset) < 2,
             "return did not restore the origin focus and reading position");
-        Assert(datePicker.SelectedDate == expectedDate && grid.SelectedIndex == 2 && editor.IsExpanded && draft.Text == "明天的临时草稿",
+        Assert(datePicker.SelectedDate == expectedDate && grid.SelectedItem is null && editor.IsVisible && draft.Text == "明天的临时草稿",
             "return reset the date, selected course or unsaved time slot");
         Snapshot(main, "automatic-settings-return-840-600.png");
-        editor.IsExpanded = false;
+        Click(plan, "CancelDated");
         Click(plan, "TodayButton");
         PumpUntil(() => datePicker.SelectedDate == date.ToDateTime(TimeOnly.MinValue), "return test did not reset fixture date");
         (main.Width, main.Height) = original;
         main.UpdateLayout();
-        Checks.Add("Actual same-window recording settings save and return preserves tomorrow, selected course, scroll offset, initiating focus and unsaved fixed time slot");
+        Checks.Add("Actual same-window recording settings save and return preserves tomorrow, new-slot mode, scroll offset, initiating focus and unsaved fixed time slot");
     }
 
     private static void CheckRecordingDayOverride(MainWindow main, AutoRecordingWindow plan, DataGrid grid, string plansPath)
@@ -586,12 +594,13 @@ internal static partial class Program
         grid.SelectedIndex = 1;
         main.UpdateLayout();
         var feedback = (TextBlock)plan.FindName("DayOverrideFeedback");
-        var action = (Button)Find(planContent(plan), "AutoExclude");
+        var action = (RadioButton)Find(planContent(plan), "AutoExclude");
         var bytes = File.ReadAllBytes(plansPath);
         using (new FileStream(plansPath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
+            action.IsChecked = true;
             action.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-            Assert(feedback.Text.Contains("未应用修改") && grid.SelectedIndex == 1 && File.ReadAllBytes(plansPath).SequenceEqual(bytes),
+            Assert(action.IsChecked == false && feedback.Text.Contains("未应用修改") && grid.SelectedIndex == 1 && File.ReadAllBytes(plansPath).SequenceEqual(bytes),
                 "locked plan did not show inline failure or disturbed the saved plan and selection");
         }
         action.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
@@ -634,7 +643,7 @@ internal static partial class Program
         var point = element.TranslatePoint(new Point(), main);
         var end = element.TranslatePoint(new Point(element.ActualWidth, element.ActualHeight), main);
         Assert(element.IsVisible && element.ActualHeight > 0 && point.X >= 0 && point.Y >= 0 && end.X <= main.ActualWidth + 1 && end.Y <= main.ActualHeight + 1,
-            element.Name + " clipped at " + main.Width + "x" + main.Height);
+            $"{element.Name} clipped at {main.Width}x{main.Height}: visible={element.IsVisible}, bounds={point}–{end}");
     }
 }
 
