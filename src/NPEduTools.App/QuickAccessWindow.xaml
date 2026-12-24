@@ -271,7 +271,7 @@
               <Path x:Name="RailSecRandomIcon" Style="{StaticResource RailIcon}" Data="M5,6 H13 Q15,6 15,8 V14 Q15,16 13,16 H5 Q3,16 3,14 V8 Q3,6 5,6 Z M5.5,3 H13 Q17,3 17,7 V12 M6,10 H12 M6,13 H10" />
               <Path x:Name="RailSecRandomPendingIcon" Style="{StaticResource RailIcon}" Stroke="{DynamicResource TeacherWarningBrush}" Visibility="Collapsed" Data="M9,2.5 L15.5,14.5 H2.5 Z M9,7 V10.2 M9,12.5 H9.01" />
             </Grid>
-            <TextBlock x:Name="RailSecRandomLabel" Text="闪抽" Style="{StaticResource RailCaption}" />
+            <TextBlock x:Name="RailSecRandomLabel" AutomationProperties.LiveSetting="Polite" Text="闪抽" Style="{StaticResource RailCaption}" />
           </StackPanel>
         </Button>
         <Button x:Name="RailSettings" Style="{StaticResource RailButton}" Click="SettingsClicked" ToolTip="管理与设置" AutomationProperties.AutomationId="RailSettings" AutomationProperties.Name="打开管理与设置">
@@ -579,14 +579,17 @@
         </ScrollViewer>
         <Grid x:Name="ShortcutsPanelFooter" Grid.Row="3" Visibility="Collapsed" Margin="0,8,0,0">
           <Grid.RowDefinitions><RowDefinition x:Name="ShortcutNoticeRow" Height="0"/><RowDefinition Height="56"/></Grid.RowDefinitions>
-          <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
           <TextBlock x:Name="ShortcutStatus" Grid.Row="1" AutomationProperties.LiveSetting="Polite" FontSize="12.5" LineHeight="17" MaxHeight="36"
                      Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                      VerticalAlignment="Center" Visibility="Hidden" AutomationProperties.AutomationId="QuickShortcutMessage" />
-          <Button x:Name="ShortcutRepair" Grid.Row="1" Grid.Column="1" Style="{DynamicResource TeacherButton}" Content="编辑此项"
-                  Click="RepairShortcutClicked" Visibility="Collapsed" MinHeight="55" Padding="8,5" Margin="6,0,0,0"
+          <Button x:Name="ShortcutRetry" Grid.Row="1" Grid.Column="1" Style="{DynamicResource TeacherButton}" Content="重试"
+                  Click="ShortcutRetryClicked" Visibility="Collapsed" MinHeight="55" MinWidth="55" Padding="4,5"
+                  AutomationProperties.AutomationId="QuickRetryShortcut" />
+          <Button x:Name="ShortcutRepair" Grid.Row="1" Grid.Column="2" Style="{DynamicResource TeacherButton}" Content="编辑此项"
+                  Click="RepairShortcutClicked" Visibility="Collapsed" MinWidth="55" MinHeight="55" Padding="8,5" Margin="6,0,0,0"
                   VerticalAlignment="Center" AutomationProperties.AutomationId="QuickRepairShortcut" />
-          <Button x:Name="ShortcutsFooter" Grid.Row="1" Grid.ColumnSpan="3" Content="管理快捷启动  ›" MinHeight="55" MinWidth="55" Padding="6,5"
+          <Button x:Name="ShortcutsFooter" Grid.Row="1" Grid.ColumnSpan="4" Content="管理快捷启动  ›" MinHeight="55" MinWidth="55" Padding="6,5"
                   Style="{StaticResource QuickAction}" Click="ManageShortcutsClicked" ToolTip="管理快捷启动"
                   AutomationProperties.Name="管理快捷启动" AutomationProperties.AutomationId="QuickManageShortcuts" />
         </Grid>

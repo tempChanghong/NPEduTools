@@ -107,7 +107,7 @@ internal static partial class Program
             Pause(480);
             Assert(openCount == 0 && panel.IsVisible, "touching the title opened a shortcut");
             Touch(first);
-            PumpUntil(() => repair.IsVisible && repair.IsEnabled && status.Text.Contains("文件缺失"),
+            PumpUntil(() => repair.IsVisible && repair.IsEnabled && status.Text.Contains("暂时无法读取文件"),
                 "opening the first missing item did not offer a repair");
             var panelBounds = RelativeBounds(panel, quick);
             var repairBounds = RelativeBounds(repair, quick);

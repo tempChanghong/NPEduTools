@@ -1019,7 +1019,12 @@ public partial class QuickAccessWindow : Window
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, RefreshShortcutColumns);
     }
 
-    public void SetShortcutStatus(string message, bool available, bool repair, bool error = false)
+    private Action? _retryShortcut;
+
+    private void ShortcutRetryClicked(object sender, RoutedEventArgs e) => _retryShortcut?.Invoke();
+
+    public void SetShortcutStatus(string message, bool available, bool repair, bool error = false,
+        bool editable = true, Action? retry = null)
     {
         ShortcutEmptyGlyph.SetResourceReference(System.Windows.Shapes.Path.DataProperty,
             !available ? "SymbolWarning" : "SymbolShortcut");
@@ -1039,7 +1044,11 @@ public partial class QuickAccessWindow : Window
         bool hasMessage = !string.IsNullOrEmpty(message);
         ShortcutStatus.Visibility = hasMessage ? Visibility.Visible : Visibility.Hidden;
         ShortcutStatus.SetResourceReference(TextBlock.ForegroundProperty, error || repair ? "TeacherErrorBrush" : "TeacherMutedBrush");
-        ShortcutItems.IsEnabled = ShortcutRepair.IsEnabled = available;
+        ShortcutItems.IsEnabled = available;
+        _retryShortcut = repair && editable ? retry : null;
+        ShortcutRetry.Visibility = repair && retry is not null ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutRetry.IsEnabled = _retryShortcut is not null;
+        ShortcutRepair.IsEnabled = available && editable;
         ShortcutRepair.Visibility = repair ? Visibility.Visible : Visibility.Collapsed;
         ArrangeShortcutFooter();
     }
@@ -1087,17 +1096,25 @@ public partial class QuickAccessWindow : Window
     private void ArrangeShortcutFooter()
     {
         // Reserve the message line before a tap, so errors never displace a card or the scroll position.
-        bool stacked = QuickPanelContent.ActualWidth is > 0 and < 300;
+        double width = QuickPanelContent.ActualWidth;
+        bool stacked = width is > 0 and < 300;
         bool repair = ShortcutRepair.Visibility == Visibility.Visible;
         bool separate = repair || (!stacked && ShortcutStatus.Visibility == Visibility.Visible);
         ShortcutNoticeRow.Height = new GridLength(stacked ? 24 : 0);
         Grid.SetRow(ShortcutStatus, stacked ? 0 : 1);
-        Grid.SetColumnSpan(ShortcutStatus, stacked ? 3 : 1);
+        Grid.SetColumnSpan(ShortcutStatus, stacked ? 4 : 1);
         ShortcutStatus.TextWrapping = stacked ? TextWrapping.NoWrap : TextWrapping.Wrap;
-        Grid.SetColumn(ShortcutRepair, stacked ? 0 : 1);
-        ShortcutRepair.Margin = stacked ? new Thickness(0, 0, 6, 0) : new Thickness(6, 0, 0, 0);
-        Grid.SetColumn(ShortcutsFooter, separate ? 2 : 0);
-        Grid.SetColumnSpan(ShortcutsFooter, separate ? 1 : 3);
+        bool retry = ShortcutRetry.Visibility == Visibility.Visible;
+        Grid.SetColumn(ShortcutRetry, stacked ? 0 : 1);
+        Grid.SetColumn(ShortcutRepair, stacked && !retry ? 0 : 2);
+        string repairLabel = retry ? "重新选择文件" : "编辑此项";
+        ShortcutRepair.Content = retry && width < 340 ? (width < 195 ? "重选" : "重选文件") : repairLabel;
+        AutomationProperties.SetName(ShortcutRepair, repairLabel);
+        ShortcutRepair.ToolTip = repairLabel;
+        ShortcutRepair.Padding = new Thickness(stacked ? 4 : 8, 5, stacked ? 4 : 8, 5);
+        ShortcutRepair.Margin = stacked && !retry ? new Thickness(0, 0, 4, 0) : new Thickness(4, 0, 4, 0);
+        Grid.SetColumn(ShortcutsFooter, separate ? 3 : 0);
+        Grid.SetColumnSpan(ShortcutsFooter, separate ? 1 : 4);
         ShortcutsFooter.Content = separate ? "管理" : "管理快捷启动  ›";
     }
 

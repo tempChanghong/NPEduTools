@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.IO;
 using System.Reflection;
 using System.Windows;
@@ -34,10 +35,12 @@ internal static partial class Program
         try
         {
             quickField.SetValue(main, rail);
+            var retryShell = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             Func<ShortcutEntry, Task> start = entry =>
             {
                 attempts.Add(entry.Id);
-                if (entry.Id == missingHome.Id) return Task.FromException(new FileNotFoundException("Missing home item"));
+                if (entry.Id == missingHome.Id) return attempts.Count(id => id == entry.Id) == 1
+                    ? Task.FromException(new FileNotFoundException("Missing home item")) : retryShell.Task;
                 return entry.Id == slow.Id ? slowShell.Task : blocked.GetValueOrDefault(entry.Id)?.Task ?? Task.CompletedTask;
             };
             typeof(MainWindow).GetField("_startShortcut", members)!.SetValue(main, start);
@@ -78,8 +81,8 @@ internal static partial class Program
             Checks.Add("The same pending item is fenced across surfaces. Home and manager can open independent shortcuts.");
 
             slowShell.SetException(new FileNotFoundException("Controlled Shell failure"));
-            PumpUntil(() => railStatus.Text.Contains("文件缺失"), "the slow Shell failure never reached the originating rail");
-            Assert(railStatus.Text.StartsWith("文件缺失或不可读", StringComparison.Ordinal) && railStatus.Text.Contains(slow.Name) && ((Button)rail.FindName("ShortcutRepair")).IsEnabled &&
+            PumpUntil(() => railStatus.Text.Contains("暂时无法读取文件"), "the slow Shell failure never reached the originating rail");
+            Assert(railStatus.Text.StartsWith("暂时无法读取文件", StringComparison.Ordinal) && railStatus.Text.Contains(slow.Name) && ((Button)rail.FindName("ShortcutRepair")).IsEnabled &&
                 homeStatus.Text.Contains(fast.Name) && !homeStatus.Text.Contains(alias.Name) &&
                 managerStatus.Text.Contains(manager.Name) && attempts.Count == 3,
                 "the late failure replaced another surface's result or changed the repair action");
@@ -95,7 +98,7 @@ internal static partial class Program
             Assert(attempts.Count == 6, "timed-out calls released their fences before Windows returned");
             blocked[queue[0].Id].SetException(new FileNotFoundException("An older Shell call completed late"));
             PumpUntil(() => managerStatus.Text.Contains("2 个快捷项"), "an actual reply did not free its Shell slot");
-            Assert(managerStatus.Text.Contains(queue[3].Name) && !managerStatus.Text.Contains("不可读"),
+            Assert(managerStatus.Text.Contains(queue[3].Name) && !managerStatus.Text.Contains("无法读取"),
                 "an older Shell result replaced a later request's status in the same surface");
             OpenFromMain(queue[3]);
             Assert(attempts.Last() == queue[3].Id && managerStatus.Text.Contains("交给 Windows"),
@@ -106,10 +109,41 @@ internal static partial class Program
             OpenFromMain(missingHome);
             var homeRepair = (Button)main.FindName("HomeRepairShortcutButton");
             var managerRepair = (Button)main.FindName("RepairShortcutButton");
-            Assert(homeStatus.Text.Contains("文件缺失") && homeRepair.Visibility == Visibility.Visible && homeRepair.IsEnabled &&
+            Assert(homeStatus.Text.Contains("暂时无法读取文件") && homeRepair.Visibility == Visibility.Visible && homeRepair.IsEnabled &&
                 (homeRepair.DataContext as ShortcutEntry)?.Id == missingHome.Id && managerRepair.Visibility == Visibility.Collapsed,
                 "home repair became unavailable or targeted another identically named item");
             Checks.Add("The home failure exposes an independent edit action bound to the failed entry ID, even with an identically named rail failure.");
+
+            var homeRetry = Button(main, "HomeRetryShortcutButton");
+            var railRetry = Button(rail, "ShortcutRetry");
+            Assert(homeRetry.Visibility == Visibility.Visible && railRetry.Visibility == Visibility.Visible &&
+                Equals(homeRepair.Content, "重新选择文件"), "missing files did not offer retry and reselect");
+            Click(main, "HomeRetryShortcutButton");
+            Click(main, "HomeRetryShortcutButton");
+            Invoke("OpenShortcutFromRail", missingHome);
+            Assert(attempts.Count(id => id == missingHome.Id) == 2 && attempts.Last() == missingHome.Id &&
+                homeRetry.Visibility == Visibility.Collapsed, "immediate retry was lost, retargeted or duplicated");
+            retryShell.SetResult();
+            PumpUntil(() => homeStatus.Text.Contains("交给 Windows"), "retry did not settle");
+            Assert(railRetry.Visibility == Visibility.Visible, "same-named file lost its independent recovery");
+            Checks.Add("Immediate explicit retry bypasses the double-tap delay once and still fences duplicate calls across surfaces.");
+
+            Func<ShortcutEntry, Task> fail = entry =>
+            {
+                attempts.Add(entry.Id);
+                return Task.FromException(new Win32Exception(entry.Id == slow.Id ? 1223 : 1155));
+            };
+            typeof(MainWindow).GetField("_startShortcut", members)!.SetValue(main, fail);
+            Click(rail, "ShortcutRetry");
+            Assert(attempts.Last() == slow.Id && railStatus.Text.StartsWith("已取消打开") &&
+                railStatus.Foreground == railStatus.FindResource("TeacherMutedBrush") &&
+                railRetry.Visibility == Visibility.Collapsed && Button(rail, "ShortcutRepair").Visibility == Visibility.Collapsed,
+                "cancelled rail retry reported an error or offered an edit");
+            OpenFromMain(fast);
+            Assert(homeStatus.Text.Contains("请先为这类文件设置默认应用") &&
+                homeRepair.Visibility == Visibility.Collapsed && homeRetry.Visibility == Visibility.Collapsed,
+                "missing file association suggested editing the target");
+            Checks.Add("Windows cancellation is neutral. A missing association directs the teacher to default apps without a path edit.");
         }
         finally
         {

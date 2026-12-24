@@ -111,14 +111,22 @@ public partial class QuickAccessWindow
         CollapseSidebar(restoreFocus: true, keepTransientRail: true);
         _drawInFlight = true;
         _drawReceipt = null;
-        RenderDrawReceipt();
         _drawReceiptOpen = true; // A later collapse or protected display revokes this intent.
+        SidebarDrawReceipt receipt;
         try
         {
-            var receipt = await _secRandomQuickDraw();
-            if (!_closing) ApplyDrawReceipt(receipt);
+            // Include preflight in the wait. Updating the button alone preserves the
+            // user's decision to dismiss the receipt or switch to a protected display.
+            var draw = _secRandomQuickDraw();
+            if (!draw.IsCompleted)
+            {
+                await Task.WhenAny(draw, Task.Delay(TimeSpan.FromSeconds(1)));
+                if (!draw.IsCompleted && !_closing) UpdateDrawButton(processing: true);
+            }
+            receipt = await draw;
         }
         finally { _drawInFlight = false; }
+        if (!_closing) ApplyDrawReceipt(receipt);
     }
 
     internal void ApplyVerifiedSidebarDraw(SidebarDrawReceipt receipt)
@@ -172,20 +180,28 @@ public partial class QuickAccessWindow
         DrawReceiptDetail.Text = "";
     }
 
+    private void UpdateDrawButton(bool processing = false)
+    {
+        bool pending = _drawReceipt?.State == SidebarDrawState.Pending;
+        RailSecRandomIcon.Visibility = pending ? Visibility.Collapsed : Visibility.Visible;
+        RailSecRandomPendingIcon.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
+        RailSecRandomLabel.Text = processing ? "处理中" : pending ? "待核实" : "闪抽";
+        if (pending) RailSecRandomLabel.SetResourceReference(TextBlock.ForegroundProperty, "TeacherWarningBrush");
+        else RailSecRandomLabel.ClearValue(TextBlock.ForegroundProperty);
+        RailSecRandom.IsEnabled = !processing && _secRandomQuickDraw is not null;
+        string railLabel = processing ? "闪抽处理中" : pending ? "闪抽待核实" : "闪抽一人";
+        RailSecRandom.ToolTip = railLabel;
+        AutomationProperties.SetName(RailSecRandom, railLabel);
+    }
+
     private void RenderDrawReceipt()
     {
+        // Until a result arrives, a refresh must preserve the wait label and receipt intent.
+        if (_drawInFlight) return;
         CancelDrawTouch();
         var receipt = _drawReceipt;
         bool pending = receipt?.State == SidebarDrawState.Pending;
-        RailSecRandomIcon.Visibility = pending ? Visibility.Collapsed : Visibility.Visible;
-        RailSecRandomPendingIcon.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
-        RailSecRandomLabel.Text = pending ? "待核实" : "闪抽";
-        if (pending) RailSecRandomLabel.SetResourceReference(TextBlock.ForegroundProperty, "TeacherWarningBrush");
-        else RailSecRandomLabel.ClearValue(TextBlock.ForegroundProperty);
-        RailSecRandom.IsEnabled = _secRandomQuickDraw is not null;
-        string railLabel = pending ? "闪抽待核实" : "闪抽一人";
-        RailSecRandom.ToolTip = railLabel;
-        AutomationProperties.SetName(RailSecRandom, railLabel);
+        UpdateDrawButton();
         if (!_drawReceiptOpen || !CanShowEntry || _expanded || _moveOrigin is not null || !FullRailVisible || receipt is null)
         {
             DismissDrawReceipt();

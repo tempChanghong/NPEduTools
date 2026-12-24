@@ -620,6 +620,9 @@
               <Button x:Name="HomeRepairShortcutButton" DockPanel.Dock="Right" Content="编辑此项" Style="{DynamicResource TeacherButton}"
                       Click="RepairShortcutClicked" Visibility="Collapsed" MinHeight="44" Margin="12,0,0,12" VerticalAlignment="Center"
                       AutomationProperties.AutomationId="HomeRepairShortcut" />
+              <Button x:Name="HomeRetryShortcutButton" DockPanel.Dock="Right" Content="重试" Style="{DynamicResource TeacherButton}"
+                      Click="RetryShortcutClicked" Visibility="Collapsed" MinHeight="44" Margin="8,0,0,12" VerticalAlignment="Center"
+                      AutomationProperties.AutomationId="HomeRetryShortcut" />
               <TextBlock x:Name="HomeShortcutMessage" Margin="0,0,0,12" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}"
                          TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.AutomationId="HomeShortcutMessage">
                 <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers></Style></TextBlock.Style>
@@ -757,6 +760,7 @@
               </DockPanel>
               <DockPanel LastChildFill="True">
                 <Button x:Name="RepairShortcutButton" DockPanel.Dock="Right" Content="编辑此项" Style="{StaticResource TeacherButton}" Click="RepairShortcutClicked" Visibility="Collapsed" AutomationProperties.AutomationId="RepairShortcut" Margin="8,0,0,0" />
+                <Button x:Name="RetryShortcutButton" DockPanel.Dock="Right" Content="重试" Style="{StaticResource TeacherButton}" Click="RetryShortcutClicked" Visibility="Collapsed" AutomationProperties.AutomationId="RetryShortcut" Margin="8,0,0,0" />
                 <Button x:Name="UndoShortcutDelete" DockPanel.Dock="Right" Content="撤销移除" Style="{StaticResource TeacherButton}" Click="UndoShortcutClicked" Visibility="Collapsed" AutomationProperties.AutomationId="UndoShortcutDelete" Margin="8,0,0,0" />
                 <TextBlock x:Name="ShortcutMessage" FontSize="14" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap"
                  AutomationProperties.AutomationId="ShortcutMessage" AutomationProperties.LiveSetting="Polite">

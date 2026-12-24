@@ -299,6 +299,7 @@ internal static partial class Program
             Assert(Control<Border>("Rail").Opacity == 1, "full rail fades functional buttons");
             Checks.Add("Idle compact handle alone fades to 60 percent; input restores opacity; fullscreen hides completely, status updates cannot revive it, compact preference survives");
 
+            CheckSidebarDrawWait(quick);
             quick.SetShortcuts([]);
             quick.OpenPanel(); Click(quick, "RailShortcuts"); quick.UpdateLayout();
             quick.SetShortcutStatus("读取失败", false, true, true);
@@ -361,19 +362,21 @@ internal static partial class Program
             var thirdCard = RelativeBounds((FrameworkElement)grid.Children[2], quick);
             var offset = shortcutPage.VerticalOffset;
             var originalViewport = shortcutPage.ViewportHeight;
-            quick.SetShortcutStatus("文件缺失或不可读 · " + longName, true, true, true);
+            var retry = Control<Button>("ShortcutRetry");
+            quick.SetShortcutStatus("暂时无法读取文件 · " + longName, true, true, true, retry: () => { });
             quick.UpdateLayout();
             Snapshot(quick, "quick-narrow-repair.png", frame);
             Assert(title.Text == "快捷" && title.ActualWidth >= title.FontSize * 2 &&
                 titleBounds.Right <= RelativeBounds(Control<Button>("LayoutButton"), quick).Left &&
                 RelativeBounds(status, quick).Bottom <= RelativeBounds(repair, quick).Top &&
                 status.ActualWidth >= 8 * status.FontSize && status.ActualHeight >= 16 &&
+                RelativeBounds(retry, quick).Right <= RelativeBounds(repair, quick).Left &&
                 RelativeBounds(repair, quick).Right <= RelativeBounds(manage, quick).Left &&
                 originalViewport == shortcutPage.ViewportHeight && offset == shortcutPage.VerticalOffset &&
                 firstCard == RelativeBounds((FrameworkElement)grid.Children[0], quick) &&
                 firstCard.Height >= 44 && thirdCard.Bottom <= RelativeBounds(shortcutPage, quick).Bottom + 1,
                 $"compact error moved the list or cropped a target: third bottom {thirdCard.Bottom}, list bottom {RelativeBounds(shortcutPage, quick).Bottom}");
-            foreach (var action in new[] { repair, manage })
+            foreach (var action in new[] { retry, repair, manage })
             {
                 var bounds = RelativeBounds(action, quick);
                 Assert(bounds.Width >= 43.5 && bounds.Height >= 43.5 && RelativeBounds(panel, quick).Contains(bounds),
@@ -385,7 +388,7 @@ internal static partial class Program
             side.Width = originalFrame.Column;
             quick.UpdateLayout();
             Assert(title.Text == "我的快捷" && !repair.IsVisible, "shortcut title or footer did not recover");
-            Checks.Add("Compact 235x300 DIP frame: short header, stable card positions and full-width failure reason above both touch actions.");
+            Checks.Add("Compact 235x300 DIP frame: short header, stable card positions and full-width failure reason above retry, repair and manage.");
             Control<ItemsControl>("ShortcutItems").Width = 250; quick.UpdateLayout(); Invoke("RefreshShortcutColumns");
             Assert(grid.Columns == 1, "narrow shortcuts do not switch to one column");
             Control<ItemsControl>("ShortcutItems").Width = double.NaN;
@@ -402,6 +405,57 @@ internal static partial class Program
             File.Delete(preference); File.Delete(preference + ".tmp");
         }
     }
+
+    private static void CheckSidebarDrawWait(QuickAccessWindow quick)
+    {
+        int calls = 0;
+        var flash = Button(quick, "RailSecRandom");
+        var label = (TextBlock)quick.FindName("RailSecRandomLabel");
+        var card = (FrameworkElement)quick.FindName("DrawReceiptCard");
+        var draw = new TaskCompletionSource<SidebarDrawReceipt>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<SidebarDrawReceipt> Draw() { calls++; return draw.Task; }
+        quick.SetSecRandomQuickDrawAction(Draw, () => Task.CompletedTask);
+        void Press() => quick.Dispatcher.Invoke(() => Click(quick, "RailSecRandom"));
+        quick.UpdateLayout();
+        var start = RelativeBounds(flash, quick);
+        Press();
+        Pause(430);
+        Press();
+        Assert(calls == 1 && label.Text == "闪抽" && flash.IsEnabled && !card.IsVisible, "short wait was announced or repeated");
+        PumpUntil(() => label.Text == "处理中", "slow preflight did not show progress");
+        quick.SetSecRandomQuickDrawAction(Draw, () => Task.CompletedTask);
+        quick.UpdateLayout();
+        Press();
+        Assert(calls == 1 && !flash.IsEnabled && !card.IsVisible && start == RelativeBounds(flash, quick) &&
+            System.Windows.Automation.AutomationProperties.GetName(flash) == "闪抽处理中",
+            "slow draw moved the rail, allowed another command or lacked an accessible status");
+        Snapshot(quick, "flash-wait.png", (Grid)quick.FindName("SidebarFrame"));
+        draw.SetResult(new(SidebarDrawState.Succeeded, "模拟姓名"));
+        PumpUntil(() => label.Text == "闪抽" && flash.IsEnabled, "completed draw did not revert");
+        Press();
+        Assert(calls == 1 && !card.IsVisible && Equals(flash.ToolTip, "闪抽一人"), "success leaked a name or lost its double tap guard");
+        Pause(500);
+        draw = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        draw.SetResult(new(SidebarDrawState.Failed, "未提交闪抽"));
+        Press();
+        Assert(calls == 2 && card.IsVisible && Button(quick, "DrawNext").IsVisible && label.Text == "闪抽",
+            "failed preflight did not offer an explicit retry");
+        draw = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        quick.Dispatcher.Invoke(() => Click(quick, "DrawNext"));
+        PumpUntil(() => label.Text == "处理中", "manual retry never entered the waiting state");
+        Assert(!card.IsVisible && calls == 3, "retry retained the previous error or submitted twice");
+        quick.SetAutoHidden(true);
+        draw.SetResult(new(SidebarDrawState.Pending, "请核实原请求", Guid.NewGuid()));
+        PumpUntil(() => label.Text == "待核实", "missing receipt not retained");
+        Assert(!quick.IsVisible && !card.IsVisible, "a delayed receipt reopened a protected display");
+        quick.SetAutoHidden(false);
+        Assert(!card.IsVisible, "returning from protected display opened the card");
+        Press();
+        Assert(calls == 3 && card.IsVisible && !Button(quick, "DrawNext").IsVisible, "pending receipt allowed another draw");
+        Click(quick, "DrawReceiptDismiss");
+        Checks.Add("Flash stays quiet for short waits, shows progress in place during a slow draw, suppresses repeat clicks and preserves pending verification across protected displays.");
+    }
+
     private static UniformGrid FindQuickGrid(DependencyObject root)
     {
         if (root is UniformGrid grid) return grid;

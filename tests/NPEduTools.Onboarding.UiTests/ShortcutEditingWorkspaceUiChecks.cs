@@ -55,8 +55,14 @@ internal static partial class Program
                 open.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 var repair = Button(main, "RepairShortcutButton");
                 PumpUntil(() => repair.IsVisible && repair.IsEnabled, "opening a missing fixture did not offer repair");
+                Assert(Button(main, "RetryShortcutButton").IsVisible && Equals(repair.Content, "重新选择文件"),
+                    "a missing file did not offer retry and reselect");
+                Assert(Equals(list.SelectedItem, original), "the failed row did not match the active selection");
+                main.UpdateLayout();
+                Snapshot(main, $"shortcut-missing-{width}-{height}.png");
+                list.SelectedItem = current[1 - i];
                 Click(main, "RepairShortcutButton");
-                PumpUntil(() => editor.IsVisible && name.IsKeyboardFocused, "repair did not open the embedded editor");
+                PumpUntil(() => editor.IsVisible && target.IsKeyboardFocused, "repair did not focus the file location");
                 Assert(Window.GetWindow(editor) == main && (PresentationSource.FromVisual(editor) as HwndSource)?.Handle == hwnd && pane.IsVisible == wide,
                     "repair did not share the main HWND or use the expected responsive layout");
                 Assert(target.Text == original.Target && (list.SelectedItem as ShortcutEntry)?.Id == original.Id,
@@ -115,6 +121,11 @@ internal static partial class Program
                 Assert(list.SelectedItem is ShortcutEntry selected && selected.Id == original.Id &&
                     list.ItemContainerGenerator.ContainerFromItem(selected) is ListBoxItem { IsKeyboardFocusWithin: true },
                     "successful retry did not restore focus to the original shortcut");
+                var row = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(repaired);
+                var reopen = (Button)Find(row, repaired.OpenId);
+                Assert(reopen.IsVisible && Equals(reopen.Content, "打开") && Equals(reopen.DataContext, repaired) &&
+                    ((TextBlock)main.FindName("ShortcutMessage")).Text.Contains("打开") && !repair.IsVisible,
+                    "save did not offer the updated file for an explicit open");
                 Snapshot(main, $"shortcut-edit-saved-{width}-{height}.png");
             }
 

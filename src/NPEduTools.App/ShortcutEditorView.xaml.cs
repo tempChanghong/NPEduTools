@@ -30,6 +30,12 @@ public partial class ShortcutEditorView : UserControl
     }
 
     internal void FocusName() => NameBox.Focus();
+    internal void FocusTarget()
+    {
+        TargetBox.Focus();
+        TargetBox.SelectAll();
+        TargetBox.BringIntoView();
+    }
     internal void SetSaveEnabled(bool enabled) => SaveButton.IsEnabled = enabled;
     internal void ShowError(string message)
     {
