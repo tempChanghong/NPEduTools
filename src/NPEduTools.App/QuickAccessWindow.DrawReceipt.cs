@@ -129,6 +129,16 @@ public partial class QuickAccessWindow
         if (!_closing) ApplyDrawReceipt(receipt);
     }
 
+    internal Guid? PendingDrawId => _drawReceipt is { State: SidebarDrawState.Pending } pending ? pending.RequestId : null;
+
+    internal void RestorePendingDraw(Guid id)
+    {
+        if (PendingDrawId != id || !CanShowEntry || !IsVisible || _expanded || _moveOrigin is not null || _drawInFlight) return;
+        if (!FullRailVisible) ToggleHandle();
+        _drawReceiptOpen = true;
+        RenderDrawReceipt();
+    }
+
     internal void ApplyVerifiedSidebarDraw(SidebarDrawReceipt receipt)
     {
         if (_drawReceipt is not { State: SidebarDrawState.Pending } pending ||

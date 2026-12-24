@@ -18,7 +18,7 @@ public partial class ExamAwareWindow : Window
     private ExamAwareStatus? _state;
     private Action? _returnToWorkspace;
     private bool _workspaceAwaitingStatus;
-    private bool _loadedPath, _busy, _closing, _wasConnected, _protocolMismatch;
+    private bool _busy, _closing, _wasConnected, _protocolMismatch;
     public ExamAwareWindow(string pipe)
     {
         _pipe = pipe;
@@ -232,6 +232,7 @@ public partial class ExamAwareWindow : Window
             if (_pairingExported && Message.Text == PairingExportedMessage) Message.Text = "";
             _pairingExported = false;
         }
+        SyncRegisteredPath(state);
         RenderConnectionSteps(state, needsExecutable);
         if (connected && !_workspaceAwaitingStatus) _wasConnected = true;
         bool ready = !_busy && !_workspaceAwaitingStatus && !needsExecutable && state?.BridgeState == "Connected" &&
@@ -260,7 +261,6 @@ public partial class ExamAwareWindow : Window
             return;
         }
         _revision = state.Revision;
-        if (!_loadedPath) { Executable.Text = state.ExecutablePath ?? ""; _loadedPath = true; }
         Connection.Text = state.Message;
         AutoStartText.Text = "登录自启动登记：" + (state.AutoStartRegistered switch { true => "已登记", false => "未登记", _ => "未知" });
     }
@@ -308,7 +308,12 @@ public partial class ExamAwareWindow : Window
             _protocolMismatch = false;
             if (response.Outcome == "Succeeded" && (capability is "examaware.config.set" or "examaware.pairing.reset"))
                 ConnectionChanged(capability);
-            Render(response.ExamAware); Message.Text = response.Message;
+            bool saved = save && response.Outcome == "Succeeded";
+            if (saved && response.ExamAware?.ExecutablePath is { Length: > 0 } confirmed)
+                ConfirmSavedPath(confirmed);
+            Render(response.ExamAware);
+            Message.Text = saved && HasPathDraft ? "已保存上次提交的位置，当前修改尚未保存。" : response.Message;
+            if (save) _pathReceipt = Message.Text;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or TimeoutException or OperationCanceledException or JsonException)
         {
@@ -326,7 +331,6 @@ public partial class ExamAwareWindow : Window
         var dialog = new OpenFileDialog { Title = "选择 ExamAware2", Filter = "ExamAware 程序|ExamAware.exe", CheckFileExists = true };
         if (dialog.ShowDialog(WorkspacePanel.DialogOwner(this)) == true) Executable.Text = dialog.FileName;
     }
-    private async void SaveClicked(object sender, RoutedEventArgs e) => await RunAsync("examaware.config.set", true);
     private async void StartClicked(object sender, RoutedEventArgs e) => await RunAsync("examaware.start");
     private async void SettingsClicked(object sender, RoutedEventArgs e) => await RunAsync("examaware.settings");
     private async void PluginsClicked(object sender, RoutedEventArgs e) => await RunAsync("examaware.plugins");

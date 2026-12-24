@@ -15,6 +15,7 @@ public partial class SecRandomWindow
         SecRandomOperation? Observed = null, bool ReceiptAbsent = false);
 
     private DrawIntent? _drawIntent;
+    internal Guid? PendingDrawId => _drawIntent?.RequestId;
     private SecRandomOperation? _verifiedDraw;
     private bool _verifiedDrawIsManualAbsence;
 

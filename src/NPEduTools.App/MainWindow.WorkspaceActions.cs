@@ -6,7 +6,7 @@ namespace NPEduTools.App;
 
 public partial class MainWindow
 {
-    private sealed record Decision(FrameworkElement Source, Action Continue, Func<bool>? IsCurrent);
+    private sealed record Decision(FrameworkElement Source, Func<Task> Continue, Func<bool>? IsCurrent, Action? Stay = null);
     private Decision? _decision;
 
     private void DismissWorkspaceActions()
@@ -58,6 +58,7 @@ public partial class MainWindow
         if (!target.IsVisible || !target.IsEnabled) target = WorkspaceFoldNavigation;
         target.BringIntoView();
         target.Focus();
+        decision.Stay?.Invoke();
     }
 
     private void DecisionKeyDown(object sender, KeyEventArgs e)
@@ -68,12 +69,12 @@ public partial class MainWindow
     }
 
     private void DecisionStayClicked(object sender, RoutedEventArgs e) => CloseDecision(true);
-    private void DecisionContinueClicked(object sender, RoutedEventArgs e)
+    private async void DecisionContinueClicked(object sender, RoutedEventArgs e)
     {
         RevalidateCalibrationDecision();
         if (_decision is not { } decision || !DecisionContinue.IsVisible || WindowState == WindowState.Minimized) return;
         CloseDecision(false);
-        decision.Continue();
+        await decision.Continue();
     }
 
     private void RevalidateCalibrationDecision()
@@ -94,23 +95,26 @@ public partial class MainWindow
         DecisionStay.Focus();
     }
 
-    private void NavigateFromCalibration(string destination, FrameworkElement? anchor, Action navigate)
+    private void NavigateFromCalibration(string destination, FrameworkElement? anchor, Action navigate) =>
+        _ = NavigateFromCalibrationAsync(destination, anchor, () => { navigate(); return Task.CompletedTask; });
+
+    // Either the original click or the confirmation button owns the continuation, never both.
+    private Task NavigateFromCalibrationAsync(string destination, FrameworkElement? anchor, Func<Task> navigate, Action? stay = null)
     {
-        if (_lifetime.IsCancellationRequested) return;
+        if (_lifetime.IsCancellationRequested) return Task.CompletedTask;
         if (WorkspaceCalibration.Visibility != Visibility.Visible ||
             _workspaceCalibrationController is not NoiseReferenceWindow { HasActiveSample: true } reference)
-        {
-            navigate();
-            return;
-        }
+            return navigate();
+
         RestoreWindow();
         var visit = reference.UsbSamplingIdentity;
         var source = anchor ?? Keyboard.FocusedElement as FrameworkElement ?? WorkspaceUsbBack;
         bool Current() => !_lifetime.IsCancellationRequested && WorkspaceCalibration.IsVisible &&
             _workspaceCalibrationController == reference && reference.HasActiveSample && reference.UsbSamplingIdentity == visit;
-        OpenDecision(new(source, navigate, Current), $"切换到{destination}？", "USB 声级计校准 (Beta) · " + reference.UsbReturnStatus,
+        OpenDecision(new(source, navigate, Current, stay), $"切换到{destination}？", "USB 声级计校准 (Beta) · " + reference.UsbReturnStatus,
             reference.UsbWorkspaceContext, "切换后仍可从顶栏返回本次校准。自动续采可能暂停，请返回后核对采样进度。",
             "留在校准页", "切换到" + destination);
+        return Task.CompletedTask;
     }
 
     private void UpdateCalibrationReturn()
@@ -150,7 +154,7 @@ public partial class MainWindow
     private void ReviewBackgroundExit()
     {
         ExitFeedback.Visibility = Visibility.Collapsed;
-        OpenDecision(new(ExitButton, () => _ = StopHostAsync(reviewed: true), null), "退出后台？",
+        OpenDecision(new(ExitButton, () => StopHostAsync(reviewed: true), null), "退出后台？",
             "本场自习监测将停止，后续排程保留",
             _quick?.CanShowEntry == true || CanRestoreMainWindow
                 ? $"自动录课会关闭，当前录制将尝试保存。要保留后台任务，请取消后选择「{CollapseToEdgeLabel.Text}」。"

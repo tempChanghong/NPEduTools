@@ -20,6 +20,7 @@ internal static partial class Program
         var prepared = ReadyExamAware("月考安排") with { AppVersion = "1.6.1", ExecutablePath = "ExamAware.exe" };
         var state = new ExamAwareStatus(null, 6, "Disconnected", "尚未连接桥接插件", null, null, null, 12345);
         string pairingFile = System.IO.Path.Combine(_output, "pairing-" + Guid.NewGuid().ToString("N") + ".json");
+        const string resolvedPath = @"C:\Apps\ExamAware.exe";
         int saves = 0, starts = 0;
         bool reportStatus = true;
         var server = Task.Run(() => WorkspaceProxy(pipe, async request =>
@@ -33,6 +34,13 @@ internal static partial class Program
                 {
                     Assert(request.ExpectedRevision == 6, "first setup did not use the current revision");
                     state = state with { Revision = 7, ExecutablePath = request.ExecutablePath };
+                    return new(1, request.RequestId, "Succeeded", null, "程序位置已保存。", ExamAware: state);
+                }
+                if (request.ExecutablePath == "rejected.exe")
+                    return new(1, request.RequestId, "Rejected", "Fixture", "请选择有效的程序。", ExamAware: state);
+                if (request.ExecutablePath == "alias.exe")
+                {
+                    state = state with { Revision = 9, ExecutablePath = resolvedPath };
                     return new(1, request.RequestId, "Succeeded", null, "程序位置已保存。", ExamAware: state);
                 }
                 saveReceived.TrySetResult(request);
@@ -62,6 +70,8 @@ internal static partial class Program
                 Click(main, "HomeOpenExamAware", true);
                 var panel = (ContentControl)main.FindName("ExamAwareWorkspaceHost");
                 var exam = (ExamAwareWindow)((WorkspacePanel)panel.Content).Controller;
+                typeof(ExamAwareWindow).GetField("_fileExists", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(exam, (Func<string, bool>)(file => file == resolvedPath));
                 var path = (TextBox)exam.FindName("Executable");
                 var steps = (FrameworkElement)exam.FindName("ConnectionSteps");
                 var plans = (Expander)exam.FindName("PlanConfiguration");
@@ -78,6 +88,9 @@ internal static partial class Program
                 Click(main, "ExamAwareSave", true);
                 PumpUntil(() => ((FrameworkElement)exam.FindName("PluginStepBody")).IsVisible, "first save did not expose plugin setup");
                 Assert(Status().Text == "等待桥接连接", "saving a path falsely confirms pairing");
+                Click(exam, "SaveProgramButton");
+                Assert(!Button(exam, "SaveProgramButton").IsEnabled && Volatile.Read(ref saves) == 1,
+                    "an unchanged program location triggered a duplicate write");
                 Click(main, "ExamAwareStepPairing", true);
                 Assert(((FrameworkElement)exam.FindName("PairingStepBody")).IsVisible &&
                     !((FrameworkElement)exam.FindName("PluginStepBody")).IsVisible, "more than one setup step is expanded");
@@ -169,14 +182,34 @@ internal static partial class Program
                 PumpUntil(() => saveReceived.Task.IsCompleted, "path save did not reach the isolated Host");
                 Assert(saveReceived.Task.Result.ExecutablePath == "unsaved-exam-path.exe" && saveReceived.Task.Result.ExpectedRevision == 7,
                     "the write used a different path or revision");
+                path.Text = "newer-draft.exe";
                 Click(main, "HomeTab", true);
                 releaseSave.TrySetResult();
-                PumpUntil(() => ((TextBlock)exam.FindName("Message")).Text == "原路径保存回执", "readback was dropped while the work area was hidden");
+                PumpUntil(() => ((TextBlock)exam.FindName("Message")).Text.Contains("已保存上次提交的位置"), "readback was dropped while the work area was hidden");
                 Assert(!panel.IsVisible && Volatile.Read(ref saves) == 2, "the late save response navigated or triggered another write");
                 Click(main, "HomeOpenExamAware", true);
                 PumpUntil(() => Button(exam, "StartButton").IsEnabled, "visible page did not confirm its state again");
-                Assert(path.Text == "unsaved-exam-path.exe" && ((TextBlock)exam.FindName("Message")).Text == "原路径保存回执",
-                    "reattaching lost the draft or the original receipt");
+                Assert(path.Text == "newer-draft.exe" && ((TextBlock)exam.FindName("PathDraftNotice")).IsVisible &&
+                    ((TextBlock)exam.FindName("RegisteredPathText")).Text.Contains("unsaved-exam-path.exe"),
+                    "the late response overwrote the newer draft or failed to show the committed location");
+                Click(exam, "RestorePathButton");
+                Assert(path.Text == "unsaved-exam-path.exe" && !Button(exam, "SaveProgramButton").IsEnabled && Volatile.Read(ref saves) == 2,
+                    "restoring the just-saved location caused another write");
+                Checks.Add("A delayed ExamAware save updates the registered path without overwriting newer edits or sending duplicate saves");
+
+                Assert(path.IsVisible, "the newer edit was folded away after the delayed response");
+                path.Text = "rejected.exe";
+                Click(exam, "SaveProgramButton");
+                PumpUntil(() => ((TextBlock)exam.FindName("Message")).Text == "请选择有效的程序。", "missing rejection");
+                Assert(path.Text == "rejected.exe" && Button(exam, "SaveProgramButton").IsEnabled &&
+                    ((TextBlock)exam.FindName("RegisteredPathText")).Text.Contains("unsaved-exam-path.exe"),
+                    "rejection lost the draft, prevented retry or changed the registered path");
+                path.Text = "alias.exe";
+                Click(exam, "SaveProgramButton");
+                PumpUntil(() => path.Text == resolvedPath, "the editor did not follow the confirmed program");
+                Assert(!Button(exam, "SaveProgramButton").IsEnabled && !((TextBlock)exam.FindName("PathDraftNotice")).IsVisible &&
+                    Volatile.Read(ref saves) == 4, "a normalized response was treated as another draft");
+                Checks.Add("Rejected ExamAware paths remain editable and an unchanged editor follows the normalized saved path");
 
                 CheckCaptionStateChanges(main, hwnd);
                 var sidebar = (ColumnDefinition)main.FindName("WorkspaceNavColumn");

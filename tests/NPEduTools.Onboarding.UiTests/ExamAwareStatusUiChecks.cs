@@ -29,12 +29,68 @@ internal static partial class Program
         {
             RunExamAwarePlanRecoveryChecks();
             if (plansOnly) return;
+            RunExamAwarePathDraftCheck();
             RunEmbeddedExamAwareWorkspaceCheck(); RunExamAwareLayoutAndStatesCheck(); RunExamAwareConfirmationChecks();
             RunExamAwareProtocolChecks(); RunExamAwareQuickChecks(); RunExamAwareOrderingCheck(); RunExamAwareOrderingCheck(true);
             RunExamAwareLostReplyCheck(); RunExamAwareExportCheck();
         }
         finally { SynchronizationContext.SetSynchronizationContext(previous); }
     }
+    private static void RunExamAwarePathDraftCheck()
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var window = new ExamAwareWindow("NPEduTools.Test.exam-path." + Guid.NewGuid().ToString("N"));
+        typeof(ExamAwareWindow).GetField("_fileExists", flags)!.SetValue(window, (Func<string, bool>)(_ => true));
+        try
+        {
+            Exercise(window, owner =>
+            {
+                var input = (TextBox)owner.FindName("Executable");
+                var draft = (TextBlock)owner.FindName("PathDraftNotice");
+                var active = (TextBlock)owner.FindName("RegisteredPathText");
+                var step = (TextBlock)owner.FindName("PathStepState");
+                var save = Button(owner, "SaveProgramButton");
+                var restore = Button(owner, "RestorePathButton");
+                var first = ReadyExamAware() with { ExecutablePath = @"C:\Old\ExamAware.exe" };
+                const string next = @"D:\New\ExamAware.exe";
+                input.Text = next;
+                ShowExamAware(window, first);
+                Click(owner, "ConfigureButton");
+                owner.Width = 1040; owner.Height = 760;
+                owner.UpdateLayout();
+                Assert(input.Text == next && draft.IsVisible && step.Text == "未保存" && save.IsEnabled &&
+                    active.Text.Contains(first.ExecutablePath!) && restore.IsVisible, "initial status replaced an early draft or labelled a draft as saved");
+                Snapshot(owner, "examaware-path-draft.png");
+                Click(owner, "ConfigureButton");
+                Assert(!input.IsVisible && draft.IsVisible && draft.Text.Contains("未保存"), "folding hid the pending program change");
+                Snapshot(owner, "examaware-path-folded.png");
+                ShowExamAware(window, null);
+                Assert(input.Text == next && !save.IsEnabled, "unconfirmed status lost the draft or permitted a save");
+                var updated = first with { ExecutablePath = @"C:\Other\ExamAware.exe", Revision = first.Revision + 1 };
+                ShowExamAware(window, updated);
+                Click(owner, "ConfigureButton");
+                Assert(input.Text == next && active.Text.Contains(updated.ExecutablePath!), "recovery overwrote the draft or showed an obsolete registered path");
+                owner.Width = 520; owner.Height = 440;
+                owner.UpdateLayout();
+                restore.BringIntoView(); owner.UpdateLayout(); Reachable(owner, restore);
+                save.BringIntoView(); owner.UpdateLayout(); Reachable(owner, save);
+                Snapshot(owner, "examaware-path-narrow.png");
+                Click(owner, "RestorePathButton");
+                Assert(input.Text == updated.ExecutablePath && !draft.IsVisible && step.Text == "已保存" && !save.IsEnabled,
+                    "restore did not follow latest status or left redundant save enabled");
+                input.Text = @"  c:\OTHER\.\ExamAware.exe  ";
+                Assert(!save.IsEnabled && !draft.IsVisible, "equivalent program path enabled another save");
+                ShowExamAware(window, first);
+                Assert(input.Text == first.ExecutablePath, "clean editor did not follow the current registered path");
+                input.Clear();
+                Assert(!save.IsEnabled && draft.IsVisible && restore.IsEnabled, "empty draft could erase registration or could not be restored");
+                Checks.Add("ExamAware distinguishes matching filenames in different folders, protects drafts through folding and reconnect, restores the latest path and blocks unchanged saves");
+                window.Shutdown();
+            });
+        }
+        finally { window.Shutdown(); }
+    }
+
     private static void RunExamAwareLayoutAndStatesCheck()
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;

@@ -78,6 +78,9 @@
                    Margin="0,0,0,3" TextWrapping="Wrap" AutomationProperties.AutomationId="ExamAwareVersion"/>
         <TextBlock x:Name="ProgramSummaryText" Text="程序位置待核对" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
                    TextWrapping="Wrap" AutomationProperties.AutomationId="ExamAwareProgramSummary"/>
+        <TextBlock x:Name="PathDraftNotice" TextWrapping="Wrap" FontSize="13" Margin="0,6,0,0" Visibility="Collapsed"
+                   Foreground="{DynamicResource TeacherWarningBrush}" AutomationProperties.AutomationId="ExamAwarePathDraft"
+                   AutomationProperties.LiveSetting="Polite" />
         <TextBlock x:Name="NextActionText" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherTextBrush}" Margin="0,6,0,0"
                    AutomationProperties.AutomationId="ExamAwareNextAction" AutomationProperties.LiveSetting="Polite">
          <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
@@ -124,6 +127,12 @@
            </Grid>
           </Button>
           <StackPanel x:Name="PathStepBody" Visibility="Collapsed" Margin="26,4,4,8">
+           <DockPanel x:Name="RegisteredPathRow" Visibility="Collapsed" Margin="0,0,0,6">
+            <Button x:Name="RestorePathButton" DockPanel.Dock="Right" Content="还原位置" Style="{StaticResource TeacherQuiet}"
+                    MinHeight="44" Margin="8,0,0,0" Click="RestorePathClicked" AutomationProperties.AutomationId="ExamAwareRestorePath" />
+            <TextBlock x:Name="RegisteredPathText" TextWrapping="Wrap" FontSize="13" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TeacherMutedBrush}" AutomationProperties.AutomationId="ExamAwareRegisteredPath" />
+           </DockPanel>
            <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <TextBox Style="{StaticResource TeacherInput}" x:Name="Executable" MinHeight="56" VerticalContentAlignment="Center" Padding="8" TextChanged="ExecutableChanged"
