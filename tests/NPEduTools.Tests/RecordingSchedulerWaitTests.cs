@@ -121,6 +121,71 @@ public sealed class RecordingSchedulerWaitTests
         Assert.Equal("Succeeded", (await fixture.Service.HandleAsync(update)).Outcome);
     }
 
+    [Theory]
+    [InlineData(RecordingContract.UpdateNextOptions)]
+    [InlineData(RecordingContract.CheckNextOptions)]
+    public void NextSettingsRequireExactlyOneValidOptionsSnapshot(string action)
+    {
+        var options = new RecordingOptions("synthetic", Path.GetTempPath());
+        var request = Automatic(action, Guid.NewGuid(), options);
+        Assert.Null(Protocol.Validate(request));
+        foreach (var invalid in new[] { request.Automatic! with { Options = null },
+            request.Automatic! with { Options = options with { Display = "" } },
+            request.Automatic! with { MaximumMegabytesPerHour = 1000 },
+            request.Automatic! with { SessionId = Guid.NewGuid() } })
+            Assert.Equal("InvalidAutomaticCommand", Protocol.Validate(request with { Automatic = invalid }));
+    }
+
+    [Fact]
+    public async Task NextOptionsArePreflightedAndAppliedOnlyToTheOwningAutomaticSession()
+    {
+        await using var fixture = new ProbeFixture();
+        await fixture.WaitForClock();
+        var options = fixture.Options with { FramesPerSecond = 15, MaximumHeight = 720,
+            OutputDirectory = Path.Combine(fixture.Options.OutputDirectory, "next"), MaximumMegabytesPerHour = 1500 };
+        var update = Automatic(RecordingContract.UpdateNextOptions, fixture.Client, options);
+        var check = Automatic(RecordingContract.CheckNextOptions, fixture.Client, options);
+        var service = fixture.Service;
+        Assert.Equal("Rejected", (await service.HandleAsync(update)).Outcome);
+        fixture.ReleaseProbe();
+        Assert.Equal("Succeeded", (await service.HandleAsync(Automatic("enable", fixture.Client, fixture.Options))).Outcome);
+        Assert.Equal("Rejected", (await service.HandleAsync(Automatic(RecordingContract.UpdateNextOptions, Guid.NewGuid(), options))).Outcome);
+        Assert.Equal("RecordingOptionsDiffer", (await service.HandleAsync(check)).ErrorCode);
+        Assert.Equal("Succeeded", (await service.HandleAsync(Automatic("skip-day", fixture.Client))).Outcome);
+        var skipped = service.Automatic.SkipDate;
+        Assert.NotNull(skipped);
+        Assert.Equal("Succeeded", (await service.HandleAsync(update)).Outcome);
+        Assert.Equal(options, fixture.CurrentOptions);
+        Assert.Equal("Succeeded", (await service.HandleAsync(check)).Outcome);
+        var unavailable = options with { Microphone = true };
+        Assert.Equal("Rejected", (await service.HandleAsync(Automatic(RecordingContract.UpdateNextOptions, fixture.Client, unavailable))).Outcome);
+        Assert.Equal(options, fixture.CurrentOptions);
+        Assert.Equal(skipped, service.Automatic.SkipDate);
+        Assert.True(service.Automatic.Enabled);
+        Assert.Equal("Idle", service.State.Phase);
+    }
+
+    [Fact]
+    public async Task DisableDuringSettingsProbeCannotReplaceOptionsOrRestartTheSchedule()
+    {
+        await using var fixture = new ProbeFixture();
+        await fixture.WaitForClock();
+        var original = fixture.Options with { OutputDirectory = Path.Combine(fixture.Options.OutputDirectory, "original") };
+        var service = fixture.Service;
+        Assert.Equal("Succeeded", (await service.HandleAsync(Automatic("enable", fixture.Client, original))).Outcome);
+        var update = service.HandleAsync(Automatic(RecordingContract.UpdateNextOptions, fixture.Client, fixture.Options));
+        try
+        {
+            await fixture.WaitForProbe();
+            Assert.False(update.IsCompleted);
+            Assert.Equal("Succeeded", (await service.HandleAsync(Automatic("disable", fixture.Client)).WaitAsync(TimeSpan.FromSeconds(1))).Outcome);
+        }
+        finally { fixture.ReleaseProbe(); }
+        Assert.Equal("Rejected", (await update.WaitAsync(TimeSpan.FromSeconds(5))).Outcome);
+        Assert.Equal(original, fixture.CurrentOptions);
+        Assert.False(service.Automatic.Enabled);
+    }
+
     private static HostRequest Automatic(string action, Guid client, RecordingOptions? options = null) =>
         new(Protocol.Version, Guid.NewGuid(), "recording.automatic", Automatic: new(action, client, options));
 
@@ -137,6 +202,7 @@ public sealed class RecordingSchedulerWaitTests
         public Guid Client { get; } = Guid.NewGuid();
         public RecordingService Service { get; }
         public RecordingOptions Options { get; }
+        public RecordingOptions CurrentOptions => Read<RecordingOptions>("_options");
 
         public ProbeFixture()
         {

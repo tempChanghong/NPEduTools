@@ -157,7 +157,8 @@ public sealed partial class RecordingService : IAsyncDisposable
         if (request.Capability == "recording.automatic" && request.Automatic is { } automatic)
         {
             if (automatic.Action == "lease") return ReceiveLease(request, automatic.ClientId);
-            if (automatic.Action == "enable") return await PrepareEnableAsync(request, automatic);
+            if (automatic.Action is "enable" or RecordingContract.UpdateNextOptions)
+                return await PrepareOptionsAsync(request, automatic);
             // Read-only evidence re-verification must not wait for the runtime mutation
             // gate or a long recording mutation; it only queues a wake-up for its volume.
             if (automatic.Action == "recheck") return RecheckEvidence(request, automatic);
@@ -230,7 +231,7 @@ public sealed partial class RecordingService : IAsyncDisposable
     private HostResponse RecheckRejected(HostRequest request, string code, string message) =>
         new(Protocol.Version, request.RequestId, "Rejected", code, message, Recording: State, Automatic: Automatic);
 
-    private async Task<HostResponse> PrepareEnableAsync(HostRequest request, AutomaticRecordingCommand command)
+    private async Task<HostResponse> PrepareOptionsAsync(HostRequest request, AutomaticRecordingCommand command)
     {
         if (Interlocked.CompareExchange(ref _enablePreparing, 1, 0) != 0)
             return OperationFailed(request, "正在检查录制设备与保存位置，请等待检查结束。");
@@ -243,10 +244,17 @@ public sealed partial class RecordingService : IAsyncDisposable
                 await _gate.WaitAsync();
                 try
                 {
-                    RequireEnableOwner(command.ClientId);
-                    _ = ReadBook();
-                    _clock.ConfirmDate();
-                    if (!_clock.Read(Elapsed).CanStart) throw new InvalidOperationException("请等待学校时间校验完成，核对日期后再启用。");
+                    if (command.Action == RecordingContract.UpdateNextOptions)
+                    {
+                        lock (_leaseGate) RequireNextOptions(command.ClientId);
+                    }
+                    else
+                    {
+                        RequireEnableOwner(command.ClientId);
+                        _ = ReadBook();
+                        _clock.ConfirmDate();
+                        if (!_clock.Read(Elapsed).CanStart) throw new InvalidOperationException("请等待学校时间校验完成，核对日期后再启用。");
+                    }
                     version = _enableVersion;
                 }
                 finally { _gate.Release(); }
@@ -340,9 +348,11 @@ public sealed partial class RecordingService : IAsyncDisposable
                         _ = ReadBook();
                         _clock.Accept(_snapshot(), Elapsed, 0);
                         if (!_clock.Read(Elapsed).CanStart) throw new InvalidOperationException("请等待学校时间校验完成，核对日期后再启用。");
-                        _options = command.Options; _error = "";
+                        _error = "";
                         lock (_leaseGate)
                         {
+                            _options = command.Options;
+                            _enableVersion++;
                             ClearAutomaticRecovery();
                             _client = command.ClientId;
                             _enabled = true;
@@ -355,6 +365,29 @@ public sealed partial class RecordingService : IAsyncDisposable
                     case "disable":
                         DisableAutomatic("自动录制已停用");
                         await StopAutomaticAsync("用户关闭自动录制"); break;
+                    case RecordingContract.UpdateNextOptions:
+                        // Scheduled starts take their snapshot under _gate. Never restart a live
+                        // worker, renew a lease, or rewrite the skip ledger for a settings edit.
+                        lock (_leaseGate)
+                        {
+                            RequireNextOptions(command.ClientId);
+                            if (enableVersion != _enableVersion)
+                                throw new InvalidOperationException("自动录课状态已变化，请重新核对设置。");
+                            _options = command.Options;
+                        }
+                        break;
+                    case RecordingContract.CheckNextOptions:
+                        // A lost reply must be reconcilable without reapplying the settings.
+                        lock (_leaseGate)
+                        {
+                            RequireNextOptions(command.ClientId);
+                            if (Volatile.Read(ref _enablePreparing) != 0)
+                                throw new InvalidOperationException("正在检查录制设置，请稍后核对。");
+                            if (_options != command.Options)
+                                return new(Protocol.Version, request.RequestId, "Rejected", "RecordingOptionsDiffer",
+                                    "自动录课使用的设置与本机不同。");
+                        }
+                        break;
                     case RecordingContract.SetBitrateBudgetAction:
                         SetNextRecordingBudget(command.MaximumMegabytesPerHour);
                         break;
@@ -385,6 +418,16 @@ public sealed partial class RecordingService : IAsyncDisposable
         catch (Exception error) when (error is not OutOfMemoryException)
         { return OperationFailed(request, error.Message); }
         finally { _gate.Release(); }
+    }
+
+    // Called under _gate and _leaseGate, both before and after the asynchronous probe.
+    private void RequireNextOptions(Guid client)
+    {
+        RequireEnableOwner(client);
+        if (!_enabled || _options is null || client == Guid.Empty || _client != client)
+            throw new InvalidOperationException("自动录课已关闭或管理会话已变化。");
+        if (_automaticRecoveryUntil != 0 || Stopwatch.GetTimestamp() >= _appLease)
+            throw new InvalidOperationException("自动录课连接尚未确认，请恢复连接后重试。");
     }
 
     private void SetNextRecordingBudget(int? maximumMegabytesPerHour)

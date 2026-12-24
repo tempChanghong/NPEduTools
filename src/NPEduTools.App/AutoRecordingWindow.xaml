@@ -138,6 +138,8 @@
           </WrapPanel>
         </Grid>
 
+        <TextBlock x:Name="NextSettingsIssue" Visibility="Collapsed" Style="{DynamicResource SettingsHint}"
+                   Foreground="{DynamicResource TeacherWarningBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
         <TextBlock x:Name="StopScope" Text="停止并保存只结束本场，后续安排不变。" Visibility="Collapsed"
                    Style="{DynamicResource SettingsHint}" TextWrapping="Wrap"/>
         <Border Height="1" Background="{DynamicResource TeacherShellLineBrush}" Margin="0,3,0,2" />

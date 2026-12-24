@@ -339,6 +339,7 @@ public static class Protocol
         {
             if (request.Automatic is not { } cmd || cmd.ClientId == Guid.Empty ||
                 cmd.Action is not ("enable" or "disable" or "lease" or "skip-day" or "resume-day" or "skip-next" or "skip-upcoming"
+                    or RecordingContract.UpdateNextOptions or RecordingContract.CheckNextOptions
                     or "recheck" or RecordingContract.SkipPlannedUpcoming or RecordingContract.SetBitrateBudgetAction
                     or RecordingContract.RestoreSkippedLesson or RecordingContract.ResumeSkippedDay) ||
                 (cmd.Action == RecordingContract.ResumeSkippedDay) != cmd.ExpectedDate.HasValue ||
@@ -348,7 +349,8 @@ public static class Protocol
                 (cmd.Action == RecordingContract.SetBitrateBudgetAction
                     ? cmd.MaximumMegabytesPerHour is not { } budget || !RecordingContract.IsRecordingBudget(budget)
                     : cmd.MaximumMegabytesPerHour is not null) ||
-                (cmd.Action == "enable" ? cmd.Options is null || RecordingContract.Validate(cmd.Options) is not null : cmd.Options is not null)) return "InvalidAutomaticCommand";
+                (cmd.Action is "enable" or RecordingContract.UpdateNextOptions or RecordingContract.CheckNextOptions
+                    ? cmd.Options is null || RecordingContract.Validate(cmd.Options) is not null : cmd.Options is not null)) return "InvalidAutomaticCommand";
         }
         else if (request.Automatic is not null) return "UnexpectedParameters";
         if (request.Capability.StartsWith("recording.", StringComparison.Ordinal) && request.ObserveMs != 0) return "UnexpectedParameters";

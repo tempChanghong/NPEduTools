@@ -147,11 +147,11 @@
               <local:SettingsRow Style="{DynamicResource SettingsRow}" Icon="M4,6 H20 M4,12 H20 M4,18 H20 M7,4 V8 M15,10 V14 M9,16 V20">
                 <local:SettingsRow.Header><TextBlock Text="画质与帧率" Style="{DynamicResource SettingsLabel}" /></local:SettingsRow.Header>
                 <WrapPanel>
-                  <ComboBox x:Name="QualityChoice" Width="150" Margin="0,0,8,4" SelectedIndex="0" SelectionChanged="ChoicesChanged"
+                  <ComboBox x:Name="QualityChoice" Width="172" Margin="0,0,8,4" SelectedIndex="0" SelectionChanged="ChoicesChanged"
                    AutomationProperties.AutomationId="RecordingQuality" AutomationProperties.Name="画质上限">
                     <ComboBoxItem Content="1080p · 清晰课件" Tag="1080" /><ComboBoxItem Content="720p · 更小文件" Tag="720" />
                   </ComboBox>
-                  <ComboBox x:Name="FpsChoice" Width="164" Margin="0,0,0,4" SelectedIndex="0" SelectionChanged="ChoicesChanged"
+                  <ComboBox x:Name="FpsChoice" Width="192" Margin="0,0,0,4" SelectedIndex="0" SelectionChanged="ChoicesChanged"
                    AutomationProperties.AutomationId="RecordingFps" AutomationProperties.Name="录制帧率">
                     <ComboBoxItem Content="8 fps · 课件与板书" Tag="8" /><ComboBoxItem Content="15 fps · 更多画面变化" Tag="15" />
                   </ComboBox>
@@ -200,13 +200,18 @@
               </local:SettingsRow>
             </StackPanel>
           </Border>
-          <TextBlock Text="扬声器播放的声音可能被麦克风再次收录。" Style="{DynamicResource SettingsHint}" Margin="0,6,0,0" />
+          <TextBlock x:Name="EchoHint" Text="扬声器播放的声音可能被麦克风再次收录。" Style="{DynamicResource SettingsHint}" Margin="0,6,0,0" />
           <Border Style="{DynamicResource SettingsGroupSurface}" Padding="16,12" Margin="0,10,0,0">
             <StackPanel>
-              <TextBlock x:Name="DirectoryLabel" Text="保存位置" Style="{DynamicResource SettingsLabel}" Margin="0,0,0,6" />
+              <DockPanel Margin="0,0,0,6">
+                <TextBlock x:Name="DirectoryLabel" Text="保存位置" Style="{DynamicResource SettingsLabel}" />
+                <TextBlock x:Name="FolderName" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TeacherAccentBrush}" FontWeight="SemiBold" />
+              </DockPanel>
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                 <TextBox x:Name="OutputDirectory" Style="{StaticResource TeacherInput}" AutomationProperties.AutomationId="RecordingDirectory"
+                 ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" LostKeyboardFocus="DirectoryLostFocus"
                  AutomationProperties.LabeledBy="{Binding ElementName=DirectoryLabel}" />
                 <Button x:Name="BrowseRecordingDirectory" Grid.Column="1" Content="选择…" Style="{DynamicResource TeacherButton}" Margin="8,0,0,0"
                  Click="BrowseClicked" AutomationProperties.AutomationId="RecordingBrowse" />
@@ -288,6 +293,15 @@
             <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
           </Style.Triggers></Style></TextBlock.Style>
         </TextBlock>
+        <DockPanel DockPanel.Dock="Top" x:Name="SettingsNotice" Visibility="Collapsed" Margin="0,0,0,6">
+          <Button DockPanel.Dock="Right" x:Name="CheckSettings" Content="重新核对" Style="{DynamicResource TeacherButton}"
+                  Click="CheckSettingsClicked" Visibility="Collapsed" Margin="8,0,0,0" AutomationProperties.AutomationId="RecordingCheckSettings" />
+          <Button DockPanel.Dock="Right" x:Name="ResetDraft" Content="还原" Style="{DynamicResource TeacherQuiet}"
+                  Click="ResetDraftClicked" Visibility="Collapsed" Margin="8,0,0,0" AutomationProperties.Name="还原录制设置"
+                  AutomationProperties.AutomationId="RecordingResetDraft" />
+          <TextBlock x:Name="DraftStatus" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="14"
+                     Foreground="{DynamicResource TeacherWarningBrush}" AutomationProperties.LiveSetting="Polite" />
+        </DockPanel>
         <TextBlock x:Name="RecordingPreferenceFeedback" DockPanel.Dock="Top" Foreground="{DynamicResource TeacherSuccessBrush}" FontSize="13"
          TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.AutomationId="RecordingPreferenceFeedback" AutomationProperties.LiveSetting="Polite">
           <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>

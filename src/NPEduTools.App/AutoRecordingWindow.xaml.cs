@@ -79,6 +79,8 @@ public partial class AutoRecordingWindow : Window
         };
         DesktopDialogSizing.Attach(this, pipe);
         _realRecording.AutomaticChanged += AutomaticChanged;
+        _realRecording.NextSettingsChanged += ShowNextSettingsIssue;
+        ShowNextSettingsIssue();
         _realRecording.Changed += RecordingChanged;
         RecordingChanged(_realRecording.State);
         AutomaticChanged(_realRecording.Automatic);
@@ -123,6 +125,7 @@ public partial class AutoRecordingWindow : Window
     {
         _shutdown = true; _timer.Stop(); _lifetime.Cancel();
         _realRecording.AutomaticChanged -= AutomaticChanged;
+        _realRecording.NextSettingsChanged -= ShowNextSettingsIssue;
         _realRecording.Changed -= RecordingChanged;
         Microsoft.Win32.SystemEvents.PowerModeChanged -= PowerModeChanged;
         _preview.SetEnabled(false, EventTime); Save(); Close();
@@ -301,6 +304,12 @@ public partial class AutoRecordingWindow : Window
     }
     private async void RefreshClicked(object sender, RoutedEventArgs e) { await ReadAsync(); await ReadCalendarAsync(true); }
     private void HideClicked(object sender, RoutedEventArgs e) { if (WorkspaceReturn is { } back) back(); else Hide(); }
+    private void ShowNextSettingsIssue()
+    {
+        NextSettingsIssue.Text = _realRecording.NextSettingsIssue ?? "";
+        NextSettingsIssue.Visibility = NextSettingsIssue.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     private void RecordingSettingsClicked(object sender, RoutedEventArgs e)
     {
         _settingsOrigin = sender as Button;

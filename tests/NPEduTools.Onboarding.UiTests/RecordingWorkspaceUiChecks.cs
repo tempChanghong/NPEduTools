@@ -240,9 +240,24 @@ internal static partial class Program
                 Checks.Add("Actual recording folder button: a blank editable directory gives feedback without launching anything or mutating the recording session");
                 Click(main, "RecordingPlanTab");
                 CheckRecordingSettingsRoundTrip(main, plan, manual, grid, date);
+                var baseline = RecordingWindow.ReadSavedOptions(pipe)!;
+                var planSettings = (Button)Find(planContent(plan), "AutoRecordingSettings");
+                planSettings.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                var editedPath = Path.Combine(_output, "after-school");
+                manual.OutputDirectory.Text = editedPath;
+                manual.MicrophoneSound.IsChecked = false;
+                Click(manual, "ReturnRecordingSettings");
                 Click(main, "RecordingManualTab");
+                main.UpdateLayout();
+                Assert(manual.ReadyDirectory.Text == baseline.OutputDirectory && manual.ReadyMicrophone.Text != "关闭" &&
+                    manual.DraftStatus.IsVisible && Equals(manual.EditSettings.Content, "继续编辑"),
+                    "unsaved plan settings leaked into the manual summary");
+                Snapshot(main, "recording-parked-draft.png");
                 Click(manual, "RecordStart");
                 PumpUntil(() => state.Active && Button(manual, "RecordStop").IsEnabled, "synthetic recording did not start");
+                Assert(requests.Single(q => q.Recording?.Action == "start").Recording!.Options == baseline &&
+                    RecordingWindow.ReadSavedOptions(pipe) == baseline, "one-click start persisted or used the parked draft");
+                Checks.Add("Returning from plan settings parks the draft; summary and one-click start both keep the saved microphone and folder");
                 Assert(((FrameworkElement)manual.FindName("RecordingSettings")).Visibility == Visibility.Collapsed,
                     "live recording still displays setup form");
                 int mutations = requests.Count(r => r.Recording is not null || r.Capability == "recording.automatic" && r.Automatic?.Action != "lease");
@@ -449,6 +464,14 @@ internal static partial class Program
                 Click(manual, "RecordStop");
                 stopReview.AcceptButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 PumpUntil(() => state.Phase == "Saved" && !Button(manual, "RecordStop").IsVisible, "bound stop did not reconcile both views");
+                Click(manual, "EditSettings");
+                Assert(manual.OutputDirectory.Text == editedPath && manual.MicrophoneSound.IsChecked == false &&
+                    Equals(manual.RecordStart.Content, "保存并开始录制") && !manual.EchoHint.IsVisible,
+                    "start/stop lost the parked draft or misrepresented start as temporary");
+                Click(manual, "ResetDraft");
+                Assert(manual.OutputDirectory.Text == baseline.OutputDirectory && manual.MicrophoneSound.IsChecked == true &&
+                    !manual.ResetDraft.IsVisible && Equals(manual.RecordStart.Content, "开始录制"), "reverting did not restore saved selections");
+                Click(manual, "ReturnRecordingSettings");
                 Invoke("HomeNavClicked", main, new RoutedEventArgs());
                 Click(main, "RecordingHomeButton");
                 Assert(((Button)main.FindName("RecordingRecordsTab")).Tag as string == "active", "saved result did not route from the homepage to history");

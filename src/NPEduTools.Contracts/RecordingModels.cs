@@ -49,6 +49,8 @@ public sealed record RecordingState(string Phase, string Message, double Seconds
 public static class RecordingContract
 {
     public const int DefaultMaximumMegabytesPerHour = 1000;
+    public const string UpdateNextOptions = "update-next-options";
+    public const string CheckNextOptions = "check-next-options";
     public const string SetBitrateBudgetAction = "set-bitrate-budget";
     public const string ReadRestoreOptions = "read-restore-options";
     public const string RestoreSkippedLesson = "restore-skipped-lesson";

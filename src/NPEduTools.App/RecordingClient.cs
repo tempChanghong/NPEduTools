@@ -159,6 +159,7 @@ internal sealed class RecordingClient : IAsyncDisposable
             }
             AutomaticAvailable = true;
             Automatic = auto;
+            if (!auto.Enabled && response.Outcome == "Succeeded") SetNextSettingsIssue(null);
             AutomaticChanged?.Invoke(auto);
         }
         else
@@ -368,6 +369,40 @@ internal sealed class RecordingClient : IAsyncDisposable
             throw new IOException(message, error);
         }
     }
+    // The protocol rejects unknown JSON fields. New actions use the existing Options
+    // payload, so older Hosts can reject them without breaking ordinary status polling.
+    internal string? NextSettingsIssue { get; private set; }
+    internal event Action? NextSettingsChanged;
+    internal void SetNextSettingsIssue(string? issue)
+    {
+        if (NextSettingsIssue == issue) return;
+        NextSettingsIssue = issue;
+        NextSettingsChanged?.Invoke();
+    }
+
+    internal async Task<string?> SyncAutomaticOptionsAsync(RecordingOptions options, bool checkOnly)
+    {
+        const string unknown = "自动录课尚未确认新设置，请重新核对。";
+        if (_closing || !AutomaticAvailable) return unknown;
+        if (!Automatic.Enabled || Automatic.ClientId != _client) return "自动录课管理状态已变化，请重新核对。";
+        try
+        {
+            string action = checkOnly ? RecordingContract.CheckNextOptions : RecordingContract.UpdateNextOptions;
+            var response = await RequestAsync("recording.automatic", new(action, _client, options));
+            // Do not publish a stale recording snapshot over a newer pause/stop/poll.
+            if (response.ErrorCode is "InvalidAutomaticCommand" or "InvalidRequest")
+                return "当前后台不支持同步，重新开启自动录课后才会使用新设置。";
+            if (response.ErrorCode == "RecordingOptionsDiffer")
+                return "自动录课仍使用其他设置，请重新保存录制设置。";
+            if (response.Outcome == "Rejected") return "自动录课未确认新设置。" + response.Message;
+            return response.Outcome == "Succeeded" && response.Automatic is { Enabled: true } accepted &&
+                accepted.ClientId == _client && AutomaticAvailable && Automatic.Enabled && Automatic.ClientId == _client
+                ? null : unknown;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or OperationCanceledException or TimeoutException or JsonException or UnauthorizedAccessException or ObjectDisposedException)
+        { return unknown; }
+    }
+
     internal async Task<string?> UpdateAutomaticRecordingBudgetAsync(int maximumMegabytesPerHour)
     {
         const string unconfirmed = "自动录课尚未确认新档位，请重新连接后再保存一次。";
