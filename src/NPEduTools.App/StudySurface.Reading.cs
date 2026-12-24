@@ -26,15 +26,9 @@ public partial class StudySurface
     private bool PickerOpen => HomeworkPicker.Visibility == Visibility.Visible;
     private bool ReaderCovered => StageNotice.Visibility == Visibility.Visible || SeatingOpen || _editingSeating;
     private bool ReaderAcceptsInput => ReaderOpen && !ReaderCovered && !_paused;
-    private StudyHomeworkSnapshot? LatestReaderSnapshot
-    {
-        get
-        {
-            if (_timeline.State?.Homework?.SnapshotId is not { } id) return null;
-            if (_pendingHomework is not null && id == _latestHomework) return _pendingHomework;
-            return id == _loadedHomework ? _overviewHomework : null;
-        }
-    }
+    private bool PreviewingHomework => ReaderOpen && !ReferenceEquals(_readingSnapshot, _overviewHomework);
+    private bool CanShowPreview => !ReaderBody.IsLayingOut && ReaderBody.HasReadingPlan;
+    private (HomeworkChoice Choice, Point Start, StylusDevice? Stylus)? _choicePress;
 
     private sealed record HomeworkChoice(string Id, string Subject, string Summary, string Sources);
 
@@ -56,7 +50,8 @@ public partial class StudySurface
         UpdateOverviewInput();
         HomeworkReader.Visibility = Visibility.Visible;
         SelectReaderMode(_readingLayout);
-        ReaderBody.Show(snapshot, _readingLayout, new HomeworkReadingPosition(first.Item.Id, first.StartOffset));
+        ReaderBody.Show(snapshot, _readingLayout, _readerBookmark ?? new HomeworkReadingPosition(first.Item.Id, first.StartOffset));
+        _readerBookmark = null;
         UpdateReaderControls();
         ReturnFromReader.Focus();
     }
@@ -72,6 +67,8 @@ public partial class StudySurface
     {
         if (!ReaderOpen) return;
         _readingSnapshot = null;
+        ReaderUpdate.SetTarget(null);
+        ShowReaderUpdate.SetTarget(null);
         _readerFocusBeforeCoverage = null;
         HomeworkReader.Visibility = Visibility.Collapsed;
         ClosePicker(false);
@@ -107,6 +104,7 @@ public partial class StudySurface
         }
         if (covered)
         {
+            _choicePress = null;
             FocusOpenSeating();
             return;
         }
@@ -156,9 +154,10 @@ public partial class StudySurface
 
     private void ReaderUpdateClicked(object sender, RoutedEventArgs e)
     {
-        if (!ReaderAcceptsInput || PickerOpen || LatestReaderSnapshot is not { } snapshot ||
-            ReferenceEquals(snapshot, _readingSnapshot)) return;
+        if (!ReaderAcceptsInput || PickerOpen || ReaderBody.IsLayingOut ||
+            ReadyHomework is not { Snapshot: var snapshot } || ReferenceEquals(snapshot, _readingSnapshot)) return;
 
+        if (!PreviewingHomework) _readerBookmark = ReaderBody.Position;
         _readingSnapshot = snapshot;
         ReaderBody.Show(snapshot, _readingLayout);
         UpdateReaderControls();
@@ -179,18 +178,31 @@ public partial class StudySurface
         if (!ReaderOpen) return;
         bool loading = ReaderBody.IsLayingOut;
         bool eachItem = _readingLayout == HomeworkReadingLayout.EachItem;
-        bool update = LatestReaderSnapshot is { } latest && !ReferenceEquals(latest, _readingSnapshot);
-        bool cached = _timeline.State?.Reason == "OFFLINE_CONTINUING" || !_timeline.Fresh;
+        bool preview = PreviewingHomework;
+        var ready = ReadyHomework;
+        bool update = ready is not null && !ReferenceEquals(ready.Snapshot, _readingSnapshot);
+        bool currentPreview = preview && ReferenceEquals(ready?.Snapshot, _readingSnapshot);
+        bool cached = UsingCachedHomework;
         int count = ReaderBody.PageCount;
         int page = ReaderBody.PageIndex;
         bool dense = !loading && !cached && !update && ReaderBody.Position is not null &&
             _readingLayout == HomeworkReadingLayout.OnePage && ReaderBody.IsDense;
         ReaderAutoPage.Visibility = dense ? Visibility.Visible : Visibility.Collapsed;
-        ReaderStatus.Text = cached ? "正在显示上次同步的作业" :
-            update ? "作业已更新" : !loading && ReaderBody.Position is null ? "今日暂无作业" :
-            dense ? "内容较密" : "";
+        string status = cached ? "正在显示上次同步的作业" :
+            update ? (preview ? "有更新的作业" : "有新作业") :
+            preview && !currentPreview ? "预览已过期，请返回原页" :
+            !loading && ReaderBody.Position is null ? "今日暂无作业" : dense ? "内容较密" : "";
+        ReaderStatus.Text = !preview ? status : status.Length == 0 ? "新版预览" : $"新版预览 · {status}";
+        ReturnFromReader.Content = preview ? "返回原页" : "返回自习";
+        ReturnFromReader.ToolTip = preview ? "返回总览原页 (Esc)" : "返回自习 (Esc)";
+        System.Windows.Automation.AutomationProperties.SetName(ReturnFromReader,
+            preview ? "结束预览并返回总览原页" : "结束作业阅读并返回自习");
+        ReaderUpdate.SetTarget(update ? ready?.Id : null);
+        ShowReaderUpdate.SetTarget(currentPreview ? ready?.Id : null);
         ReaderUpdate.Visibility = update ? Visibility.Visible : Visibility.Collapsed;
-        ReaderUpdate.IsEnabled = !loading;
+        ReaderUpdate.IsEnabled = update && !loading;
+        ShowReaderUpdate.Visibility = currentPreview ? Visibility.Visible : Visibility.Collapsed;
+        ShowReaderUpdate.IsEnabled = currentPreview && CanShowPreview;
         PickHomework.IsEnabled = !loading && count > 0;
         bool showPages = !loading && count > 0 && (eachItem || _readingLayout == HomeworkReadingLayout.Fit && count > 1);
         ReaderPageNavigation.Visibility = showPages ? Visibility.Visible : Visibility.Collapsed;
@@ -237,20 +249,44 @@ public partial class StudySurface
 
     private void ClosePicker(bool restoreFocus)
     {
+        _choicePress = null;
         HomeworkPicker.Visibility = Visibility.Collapsed;
         HomeworkChoices.ItemsSource = null;
         ReadingControls.IsEnabled = ReadingControls.IsHitTestVisible = true;
         if (restoreFocus) PickHomework.Focus();
     }
 
+    private HomeworkChoice? ChoiceAt(MouseEventArgs e) =>
+        e.OriginalSource is DependencyObject source &&
+        ItemsControl.ContainerFromElement(HomeworkChoices, source) is ListBoxItem { Content: HomeworkChoice choice }
+            ? choice : null;
+
+    private void HomeworkChoiceMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _choicePress = ReaderAcceptsInput && PickerOpen && ChoiceAt(e) is { } choice
+            ? (choice, e.GetPosition(this), e.StylusDevice) : null;
+    }
+
+    private void CancelHomeworkChoice(object sender, RoutedEventArgs e) => _choicePress = null;
+
+    private void HomeworkChoiceMouseMove(object sender, MouseEventArgs e)
+    {
+        if (_choicePress is not { } press) return;
+        var delta = e.GetPosition(this) - press.Start;
+        if (Math.Abs(delta.X) >= SystemParameters.MinimumHorizontalDragDistance ||
+            Math.Abs(delta.Y) >= SystemParameters.MinimumVerticalDragDistance ||
+            e.StylusDevice != press.Stylus || !ReferenceEquals(press.Choice, ChoiceAt(e)))
+            _choicePress = null;
+    }
+
     private void HomeworkChoiceMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (e.OriginalSource is DependencyObject source &&
-            ItemsControl.ContainerFromElement(HomeworkChoices, source) is ListBoxItem { Content: HomeworkChoice choice })
-        {
-            ChooseHomework(choice);
-            e.Handled = true;
-        }
+        // A promoted touch release, scroll or recycled row cannot select a different assignment.
+        HomeworkChoiceMouseMove(sender, e);
+        if (_choicePress is not { } press) return;
+        _choicePress = null;
+        ChooseHomework(press.Choice);
+        e.Handled = true;
     }
 
     private void ChooseHomework(HomeworkChoice choice)
@@ -298,7 +334,7 @@ public partial class StudySurface
             HomeworkChoices.SelectedItem is HomeworkChoice choice)
         {
             e.Handled = true;
-            ChooseHomework(choice);
+            if (!e.IsRepeat) ChooseHomework(choice);
         }
         else if (ReaderModes.IsKeyboardFocusWithin && e.Key is Key.Left or Key.Right)
         {

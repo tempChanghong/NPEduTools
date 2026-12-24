@@ -22,6 +22,7 @@ public sealed class HomeworkReaderView : Grid
     private HomeworkReadingScroll? _scroll;
     public HomeworkReadingPosition? Position { get; private set; }
     public int PageIndex { get; private set; }
+    internal bool HasReadingPlan => _plan is not null;
     public int PageCount => _plan?.Pages.Count ?? 0;
     public bool IsDense => _mode == HomeworkReadingLayout.OnePage && _plan?.Pages.FirstOrDefault() is { } sheet && sheet.Font * sheet.Scale < 36;
     public bool IsLayingOut { get; private set; }

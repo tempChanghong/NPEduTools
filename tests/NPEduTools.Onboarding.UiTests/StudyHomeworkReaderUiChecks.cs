@@ -155,6 +155,33 @@ internal static partial class Program
             Press(choices, Key.Escape);
             Assert(reader.IsVisible && !picker.IsVisible && pick.IsKeyboardFocused, "first Escape did not close only the picker");
             Activate(pick);
+            var firstRow = (ListBoxItem)choices.ItemContainerGenerator.ContainerFromIndex(0);
+            var secondRow = (ListBoxItem)choices.ItemContainerGenerator.ContainerFromIndex(1);
+            void Pointer(UIElement target, RoutedEvent route)
+            {
+                MouseEventArgs input = route == UIElement.PreviewMouseMoveEvent || route == UIElement.LostMouseCaptureEvent
+                    ? new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount)
+                    : new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left);
+                input.RoutedEvent = route;
+                target.RaiseEvent(input);
+            }
+            Pointer(firstRow, UIElement.PreviewMouseUpEvent);
+            Assert(picker.IsVisible && body.Position?.ItemId == "a", "orphan mouse release chose an assignment");
+            Pointer(firstRow, UIElement.PreviewMouseDownEvent);
+            Pointer(secondRow, UIElement.PreviewMouseUpEvent);
+            Assert(picker.IsVisible, "cross-row release dismissed the picker");
+            Pointer(firstRow, UIElement.PreviewMouseDownEvent);
+            Pointer(secondRow, UIElement.PreviewMouseMoveEvent);
+            Pointer(firstRow, UIElement.PreviewMouseUpEvent);
+            Assert(picker.IsVisible, "dragging back to the initial row activated it");
+            Pointer(firstRow, UIElement.PreviewMouseDownEvent);
+            Pointer(firstRow, UIElement.LostMouseCaptureEvent);
+            Pointer(firstRow, UIElement.PreviewMouseUpEvent);
+            Assert(picker.IsVisible, "lost capture did not cancel selection");
+            Pointer(firstRow, UIElement.PreviewMouseDownEvent);
+            Pointer(firstRow, UIElement.PreviewMouseUpEvent);
+            Assert(!picker.IsVisible && body.Position?.ItemId == "lab", "same-row click did not select an assignment");
+            Activate(pick);
             choices.SelectedIndex = 2;
             choices.Focus();
             Press(choices, Key.Enter);
@@ -195,13 +222,29 @@ internal static partial class Program
             Ready();
             Assert(body.Position?.ItemId == "b" && !newer.IsVisible && Pages().SelectMany(p => p.Items).Any(p => p.Item.Id == "lab"),
                 "adopting the update in the reader also replaced the overview");
+            var showPreview = Element<Button>("ShowReaderUpdate");
+            Assert(showPreview.IsVisible && showPreview.IsEnabled && Equals(back.Content, "返回原页") &&
+                Element<TextBlock>("ReaderStatus").Text.Contains("新版预览"), "preview omitted presentation or return action");
+            Snapshot(window, $"study-reader-{kind}-preview.png");
             surface.Apply(state, null, TimeSpan.FromSeconds(2));
+            Activate(showPreview);
+            Assert(!showPreview.IsEnabled && reader.IsVisible, "stale preview could be presented");
             Assert(reader.IsVisible && Element<TextBlock>("ReaderStatus").Text.Contains("上次同步的作业"),
                 "short loss of transport removed still-eligible cached work or failed to label it");
+            surface.Apply(state with { Reason = "OFFLINE_CONTINUING" }, null);
+            Activate(showPreview);
+            Assert(reader.IsVisible && !showPreview.IsVisible, "offline continuation accepted a stale update");
             Apply();
+            Assert(showPreview.IsVisible, "reconnection did not restore the verified presentation action");
             Press(back, Key.Escape);
             Assert(!reader.IsVisible && overview.IsEnabled && open.IsKeyboardFocused && pager.Page == openedPage,
                 "Escape did not restore the original overview page and entry focus");
+            var show = Element<Button>("ShowHomeworkUpdate");
+            Assert(show.IsEnabled && show.IsVisible, "overview missing explicit update");
+            Activate(open);
+            Ready();
+            Assert(body.Position?.ItemId == "b" && newer.IsVisible, "returning from preview lost the original reading position");
+            Activate(back);
             clock.Ms += 59000;
             Apply();
             Assert(pager.Page == openedPage && Pages().Length > 1, "overview applied pending work before the new interval elapsed");
@@ -209,13 +252,67 @@ internal static partial class Program
             Apply();
             Assert(Pages() is [{ Items: [{ Text: "新版作业。" }] }], "overview did not adopt the pending snapshot at the boundary");
 
+            void Publish(char id, StudyHomeworkSnapshot revision)
+            {
+                state = state with { Homework = state.Homework! with { SnapshotId = new string(id, 64) } };
+                Apply();
+                surface.ApplyHomework(state.Homework.SnapshotId!, revision);
+                window.UpdateLayout();
+            }
+            void ReleaseSpace(Button button) => button.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(button)!, Environment.TickCount, Key.Space) { RoutedEvent = UIElement.PreviewKeyUpEvent });
+            Publish('d', superseded);
+            Assert(show.IsVisible && !Element<Button>("Next").IsVisible && Element<TextBlock>("RotationLabel").Text == "",
+                "single-page update depended on pagination");
+            show.Focus();
+            Press(show, Key.Space);
+            Assert(show.IsPressed, "update did not arm for keyboard input");
+            Publish('e', original);
+            ReleaseSpace(show);
+            Assert(!show.IsPressed && Pages().Length == 1 && show.IsVisible, "a held press presented another revision");
+            Snapshot(window, $"study-reader-{kind}-single-update.png");
+            Press(show, Key.Space);
+            ReleaseSpace(show);
+            Assert(!show.IsVisible && Pages().Length > 1 && open.IsKeyboardFocused, "single-page update failed to present");
+            Publish('f', updated);
+            Activate(open);
+            Ready();
+            Assert(Element<RadioButton>("ReaderOnePage").IsChecked == true && newer.IsVisible, "missing preview entry");
+            Activate(newer);
+            Ready();
+            Assert(showPreview.IsEnabled, "latest preview cannot be presented");
+            var many = original with { Items = Enumerable.Range(1, 52).Select(i => Work("item" + i, "测试班", $"第 {i} 题")).ToArray() };
+            Publish('1', many);
+            Activate(showPreview);
+            Assert(reader.IsVisible && !showPreview.IsVisible && !newer.IsVisible, "offered an obsolete or unfinished update");
+            Publish('2', superseded);
+            Activate(showPreview);
+            Assert(reader.IsVisible && newer.IsVisible && !showPreview.IsVisible && Pages().Length > 1,
+                "a superseded preview displayed a different revision");
+            Activate(newer);
+            Ready();
+            Activate(showPreview);
+            Assert(!reader.IsVisible && open.IsKeyboardFocused && Pages() is [{ Items: [{ Text: "中间版作业。" }] }],
+                "presenting a reviewed correction failed");
+            Publish('3', many);
+            PumpUntil(() => show.IsVisible, "large update never finished background layout");
+            Activate(open);
+            Ready();
+            Activate(newer);
+            Ready();
+            body.SelectItem("item52");
+            Activate(showPreview);
+            Assert(!reader.IsVisible && pager.Page > 0 && Pages()[pager.Page].Items.Any(part => part.Item.Id == "item52"),
+                "presenting a large revision lost the teacher's selected item");
+            Publish('5', updated);
+            Activate(show);
             Activate(open);
             Ready();
             Assert(Element<RadioButton>("ReaderOnePage").IsChecked == true && !autoPage.IsVisible, "reopening did not retain the session's chosen layout");
             Activate(pick);
             state = state with { Homework = manual ? null : state.Homework! with { State = "DISABLED", SnapshotId = null } };
             Apply();
-            surface.ApplyHomework(supersedingId, updated);
+            surface.ApplyHomework(new string('5', 64), updated);
             Assert(!reader.IsVisible && !open.IsEnabled && choices.Items.Count == 0 && body.PageCount == 0 &&
                 Pages() is [{ Items.Count: 0 }], "scope revocation or a late read left stale homework in one of the views");
             Assert(hides == 0 && ends == 0, "reader interaction invoked a Host exit");
@@ -245,6 +342,19 @@ internal static partial class Program
             Target(pick);
             Target(Element<RadioButton>("ReaderFit"));
             Snapshot(window, $"study-reader-{kind}-compact.png");
+            Publish('4', updated);
+            Target(newer);
+            Activate(newer);
+            Ready();
+            Target(showPreview);
+            Snapshot(window, $"study-reader-{kind}-compact-preview.png");
+            Activate(back);
+            window.UpdateLayout();
+            Target(show);
+            Snapshot(window, $"study-reader-{kind}-compact-update.png");
+            Activate(open);
+            Ready();
+            Checks.Add($"Study homework ({kind}): same-row selection, preview bookmark, single-page presentation, held Space, superseded and offline revisions, compact actions");
             surface.Suspend();
             Assert(!reader.IsVisible && body.PageCount == 0, "whole-window suspend retained an interactive reading layer");
             Checks.Add($"Study reader ({kind}): outline continuation, three layouts, same-subject selection, two snapshot positions, input shield, revocation, 44-DIP compact targets and hold progress");

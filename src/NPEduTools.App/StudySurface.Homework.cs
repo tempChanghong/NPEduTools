@@ -12,14 +12,22 @@ public partial class StudySurface
     private const double OverviewBodySize = 32;
     private StudyHomeworkPager _pager = null!;
     private StudyHomeworkPage[] _pages = [new(false, [])];
-    private StudyHomeworkSnapshot? _overviewHomework, _pendingHomework;
-    private StudyHomeworkPage[]? _preparedHomeworkPages;
+    private sealed record PreparedHomework(string Id, StudyHomeworkSnapshot Snapshot, StudyHomeworkPage[] Pages);
+    private StudyHomeworkSnapshot? _overviewHomework;
+    private PreparedHomework? _pendingHomework;
     private CancellationTokenSource? _overviewPreparation;
     private bool _overviewPreparationFailed;
     private string? _loadedHomework, _latestHomework;
     private (Guid? Display, Guid? ManualSession, string? Version, string? SourceVersion, DateTime? Date) _homeworkScope;
     private string? _homeworkStatus;
     private int _drawnPage = -1;
+    private HomeworkReadingPosition? _readerBookmark;
+    private bool UsingCachedHomework => !_timeline.Fresh || _timeline.State?.Reason == "OFFLINE_CONTINUING";
+    private PreparedHomework? ReadyHomework =>
+        !_paused && !UsingCachedHomework && _pendingHomework is { } pending &&
+        _timeline.State is { Homework.State: "READY" } state && HomeworkAuthorized(state) &&
+        state.Homework.SnapshotId == pending.Id ? pending : null;
+
     private void InitializeHomework()
     {
         _pager = new(_time);
@@ -30,8 +38,8 @@ public partial class StudySurface
     private void ChangeHomework(int delta)
     {
         if (_paused || ReaderOpen || ReaderCovered) return;
-        if (_overviewPreparation is null && _pendingHomework is { } pending) CommitHomework(pending);
-        else _pager.Change(delta);
+        _readerBookmark = null;
+        _pager.Change(delta);
         _drawnPage = -1;
         Render();
     }
@@ -43,23 +51,27 @@ public partial class StudySurface
         DiscardPendingHomework();
         _latestHomework = snapshotId;
         if (_loadedHomework == snapshotId) { Render(); return; }
-        _pendingHomework = snapshot;
         if (snapshot.Items.Count > 48 || snapshot.Items.Sum(item => item.Content.Length + item.Title.Length) > 8192)
         {
             _overviewPreparation = new();
             _drawnPage = -1;
-            _ = PrepareOverviewAsync(snapshot, FontFamily.Source, _overviewPreparation);
+            _ = PrepareOverviewAsync(snapshotId, snapshot, FontFamily.Source, _overviewPreparation);
         }
-        else if (_loadedHomework is null || _pages.All(page => page.Items.Count == 0)) CommitHomework(snapshot);
+        else
+        {
+            PrepareHomework(new(snapshotId, snapshot, BuildOverviewPages(snapshot, FontFamily.Source)));
+        }
         Render();
     }
     private void DiscardPendingHomework()
     {
+        ShowHomeworkUpdate.SetTarget(null);
+        ReaderUpdate.SetTarget(null);
+        ShowReaderUpdate.SetTarget(null);
         var pending = _overviewPreparation;
         _overviewPreparation = null;
         pending?.Cancel();
         _pendingHomework = null;
-        _preparedHomeworkPages = null;
         _overviewPreparationFailed = false;
         _latestHomework = _loadedHomework;
         _drawnPage = -1;
@@ -71,7 +83,7 @@ public partial class StudySurface
         return StudyHomeworkPages.Build(snapshot.Items, (text, width) =>
             new FormattedText(text, culture, FlowDirection.LeftToRight, face, OverviewBodySize, Brushes.White, 1) { MaxTextWidth = width }.Height, token);
     }
-    private async Task PrepareOverviewAsync(StudyHomeworkSnapshot snapshot, string family, CancellationTokenSource pending)
+    private async Task PrepareOverviewAsync(string snapshotId, StudyHomeworkSnapshot snapshot, string family, CancellationTokenSource pending)
     {
         var token = pending.Token;
         try
@@ -81,8 +93,7 @@ public partial class StudySurface
             {
                 if (!ReferenceEquals(_overviewPreparation, pending)) return;
                 _overviewPreparation = null;
-                _preparedHomeworkPages = pages;
-                if (_loadedHomework is null || _pages.All(page => page.Items.Count == 0)) CommitHomework(snapshot);
+                PrepareHomework(new(snapshotId, snapshot, pages));
                 Render();
             });
         }
@@ -99,12 +110,48 @@ public partial class StudySurface
         }
         finally { pending.Dispose(); }
     }
-    private void CommitHomework(StudyHomeworkSnapshot snapshot)
+    private void PrepareHomework(PreparedHomework update)
     {
-        _pages = _preparedHomeworkPages ?? BuildOverviewPages(snapshot, FontFamily.Source);
-        _preparedHomeworkPages = null; _pendingHomework = null;
-        _overviewHomework = snapshot;
-        _loadedHomework = _latestHomework; _pager.Reset(_pages.Length); _drawnPage = -1;
+        if (_loadedHomework is null || _pages.All(page => page.Items.Count == 0)) CommitHomework(update);
+        else _pendingHomework = update;
+    }
+
+    private void CommitHomework(PreparedHomework update, HomeworkReadingPosition? anchor = null)
+    {
+        _pages = update.Pages;
+        _readerBookmark = null;
+        _pendingHomework = null;
+        _overviewHomework = update.Snapshot;
+        _loadedHomework = update.Id; _pager.Reset(_pages.Length); _drawnPage = -1;
+        if (anchor is { } position)
+        {
+            int page = Array.FindLastIndex(_pages, page => page.Items.Any(part =>
+                part.Item.Id == position.ItemId && part.StartOffset <= position.Offset));
+            if (page > 0) _pager.Change(page);
+        }
+    }
+
+    private void ShowHomeworkUpdateClicked(object sender, RoutedEventArgs e)
+    {
+        if (ReaderCovered || PickerOpen || ReadyHomework is not { } update) return;
+
+        HomeworkReadingPosition? anchor;
+        if (sender == ShowReaderUpdate)
+        {
+            if (!ReaderAcceptsInput || !ReferenceEquals(_readingSnapshot, update.Snapshot) || !CanShowPreview) return;
+            anchor = ReaderBody.Position;
+            CloseReader(false);
+        }
+        else
+        {
+            if (ReaderOpen || !ShowHomeworkUpdate.IsEnabled) return;
+            var first = _pages[_pager.Page].Items.FirstOrDefault();
+            anchor = first is null ? null : HomeworkReadingPositionResolver.Resolve(_overviewHomework, update.Snapshot,
+                new HomeworkReadingPosition(first.Item.Id, first.StartOffset));
+        }
+        CommitHomework(update, anchor);
+        Render();
+        if (!OpenHomeworkReader.Focus()) ManageButton.Focus();
     }
     private static bool HomeworkAuthorized(StudyHostState state) =>
         state is { PolicyState: "APPLIED", Phase: "Preparing" or "Active" } && state.Settings?.Homework.Enabled != false;
@@ -124,10 +171,10 @@ public partial class StudySurface
             CloseReader(false);
             DiscardPendingHomework();
             _homeworkScope = scope; _loadedHomework = _latestHomework = null;
-            _overviewHomework = null;
+            _overviewHomework = null; _readerBookmark = null;
             _pages = [new(false, [])]; _pager.Reset(1); _drawnPage = -1;
         }
-        else if ((_pendingHomework is not null || _overviewPreparationFailed) && _latestHomework != state.Homework?.SnapshotId)
+        else if (_latestHomework != _loadedHomework && _latestHomework != state.Homework?.SnapshotId)
         {
             // The Host can announce another revision before its chunks arrive.
             // Keep the page being read, but never offer or rotate to the superseded update.
@@ -137,12 +184,26 @@ public partial class StudySurface
         if (_homeworkStatus != visibleStatus && _pages[_pager.Page].Items.Count == 0) _drawnPage = -1;
         _homeworkStatus = visibleStatus;
         _pager.Configure(state.Settings?.Homework.RotationSeconds ?? 60);
-        bool canAdopt = _overviewPreparation is null && _pendingHomework is not null;
-        if (_pager.Advance(fresh && authorized && _loadedHomework is not null && !ReaderCovered && !ReaderOpen, canAdopt))
-        { if (canAdopt) CommitHomework(_pendingHomework!); _drawnPage = -1; }
-        bool usingCachedHomework = authorized && (!fresh || state.Reason == "OFFLINE_CONTINUING");
-        WorkUpdateLabel.Text = usingCachedHomework && _loadedHomework is not null ? "正在显示上次同步的作业" :
-            _pendingHomework is not null ? "有新作业，下次轮换时更新" : "";
+        var ready = ReadyHomework;
+        bool rotating = fresh && authorized && _loadedHomework is not null && !ReaderCovered && !ReaderOpen &&
+            !Previous.IsPressed && !Next.IsPressed && !ShowHomeworkUpdate.IsPressed;
+        if (_pager.Advance(rotating, ready is not null))
+        {
+            if (ready is not null)
+            {
+                CommitHomework(ready);
+                ready = null;
+            }
+            _readerBookmark = null;
+            _drawnPage = -1;
+        }
+        WorkUpdateLabel.Text = UsingCachedHomework && _loadedHomework is not null ? "正在显示上次同步的作业" :
+            ready is not null ? "有新作业，将自动更新" :
+            _overviewPreparation is not null && _loadedHomework is not null ? "正在排版新版作业…" :
+            _overviewPreparationFailed && _loadedHomework is not null ? "新版暂时无法排版" : "";
+        ShowHomeworkUpdate.SetTarget(ready?.Id);
+        ShowHomeworkUpdate.Visibility = ready is not null ? Visibility.Visible : Visibility.Collapsed;
+        ShowHomeworkUpdate.IsEnabled = ready is not null && !ReaderCovered && !ReaderOpen;
         Previous.Visibility = Next.Visibility = _pages.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
         PageLabel.Text = _pages.Length > 1 ? $"{_pager.Page + 1} / {_pages.Length}" : "";
         RotationLabel.Text = _pages.Length > 1 ? $"每 {_pager.IntervalSeconds} 秒轮换" : "";

@@ -275,7 +275,12 @@ internal static partial class Program
             Assert(body.Position is null && body.Children.Count == 0, "suspending a pending update retained its reader");
             Receive(small, 'd');
             ((Button)surface.FindName("Next")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-            Assert(grid.Children.OfType<StackPanel>().Count() == small.Items.Count, "short snapshot could not replace a cancelled long update");
+            var present = (Button)surface.FindName("ShowHomeworkUpdate");
+            Assert(present.IsEnabled && grid.Children.OfType<StackPanel>().SelectMany(card => card.Children.OfType<TextBlock>())
+                .Any(text => text.Text.Contains("阅读材料")), "Next replaced the long assignment before explicit presentation");
+            present.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Assert(!present.IsEnabled && grid.Children.OfType<StackPanel>().Count() == small.Items.Count,
+                "short snapshot could not replace a cancelled long update");
             Checks.Add($"overview accepts, revokes, supersedes and suspends in-flight WPF pagination ({clock.ElapsedMilliseconds} ms including successful medium reflow)");
         }
         finally { surface.Stop(); }

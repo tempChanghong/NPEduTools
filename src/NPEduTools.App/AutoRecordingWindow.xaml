@@ -89,7 +89,7 @@
             <Button x:Name="ReturnToToday" Grid.Column="1" Content="回到今天" Visibility="Collapsed" Click="ReturnToTodayClicked"
                     Style="{DynamicResource TeacherButton}" MinHeight="55" Margin="14,0,0,2" VerticalAlignment="Center"
                     AutomationProperties.AutomationId="AutoReturnToToday" />
-            <local:RecordingPlanButton x:Name="RealSkip" Grid.Column="1" Content="跳过下一节" Style="{DynamicResource TeacherPrimary}" MinHeight="55" Click="RealSkipClicked"
+            <local:TargetedActionButton x:Name="RealSkip" Grid.Column="1" Content="跳过下一节" Style="{DynamicResource TeacherPrimary}" MinHeight="55" Click="RealSkipClicked"
                     AutomationProperties.AutomationId="AutoRealSkip" Margin="14,0,0,2" VerticalAlignment="Center" />
           </Grid>
 
@@ -113,7 +113,7 @@
                    Style="{DynamicResource SettingsHint}" TextWrapping="Wrap"/>
         <Border Height="1" Background="{DynamicResource TeacherShellLineBrush}" Margin="0,3,0,2" />
         <WrapPanel VerticalAlignment="Center">
-          <local:RecordingPlanButton x:Name="RealSkipDay" Content="跳过今天的自动录课" Style="{DynamicResource TeacherQuiet}" Click="RealSkipDayClicked"
+          <local:TargetedActionButton x:Name="RealSkipDay" Content="跳过今天的自动录课" Style="{DynamicResource TeacherQuiet}" Click="RealSkipDayClicked"
                   AutomationProperties.AutomationId="AutoRealSkipDay" Padding="10,4" Margin="0,0,4,0" />
           <Button Content="录制设置" Style="{DynamicResource TeacherQuiet}" Click="RecordingSettingsClicked"
                   AutomationProperties.AutomationId="AutoRecordingSettings" Padding="10,4" Margin="0,0,4,0" />

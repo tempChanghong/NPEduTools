@@ -4,14 +4,14 @@ using System.Windows.Input;
 
 namespace NPEduTools.App;
 
-// A normal WPF Click only identifies the button. Its lesson can change while a key or finger is down.
-public sealed class RecordingPlanButton : Button
+// A normal WPF Click only identifies the button. Its target can change while a key or finger is down.
+public sealed class TargetedActionButton : Button
 {
     private sealed record Press(object Target, Key Key, TouchDevice? Finger);
     private Press? _press;
     internal object? Target { get; private set; }
 
-    public RecordingPlanButton()
+    public TargetedActionButton()
     {
         IsVisibleChanged += (_, _) => CancelPress();
         IsEnabledChanged += (_, _) => CancelPress();

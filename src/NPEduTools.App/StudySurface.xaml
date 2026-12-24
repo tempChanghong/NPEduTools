@@ -39,6 +39,14 @@
    <Setter Property="Background" Value="#203129"/>
    <Setter Property="BorderBrush" Value="#425448"/>
   </Style>
+  <Style x:Key="HomeworkUpdateAction" TargetType="Button" BasedOn="{StaticResource ReaderAction}">
+   <Setter Property="Background" Value="#203F32"/>
+   <Setter Property="BorderBrush" Value="#548568"/>
+   <Setter Property="Foreground" Value="{StaticResource StudyMint}"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Width" Value="164"/>
+   <Setter Property="Margin" Value="16,0,0,0"/>
+  </Style>
   <Style x:Key="SeatAction" TargetType="Button" BasedOn="{StaticResource Tool}">
    <Setter Property="Height" Value="50"/><Setter Property="FontSize" Value="17"/>
    <Setter Property="FontWeight" Value="Medium"/><Setter Property="Background" Value="#203129"/>
@@ -140,7 +148,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <DockPanel VerticalAlignment="Center">
           <TextBlock Text="今日作业" FontSize="34" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"/>
-          <TextBlock x:Name="WorkUpdateLabel" FontSize="21" Foreground="{StaticResource Muted}" Margin="22,0,0,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="WorkUpdateLabel" AutomationProperties.LiveSetting="Polite" FontSize="21" Foreground="{StaticResource Muted}" Margin="22,0,0,0" VerticalAlignment="Center"/>
           <TextBlock x:Name="BanjianStatus" FontSize="18" Foreground="#E7C289" Margin="20,0,0,0"
            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"
            ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
@@ -151,6 +159,8 @@
           <Button x:Name="Previous" Content="‹" Width="72" FontSize="38" Style="{StaticResource StudyAction}" Visibility="Collapsed" AutomationProperties.Name="上一页作业"/>
           <TextBlock x:Name="PageLabel" FontSize="21" Foreground="{StaticResource Muted}" Margin="15,0" VerticalAlignment="Center"/>
           <Button x:Name="Next" Content="›" Width="72" FontSize="38" Style="{StaticResource StudyAction}" Visibility="Collapsed" AutomationProperties.Name="下一页作业"/>
+          <local:TargetedActionButton x:Name="ShowHomeworkUpdate" Content="展示新版" Style="{StaticResource HomeworkUpdateAction}"
+           Visibility="Collapsed" Click="ShowHomeworkUpdateClicked" AutomationProperties.HelpText="立即在自习总览展示新版作业"/>
           <Button x:Name="OpenHomeworkReader" Width="202" Style="{StaticResource StudyAction}" Margin="16,0,0,0"
            IsEnabled="False" Click="OpenHomeworkReaderClicked" AutomationProperties.Name="放大作业">
            <StackPanel Orientation="Horizontal">
@@ -309,8 +319,10 @@
            AutomationProperties.LiveSetting="Polite"/>
           <Button x:Name="ReaderAutoPage" Content="切换到自动分页" Width="212" Style="{StaticResource ReaderAction}" Margin="16,0,0,0"
            Click="ReaderAutoPageClicked" Visibility="Collapsed"/>
-          <Button x:Name="ReaderUpdate" Content="查看新版" Width="140" Style="{StaticResource ReaderAction}" Margin="16,0,0,0"
-           Click="ReaderUpdateClicked" Visibility="Collapsed"/>
+          <local:TargetedActionButton x:Name="ReaderUpdate" Content="预览新版" Style="{StaticResource HomeworkUpdateAction}"
+           Click="ReaderUpdateClicked" Visibility="Collapsed" AutomationProperties.HelpText="仅在放大阅读中查看新版，保留总览原页"/>
+          <local:TargetedActionButton x:Name="ShowReaderUpdate" Content="展示新版" Style="{StaticResource HomeworkUpdateAction}"
+           Click="ShowHomeworkUpdateClicked" Visibility="Collapsed" AutomationProperties.HelpText="将预览的作业展示在自习总览"/>
          </StackPanel>
          <StackPanel x:Name="ReaderPageNavigation" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
           Visibility="Collapsed">
@@ -332,7 +344,9 @@
           <ListBox x:Name="HomeworkChoices" Grid.Row="1" Background="#101614" Foreground="#F2F5F2" BorderThickness="0"
            ScrollViewer.CanContentScroll="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.PanningMode="VerticalOnly"
            VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="可选作业"
-           PreviewMouseLeftButtonUp="HomeworkChoiceMouseUp">
+           PreviewMouseLeftButtonDown="HomeworkChoiceMouseDown" PreviewMouseMove="HomeworkChoiceMouseMove"
+           PreviewMouseLeftButtonUp="HomeworkChoiceMouseUp" LostMouseCapture="CancelHomeworkChoice"
+           LostStylusCapture="CancelHomeworkChoice" ScrollViewer.ScrollChanged="CancelHomeworkChoice">
            <ListBox.ItemContainerStyle>
             <Style TargetType="ListBoxItem">
              <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
