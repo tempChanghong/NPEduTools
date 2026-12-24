@@ -9,7 +9,7 @@ using NPEduTools.Core;
 
 internal static partial class Program
 {
-    private static void RunRecordingDayPlanChecks()
+    private static void RunRecordingDayPlanChecks(bool weekly = false)
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         string pipe = "NPEduTools.Test.day-plan." + Guid.NewGuid().ToString("N");
@@ -24,10 +24,10 @@ internal static partial class Program
              new(4, Guid.NewGuid(), "英语", now.AddMinutes(112), now.AddMinutes(152), true)]);
         var first = new DatedRecording(Guid.NewGuid(), "课后答疑", date, new(15, 0), new(15, 40));
         var second = first with { Id = Guid.NewGuid(), Start = new(17, 0), End = new(17, 40) };
-        var weekly = new RecurringRecordingRule(Guid.NewGuid(), "上午课程", true, new(1, 3, LessonNumbers: [2, 3]));
+        var weeklyRule = new RecurringRecordingRule(Guid.NewGuid(), "上午课程", true, new(1, 3, LessonNumbers: [2, 3]));
         var conflict = new RecurringRecordingRule(Guid.NewGuid(), "物理课", true, new(4, 6, LessonNumbers: [3]));
         var store = new RecordingPlanBookStore(planPath);
-        store.Save(RecordingPlanBook.Create() with { Recurring = [weekly, conflict], Dated = [first, second] });
+        store.Save(RecordingPlanBook.Create() with { Recurring = [weeklyRule, conflict], Dated = [first, second] });
         var type = typeof(AutoRecordingWindow);
         var clientType = type.Assembly.GetType("NPEduTools.App.RecordingClient")!;
         var client = Activator.CreateInstance(clientType, [Application.Current.Dispatcher, pipe])!;
@@ -44,6 +44,12 @@ internal static partial class Program
                 Set("_today", date); Set("_source", source);
                 void Refresh() => type.GetMethod("SetViewDate", flags)!.Invoke(window, [date, true]);
                 Refresh();
+                if (weekly)
+                {
+                    CheckWeeklyPlanEditor(window, planPath, source, day => { Set("_source", day); Refresh(); });
+                    window.Shutdown();
+                    return;
+                }
                 var grid = (DataGrid)owner.FindName("Plans");
                 var sections = (TabControl)owner.FindName("AutoSections");
                 var preview = (TextBlock)owner.FindName("DayPreview");

@@ -270,73 +270,103 @@
       </TabItem>
 
       <TabItem Header="每周安排">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
-          <StackPanel Margin="6">
-            <TextBlock Text="每周重复执行；保存后还需开启上方总开关。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,0,0,8" />
-            <ComboBox x:Name="RuleList" SelectionChanged="RuleSelected" AutomationProperties.AutomationId="AutoRuleList" />
-            <Border x:Name="RecordingMargins" Style="{DynamicResource SettingsGroupSurface}" Padding="12,8" Margin="0,10" AutomationProperties.AutomationId="AutoMarginsPanel">
-              <Expander x:Name="RecordingMarginsDetails" Header="课前与课后时长" Style="{DynamicResource TeacherExpander}" AutomationProperties.Name="课前与课后时长">
-                <StackPanel Margin="0,4,0,0">
-                  <TextBlock Text="用于上方选中的每周安排，仅保存在本机。0 表示按上课或下课时间录制。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,2,0,10" />
-                  <WrapPanel>
-                    <StackPanel Width="220" Margin="0,0,12,8"><TextBlock Text="提前录制（分钟）" Margin="0,0,0,6" /><ComboBox x:Name="LeadMinutes" AutomationProperties.Name="提前录课分钟数" AutomationProperties.AutomationId="AutoLeadMinutes" /></StackPanel>
-                    <StackPanel Width="220" Margin="0,0,12,8"><TextBlock Text="课后最多续录（分钟）" Margin="0,0,0,6" /><ComboBox x:Name="TailMinutes" AutomationProperties.Name="课后至多录课分钟数" AutomationProperties.AutomationId="AutoTailMinutes" /></StackPanel>
-                    <Button x:Name="SaveMargins" Content="仅保存时长" Style="{DynamicResource TeacherButton}" Click="SaveMarginsClicked" VerticalAlignment="Bottom" Margin="0,0,0,8" AutomationProperties.AutomationId="AutoSaveMargins" />
-                  </WrapPanel>
-                  <TextBlock Text="相邻课程优先录制下一节，必要时缩短课前或课后时长。固定时段不提前、不续录。单日安排使用当天保存的时长。修改后，本场结束时间只能提前，不能推迟。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" />
-                </StackPanel>
-              </Expander>
-            </Border>
-            <Border Style="{DynamicResource SettingsGroupSurface}" Padding="12" Margin="0,0,0,8">
-              <StackPanel>
-                <TextBlock Text="每周规则" Style="{DynamicResource SettingsLabel}" />
-                <WrapPanel Margin="0,8">
-                  <Button Content="新建" Style="{DynamicResource TeacherButton}" Click="NewRuleClicked" Padding="10,5" Margin="0,0,6,0" AutomationProperties.AutomationId="AutoNewRule" />
-                  <Button Content="删除" Style="{DynamicResource TeacherQuiet}" Click="DeleteRuleClicked" Padding="10,5" AutomationProperties.AutomationId="AutoDeleteRule" />
-                </WrapPanel>
-                <TextBlock Text="规则名称" Margin="0,0,0,4" /><TextBox x:Name="RuleName" AutomationProperties.AutomationId="AutoRuleName" />
-                <CheckBox x:Name="RuleEnabled" Content="使用这条每周安排" Margin="0,8" AutomationProperties.AutomationId="AutoRuleEnabled" />
-                <ComboBox x:Name="RuleKind" SelectedIndex="0" SelectionChanged="RuleKindChanged" AutomationProperties.AutomationId="AutoRuleKind"><ComboBoxItem Content="跟随课表" /><ComboBoxItem Content="固定时间段" /></ComboBox>
-                <TextBlock Text="生效日期 / 结束日期（留空不限）" Margin="0,10,0,4" /><DatePicker x:Name="RuleFrom" /><DatePicker x:Name="RuleUntil" Margin="0,4,0,8" />
-                <StackPanel x:Name="FixedRuleFields" Visibility="Collapsed">
-                  <TextBlock Text="完整录制时段（学校时间 HH:mm）" Margin="0,0,0,4" />
-                  <TextBox x:Name="RuleStart" Text="10:00" AutomationProperties.AutomationId="AutoRuleStart" />
-                  <TextBox x:Name="RuleEnd" Text="10:40" Margin="0,4" AutomationProperties.AutomationId="AutoRuleEnd" />
-                  <TextBlock Text="按指定时间录制，不提前、不续录，也不按科目排除。跨午夜请拆为两条。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" />
-                </StackPanel>
-                <CheckBox x:Name="UseExclusions" Content="使用默认排除名单" IsChecked="True" Margin="0,8" AutomationProperties.AutomationId="AutoUseExclusions" />
-                <TextBlock Text="生效星期" Margin="0,10,0,6" />
-                <WrapPanel x:Name="Weekdays"><CheckBox Content="一" Tag="1" Margin="0,0,10,6" /><CheckBox Content="二" Tag="2" Margin="0,0,10,6" /><CheckBox Content="三" Tag="3" Margin="0,0,10,6" /><CheckBox Content="四" Tag="4" Margin="0,0,10,6" /><CheckBox Content="五" Tag="5" Margin="0,0,10,6" /><CheckBox Content="六" Tag="6" Margin="0,0,10,6" /><CheckBox Content="日" Tag="0" Margin="0,0,10,6" /></WrapPanel>
-                <TextBlock Text="节次（留空为全部）" Margin="0,8,0,4" /><TextBox x:Name="Numbers" ToolTip="例如：1,2,5" AutomationProperties.AutomationId="AutoLessonNumbers" />
-                <CheckBox x:Name="AllSubjects" Content="全部科目" Margin="0,10,0,6" Checked="SubjectsChanged" Unchecked="SubjectsChanged" AutomationProperties.AutomationId="AutoAllSubjects" />
-                <ListBox x:Name="Subjects" SelectionMode="Multiple" MinHeight="80" MaxHeight="180" AutomationProperties.AutomationId="AutoSubjects">
-                  <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate>
-                </ListBox>
-                <TextBlock Text="关闭“全部科目”后，可逐项点击选择。科目来自当前课表。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,6,0,10" />
-                <Button x:Name="ApplyRules" Content="保存每周安排" Style="{DynamicResource TeacherPrimary}" Click="ApplyClicked" Margin="0,4,0,0" HorizontalAlignment="Left" AutomationProperties.AutomationId="AutoApplyRules" />
-              </StackPanel>
-            </Border>
+        <DockPanel Margin="6">
+          <StackPanel DockPanel.Dock="Top">
+            <Grid Margin="0,0,0,8">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <TextBlock x:Name="RuleEmpty" Text="暂无每周安排" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <ComboBox x:Name="RuleList" SelectionChanged="RuleSelected" DisplayMemberPath="Label" AutomationProperties.Name="每周安排" AutomationProperties.AutomationId="AutoRuleList" />
+              <Button x:Name="NewRule" Grid.Column="1" Content="新建规则" Style="{DynamicResource TeacherButton}" Click="NewRuleClicked" Margin="8,0,0,0" AutomationProperties.AutomationId="AutoNewRule" />
+            </Grid>
+            <WrapPanel x:Name="RuleActions">
+              <Button x:Name="ApplyRules" Content="保存每周安排" Style="{DynamicResource TeacherPrimary}" Click="ApplyClicked" Margin="0,0,8,4" AutomationProperties.AutomationId="AutoApplyRules" />
+              <Button x:Name="RestoreRule" Content="还原修改" Style="{DynamicResource TeacherButton}" Click="RestoreRuleClicked" Margin="0,0,8,4" AutomationProperties.AutomationId="AutoRestoreRule" />
+              <Button x:Name="DeleteRule" Content="删除规则" Style="{DynamicResource TeacherQuiet}" Click="DeleteRuleClicked" Margin="0,0,0,4" AutomationProperties.AutomationId="AutoDeleteRule" />
+            </WrapPanel>
           </StackPanel>
-        </ScrollViewer>
+          <ScrollViewer x:Name="RuleScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+            <StackPanel x:Name="RuleEditor">
+              <Border x:Name="RuleDeletePanel" Visibility="Collapsed" Style="{DynamicResource SettingsGroupSurface}" Padding="12" Margin="0,6,0,0">
+                <StackPanel>
+                  <TextBlock x:Name="RuleDeleteTitle" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                  <TextBlock x:Name="RuleDeleteDetail" TextWrapping="Wrap" Margin="0,4,0,8" Foreground="{DynamicResource TeacherMutedBrush}"/>
+                  <WrapPanel>
+                    <Button x:Name="CancelRuleDelete" Content="取消" Style="{DynamicResource TeacherButton}" Click="CancelRuleDeleteClicked" Margin="0,0,8,0" AutomationProperties.AutomationId="AutoCancelRuleDelete"/>
+                    <Button x:Name="ConfirmRuleDelete" Content="确认删除" Style="{DynamicResource TeacherDanger}" Click="ConfirmRuleDeleteClicked" AutomationProperties.AutomationId="AutoConfirmRuleDelete"/>
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+              <TextBlock Text="每周安排在开启自动录课后生效。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,4,0,0" />
+              <Border x:Name="RecordingMargins" Style="{DynamicResource SettingsGroupSurface}" Padding="12,8" Margin="0,10" AutomationProperties.AutomationId="AutoMarginsPanel">
+                <Expander x:Name="RecordingMarginsDetails" Header="课前与课后时长" Style="{DynamicResource TeacherExpander}" AutomationProperties.Name="课前与课后时长">
+                  <StackPanel Margin="0,4,0,0">
+                    <TextBlock Text="只修改本机的这条规则。设为 0 时，按上课或下课时间录制。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,2,0,10" />
+                    <WrapPanel>
+                      <StackPanel Width="220" Margin="0,0,12,8"><TextBlock Text="提前录制（分钟）" Margin="0,0,0,6" /><ComboBox x:Name="LeadMinutes" AutomationProperties.Name="提前录课分钟数" AutomationProperties.AutomationId="AutoLeadMinutes" /></StackPanel>
+                      <StackPanel Width="220" Margin="0,0,12,8"><TextBlock Text="课后最多续录（分钟）" Margin="0,0,0,6" /><ComboBox x:Name="TailMinutes" AutomationProperties.Name="课后至多录课分钟数" AutomationProperties.AutomationId="AutoTailMinutes" /></StackPanel>
+                      <Button x:Name="SaveMargins" Content="仅保存时长" Style="{DynamicResource TeacherButton}" Click="SaveMarginsClicked" VerticalAlignment="Bottom" Margin="0,0,0,8" AutomationProperties.AutomationId="AutoSaveMargins" />
+                    </WrapPanel>
+                    <TextBlock Text="与下一节课重叠时，优先录制下一节。已保存的单日时长不变。正在录制时，结束时间只能提前。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" />
+                  </StackPanel>
+                </Expander>
+              </Border>
+              <Border Style="{DynamicResource SettingsGroupSurface}" Padding="12" Margin="0,0,0,8">
+                <StackPanel>
+                  <TextBlock Text="每周规则" Margin="0,0,0,8" Style="{DynamicResource SettingsLabel}" />
+                  <TextBlock Text="规则名称" Margin="0,0,0,4" /><TextBox x:Name="RuleName" AutomationProperties.AutomationId="AutoRuleName" />
+                  <CheckBox x:Name="RuleEnabled" Content="使用这条每周安排" Margin="0,8" AutomationProperties.AutomationId="AutoRuleEnabled" />
+                  <ComboBox x:Name="RuleKind" SelectedIndex="0" SelectionChanged="RuleKindChanged" AutomationProperties.AutomationId="AutoRuleKind"><ComboBoxItem Content="跟随课表" /><ComboBoxItem Content="固定时间段" /></ComboBox>
+                  <TextBlock Text="生效日期 / 结束日期（留空不限）" Margin="0,10,0,4" /><DatePicker x:Name="RuleFrom" /><DatePicker x:Name="RuleUntil" Margin="0,4,0,8" />
+                  <StackPanel x:Name="FixedRuleFields" Visibility="Collapsed">
+                    <TextBlock Text="完整录制时段（学校时间 HH:mm）" Margin="0,0,0,4" />
+                    <TextBox x:Name="RuleStart" Text="10:00" AutomationProperties.AutomationId="AutoRuleStart" />
+                    <TextBox x:Name="RuleEnd" Text="10:40" Margin="0,4" AutomationProperties.AutomationId="AutoRuleEnd" />
+                    <TextBlock Text="按指定时间录制，不提前、不续录，也不按科目排除。跨午夜请拆为两条。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" />
+                  </StackPanel>
+                  <CheckBox x:Name="UseExclusions" Content="使用默认排除名单" IsChecked="True" Margin="0,8" AutomationProperties.AutomationId="AutoUseExclusions" />
+                  <TextBlock Text="生效星期" Margin="0,10,0,6" />
+                  <WrapPanel x:Name="Weekdays"><CheckBox Content="一" Tag="1" Margin="0,0,10,6" /><CheckBox Content="二" Tag="2" Margin="0,0,10,6" /><CheckBox Content="三" Tag="3" Margin="0,0,10,6" /><CheckBox Content="四" Tag="4" Margin="0,0,10,6" /><CheckBox Content="五" Tag="5" Margin="0,0,10,6" /><CheckBox Content="六" Tag="6" Margin="0,0,10,6" /><CheckBox Content="日" Tag="0" Margin="0,0,10,6" /></WrapPanel>
+                  <TextBlock Text="节次（留空为全部）" Margin="0,8,0,4" /><TextBox x:Name="Numbers" ToolTip="例如：1,2,5" AutomationProperties.AutomationId="AutoLessonNumbers" />
+                  <CheckBox x:Name="AllSubjects" Content="全部科目" Margin="0,10,0,6" Checked="SubjectsChanged" Unchecked="SubjectsChanged" AutomationProperties.AutomationId="AutoAllSubjects" />
+                  <ListBox x:Name="Subjects" SelectionMode="Multiple" MinHeight="80" MaxHeight="180" AutomationProperties.AutomationId="AutoSubjects">
+                    <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" TextWrapping="Wrap" /></DataTemplate></ListBox.ItemTemplate>
+                  </ListBox>
+                  <TextBlock Text="关闭“全部科目”后，可逐项点击选择。科目来自当前课表。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,6,0,10" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
       </TabItem>
 
       <TabItem Header="科目与暂停">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
           <StackPanel Margin="6">
+            <Border Style="{DynamicResource SettingsGroupSurface}" Padding="12" Margin="0,0,0,12">
+              <StackPanel>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock x:Name="SubjectTarget" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.AutomationId="AutoSubjectTarget" />
+                  <Button x:Name="ChooseSubject" Grid.Column="1" Style="{DynamicResource TeacherQuiet}" Click="ChooseSubjectClicked" Margin="8,0,0,0" AutomationProperties.AutomationId="AutoChooseSubject"/>
+                </Grid>
+                <TextBlock x:Name="SubjectPolicy" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,2,0,10" AutomationProperties.AutomationId="AutoSubjectPolicy" />
+                <WrapPanel x:Name="SubjectActions">
+                  <Button x:Name="AllowSubject" Style="{DynamicResource TeacherButton}" Click="AllowSubjectClicked" Margin="0,0,8,6" AutomationProperties.AutomationId="AutoAllowSubject" />
+                  <Button x:Name="ExcludeSubject" Style="{DynamicResource TeacherButton}" Click="ExcludeSubjectClicked" Margin="0,0,8,6" AutomationProperties.AutomationId="AutoExcludeSubject" />
+                  <Button x:Name="ResetSubject" Content="恢复默认" Style="{DynamicResource TeacherQuiet}" Click="ResetSubjectClicked" Margin="0,0,0,6" AutomationProperties.AutomationId="AutoResetSubject" />
+                </WrapPanel>
+                <TextBlock x:Name="SubjectFeedback" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="AutoSubjectFeedback" />
+              </StackPanel>
+            </Border>
             <TextBlock Text="默认不录的科目" FontSize="16" FontWeight="SemiBold" />
-            <TextBlock Text="每行一个完整科目名称。选择「当天录制这节课」可覆盖排除名单。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,4,0,8" />
-            <TextBox x:Name="ExcludedNames" AcceptsReturn="True" Height="200" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" AutomationProperties.AutomationId="AutoExcludedNames" />
+            <TextBlock Text="每行填写一个完整科目名。单日安排和单独设置的科目优先。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,4,0,8" />
+            <TextBox x:Name="ExcludedNames" AcceptsReturn="True" Height="148" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" AutomationProperties.AutomationId="AutoExcludedNames" />
             <Button Content="保存排除名单" Style="{DynamicResource TeacherButton}" Click="ExclusionsClicked" HorizontalAlignment="Left" Margin="0,8" AutomationProperties.AutomationId="AutoSaveExclusions" />
-            <TextBlock Text="选中课程后，可以长期允许或排除这个科目（同一课表档案内改名后仍保留）。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,8,0,6" />
-            <WrapPanel>
-              <Button Content="总是允许此科目" Style="{DynamicResource TeacherButton}" Click="AllowSubjectClicked" Margin="0,0,8,6" />
-              <Button Content="总是排除此科目" Style="{DynamicResource TeacherButton}" Click="ExcludeSubjectClicked" Margin="0,0,8,6" />
-              <Button Content="此科目恢复默认" Style="{DynamicResource TeacherQuiet}" Click="ResetSubjectClicked" Margin="0,0,0,6" />
-            </WrapPanel>
             <TextBlock Text="暂停录课至指定日期（含当天）" Margin="0,12,0,4" />
             <WrapPanel>
               <DatePicker x:Name="PauseThrough" Width="168" MinHeight="44" Margin="0,0,8,4" />
-              <Button Content="保存暂停日期（清空后保存可恢复）" Style="{DynamicResource TeacherButton}" Click="PauseThroughClicked" Margin="0,0,0,4" />
+              <Button Content="保存暂停日期" Style="{DynamicResource TeacherButton}" Click="PauseThroughClicked" Margin="0,0,8,4" />
+              <TextBlock Text="清空日期再保存可恢复录课。" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TeacherMutedBrush}"/>
             </WrapPanel>
           </StackPanel>
         </ScrollViewer>

@@ -67,6 +67,12 @@ public partial class AutoRecordingWindow : Window
         AutoSections.SelectionChanged += (_, e) =>
         {
             if (e.OriginalSource != AutoSections) return;
+            if (_ready)
+            {
+                CancelRuleDeletion();
+                ClearPlanFeedback();
+                RefreshSubjectActions();
+            }
             RealSkip.CancelPress();
             RealSkipDay.CancelPress();
         };
@@ -77,8 +83,8 @@ public partial class AutoRecordingWindow : Window
         AutomaticChanged(_realRecording.Automatic);
         try { _preview = new(_store.Read()); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
-        { _preview = new(); _writable = false; ErrorText.Text = "配置或试运行记录无法读取，原文件已保留；仍可查看今日课表。"; }
-        if (_store.Migrated) ErrorText.Text = "已备份原系统时间的模拟记录并迁移规则；请按学校日期重新确认计划。";
+        { _preview = new(); _writable = false; SetPlanFeedback("配置或试运行记录无法读取，原文件已保留；仍可查看今日课表。"); }
+        if (_store.Migrated) ShowPlanNotice("已备份原系统时间的模拟记录并迁移规则；请按学校日期重新确认计划。");
         var rules = _preview.State.Rules;
         LeadMinutes.ItemsSource = TailMinutes.ItemsSource = Enumerable.Range(0, RecordingPlanner.MaximumMarginMinutes + 1).ToArray();
         LeadMinutes.SelectedItem = rules.BeforeMinutes; TailMinutes.SelectedItem = rules.AfterMinutes;
@@ -86,10 +92,9 @@ public partial class AutoRecordingWindow : Window
         Numbers.Text = string.Join(",", rules.LessonNumbers ?? []);
         AllSubjects.IsChecked = rules.AllSubjects;
         Subjects.IsEnabled = !rules.AllSubjects;
-        ApplyRules.IsEnabled = TogglePreview.IsEnabled = SkipDay.IsEnabled = _writable;
         InitializePlanBook(hadLegacy);
-        ApplyRules.IsEnabled = TogglePreview.IsEnabled = SkipDay.IsEnabled = _writable;
-        PopulateSubjects(); Save(); Render();
+        TogglePreview.IsEnabled = SkipDay.IsEnabled = _writable;
+        Save(); Render();
         _timer.Tick += async (_, _) =>
         {
             if (_shutdown) return;
@@ -129,7 +134,7 @@ public partial class AutoRecordingWindow : Window
             if (_shutdown) return;
             _clock.Unavailable("电脑经历休眠或唤醒，请重新确认学校时间", Elapsed);
             _preview.SetEnabled(false, null); Save(); Render();
-            ErrorText.Text = "休眠或唤醒后已停止试运行；请核对学校时间后重新启动试运行。";
+            ShowPlanNotice("休眠或唤醒后已停止试运行；请核对学校时间后重新启动试运行。");
         });
     }
     private async Task ReadAsync()
@@ -169,14 +174,22 @@ public partial class AutoRecordingWindow : Window
         }
         finally { _querying = false; }
     }
-    private void PopulateSubjects()
+    private void PopulateSubjects(Guid[]? selection = null)
     {
-        var selected = Subjects.Items.Count == 0 ? SelectedRule?.Filter.SubjectIds ?? [] : Subjects.SelectedItems.Cast<SubjectOption>().Select(s => s.Id).ToArray();
+        var selected = selection ?? Subjects.SelectedItems.Cast<SubjectOption>().Select(s => s.Id).ToArray();
         var options = (ViewSource?.Lessons.Select(l => new SubjectOption(l.SubjectId, l.Subject)) ?? [])
             .Where(s => s.Id != Guid.Empty).DistinctBy(s => s.Id).ToList();
         foreach (var id in selected.Where(id => options.All(s => s.Id != id))) options.Add(new(id, "当前课表未包含：" + id.ToString("N")[..8]));
-        Subjects.ItemsSource = options;
-        foreach (var option in options.Where(o => selected.Contains(o.Id))) Subjects.SelectedItems.Add(option);
+        bool wasSetting = _setting;
+        _setting = true;
+        try
+        {
+            // WPF retains equal items across an ItemsSource change, even when the new rule selects none.
+            Subjects.UnselectAll();
+            Subjects.ItemsSource = SelectedRule is null ? null : options;
+            foreach (var option in options.Where(o => selected.Contains(o.Id))) Subjects.SelectedItems.Add(option);
+        }
+        finally { _setting = wasSetting; }
     }
     private void Save()
     {
@@ -188,13 +201,14 @@ public partial class AutoRecordingWindow : Window
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             _writable = false; _preview.SetEnabled(false, EventTime);
-            ApplyRules.IsEnabled = TogglePreview.IsEnabled = SkipDay.IsEnabled = false;
-            ErrorText.Text = "记录无法保存，试运行已停止。请检查文件夹权限及剩余空间。";
+            UpdateRuleActions();
+            TogglePreview.IsEnabled = SkipDay.IsEnabled = false;
+            SetPlanFeedback("记录无法保存，试运行已停止。请检查文件夹权限及剩余空间。");
         }
     }
     private void Render(bool rows = true)
     {
-        SaveMargins.IsEnabled = _writable && SelectedRule is { IsFixed: false } && RuleKind.SelectedIndex == 0;
+        UpdateRuleActions();
         rows |= RefreshSkippedLessons();
         PreviewStatus.Text = TrialStatus(_preview.Status);
         var clock = _clock.Read(Elapsed);
@@ -214,7 +228,11 @@ public partial class AutoRecordingWindow : Window
         RefreshDatedTarget();
         if (!rows)
         {
-            if (!_writable) DayOverrideActions.IsEnabled = DayMargins.IsEnabled = false;
+            if (!_writable)
+            {
+                DayOverrideActions.IsEnabled = DayMargins.IsEnabled = false;
+                RefreshSubjectActions();
+            }
             return;
         }
         DateStatus.Text = _viewDate is not { } selectedDate ? "等待学校日期；也可选明确日期编辑草稿" : $"{selectedDate:yyyy-MM-dd} · " +
@@ -236,10 +254,12 @@ public partial class AutoRecordingWindow : Window
         try
         {
             Plans.ItemsSource = items;
-            if (selected is not null) Plans.SelectedItem = items.FirstOrDefault(i => i.Key == selected.Key && i.Number == selected.Number);
+            if (selected is not null) Plans.SelectedItem = items.FirstOrDefault(i => i.Key == selected.Key && i.Number == selected.Number &&
+                i.Lesson.SubjectId == selected.Lesson.SubjectId);
         }
         finally { _refreshingPlans = false; }
         RefreshDayOverride();
+        RefreshSubjectActions();
         Events.ItemsSource = _preview.State.Events.Reverse().Select(e => $"{(e.At is { } at ? at.ToString("MM-dd HH:mm:ss") + " 学校时间" : "学校时间未知")}  {e.Action} · {e.Subject}｜{e.Message.Replace("预演", "试运行", StringComparison.Ordinal)}").ToArray();
     }
     // Translate known rehearsal status labels only; preserve user-provided course names.
@@ -273,7 +293,10 @@ public partial class AutoRecordingWindow : Window
         else _preview.SkipToday(now);
         _preview.Tick(_source, _plans, _clock.Read(Elapsed), Elapsed); Save(); Render();
     }
-    private void SubjectsChanged(object sender, RoutedEventArgs e) { if (Subjects is not null) Subjects.IsEnabled = AllSubjects.IsChecked != true; }
+    private void SubjectsChanged(object sender, RoutedEventArgs e)
+    {
+        if (_ready && !_setting) UpdateRuleActions();
+    }
     private async void RefreshClicked(object sender, RoutedEventArgs e) { await ReadAsync(); await ReadCalendarAsync(true); }
     private void HideClicked(object sender, RoutedEventArgs e) { if (WorkspaceReturn is { } back) back(); else Hide(); }
     private void RecordingSettingsClicked(object sender, RoutedEventArgs e)

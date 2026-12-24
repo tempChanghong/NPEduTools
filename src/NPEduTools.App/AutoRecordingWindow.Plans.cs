@@ -25,7 +25,6 @@ public partial class AutoRecordingWindow
     private int _calendarGeneration;
     private DaySchedule? ViewSource => _viewDate == _today ? _source : _forecast?.Schedule;
     private PlannedRecording[] ViewPlans => _viewDate is { } date ? CalendarRecordingPlanner.Build(_book, date, ViewSource) : [];
-    private RecurringRecordingRule? SelectedRule => RuleList.SelectedItem as RecurringRecordingRule;
 
     private void InitializePlanBook(bool hadLegacy)
     {
@@ -42,50 +41,43 @@ public partial class AutoRecordingWindow
             }
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
-        { _writable = false; ErrorText.Text = "录课计划无法读取，原文件已保留；修改及试运行已停用。"; }
-        if (_writable && _bookStore.Migrated) ErrorText.Text = $"旧规则已备份并作为停用草稿迁入。新规则默认排除 {RecordingPlanBook.DefaultExcluded.Length} 项科目，旧草稿保留原筛选，请核对后启用。";
-        else if (_writable && _bookStore.DefaultExclusionsUpdated) ErrorText.Text = "原默认排除科目已补充周测；明确指定录制的科目和单日安排继续有效。请保存设置。";
+        { _writable = false; SetPlanFeedback("录课计划无法读取，原文件已保留；修改及试运行已停用。"); }
+        if (_writable && _bookStore.Migrated) ShowPlanNotice($"旧规则已备份并导入，暂未启用。新规则默认排除 {RecordingPlanBook.DefaultExcluded.Length} 项科目，请核对原筛选后再启用。");
+        else if (_writable && _bookStore.DefaultExclusionsUpdated) ShowPlanNotice("原默认排除科目已补充周测；明确指定录制的科目和单日安排继续有效。请保存设置。");
         ExcludedNames.Text = string.Join(Environment.NewLine, _book.ExcludedNames);
         PauseThrough.SelectedDate = _book.PauseThrough?.ToDateTime(TimeOnly.MinValue);
-        _ready = true; RefreshRuleList();
+        TrackRuleEdits();
+        _ready = true;
+        RefreshRuleList();
     }
-    private void RefreshRuleList(Guid? selected = null, bool preserveEditor = false)
+
+    private bool _temporaryFeedback;
+    private string FeedbackBrush(bool error) => !error ? "TeacherAccentBrush" :
+        _writable ? "TeacherErrorBrush" : "TeacherWarningBrush";
+
+    private void SetPlanFeedback(string text, bool error = true)
     {
-        bool wasSetting = _setting;
-        _setting |= preserveEditor;
-        try
-        {
-            RuleList.ItemsSource = _book.Recurring;
-            RuleList.SelectedItem = _book.Recurring.FirstOrDefault(r => r.Id == selected) ?? _book.Recurring.FirstOrDefault();
-        }
-        finally { _setting = wasSetting; }
+        _temporaryFeedback = _writable;
+        ErrorText.SetResourceReference(TextBlock.ForegroundProperty, FeedbackBrush(error));
+        ErrorText.Text = text;
     }
-    private void RuleSelected(object sender, SelectionChangedEventArgs e)
+
+    private void ShowPlanNotice(string text)
     {
-        if (!_ready || _setting || SelectedRule is not { } rule) return;
-        _setting = true;
-        RuleName.Text = rule.Name; RuleEnabled.IsChecked = rule.Enabled; RuleKind.SelectedIndex = rule.IsFixed ? 1 : 0;
-        RuleFrom.SelectedDate = rule.From?.ToDateTime(TimeOnly.MinValue); RuleUntil.SelectedDate = rule.Until?.ToDateTime(TimeOnly.MinValue);
-        RuleStart.Text = rule.FixedStart?.ToString("HH:mm") ?? "10:00"; RuleEnd.Text = rule.FixedEnd?.ToString("HH:mm") ?? "10:40";
-        UseExclusions.IsChecked = rule.UseDefaultExclusions;
-        LeadMinutes.SelectedItem = rule.Filter.BeforeMinutes; TailMinutes.SelectedItem = rule.Filter.AfterMinutes;
-        foreach (CheckBox box in Weekdays.Children) box.IsChecked = (rule.Filter.Weekdays & (1 << int.Parse((string)box.Tag))) != 0;
-        Numbers.Text = string.Join(",", rule.Filter.LessonNumbers ?? []); AllSubjects.IsChecked = rule.Filter.AllSubjects;
-        Subjects.ItemsSource = null; PopulateSubjects(); _setting = false;
-        RuleKindChanged(this, e);
+        _temporaryFeedback = false;
+        ErrorText.SetResourceReference(TextBlock.ForegroundProperty, "TeacherWarningBrush");
+        ErrorText.Text = text;
     }
-    private void RuleKindChanged(object sender, SelectionChangedEventArgs e)
+
+    private void ClearPlanFeedback()
     {
-        if (!_ready) return;
-        bool fixedTime = RuleKind.SelectedIndex == 1;
-        FixedRuleFields.Visibility = fixedTime ? Visibility.Visible : Visibility.Collapsed;
-        LeadMinutes.IsEnabled = TailMinutes.IsEnabled = AllSubjects.IsEnabled = Numbers.IsEnabled = UseExclusions.IsEnabled = !fixedTime;
-        SaveMargins.IsEnabled = _writable && !fixedTime && SelectedRule is { IsFixed: false };
-        Subjects.IsEnabled = !fixedTime && AllSubjects.IsChecked != true;
+        if (_temporaryFeedback) ErrorText.Text = "";
     }
+
     private void RecordingMarginsClicked(object sender, RoutedEventArgs e)
     {
         AutoSections.SelectedIndex = 1;
+        if (SelectedRule is null) { NewRule.Focus(); return; }
         RecordingMarginsDetails.IsExpanded = true;
         RecordingMargins.UpdateLayout();
         RecordingMargins.BringIntoView();
@@ -96,13 +88,17 @@ public partial class AutoRecordingWindow
     {
         if (!_writable) return;
         if (SelectedRule is not { IsFixed: false } selected || RuleKind.SelectedIndex != 0)
-        { ErrorText.Text = "请选择跟随课表的每周安排；固定时段按填写的起止时间录制。"; return; }
+        { SetPlanFeedback("请选择跟随课表的每周安排；固定时段按填写的起止时间录制。"); return; }
         if (LeadMinutes.SelectedItem is not int before || TailMinutes.SelectedItem is not int after)
-        { ErrorText.Text = "请选择课前和课后分钟数。"; return; }
+        { SetPlanFeedback("请选择课前和课后分钟数。"); return; }
         bool saved = ChangeBook(b => b with { Recurring = b.Recurring.Select(r => r.Id == selected.Id
             ? r with { Filter = r.Filter with { BeforeMinutes = before, AfterMinutes = after } } : r).ToArray() },
-            $"本机“{selected.Name}”课前与课后时长已保存：提前 {before} 分钟，课后至多 {after} 分钟。其他草稿未保存。");
-        if (saved) RefreshRuleList(selected.Id, preserveEditor: true);
+            $"已保存「{selected.Name}」的时长。课前 {before} 分钟，课后最多 {after} 分钟。");
+        if (!saved) return;
+        var updated = _book.Recurring.Single(r => r.Id == selected.Id);
+        if (_ruleDrafts.TryGetValue(selected.Id, out var draft) && draft.Matches(RuleDraft.FromRule(updated)))
+            _ruleDrafts.Remove(selected.Id);
+        RefreshRuleList(selected.Id);
     }
     private static TimeOnly ParseTime(string text) => TimeOnly.TryParseExact(text.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
         ? time : throw new InvalidDataException("时间请填写 HH:mm，例如 09:58。");
@@ -111,7 +107,7 @@ public partial class AutoRecordingWindow
         if (!_writable) return false;
         void Report(string text, bool error)
         {
-            if (feedback is null) ErrorText.Text = text;
+            if (feedback is null) SetPlanFeedback(text, error);
             else feedback(text, error);
         }
         try
@@ -126,34 +122,59 @@ public partial class AutoRecordingWindow
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or FormatException or OverflowException)
-        { Report("未应用修改：" + error.Message, true); return false; }
+        {
+            var reason = error switch
+            {
+                UnauthorizedAccessException => "没有写入录课计划的权限，请检查文件夹权限。",
+                IOException => "无法保存录课计划。请检查文件是否被占用、磁盘空间是否充足，再重试。",
+                _ => error.Message
+            };
+            Report("未应用修改：" + reason, true);
+            return false;
+        }
     }
     private void NewRuleClicked(object sender, RoutedEventArgs e)
     {
-        var rule = new RecurringRecordingRule(Guid.NewGuid(), "新周期规则", false, new(), ViewSource?.ProfileId);
-        if (ChangeBook(b => b with { Recurring = b.Recurring.Append(rule).ToArray() }, "新规则默认停用；配置并勾选启用后保存。")) RefreshRuleList(rule.Id);
+        var rule = new RecurringRecordingRule(Guid.NewGuid(), "新规则", false, new(), ViewSource?.ProfileId);
+        CancelRuleDeletion();
+        if (!ChangeBook(b => b with { Recurring = b.Recurring.Append(rule).ToArray() }, "已新建规则。勾选「使用这条每周安排」并保存后启用。")) return;
+        RefreshRuleList(rule.Id);
+        RuleName.Focus();
+        RuleName.SelectAll();
     }
-    private void DeleteRuleClicked(object sender, RoutedEventArgs e)
+    private static int[] ParseLessonNumbers(string text)
     {
-        if (SelectedRule is not { } rule) return;
-        if (ChangeBook(b => b with { Recurring = b.Recurring.Where(r => r.Id != rule.Id).ToArray() }, "周期规则已删除。")) RefreshRuleList();
+        var numbers = new HashSet<int>();
+        foreach (var part in text.Split([',', '，', ' ', ';', '；'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!int.TryParse(part, out int number) || number is < 1 or > 64)
+                throw new InvalidDataException("节次请填 1 到 64 的数字，多个节次用逗号隔开。");
+            numbers.Add(number);
+        }
+        return numbers.ToArray();
     }
+
     private void SaveRecurringRule()
     {
-        if (SelectedRule is not { } old) { ErrorText.Text = "请先新建一条规则。"; return; }
+        if (SelectedRule is not { } old) { SetPlanFeedback("请先新建一条规则。"); return; }
         bool applied = ChangeBook(b =>
         {
             bool fixedTime = RuleKind.SelectedIndex == 1;
             Guid? profile = old.ProfileId ?? ViewSource?.ProfileId;
             if (!fixedTime && old.ProfileId is not null && ViewSource is not null && old.ProfileId != ViewSource.ProfileId)
-                throw new InvalidDataException("当前显示的是另一个档案，请切回原档案再修改这条课程规则，或新建规则。");
-            int weekdays = Weekdays.Children.Cast<CheckBox>().Where(c => c.IsChecked == true).Sum(c => 1 << int.Parse((string)c.Tag));
+                throw new InvalidDataException("请切回原档案再修改这条规则，或在当前档案中新建规则。");
+            if (!fixedTime && old.ProfileId is null && _ruleDrafts.GetValueOrDefault(old.Id)?.SubjectProfile is { } origin &&
+                origin != ViewSource?.ProfileId)
+                throw new InvalidDataException("选中的科目来自另一份课表档案。请切回原档案，或清空科目后重新选择。");
+            int weekdays = SelectedWeekdays;
+            if (!fixedTime && (LeadMinutes.SelectedItem is not int || TailMinutes.SelectedItem is not int))
+                throw new InvalidDataException("请选择课前和课后时长。");
             // Fixed windows use weekdays only. Disabled course drafts must neither
             // block this save nor overwrite the last saved course filters.
             var filter = fixedTime ? old.Filter with { Weekdays = weekdays } :
                 new RecordingRules((int)LeadMinutes.SelectedItem, (int)TailMinutes.SelectedItem, weekdays,
                 AllSubjects.IsChecked == true, Subjects.SelectedItems.Cast<SubjectOption>().Select(s => s.Id).ToArray(),
-                Numbers.Text.Split([',', '，', ' ', ';', '；'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(int.Parse).Distinct().ToArray());
+                ParseLessonNumbers(Numbers.Text));
             if (!fixedTime && !filter.AllSubjects && profile is null && RuleEnabled.IsChecked == true)
                 throw new InvalidDataException("科目筛选需要先连接学校课表；可以先保存停用草稿。");
             var rule = old with { Name = RuleName.Text.Trim(), Enabled = RuleEnabled.IsChecked == true, Filter = filter,
@@ -162,8 +183,10 @@ public partial class AutoRecordingWindow
                 FixedStart = fixedTime ? ParseTime(RuleStart.Text) : null, FixedEnd = fixedTime ? ParseTime(RuleEnd.Text) : null,
                 UseDefaultExclusions = fixedTime ? old.UseDefaultExclusions : UseExclusions.IsChecked == true };
             return b with { Recurring = b.Recurring.Select(r => r.Id == rule.Id ? rule : r).ToArray() };
-        }, "规则已应用并保存。固定时段不使用科目排除；课程规则按档案匹配。");
-        if (applied) RefreshRuleList(old.Id);
+        }, "已保存每周安排。");
+        if (!applied) return;
+        _ruleDrafts.Remove(old.Id);
+        RefreshRuleList(old.Id);
     }
     private void RebuildPlans()
     {
@@ -277,6 +300,7 @@ public partial class AutoRecordingWindow
     {
         if (!_ready || _refreshingPlans) return;
         RefreshDayOverride();
+        RefreshSubjectActions();
         if (_viewDate is not { } date || Plans.SelectedItem is not PlanRow { Number: 0 } row) return;
         var item = _book.Dated.FirstOrDefault(d => d.Date == date && row.Key == $"fixed/{d.Id:N}/{date:yyyy-MM-dd}");
         // Browsing a course or a recurring fixed window must never turn an edit into an insert.
@@ -332,7 +356,7 @@ public partial class AutoRecordingWindow
 
     private void SaveDatedClicked(object sender, RoutedEventArgs e)
     {
-        if (_viewDate is not { } date) { ErrorText.Text = "请先选择录课日期。"; return; }
+        if (_viewDate is not { } date) { SetPlanFeedback("请先选择录课日期。"); return; }
         if (_datedDeleted) return;
         var editing = _editingDated;
         Guid id = editing ?? Guid.NewGuid();
@@ -359,16 +383,6 @@ public partial class AutoRecordingWindow
     private void ExclusionsClicked(object sender, RoutedEventArgs e) => ChangeBook(b => b with {
         ExcludedNames = ExcludedNames.Text.Split(['\r', '\n', ',', '，', ';', '；'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(CalendarRecordingPlanner.NormalizeSubject).Distinct().ToArray(), Subjects = b.Subjects.Where(s => s.Explicit).ToArray() }, "默认排除已保存；明确设置的科目例外继续保留。");
-    private void SetSubject(bool? allow)
-    {
-        if (ViewSource is not { } source || Plans.SelectedItem is not PlanRow row) return;
-        var plan = ViewPlans.First(p => p.Key == row.Key); if (plan.Fixed || plan.Lesson.SubjectId == Guid.Empty) return;
-        ChangeBook(b => b with { Subjects = (allow is null ? b.Subjects.Where(s => s.ProfileId != source.ProfileId || s.SubjectId != plan.Lesson.SubjectId) :
-            b.Subjects.Where(s => s.ProfileId != source.ProfileId || s.SubjectId != plan.Lesson.SubjectId).Append(new(source.ProfileId, plan.Lesson.SubjectId, allow.Value))).ToArray() }, "科目设置已保存，仅作用于此档案；单日明确安排仍优先。");
-    }
-    private void AllowSubjectClicked(object sender, RoutedEventArgs e) => SetSubject(true);
-    private void ExcludeSubjectClicked(object sender, RoutedEventArgs e) => SetSubject(false);
-    private void ResetSubjectClicked(object sender, RoutedEventArgs e) => SetSubject(null);
     private void PauseThroughClicked(object sender, RoutedEventArgs e) => ChangeBook(b => b with {
         PauseThrough = PauseThrough.SelectedDate is { } date ? DateOnly.FromDateTime(date) : null }, "暂停日期已保存（包含该日），留空表示恢复。");
 }
