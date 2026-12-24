@@ -98,33 +98,64 @@ public partial class AutoRecordingWindow
     private static ExecutionRow LatestResult(RecordingState state) => new("", "", state.Message,
         state.Phase == "Saved" && !string.IsNullOrWhiteSpace(state.OutputFile) ? state.OutputFile : null,
         state.Phase == "Failed" && !string.IsNullOrWhiteSpace(state.RecoveryDirectory) ? state.RecoveryDirectory : null);
-    private void RecordingChanged(RecordingState state)
+    private RecordingState? _selectedRecording;
+
+    internal void SelectRecordingResult(RecordingState? result)
     {
+        _selectedRecording = result is { Phase: "Failed" } || result is { Phase: "Saved" } && !string.IsNullOrWhiteSpace(result.OutputFile)
+            ? result : null;
+        RenderRecordingResult(_realRecording.State);
+        if (_selectedRecording is not null && LatestRecordingTitle.IsVisible) LatestRecordingTitle.Focus();
+    }
+
+    private void ShowCurrentRecordingClicked(object sender, RoutedEventArgs e)
+    {
+        SelectRecordingResult(null);
+        LatestRecordingTitle.Focus();
+    }
+
+    private void RenderRecordingResult(RecordingState current)
+    {
+        // Keep the selected file and its buttons together even if the next lesson starts.
+        var state = _selectedRecording ?? current;
+        bool confirmed = _selectedRecording is not null || _realRecording.StateAvailable;
+        bool selectedEarlier = _selectedRecording is not null && (state != current || !_realRecording.StateAvailable);
         var result = LatestResult(state);
-        LatestRecording.Text = _realRecording.StateAvailable ? state.Message : "本次录制状态未确认。";
-        if (_realRecording.StateAvailable && state.Phase == "Unconfirmed")
-            LatestRecording.Text = "本次录课结果待核对，请查看下方记录。";
-        if (_realRecording.StateAvailable && state.Phase == "Failed" && !string.IsNullOrWhiteSpace(state.Error) && state.Error != state.Message)
+        LatestRecording.Text = confirmed ? state.Message : "本次录制状态未确认。";
+        if (confirmed && state.Phase == "Unconfirmed")
+            LatestRecording.Text = state.Control?.Owner == "Manual" ? "本次录课结果待核对，请检查保存位置。" : "本次录课结果待核对，请查看下方记录。";
+        if (confirmed && state.Phase == "Saved" && !result.HasVideo)
+            LatestRecording.Text = "未收到视频位置，请核对保存结果。";
+        if (confirmed && state.Phase == "Failed" && !string.IsNullOrWhiteSpace(state.Error) && state.Error != state.Message)
             LatestRecording.Text += " · " + state.Error;
         LatestRecording.SetResourceReference(TextBlock.ForegroundProperty,
-            !_realRecording.StateAvailable || state.Phase == "Unconfirmed" ? "TeacherWarningBrush" :
+            !confirmed || state.Phase == "Unconfirmed" || state.Phase == "Saved" && !result.HasVideo ? "TeacherWarningBrush" :
             state.Phase == "Failed" ? "TeacherErrorBrush" : result.HasVideo ? "TeacherSuccessBrush" : "TeacherTextBrush");
-        LatestRecordingTitle.Text = !_realRecording.StateAvailable ? (result.HasLocation ? "上次保存位置" : "录制状态") :
+        LatestRecordingTitle.Text = !confirmed ? (result.HasLocation ? "上次保存位置" : "录制状态") :
             result.Video is { } video ? Path.GetFileName(video) :
-            result.Recovery is not null ? "保留片段" : "当前录制状态";
+            result.Recovery is not null ? "保留片段" : state.Phase == "Failed" ? "录课未完成" : "当前录制状态";
         LatestRecordingPath.Text = result.Video ?? result.Recovery ?? "";
         LatestRecordingPath.Visibility = result.HasLocation ? Visibility.Visible : Visibility.Collapsed;
-        LatestContext.Visibility = result.HasLocation && _realRecording.StateAvailable ? Visibility.Visible : Visibility.Collapsed;
+        LatestContext.Text = selectedEarlier ? "所选录课" : "最近一次录课";
+        ShowCurrentRecording.Content = _realRecording.StateAvailable && current.Active ? "查看当前录课 ›" : "查看最新状态 ›";
+        ShowCurrentRecording.Visibility = selectedEarlier ? Visibility.Visible : Visibility.Collapsed;
+        LatestContext.Visibility = selectedEarlier || result.HasLocation && confirmed ? Visibility.Visible : Visibility.Collapsed;
         OpenLatestVideo.Visibility = result.HasVideo ? Visibility.Visible : Visibility.Collapsed;
         OpenLatestFolder.Visibility = result.HasFolder ? Visibility.Visible : Visibility.Collapsed;
         OpenLatestVideo.IsEnabled = result.HasVideo;
         OpenLatestFolder.IsEnabled = result.HasFolder;
         OpenLatestFolder.Content = result.Recovery is not null ? "打开保留片段" : "打开文件夹";
+    }
+
+    private void RecordingChanged(RecordingState state)
+    {
+        RenderRecordingResult(state);
         var owner = _realRecording.StateAvailable && state.Control is { SessionId: var id } && id != Guid.Empty
             ? state.Control.Owner : null;
         bool known = owner is "Manual" or "Automatic";
         StopTarget.Text = known ? HomeRecordingPresentation.Owner(state) + (state.Phase == "Paused" ? "已暂停" : "") : "来源待确认";
-        System.Windows.Automation.AutomationProperties.SetName(StopCurrent, $"{StopTarget.Text}，停止并保存");
+        System.Windows.Automation.AutomationProperties.SetName(StopCurrent, known
+            ? $"{StopTarget.Text}，停止并保存" : "录课状态待核对，暂时无法停止");
         StopScope.Visibility = state.Active && owner == "Automatic" ? Visibility.Visible : Visibility.Collapsed;
         StopCurrent.Visibility = state.Active ? Visibility.Visible : Visibility.Collapsed;
         StopCurrent.IsEnabled = known && state.Active && !state.Busy;
@@ -132,8 +163,8 @@ public partial class AutoRecordingWindow
         UpdateMediaActionAvailability();
         RefreshAutomaticControls();
     }
-    private void OpenLatestVideoClicked(object sender, RoutedEventArgs e) => OpenLatestPath(LatestResult(_realRecording.State).Video);
-    private void OpenLatestFolderClicked(object sender, RoutedEventArgs e) => OpenLatestPath(LatestResult(_realRecording.State).Folder);
+    private void OpenLatestVideoClicked(object sender, RoutedEventArgs e) => OpenLatestPath(LatestResult(_selectedRecording ?? _realRecording.State).Video);
+    private void OpenLatestFolderClicked(object sender, RoutedEventArgs e) => OpenLatestPath(LatestResult(_selectedRecording ?? _realRecording.State).Folder);
     private void OpenRecordVideoClicked(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: ExecutionRow row }) OpenLatestPath(row.Video);

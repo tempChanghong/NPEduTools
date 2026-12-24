@@ -12,6 +12,7 @@ internal static partial class Program
 {
     private static void RunQuickWorkspaceLayoutChecks()
     {
+        CheckQuickClassroomActions();
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
         string pipe = "NPEduTools.Test.quick-workspace." + Guid.NewGuid().ToString("N");
         int studies = 0, pauses = 0, additions = 0;
@@ -51,7 +52,7 @@ internal static partial class Program
             Assert(Control<Border>("StudyLiveMark").IsVisible && Control<Border>("RecordingLiveMark").IsVisible &&
                 Control<TextBlock>("RecordingTitle").Text == "手动录课" &&
                 !Control<TextBlock>("RecordingStatus").Text.Contains("手动录课") &&
-                Equals(Control<Button>("RecordingButton").Content, "录课中心"), "recording owner or destination is ambiguous");
+                Equals(Control<Button>("RecordingButton").Content, "管理录课"), "recording owner or destination is ambiguous");
             var ctrl = System.Windows.Input.ModifierKeys.Control;
             Invoke("SwitchPanelPage", ctrl, false);
             Invoke("SwitchPanelPage", ctrl, true);
@@ -78,6 +79,9 @@ internal static partial class Program
             Assert(Control<TextBlock>("RecordingProblem").Text == "本场不能停止" &&
                 Control<TextBlock>("RecordingDeadline").Visibility == Visibility.Collapsed, "stop rejection lost its reason or kept a stale cutoff");
             var uncertain = new SidebarStop(active.Control!, SidebarStopPhase.Unconfirmed, Stopwatch.GetTimestamp());
+            quick.UpdateRecording(new RecordingState("Saved", "视频已保存"));
+            Assert(Equals(Control<Button>("RecordingButton").Content, "核对状态") &&
+                !Control<TextBlock>("RecordingStatus").Text.Contains("已保存"), "missing video path offered a saved file");
             quick.UpdateRecording(active, false, uncertain);
             Assert(Control<TextBlock>("RecordingProblem").Visibility == Visibility.Collapsed, "stale failure retained");
             Assert(Control<TextBlock>("RecordingStatus").Text.Contains("无法确认"), "offline status claimed a live recording");

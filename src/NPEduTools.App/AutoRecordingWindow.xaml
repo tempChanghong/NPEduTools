@@ -349,9 +349,14 @@
                           MinHeight="56" Click="OpenLatestFolderClicked" />
                 </StackPanel>
                 <StackPanel VerticalAlignment="Center">
-                  <TextBlock x:Name="LatestContext" Text="最近一次录课" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
-                             Margin="0,0,0,2" Visibility="Collapsed" />
-                  <TextBlock x:Name="LatestRecordingTitle" Text="当前录制状态" Style="{DynamicResource SettingsLabel}"
+                  <WrapPanel>
+                    <TextBlock x:Name="LatestContext" Text="最近一次录课" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
+                               VerticalAlignment="Center" Margin="0,0,8,2" Visibility="Collapsed" />
+                    <Button x:Name="ShowCurrentRecording" Content="查看最新状态 ›" Style="{DynamicResource TeacherQuiet}" Visibility="Collapsed"
+                            Click="ShowCurrentRecordingClicked" MinHeight="44" Padding="6,4"
+                            AutomationProperties.AutomationId="ShowCurrentRecording" />
+                  </WrapPanel>
+                  <TextBlock x:Name="LatestRecordingTitle" Focusable="True" KeyboardNavigation.IsTabStop="False" Text="当前录制状态" Style="{DynamicResource SettingsLabel}"
                              FontSize="20" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                              ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                   <TextBlock x:Name="LatestRecording" Text="正在确认当前录制状态" FontSize="14" TextWrapping="Wrap"

@@ -61,9 +61,14 @@ public partial class MainWindow
         RefreshHomeRecordingNext(_recording.Automatic);
         RefreshRecording(_recording.State);
     }
-    private void ConfigureQuickRecording() =>
-        _quick?.SetRecordingActions(ShowRecording, (action, target, phase) => _ = _recording.SendFromSidebarAsync(action, target, phase),
+    private void ConfigureQuickRecording()
+    {
+        if (_quick is null) return;
+        _quick.OpenRecordingResult = ShowRecordingResult;
+        _quick.SkipUpcoming = target => _recording.SetAutomaticAsync(RecordingContract.SkipPlannedUpcoming, expectedOccurrence: target);
+        _quick.SetRecordingActions(ShowRecording, (action, target, phase) => _ = _recording.SendFromSidebarAsync(action, target, phase),
             ShowRecordingPlan, session => _recording.SetAutomaticAsync("skip-day", reviewedSession: session));
+    }
     private void OpenRecordingClicked(object sender, RoutedEventArgs e) => ShowRecordingSettings();
     private void ShowRecording() => ShowRecordingWorkspace("Manual");
     private void ShowRecordingSettings() { ShowRecording(); _recordingWindow?.ShowSettingsPanel(); }
@@ -78,18 +83,26 @@ public partial class MainWindow
     }
     private void RefreshRecording(RecordingState state)
     {
-        var phase = HomeRecordingPresentation.Phase(state.Phase, _recording.StateAvailable);
+        var display = state.Phase == "Saved" && string.IsNullOrWhiteSpace(state.OutputFile)
+            ? state with { Phase = "Unconfirmed", Message = "未收到视频位置，请核对保存结果。" } : state;
+        var phase = HomeRecordingPresentation.Phase(display.Phase, _recording.StateAvailable);
         HomeRecordingPresentation.ShowMark(HomeRecordingPhaseMark, phase.Mark, phase.Brush);
-        RecordingHomeTitle.Text = HomeRecordingPresentation.Title(state, _recording.StateAvailable);
-        RecordingHomeStatus.Text = HomeRecordingPresentation.Detail(state, _recording.StateAvailable, includeOwner: state.Phase != "Recording");
+        RecordingHomeTitle.Text = HomeRecordingPresentation.Title(display, _recording.StateAvailable);
+        RecordingHomeStatus.Text = HomeRecordingPresentation.Detail(display, _recording.StateAvailable, includeOwner: display.Phase != "Recording");
         SetTaskEmphasis(RecordingHomeButton, _recording.StateAvailable && state.Active);
-        RecordingHomeAction.Text = HomeRecordingPresentation.Action(state, _recording.StateAvailable);
+        RecordingHomeAction.Text = HomeRecordingPresentation.Action(display, _recording.StateAvailable);
         _quick?.UpdateRecording(state, _recording.StateAvailable, _recording.StopFromSidebar);
     }
     private void HomeRecordingPrimaryClicked(object sender, RoutedEventArgs e)
     {
-        if (_recording?.StateAvailable == true && _recording.State.Phase is "Saved" or "Failed" or "Unconfirmed") ShowRecordingWorkspace("Records");
+        if (_recording?.StateAvailable == true && _recording.State.Phase is "Saved" or "Failed" or "Unconfirmed")
+            ShowRecordingResult(_recording.State);
         else ShowRecording();
+    }
+    private void ShowRecordingResult(RecordingState? result)
+    {
+        ShowRecordingWorkspace("Records");
+        _autoRecordingWindow?.SelectRecordingResult(result);
     }
     private void RefreshHomeRecordingNext(AutomaticRecordingState state)
     {

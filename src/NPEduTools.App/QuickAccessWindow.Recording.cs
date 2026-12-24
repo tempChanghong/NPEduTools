@@ -7,12 +7,17 @@ namespace NPEduTools.App;
 
 public partial class QuickAccessWindow
 {
-    private sealed record RecordingTarget(RecorderControl Control, string Phase)
+    private abstract record TaskTarget;
+    private sealed record RecordingTarget(RecorderControl Control, string Phase) : TaskTarget
     {
         public bool Matches(RecordingTarget? other) => other is not null && Phase == other.Phase && Control.Matches(other.Control);
     }
 
-    private sealed record RecordingPress(Button Button, RecordingTarget Target, TouchDevice? Finger, Key Key);
+    private sealed record RecordingLink(string Caption, bool Records = false, RecordingState? Result = null) : TaskTarget;
+    private RecordingLink _recordingLink = new("录课中心");
+    internal Action<RecordingState?>? OpenRecordingResult { get; set; }
+
+    private sealed record RecordingPress(Button Button, TaskTarget Target, TouchDevice? Finger, Key Key);
     private RecordingTarget? _recordingTarget, _recordingConfirmation;
     private RecordingPress? _recordingPress;
     private bool _recordingNeedsReview;
@@ -22,7 +27,7 @@ public partial class QuickAccessWindow
 
     private void InitializeRecordingControls()
     {
-        foreach (var button in new[] { RecordingPause, RecordingStop, RecordingConfirmStop, RecordingCancelStop })
+        foreach (var button in new[] { RecordingButton, RecordingPause, RecordingStop, RecordingConfirmStop, RecordingCancelStop, AutomaticSkipNext, StudyReturn })
         {
             button.PreviewTouchDown += (_, e) =>
             {
@@ -90,9 +95,9 @@ public partial class QuickAccessWindow
     private bool BeginRecordingPress(Button button, TouchDevice? finger = null, Key key = Key.None)
     {
         if (_recordingPress is not null || _handleTouch is not null || _drawTouch is not null || _pptTouch is not null ||
-            _recordingTarget is not { } target || !CanActOnRecording(button, target)) return false;
+            TargetFor(button) is not { } target || !CanActOnTask(button, target)) return false;
         if (key == Key.None && finger is null) button.Focus();
-        if (!CanActOnRecording(button, target)) return false;
+        if (!CanActOnTask(button, target)) return false;
         _recordingPress = new(button, target, finger, key);
         _recordingPressLeft = false;
         return true;
@@ -111,16 +116,35 @@ public partial class QuickAccessWindow
         var press = _recordingPress;
         bool invoke = inside && !_recordingPressLeft && press?.Button == button;
         CancelRecordingPress();
-        if (invoke) InvokeRecordingButton(button, press!.Target);
+        if (invoke) InvokeTaskButton(button, press!.Target);
     }
 
-    private bool CanActOnRecording(Button button, RecordingTarget target) =>
-        _expanded && !_autoHidden && !_closing && !_shortcutsSelected && _moveOrigin is null &&
-        button.IsVisible && button.IsEnabled && target.Matches(_recordingTarget);
-
-    private void InvokeRecordingButton(Button button, RecordingTarget target)
+    private TaskTarget? TargetFor(Button button)
     {
-        if (!CanActOnRecording(button, target)) return;
+        if (button == RecordingButton) return _recordingLink;
+        if (button == AutomaticSkipNext) return _upcoming;
+        if (button == StudyReturn) return _studyReturn;
+        return _recordingTarget;
+    }
+
+    private bool CanActOnTask(Button button, TaskTarget target) =>
+        _expanded && CanShowEntry && !_shortcutsSelected && _moveOrigin is null &&
+        button.IsVisible && button.IsEnabled &&
+        (target is RecordingTarget recording ? recording.Matches(_recordingTarget) : target == TargetFor(button));
+
+    private void InvokeTaskButton(Button button, TaskTarget pressed)
+    {
+        if (!CanActOnTask(button, pressed)) return;
+        if (pressed is UpcomingTarget upcoming) { SkipUpcomingAsync(upcoming); return; }
+        if (pressed is ReturnTarget study) { ReturnToStudyAsync(study); return; }
+        if (pressed is RecordingLink link)
+        {
+            Collapse(false);
+            if (link.Records && OpenRecordingResult is not null) OpenRecordingResult(link.Result);
+            else _openRecording?.Invoke();
+            return;
+        }
+        var target = (RecordingTarget)pressed;
         if (button == RecordingPause)
         {
             _recordingAction?.Invoke(target.Phase == "Paused" ? "resume" : "pause", target.Control, target.Phase);
@@ -158,7 +182,7 @@ public partial class QuickAccessWindow
 
     private void RecordingButtonAction(object sender)
     {
-        if (sender is Button button && _recordingTarget is { } target) InvokeRecordingButton(button, target);
+        if (sender is Button button && TargetFor(button) is { } target) InvokeTaskButton(button, target);
     }
 
     private void RecordingPauseClicked(object sender, RoutedEventArgs e) => RecordingButtonAction(sender);
@@ -181,7 +205,22 @@ public partial class QuickAccessWindow
             ? new RecordingTarget(control, state.Phase) : null;
         bool targetChanged = _recordingTarget is null ? next is not null : !_recordingTarget.Matches(next);
         _recordingTarget = next;
-        bool review = result == SidebarStopPhase.Unconfirmed;
+        bool missingFile = stateAvailable && state.Phase == "Saved" && string.IsNullOrWhiteSpace(state.OutputFile);
+        bool review = result == SidebarStopPhase.Unconfirmed || missingFile;
+        var link = !stateAvailable || review && active ? new RecordingLink("核对状态") :
+            review || state.Phase == "Unconfirmed" ? new RecordingLink("核对状态", true) :
+            state.Phase switch
+            {
+                "Saved" => new RecordingLink("查看本场", true, state),
+                "Failed" => new RecordingLink("查看原因", true, state),
+                _ => new RecordingLink(active ? "管理录课" : "录课中心")
+            };
+        if (_recordingLink != link)
+        {
+            if (_recordingPress?.Button == RecordingButton) CancelRecordingPress();
+            _recordingLink = link;
+            RecordingButton.Content = link.Caption;
+        }
         if (_recordingTask != active || _recordingNeedsReview != review)
         {
             _recordingTask = active; _recordingNeedsReview = review; _taskOrderDirty = true;
@@ -195,7 +234,7 @@ public partial class QuickAccessWindow
         bool showOwner = active && state.Control is { Owner: "Manual" or "Automatic" };
         RecordingTitle.Text = showOwner ? HomeRecordingPresentation.Owner(state) : "录课";
         RecordingLiveMark.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        RecordingStatus.Text = result switch
+        RecordingStatus.Text = missingFile && result is null ? "未收到视频位置，请核对保存结果" : result switch
         {
             SidebarStopPhase.Requesting => "正在请求停止本场…",
             SidebarStopPhase.Saving => "正在保存本场录课…",
@@ -230,6 +269,7 @@ public partial class QuickAccessWindow
     {
         if (!_expanded) _recordingControlSlot = _recordingTask;
         bool confirming = _recordingConfirmation is not null;
+        RefreshUpcoming();
         RecordingActionSlot.Visibility = _recordingControlSlot ? Visibility.Visible : Visibility.Collapsed;
         RecordingControls.Visibility = !_recordingControlSlot ? Visibility.Collapsed :
             _recordingTask && !confirming ? Visibility.Visible : Visibility.Hidden;

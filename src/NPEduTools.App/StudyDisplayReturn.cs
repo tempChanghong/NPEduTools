@@ -14,14 +14,17 @@ internal sealed class StudyDisplayReturn(TimeProvider? time = null)
     {
         get
         {
-            if (_state is not { PolicyState: "APPLIED", ClockReady: true, ProjectionPriority: false,
-                Phase: "Preparing" or "Active", Window: not null, Display: { Selected: true, HiddenRemainingSeconds: > 0 } })
-                return null;
+            if (!CanReturn(_state)) return null;
             var age = _time.GetElapsedTime(_at);
             var lifetime = TimeSpan.FromSeconds(3.5);
             return age < TimeSpan.Zero || age >= lifetime ? TimeSpan.Zero : lifetime - age;
         }
     }
+    internal static bool CanReturn(StudyHostState? state) =>
+        state is { PolicyState: "APPLIED", ClockReady: true, ProjectionPriority: false, Version: not null,
+            Phase: "Preparing" or "Active", Window: not null,
+            Display: { Selected: true, Available: false, HiddenRemainingSeconds: > 0 } };
+
     public bool Available => Remaining > TimeSpan.Zero;
     public HostRequest? Request(bool manual)
     {

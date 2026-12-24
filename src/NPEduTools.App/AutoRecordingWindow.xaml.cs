@@ -21,6 +21,7 @@ public partial class AutoRecordingWindow : Window
     private double _settingsDayOffset;
     internal void ShowWorkspaceSection(bool records, bool returningFromSettings)
     {
+        if (_selectedRecording is not null) SelectRecordingResult(null);
         ((TabItem)AutoSections.Items[4]).Visibility = records ? Visibility.Visible : Visibility.Collapsed;
         AutoSections.Tag = records ? "Records" : null;
         if (records) AutoSections.SelectedIndex = 4;

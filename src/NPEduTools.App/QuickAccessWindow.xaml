@@ -385,6 +385,11 @@
                     </StackPanel>
                   </DockPanel>
                 </Grid>
+                <Button x:Name="StudyReturn" Content="回到自习展示" Style="{DynamicResource TeacherPrimary}"
+                        Margin="0,6,0,0" MinHeight="55" Visibility="Collapsed" Click="StudyReturnClicked"
+                        AutomationProperties.AutomationId="QuickStudyReturn" />
+                <TextBlock x:Name="StudyReturnMessage" Visibility="Collapsed" Margin="0,5,0,0" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TeacherWarningBrush}" AutomationProperties.LiveSetting="Polite" />
                 <TextBlock x:Name="StudyNext" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" Visibility="Collapsed" />
               </StackPanel>
             </Border>
@@ -412,6 +417,7 @@
               <Grid x:Name="RecordingActionSlot" Visibility="Collapsed" Margin="0,8,0,0">
                 <Grid x:Name="RecordingControls" Visibility="Collapsed">
                   <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="10" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                   <Button x:Name="RecordingPause" MinHeight="55" Content="暂停" Padding="10,6"
                           Style="{StaticResource QuickAction}" Click="RecordingPauseClicked" AutomationProperties.AutomationId="QuickRecordingPause" />
                   <Button x:Name="RecordingStop" Grid.Column="2" MinHeight="55" Content="停止并保存" Padding="10,6"
@@ -420,10 +426,11 @@
                 <Grid x:Name="RecordingStopConfirmation" Visibility="Collapsed"
                            AutomationProperties.AutomationId="QuickRecordingStopConfirmation">
                   <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="10" /><ColumnDefinition /></Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                   <Button x:Name="RecordingConfirmStop" MinHeight="55" Content="确认停止" Padding="10,6"
                           Style="{DynamicResource TeacherDanger}" Click="RecordingConfirmStopClicked"
                           AutomationProperties.AutomationId="QuickRecordingConfirmStop" />
-                  <Button x:Name="RecordingCancelStop" Grid.Column="2" MinHeight="55" Content="返回" Padding="10,6"
+                  <Button x:Name="RecordingCancelStop" Grid.Column="2" MinHeight="55" Content="取消停止" Padding="6,6"
                           Style="{DynamicResource TeacherButton}" Click="RecordingCancelStopClicked" AutomationProperties.AutomationId="QuickRecordingCancelStop" />
                 </Grid>
               </Grid>
@@ -432,6 +439,19 @@
               <TextBlock x:Name="RecordingProblem" Margin="0,6,0,0" Visibility="Collapsed" TextWrapping="Wrap"
                          Foreground="{DynamicResource TeacherErrorBrush}" AutomationProperties.LiveSetting="Polite"
                          AutomationProperties.AutomationId="QuickRecordingProblem"/>
+              <Grid x:Name="UpcomingRow" Margin="0,8,0,0" Visibility="Collapsed">
+                <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <StackPanel x:Name="UpcomingLesson" VerticalAlignment="Center" Margin="0,0,8,0">
+                  <TextBlock x:Name="UpcomingStart" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" />
+                  <TextBlock x:Name="UpcomingSubject" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                </StackPanel>
+                <Button x:Name="AutomaticSkipNext" Grid.Column="1" Content="跳过下一节" MinHeight="55" Padding="12,6"
+                        Style="{DynamicResource TeacherPrimary}" Click="AutomaticSkipNextClicked"
+                        AutomationProperties.AutomationId="QuickAutoSkipNext" />
+              </Grid>
+              <TextBlock x:Name="UpcomingFeedback" Margin="0,6,0,0" Visibility="Collapsed" TextWrapping="Wrap"
+                         AutomationProperties.AutomationId="QuickUpcomingFeedback" AutomationProperties.LiveSetting="Polite" />
               <Expander x:Name="AutomaticRecordingDetails" FontSize="14" Style="{DynamicResource TeacherExpander}" IsExpanded="False"
                         Margin="0,6,0,0" Header="自动安排" AutomationProperties.AutomationId="QuickAutomaticRecordingDetails">
                 <StackPanel>

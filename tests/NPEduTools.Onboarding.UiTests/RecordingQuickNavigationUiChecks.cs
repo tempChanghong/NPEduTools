@@ -65,7 +65,7 @@ internal static partial class Program
             SchoolClockFrame? clock = request.Capability == "classisland.school-clock"
                 ? new(connection, bridge, Interlocked.Increment(ref sequence), 0, now, 0, "Advancing", "Synthetic school clock") : null;
             return Task.FromResult(new HostResponse(1, request.RequestId, "Succeeded", null, "Synthetic read-only receipt",
-                Recording: recording, Automatic: automatic, SchoolClock: clock));
+                Recording: Volatile.Read(ref recording), Automatic: automatic, SchoolClock: clock));
         }, stop.Token));
         var main = PrivateWorkspace(pipe);
         var quick = new QuickAccessWindow(pipe, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { }, () => { });
@@ -76,7 +76,7 @@ internal static partial class Program
         {
             WorkspaceCall(main, "InitializeRecording");
             typeof(MainWindow).GetField("_quick", WorkspaceFlags)!.SetValue(main, quick);
-            quick.SetRecordingActions(() => { }, (_, _, _) => { }, () => WorkspaceCall(main, "ShowRecordingPlan"), _ => Task.CompletedTask);
+            WorkspaceCall(main, "ConfigureQuickRecording");
             if (scenario != "cold-hidden") { main.Show(); main.UpdateLayout(); main.Hide(); }
             if (scenario == "minimized") { main.Show(); main.WindowState = WindowState.Minimized; }
             quick.OpenPanel(); quick.UpdateLayout();
@@ -95,6 +95,56 @@ internal static partial class Program
                     quick.OpenPanel(); Click(quick, "QuickRecordingPlan", automation: true); main.UpdateLayout();
                     Assert(ReferenceEquals(plan, WorkspaceField<AutoRecordingWindow>(main, "_autoRecordingWindow")), "quick navigation duplicated the plan controller");
                 }
+            }
+            if (scenario == "repeated")
+            {
+                main.Width = 840; main.Height = 600;
+                var link = Button(quick, "RecordingButton");
+                var path = (TextBlock)plan.FindName("LatestRecordingPath");
+                var details = (TextBlock)plan.FindName("LatestRecording");
+                var newer = Button(plan, "ShowCurrentRecording");
+                var saved = new RecordingState("Saved", "视频已保存", OutputFile: @"D:\课堂录课\数学 10月12日.mp4",
+                    Control: new("Manual", Guid.NewGuid(), "", 0, 0));
+                var next = recording with { Message = "下一场录课进行中" };
+                void Publish(RecordingState value, string action)
+                {
+                    Volatile.Write(ref recording, value);
+                    PumpUntil(() => Equals(link.Content, action), "quick result did not update to " + action);
+                }
+                Publish(saved, "查看本场");
+                ((Expander)quick.FindName("AutomaticRecordingDetails")).IsExpanded = false;
+                quick.Update(new TouchAssistState(true, false, false, "已开启"), "PPT 辅助已开启", true, "就绪", true);
+                quick.UpdateClassroomMode(new("日常模式", "自动录课按原有启用状态与计划判断。", "日常", false));
+                quick.UpdateStudy("当前没有自习任务", "可开始手动自习", "", "开始自习", false);
+                main.Hide(); quick.OpenPanel(); quick.UpdateLayout();
+                Assert((bool)typeof(QuickAccessWindow).GetMethod("BeginRecordingPress", WorkspaceFlags)!
+                    .Invoke(quick, [link, null, System.Windows.Input.Key.Space])!, "result press did not begin");
+                Publish(next, "管理录课");
+                typeof(QuickAccessWindow).GetMethod("ReleaseRecordingPress", WorkspaceFlags)!.Invoke(quick, [link, true]);
+                Assert(!main.IsVisible && link.IsVisible, "a held result gesture opened a new session");
+                Publish(saved, "查看本场"); quick.UpdateLayout();
+                Snapshot(quick, "quick-recording-saved.png", (Grid)quick.FindName("SidebarFrame"));
+                Click(quick, "RecordingButton"); main.UpdateLayout();
+                Assert(main.IsVisible && path.IsVisible && path.Text == saved.OutputFile &&
+                    Button(plan, "OpenLatestVideo").IsVisible && !newer.IsVisible, "saved result failed to open inline");
+                Publish(next, "管理录课");
+                main.UpdateLayout();
+                Assert(newer.IsVisible && path.Text == saved.OutputFile && details.Text == saved.Message &&
+                    Button(plan, "OpenLatestVideo").IsVisible, "next session replaced the selected file");
+                Snapshot(main, "recording-selected-during-next.png");
+                Click(plan, "ShowCurrentRecording"); main.UpdateLayout();
+                Assert(!newer.IsVisible && !path.IsVisible && details.Text == next.Message && !Button(plan, "OpenLatestVideo").IsVisible,
+                    "return to live state retained previous file");
+                Publish(new("Failed", "未能保存视频", Error: "磁盘空间不足", RecoveryDirectory: @"D:\课堂录课\保留片段"), "查看原因");
+                main.Hide(); quick.OpenPanel(); quick.UpdateLayout(); Click(quick, "RecordingButton"); main.UpdateLayout();
+                Assert(details.Text.Contains("磁盘空间不足") && Button(plan, "OpenLatestFolder").IsVisible &&
+                    !Button(plan, "OpenLatestVideo").IsVisible, "failed result lost reason or recovery folder");
+                Snapshot(main, "recording-failed-result.png");
+                Publish(new("Unconfirmed", "等待核对"), "核对状态");
+                main.Hide(); quick.OpenPanel(); quick.UpdateLayout(); Click(quick, "RecordingButton"); main.UpdateLayout();
+                Assert(details.Text.Contains("待核对") && !path.IsVisible && !Button(plan, "OpenLatestFolder").IsVisible,
+                    "unknown result exposed stale media");
+                Checks.Add("Sidebar result opens the selected saved file, failure reason or pending status inline and stays on that file across a new session");
             }
             var drained = Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
             PumpUntil(() => drained.Task.IsCompleted, "quick navigation callbacks did not settle");

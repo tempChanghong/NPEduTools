@@ -60,6 +60,7 @@ public partial class MainWindow
         _quick.SetSecRandomAction(ShowSecRandom);
         _quick.SetSecRandomQuickDrawAction(QuickDrawSecRandomAsync, VerifySidebarDrawAsync);
         _quick.SetClassroomModeAction(ShowClassroomMode);
+        _quick.ReturnStudy = ReturnQuickStudyAsync;
         _quick.SetStudyAction(() => ShowStudyWorkspace(_homeStudyTarget));
         RefreshWorkspaceHome();
         _ = ClassroomModePollAsync();

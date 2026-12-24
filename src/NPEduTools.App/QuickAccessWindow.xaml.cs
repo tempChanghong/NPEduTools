@@ -72,6 +72,7 @@ public partial class QuickAccessWindow : Window
     private bool _studyTask, _recordingTask, _taskOrderDirty;
     private bool _recordingControlSlot, _studyNextSlot;
     private Action? _study;
+    private string _studyStatus = "等待连接后台";
     private Action? _openRecording, _openRecordingPlan;
     private Func<Guid, Task>? _skipAutomaticToday;
     private bool _skipPending, _canSkipDay;
@@ -125,6 +126,7 @@ public partial class QuickAccessWindow : Window
         _foregroundChanged = (_, _, window, _, _, _, eventTime) => ObserveForeground(window, eventTime);
         _idleTimer.Tick += (_, _) =>
         {
+            ExpireQuickActions();
             if (_placementFailureAt is { } failureAt && Stopwatch.GetElapsedTime(failureAt).TotalSeconds >= 4)
                 ClearPlacementFailure();
             RefreshHandleOpacity();
@@ -325,7 +327,7 @@ public partial class QuickAccessWindow : Window
                     button.MinHeight = target;
                 }
                 foreach (var button in new[] { StudyButton, RecordingButton, RecordingPause, RecordingStop, RecordingConfirmStop,
-                    RecordingCancelStop, AutomaticSkipDay })
+                    RecordingCancelStop, AutomaticSkipDay, AutomaticSkipNext, StudyReturn })
                     button.MinHeight = target;
                 CancelRecordingPress();
                 CancelLayoutSidePress();
@@ -452,6 +454,7 @@ public partial class QuickAccessWindow : Window
             _previous = _lastExternalForeground;
             BeginPanelEntrance();
         }
+        ExpireQuickActions();
         RefreshTaskOrder(); _expanded = true; RefreshCompact();
         PanelSurface.Visibility = Visibility.Visible;
         SidebarHeaderError.Visibility = Visibility.Collapsed;
@@ -800,7 +803,7 @@ public partial class QuickAccessWindow : Window
     private void StudyClicked(object sender, RoutedEventArgs e) { Collapse(false); _study?.Invoke(); }
     public void UpdateStudy(string title, string status, string next, string action, bool active)
     {
-        StudyTitle.Text = title; StudyStatus.Text = status; StudyNext.Text = next; StudyButton.Content = action;
+        StudyTitle.Text = title; _studyStatus = status; StudyNext.Text = next; StudyButton.Content = action;
         StudyTitle.ToolTip = title; StudyStatus.ToolTip = status; StudyNext.ToolTip = next;
         RefreshStudyNextSlot();
         if (_studyTask != active)
@@ -813,9 +816,10 @@ public partial class QuickAccessWindow : Window
     }
     private void RefreshStudyNextSlot()
     {
+        StudyStatus.Text = _studyReturn is null ? _studyStatus : "自习展示已收起";
         bool hasNext = !string.IsNullOrWhiteSpace(StudyNext.Text);
-        if (!_expanded) _studyNextSlot = hasNext;
-        StudyNext.Visibility = !_studyNextSlot ? Visibility.Collapsed : hasNext ? Visibility.Visible : Visibility.Hidden;
+        if (!_expanded) _studyNextSlot = hasNext && _studyReturn is null;
+        StudyNext.Visibility = !_studyNextSlot || _studyReturn is not null ? Visibility.Collapsed : hasNext ? Visibility.Visible : Visibility.Hidden;
     }
     private void RefreshTaskOrder()
     {
@@ -924,6 +928,7 @@ public partial class QuickAccessWindow : Window
         if (stateAvailable && (state.NextState == "SkippedToday" || state.ClientId != _automaticOwner)) SkipFeedback(null);
         AutomaticStatus.Text = state.Message;
         _automaticOwner = state.ClientId;
+        UpdateUpcoming(state, stateAvailable);
         _canSkipDay = stateAvailable && state.Enabled && state.NextState != "SkippedToday" &&
             !(state.SuspendedByMode && state.SkipDate is not null);
         RefreshSkipDay();
@@ -931,7 +936,8 @@ public partial class QuickAccessWindow : Window
 
     private void RefreshSkipDay()
     {
-        AutomaticSkipDay.IsEnabled = _canSkipDay && !_skipPending && _currentRecording is not null;
+        RefreshUpcoming();
+        AutomaticSkipDay.IsEnabled = _canSkipDay && !_skipPending && !SkipCoolingDown && _currentRecording is not null;
         AutomaticReview.Revalidate();
         AutomaticSkipDay.Visibility = _canSkipDay
             ? Visibility.Visible : Visibility.Collapsed;
@@ -968,7 +974,7 @@ public partial class QuickAccessWindow : Window
         }
         finally { _skipPending = false; RefreshSkipDay(); }
     }
-    private void RecordingClicked(object sender, RoutedEventArgs e) { Collapse(false); _openRecording?.Invoke(); }
+    private void RecordingClicked(object sender, RoutedEventArgs e) => RecordingButtonAction(sender);
     private void RecordingPlanClicked(object sender, RoutedEventArgs e) { Collapse(false); _openRecordingPlan?.Invoke(); }
     private void RailToolsClicked(object sender, RoutedEventArgs e) { SelectShortcutPage(false); OpenPanel(); }
     private void RailShortcutsClicked(object sender, RoutedEventArgs e) { SelectShortcutPage(true); OpenPanel(); }
@@ -1012,8 +1018,33 @@ public partial class QuickAccessWindow : Window
     {
         if (!e.WidthChanged || e.NewSize.Width <= 0) return;
         RefreshPanelTitle();
+        ArrangeTaskActions(e.NewSize.Width);
         LayoutButton.Padding = e.NewSize.Width < 230 ? new Thickness(4, 6, 4, 6) : new Thickness(10, 6, 10, 6);
         ArrangeShortcutFooter();
+    }
+
+    private void ArrangeTaskActions(double width)
+    {
+        bool narrow = width < 310;
+        Grid.SetColumnSpan(UpcomingLesson, narrow ? 2 : 1);
+        Grid.SetRow(AutomaticSkipNext, narrow ? 1 : 0);
+        Grid.SetColumn(AutomaticSkipNext, narrow ? 0 : 1);
+        Grid.SetColumnSpan(AutomaticSkipNext, narrow ? 2 : 1);
+        UpcomingLesson.Margin = narrow ? new Thickness(0, 0, 0, 6) : new Thickness(0, 0, 8, 0);
+        bool stacked = width < 260;
+        DockPanel.SetDock(StudyButton, stacked ? Dock.Bottom : Dock.Right);
+        DockPanel.SetDock(RecordingButton, stacked ? Dock.Bottom : Dock.Right);
+        // Keep Cancel in the same slot as Stop, including when the rows stack.
+        ArrangePair(RecordingPause, RecordingStop);
+        ArrangePair(RecordingConfirmStop, RecordingCancelStop);
+        void ArrangePair(Button first, Button second)
+        {
+            Grid.SetColumnSpan(first, stacked ? 3 : 1);
+            Grid.SetRow(second, stacked ? 1 : 0);
+            Grid.SetColumn(second, stacked ? 0 : 2);
+            Grid.SetColumnSpan(second, stacked ? 3 : 1);
+            second.Margin = stacked ? new Thickness(0, 6, 0, 0) : new Thickness();
+        }
     }
 
     private void RefreshPanelTitle()

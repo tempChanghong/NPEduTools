@@ -108,6 +108,47 @@ public partial class MainWindow
         window.StateChanged += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, UpdateQuickPresentationVisibility);
         return window;
     }
+    internal static QuickStudyReturn? QuickStudyTarget(HostResponse school, HostResponse? manual)
+    {
+        if (school.Outcome != "Succeeded" || school.Study is null || school.Study.ProjectionPriority) return null;
+        bool scheduled = SchoolStudyTakesPriority(school);
+        var state = scheduled ? school.Study : manual?.Study;
+        if (!StudyDisplayReturn.CanReturn(state)) return null;
+        Guid? session = null;
+        if (!scheduled)
+        {
+            if (manual is not { Outcome: "Succeeded", ManualStudy: { SessionId: { } id, State: "Active" or "Preparing" } }
+                || id == Guid.Empty || state!.Manual?.SessionId != id) return null;
+            session = id;
+        }
+        return new(new(state!.Display!.InstanceId, state.Version!, state.Window!), session);
+    }
+
+    internal async Task<string?> ReturnQuickStudyAsync(QuickStudyReturn target)
+    {
+        const string changed = "自习状态已变化，请重新查看。";
+        if (IsStudyPresentationBlocked()) return changed;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(4));
+        try
+        {
+            // Recheck both ownership and the hidden display. A scheduled lesson can take
+            // over while the teacher is using the desktop, even before the next UI poll.
+            long started = Stopwatch.GetTimestamp();
+            var manual = target.ManualSession is null ? null :
+                await HostClient.RequestAsync(_pipe, "manual.study.status", deadline.Token);
+            var school = await HostClient.RequestAsync(_pipe, "study.status", deadline.Token);
+            if (QuickStudyTarget(school, manual) != target || IsStudyPresentationBlocked() ||
+                Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(1.5) ||
+                _quick?.CanReturnToStudy(target) != true) return changed;
+            var request = new HostRequest(Protocol.Version, Guid.NewGuid(),
+                manual is null ? "study.show" : "manual.study.show", StudyHide: target.Display);
+            var reply = await HostClient.RequestAsync(_pipe, request, deadline.Token);
+            return reply.Outcome == "Succeeded" ? null : reply.Message;
+        }
+        catch (Exception e) when (IsManagementError(e)) { return "暂时无法确认展示状态，请稍后重试。"; }
+    }
+
     private async Task NoiseDisplayPollAsync()
     {
         var calibrationRead = new NoiseCalibrationRead();
@@ -149,6 +190,7 @@ public partial class MainWindow
                 var manualAge=Stopwatch.GetElapsedTime(manualAt);
                 bool manualFresh = manual.Outcome == "Succeeded" && manualAge < TimeSpan.FromSeconds(3.5);
                 UpdateWorkspaceManual(manualFresh ? manual.ManualStudy : null);
+                _quick?.UpdateStudyReturn(QuickStudyTarget(studyResponse, manual), studyRequestAt);
                 ObserveHomeHomework(_homeManualDisplay, manualFresh ? manual : null);
                 ReconcileExistingManualDisplay(manual, manualAge, studyResponse.StudyPhotos);
                 if (SchoolStudyTakesPriority(studyResponse)) _manualStudyWindow?.HideDisplay();
@@ -266,6 +308,7 @@ public partial class MainWindow
             }
             catch (Exception e) when (IsManagementError(e))
             {
+                _quick?.UpdateStudyReturn(null, 0);
                 UpdateStudyHome(null); UpdateWorkspaceManual(null); UpdateWorkspaceReadiness(null, null);
                 ObserveHomeHomework(_homeManualDisplay, null); ObserveHomeSchool(null);
                 _scheduledNoiseWindow?.Hide(); RetainConfirmedSchoolDisplay();
