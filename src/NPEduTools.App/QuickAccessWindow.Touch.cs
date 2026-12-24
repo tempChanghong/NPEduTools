@@ -32,6 +32,7 @@ public partial class QuickAccessWindow
         _foregroundChangedAt = eventTime;
         if (GetForegroundWindow() != window) return;
         RememberExternalForeground(window);
+        if (window != _handle) QueueEntryZOrderCheck();
         if (_sidebarMouse is { } mouse && mouse.Context.Foreground != window)
             ReleaseMouseHandoff();
         if (_handlePressStart is not null && _handleInputContext.Foreground != window)

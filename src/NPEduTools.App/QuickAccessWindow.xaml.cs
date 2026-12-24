@@ -128,6 +128,7 @@ public partial class QuickAccessWindow : Window
             if (_placementFailureAt is { } failureAt && Stopwatch.GetElapsedTime(failureAt).TotalSeconds >= 4)
                 ClearPlacementFailure();
             RefreshHandleOpacity();
+            CheckEntryZOrder();
         };
         _idleTimer.Start();
         EdgeHandle.MouseEnter += (_, _) => HandleActivity();
@@ -864,7 +865,58 @@ public partial class QuickAccessWindow : Window
         EntryVisibilityChanged?.Invoke();
     }
 
-    public void ShowEntry() { if (CanShowEntry) { if (!IsVisible) Show(); Position(); } }
+    public void ShowEntry()
+    {
+        if (!CanShowEntry) return;
+        if (!IsVisible) Show();
+        Position();
+        QueueEntryZOrderCheck();
+    }
+
+    private bool _entryZOrderCheckQueued;
+
+    private void QueueEntryZOrderCheck()
+    {
+        if (_entryZOrderCheckQueued || !CanShowEntry || !IsVisible) return;
+        _entryZOrderCheckQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            _entryZOrderCheckQueued = false;
+            CheckEntryZOrder();
+        });
+    }
+
+    private void CheckEntryZOrder()
+    {
+        if (!CanShowEntry || _expanded || _moveOrigin is not null || _handlePressStart is not null ||
+            SidebarTouchOwner is not null || _sidebarMouse is not null || _handle == 0 ||
+            !IsVisible || !IsEnabled || WindowState == WindowState.Minimized ||
+            !EdgeHandle.IsVisible || EdgeHandle.ActualWidth <= 0 || EdgeHandle.ActualHeight <= 0) return;
+
+        // The HWND spans a transparent strip. Probe the actual handle, including its drag grip.
+        // Another topmost window can cover it without changing our style, bounds or foreground.
+        nint Hit(double fraction)
+        {
+            var point = EdgeHandle.PointToScreen(new Point(EdgeHandle.ActualWidth * fraction, EdgeHandle.ActualHeight * fraction));
+            return WindowFromPoint(new MousePoint { X = (int)Math.Round(point.X), Y = (int)Math.Round(point.Y) });
+        }
+
+        const int extendedStyle = -20, topmost = 0x08;
+        var hit = Hit(.5);
+        if (hit == _handle && (GetWindowLong(_handle, extendedStyle) & topmost) != 0)
+        {
+            hit = Hit(.25);
+            if (hit == _handle) hit = Hit(.75);
+            if (hit == _handle) return;
+        }
+        // Leave our own transient WPF menus and tooltips alone.
+        if (hit == 0) return;
+        if (hit != _handle && HwndSource.FromHwnd(hit) is { } source &&
+            source.CheckAccess() && source.RootVisual is not Window) return;
+
+        const uint noSize = 0x01, noMove = 0x02, noActivate = 0x10, noOwnerZOrder = 0x200;
+        SetWindowPos(_handle, new nint(-1), 0, 0, 0, 0, noSize | noMove | noActivate | noOwnerZOrder);
+    }
     public void SetRecordingActions(Action open, Action<string, RecorderControl, string> command, Action plan, Func<Guid, Task> skipToday)
     { _openRecording = open; _recordingAction = command; _openRecordingPlan = plan; _skipAutomaticToday = skipToday; }
     public void UpdateAutomaticRecording(AutomaticRecordingState state, bool stateAvailable)
@@ -1062,6 +1114,7 @@ public partial class QuickAccessWindow : Window
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint hwnd, int index);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern int SetWindowLong(nint hwnd, int index, int value);
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(MousePoint point);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     private delegate void ForegroundCallback(nint hook, uint eventType, nint window, int objectId, int childId, uint thread, uint time);
