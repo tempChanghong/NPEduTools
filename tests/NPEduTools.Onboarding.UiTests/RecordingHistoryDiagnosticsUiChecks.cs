@@ -28,7 +28,6 @@ internal static partial class Program
         typeof(MainWindow).GetMethod("InitializeRecording", flags)!.Invoke(main, null);
         var client = typeof(MainWindow).GetField("_recording", flags)!.GetValue(main)!;
         var clientType = client.GetType();
-        clientType.GetMethod("Detach")!.Invoke(client, null);
         var apply = clientType.GetMethod("Apply", flags)!;
         var at = new DateTimeOffset(2026, 12, 4, 8, 0, 0, TimeSpan.Zero);
         var profile = Guid.NewGuid();
@@ -61,6 +60,8 @@ internal static partial class Program
             main.UpdateLayout();
         }
 
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(main.Dispatcher));
         try
         {
             main.Show();
@@ -115,8 +116,11 @@ internal static partial class Program
                     $"{entry.Subject}: unexpected actions {string.Join(", ", buttons.Select(button => button.Content))}");
             }
 
+            CheckRecordingRecheck(main, plan, pipe, (RecordingClient)client, unknown, saved, Row);
             ApplyHistory(history, new("Unconfirmed", "录制连接中断，结果尚未核对。", OutputFile: video));
             Assert(list.Items.Count == history.Length && !empty.IsVisible, "confirmed history is incomplete");
+            Assert(!((TextBlock)plan.FindName("RecheckFeedback")).IsVisible,
+                "a saved confirmation contradicted a newer pending snapshot of the same session");
             Assert(((TextBlock)plan.FindName("LatestRecording")).Text.Contains("结果待核对") &&
                 !((Button)plan.FindName("OpenLatestVideo")).IsEnabled && !((Button)plan.FindName("OpenLatestFolder")).IsEnabled,
                 "unconfirmed live result advertised a saved video or recovery folder");
@@ -265,10 +269,17 @@ internal static partial class Program
             Press(confirm);
             Assert(starts == 1 && !review.IsVisible && ((Button)plan.FindName("OpenRecoveredVideo")).IsVisible,
                 "confirmed recovery did not yield exactly one result");
+            var recovered = (TextBlock)plan.FindName("RecoveryFeedback");
+            Assert(recovered.Text.Contains("地理 · 2026-12-04 10:00") && recovered.Text.Contains("已部分恢复") &&
+                !((Button)plan.FindName("LocatePreviousShare")).IsVisible && ((Button)plan.FindName("LocateShare")).IsVisible &&
+                ((TextBlock)plan.FindName("ShareExportFeedback")).Text.Contains("语文"),
+                "partial recovery displaced a different lesson's recheck or share result");
+            Snapshot(main, capture + "-partial-recovery.png");
             Checks.Add("Inline recovery preserves the filter, invalidates on changed sessions, recording or navigation and submits once.");
         }
         finally
         {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
             main.Close();
             foreach (string suffix in new[] { ".recording.json", ".recording-preview.json", ".recording-plans.json" })
                 File.Delete(preferences.Replace(".startup.json", suffix, StringComparison.Ordinal));

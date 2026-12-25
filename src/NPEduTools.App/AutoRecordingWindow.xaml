@@ -551,34 +551,57 @@
                   </Style>
                 </TextBlock.Style>
               </TextBlock>
-              <TextBlock x:Name="RecoveryFeedback" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
-                <TextBlock.Style>
-                  <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsHint}">
-                    <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
-                  </Style>
-                </TextBlock.Style>
-              </TextBlock>
-              <WrapPanel>
-                <Button x:Name="OpenRecoveredVideo" Content="打开恢复视频" Style="{DynamicResource TeacherQuiet}" Click="OpenRecoveredVideoClicked"
-                        MinHeight="44" Visibility="Collapsed" />
-                <Button x:Name="CancelRecovery" Content="取消恢复" Style="{DynamicResource TeacherQuiet}" Click="CancelRecoveryClicked"
-                        MinHeight="44" Visibility="Collapsed" />
-              </WrapPanel>
-              <StackPanel x:Name="ShareExportPanel" Margin="0,4,0,0" Visibility="Collapsed">
-                <TextBlock x:Name="ShareExportFeedback" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap"
-                           AutomationProperties.AutomationId="ShareExportFeedback" AutomationProperties.LiveSetting="Polite" />
-                <WrapPanel Margin="0,4,0,0">
-                  <Button x:Name="CancelShareExportButton" Content="取消导出" Style="{DynamicResource TeacherQuiet}"
-                          Click="CancelShareExportClicked" MinHeight="44" Margin="0,0,6,4" Visibility="Collapsed"
-                          AutomationProperties.Name="取消导出分享副本" />
-                  <Button x:Name="OpenShareCopy" Content="打开分享副本" Style="{DynamicResource TeacherPrimary}"
-                          Click="OpenShareCopyClicked" MinHeight="44" Margin="0,0,6,4" Visibility="Collapsed"
-                          AutomationProperties.Name="打开已导出的分享副本" />
-                  <Button x:Name="OpenShareCopyFolder" Content="打开所在位置" Style="{DynamicResource TeacherQuiet}"
-                          Click="OpenShareCopyFolderClicked" MinHeight="44" Margin="0,0,6,4" Visibility="Collapsed"
-                          AutomationProperties.Name="打开分享副本所在文件夹" />
-                </WrapPanel>
-              </StackPanel>
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                            MaxHeight="184" PanningMode="VerticalOnly" Focusable="False">
+                <StackPanel>
+                  <StackPanel.Resources>
+                    <Style x:Key="HistoryStatus" TargetType="TextBlock" BasedOn="{StaticResource SettingsHint}">
+                      <Setter Property="TextWrapping" Value="Wrap" />
+                      <Setter Property="VerticalAlignment" Value="Center" />
+                      <Setter Property="AutomationProperties.LiveSetting" Value="Polite" />
+                      <Style.Triggers>
+                        <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                      </Style.Triggers>
+                    </Style>
+                    <Style x:Key="ResultAction" TargetType="Button" BasedOn="{StaticResource TeacherQuiet}">
+                      <Setter Property="MinHeight" Value="44"/>
+                      <Setter Property="Padding" Value="10,6"/>
+                      <Setter Property="Margin" Value="4,0,0,0"/>
+                      <Setter Property="Visibility" Value="Collapsed"/>
+                    </Style>
+                  </StackPanel.Resources>
+                  <DockPanel>
+                    <Button x:Name="LocateRecheck" DockPanel.Dock="Right" Content="定位" Click="LocateLessonClicked" Style="{StaticResource ResultAction}"/>
+                    <TextBlock x:Name="RecheckFeedback" Style="{StaticResource HistoryStatus}" AutomationProperties.AutomationId="RecheckFeedback"/>
+                  </DockPanel>
+                  <DockPanel>
+                    <Button x:Name="LocateRecovery" DockPanel.Dock="Right" Content="定位" Click="LocateLessonClicked" Style="{StaticResource ResultAction}"/>
+                    <Button x:Name="OpenRecoveredVideo" DockPanel.Dock="Right" Content="打开恢复视频" Style="{StaticResource ResultAction}" Click="OpenRecoveredVideoClicked"/>
+                    <Button x:Name="CancelRecovery" DockPanel.Dock="Right" Content="取消恢复" Style="{StaticResource ResultAction}" Click="CancelRecoveryClicked"/>
+                    <TextBlock x:Name="RecoveryFeedback" Style="{StaticResource HistoryStatus}" AutomationProperties.AutomationId="RecoveryFeedback"/>
+                  </DockPanel>
+                  <Grid x:Name="ShareExportPanel" Margin="0,4,0,0" Visibility="Collapsed">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <DockPanel>
+                      <Button x:Name="LocateShare" DockPanel.Dock="Right" Content="定位" Click="LocateLessonClicked" Style="{StaticResource ResultAction}"/>
+                      <TextBlock x:Name="ShareExportFeedback" Style="{StaticResource HistoryStatus}" AutomationProperties.AutomationId="ShareExportFeedback"/>
+                    </DockPanel>
+                    <Button x:Name="CancelShareExportButton" Grid.Column="1" HorizontalAlignment="Right" Content="取消导出"
+                            Style="{StaticResource ResultAction}" Click="CancelShareExportClicked"/>
+                    <DockPanel Grid.Row="1">
+                      <Button x:Name="LocatePreviousShare" DockPanel.Dock="Right" Content="定位" Click="LocateLessonClicked" Style="{StaticResource ResultAction}"/>
+                      <TextBlock x:Name="PreviousShareFeedback" Style="{StaticResource HistoryStatus}" Visibility="Collapsed"/>
+                    </DockPanel>
+                    <StackPanel x:Name="ShareCopyActions" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                      <Button x:Name="OpenShareCopy" Content="打开分享副本" Style="{DynamicResource TeacherPrimary}"
+                              Click="OpenShareCopyClicked" MinHeight="44" Padding="10,6" Margin="4,0,0,0" Visibility="Collapsed"/>
+                      <Button x:Name="OpenShareCopyFolder" Content="打开所在位置" Style="{StaticResource ResultAction}" Click="OpenShareCopyClicked"/>
+                    </StackPanel>
+                  </Grid>
+                  <TextBlock x:Name="ShareOpenError" Style="{StaticResource HistoryStatus}" Foreground="{DynamicResource TeacherWarningBrush}"/>
+                </StackPanel>
+              </ScrollViewer>
             </StackPanel>
             <Border Grid.Row="2" Style="{DynamicResource SettingsGroupSurface}" Padding="6" CornerRadius="{DynamicResource WorkspaceCardRadius}">
               <Grid>

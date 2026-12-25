@@ -78,6 +78,7 @@ public partial class AutoRecordingWindow : Window
             RealSkipDay.CancelPress();
         };
         DesktopDialogSizing.Attach(this, pipe);
+        _recheckWait.Tick += RecheckTimedOut;
         _realRecording.AutomaticChanged += AutomaticChanged;
         _realRecording.NextSettingsChanged += ShowNextSettingsIssue;
         ShowNextSettingsIssue();
@@ -123,7 +124,7 @@ public partial class AutoRecordingWindow : Window
     }
     public void Shutdown()
     {
-        _shutdown = true; _timer.Stop(); _lifetime.Cancel();
+        _shutdown = true; _timer.Stop(); _recheckWait.Stop(); _lifetime.Cancel();
         _realRecording.AutomaticChanged -= AutomaticChanged;
         _realRecording.NextSettingsChanged -= ShowNextSettingsIssue;
         _realRecording.Changed -= RecordingChanged;
