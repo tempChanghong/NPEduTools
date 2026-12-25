@@ -26,8 +26,9 @@ internal static partial class Program
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         string pipe = "NPEduTools.Test.remote-inspection." + Guid.NewGuid().ToString("N");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        using var server = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1,
+        NamedPipeServerStream CreateServer() => new(pipe, PipeDirection.InOut, 2,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        using var server = CreateServer();
         var window = IsolatedMainWindow(pipe);
         window.Width = 960; window.Height = 780;
         var context = new QuickEventContext();
@@ -40,15 +41,17 @@ internal static partial class Program
             [new(Guid.NewGuid(), "SUCCEEDED", "Verify", null, DateTimeOffset.Now, null)]);
         string Text(string name) => ((TextBlock)window.FindName(name)).Text;
         RemoteExamStatus? State() => (RemoteExamStatus?)typeof(MainWindow).GetField("_remoteExamState", flags)!.GetValue(window);
-        void Apply(RemoteExamStatus? state) => typeof(MainWindow).GetMethod("ApplyRemoteExam", flags)!.Invoke(window, [state]);
+        void Apply(RemoteExamStatus? state, ClassroomModeState? mode = null) =>
+            typeof(MainWindow).GetMethod("ApplyRemoteExam", flags)!.Invoke(window, [state, mode]);
         void OnError(object sender, DispatcherUnhandledExceptionEventArgs args)
         { eventError = args.Exception; args.Handled = true; } // Test-only observation; never suppress production errors.
-        async Task<HostRequest> Read()
+        async Task<HostRequest> Read(NamedPipeServerStream? source = null)
         {
-            await server.WaitForConnectionAsync(timeout.Token);
-            return await Protocol.ReadAsync<HostRequest>(server, timeout.Token);
+            source ??= server;
+            await source.WaitForConnectionAsync(timeout.Token);
+            return await Protocol.ReadAsync<HostRequest>(source, timeout.Token);
         }
-        void Inspect(string responseKind, RemoteExamStatus result)
+        void Inspect(string responseKind, RemoteExamStatus result, ClassroomModeState? mode = null)
         {
             if (server.IsConnected) server.Disconnect();
             var read = Read();
@@ -73,7 +76,7 @@ internal static partial class Program
                     "empty-message" => Protocol.WriteAsync<HostResponse?>(server, null, timeout.Token),
                     _ => Protocol.WriteAsync(server, new HostResponse(responseKind == "version" ? Protocol.Version + 1 : Protocol.Version,
                         responseKind == "request-id" ? Guid.NewGuid() : request.RequestId, "Succeeded", responseKind == "with-error" ? "PREFLIGHT_UNAVAILABLE" : null,
-                        "隔离检查回执", RemoteExam: result), timeout.Token)
+                        "隔离检查回执", ClassroomMode: mode, RemoteExam: result), timeout.Token)
                 };
                 PumpUntil(() => reply.IsCompleted, "inspection reply did not finish"); reply.GetAwaiter().GetResult();
             }
@@ -102,7 +105,7 @@ internal static partial class Program
                     Apply(initial);
                     owner.UpdateLayout();
                     Assert(Button(owner, "RemoteExamEndButton").IsVisible == paused && !Button(owner, "RemoteExamEndButton").IsEnabled &&
-                        (!paused || Text("RemoteExamGuidance").Contains("核实考试状态")),
+                        (!paused || Text("RemoteExamGuidance").Contains("检查本机环境")),
                         $"a new pause must require inspection and an idle screen must omit clearance, {window.RemoteExamEndButton.IsVisible}, {window.RemoteExamEndButton.IsEnabled}, {window.RemoteExamGuidance.Text}");
                     Inspect("valid", initial);
                     Assert(State()?.RuntimeRevision == initial.RuntimeRevision && State()?.Policy.ControlEpoch == initial.Policy.ControlEpoch &&
@@ -149,7 +152,8 @@ internal static partial class Program
                         State()?.PauseOperationId == fresh.PauseOperationId && !Button(owner, "RemoteExamEndButton").IsEnabled,
                         "fresh status was ignored or reused the old inspection grant");
                     Inspect("valid", fresh);
-                    Assert(Button(owner, "RemoteExamEndButton").IsEnabled && Text("RemoteExamCheckMessage").Contains("当前考试状态已核实"),
+                    Assert(Button(owner, "RemoteExamEndButton").IsEnabled && Text("RemoteExamCheckMessage") == "本机环境检查通过" &&
+                        Text("RemoteExamModeText") == "课堂模式待核对" && Equals(window.RemoteExamCheckButton.Content, "重新检查"),
                         "explicit fresh inspection failed to restore clearance eligibility");
                     Assert(requests.Count == 4 && requests.Select(r => r.RequestId).Distinct().Count() == 4 &&
                         requests.All(r => r.Capability is "remoteexam.status" or "remoteexam.inspect" or "remoteexam.preflight" &&
@@ -174,8 +178,33 @@ internal static partial class Program
                     owner.UpdateLayout();
                     Reachable(owner, end);
                     Reachable(owner, Button(owner, "RemoteExamCheckButton"));
+                    Snapshot(owner, "remote-pause-unknown-840-600.png");
+                    var missing = fresh with { PauseOperationId = Guid.Empty };
+                    Apply(missing);
+                    Inspect("valid", missing);
+                    Assert(!end.IsEnabled && Text("RemoteExamCheckMessage") == "暂停记录不完整" &&
+                        !Text("RemoteExamCheckMessage").Contains("通过"), "a missing pause ID was treated as a successful inspection");
+                    Apply(fresh);
+                    Checks.Add("An incomplete pause without an operation ID cannot pass inspection or enable clearance.");
+                    var daily = new ClassroomModeState(Mode: "Daily", MatchesMode: true);
+                    var exam = daily with { Mode = "Exam", AutomaticPaused = true };
+                    var primary = owner.FindResource("TeacherPrimary");
+                    Inspect("valid", fresh, exam);
+                    Assert(end.IsEnabled && Text("RemoteExamModeText") == "课堂模式 · 考试" &&
+                        window.RemoteExamOpenClassroom.Style == primary && end.Style != primary &&
+                        window.RemoteExamCheckButton.Style != primary && Text("RemoteExamGuidance").Contains("切回日常"),
+                        "inspection implied daily mode or added a mode requirement to a pause-only request");
+                    Snapshot(owner, "remote-pause-exam-840-600.png");
+                    Open();
+                    Apply(fresh, daily);
+                    Assert(!review.IsVisible && end.IsEnabled && end.Style == primary &&
+                        Text("RemoteExamModeText") == "课堂模式 · 日常" && Text("RemoteExamCheckMessage").Contains("课堂模式已变化"),
+                        "mode change retained the old confirmation or lost the original pause");
+                    Inspect("valid", fresh, daily);
                     Snapshot(owner, "remote-pause-overview-840-600.png");
                     Open();
+                    Assert(((TextBlock)review.FindName("Notice")).Text.Contains("可能立即开始录制"), "immediate recording risk missing");
+                    Checks.Add("Unknown, exam and daily modes keep school pause independent and invalidate outdated confirmation copy.");
                     Assert(FocusManager.GetFocusedElement(owner) == cancel, "pause review did not focus Cancel");
                     Reachable(owner, cancel);
                     Reachable(owner, confirm);
@@ -193,12 +222,21 @@ internal static partial class Program
                     Apply(fresh with { Policy = fresh.Policy with { ControlEpoch = Guid.NewGuid() } });
                     Assert(!review.IsVisible && !end.IsEnabled && context.Active == 0, "changed authority retained the review");
                     Inspect("valid", fresh);
+                    Assert(!end.IsEnabled && Text("RemoteExamCheckMessage").Contains("已变化"), "inspection crossed an authority change");
+                    Inspect("valid", fresh with { Policy = fresh.Policy with { Binding = "隔离替换学校" } });
+                    Assert(!end.IsEnabled && window.RemoteExamCheckDetails.Text.Length == 0, "inspection crossed a school change");
+                    Apply(fresh);
+                    Inspect("valid", fresh);
                     Open();
                     var replacement = fresh with { PauseOperationId = Guid.NewGuid() };
                     Apply(replacement);
                     confirm.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                     Assert(!review.IsVisible && !end.IsEnabled && context.Active == 0, "new pause inherited earlier inspection");
+                    Inspect("valid", fresh);
+                    Assert(!end.IsEnabled, "a different pause in the inspection response inherited approval");
+                    Apply(replacement);
                     Inspect("valid", replacement);
+                    Checks.Add("Inspection is bound to the initiating school, control epoch and pause ID, including changes during the request.");
                     Open();
                     server.Disconnect();
                     var commandRead = Read();
@@ -231,6 +269,36 @@ internal static partial class Program
                         "new school state inherited the previous feedback");
                     Checks.Add("Errored inspection cannot authorize clearance. Disconnect invalidates review without claiming a changed pause.");
                     Checks.Add("Inline remote pause review dismisses on Escape, collapse or replaced operation and sends one inspected clearance.");
+
+                    Inspect("valid", fresh, daily);
+                    server.Disconnect();
+                    Task ReturnToCard() => (Task)typeof(MainWindow).GetMethod("ReturnToRemoteExamAsync", flags)!.Invoke(window, null)!;
+                    var firstRead = Read();
+                    var firstReturn = ReturnToCard();
+                    PumpUntil(() => firstRead.IsCompleted, "first return did not request status");
+                    using var secondServer = CreateServer();
+                    var secondRead = Read(secondServer);
+                    var secondReturn = ReturnToCard();
+                    PumpUntil(() => secondRead.IsCompleted, "old read blocked the latest return");
+                    void FinishReturn(NamedPipeServerStream pipeServer, Task<HostRequest> query, Task returned,
+                        ClassroomModeState mode, RemoteExamStatus status)
+                    {
+                        var sent = query.GetAwaiter().GetResult();
+                        Assert(sent.Capability == "remoteexam.status", "returning initiated a command or inspection");
+                        var write = Protocol.WriteAsync(pipeServer, new HostResponse(Protocol.Version, sent.RequestId,
+                            "Succeeded", null, "隔离状态", ClassroomMode: mode, RemoteExam: status), timeout.Token);
+                        PumpUntil(() => write.IsCompleted && returned.IsCompleted, "return read did not settle");
+                        write.GetAwaiter().GetResult();
+                        returned.GetAwaiter().GetResult();
+                    }
+                    FinishReturn(server, firstRead, firstReturn, daily, fresh);
+                    Assert(!end.IsEnabled && !window.RemoteExamCheckButton.IsEnabled &&
+                        Text("RemoteExamModeText").Contains("正在更新"), "an older return unlocked controls during the newer read");
+                    FinishReturn(secondServer, secondRead, secondReturn, exam, replacement);
+                    Assert(!end.IsEnabled && window.RemoteExamCheckButton.IsEnabled &&
+                        State()?.PauseOperationId == replacement.PauseOperationId && Text("RemoteExamModeText") == "课堂模式 · 考试",
+                        "return did not bind the latest mode and pause");
+                    Checks.Add("Overlapping returns are read-only. Only the newest read can restore controls or update the pause and mode.");
                 }
                 finally { window.Close(); }
             });

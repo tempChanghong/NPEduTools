@@ -14,7 +14,9 @@ internal static partial class Program
         using var stop = new CancellationTokenSource();
         var state = new ClassroomModeState(6, "Daily", Message: "已核实日常模式。",
             Actual: ClassroomExam().Recovery!.Startup, CheckedAt: DateTimeOffset.UtcNow, MatchesMode: true);
-        int switches = 0, verifications = 0, setupReads = 0;
+        int switches = 0, verifications = 0, setupReads = 0, remoteReads = 0;
+        var pause = new RemoteExamStatus(new(1, true, null, Guid.NewGuid(), Guid.NewGuid(), true, "隔离许可"),
+            7, true, Guid.NewGuid(), null, []);
         string mode = "deny";
         int loseRefresh = 0;
         var firstSession = Guid.NewGuid();
@@ -38,6 +40,10 @@ internal static partial class Program
                 ManagementSource: "School", ClassroomPolicy: new(version, "default", "default", rule));
             switch (request.Capability)
             {
+                case "remoteexam.status":
+                    Interlocked.Increment(ref remoteReads);
+                    return Task.FromResult(new HostResponse(1, request.RequestId, "Succeeded", null, "隔离暂停",
+                        ClassroomMode: new(Mode: "Daily", MatchesMode: true), RemoteExam: pause));
                 case "classroom.status":
                     return Task.FromResult(new HostResponse(1, request.RequestId, "Succeeded", null, current.Message, ClassroomMode: current, Recording: Volatile.Read(ref recording)));
                 case "classroom.refresh":
@@ -327,11 +333,14 @@ internal static partial class Program
             Click(main, "RemoteExamOpenClassroom", true);
             Assert(host.IsVisible && new WindowInteropHelper(main).Handle == hwnd,
                 "remote exam shortcut did not reuse the classroom workspace");
+            int beforeReturn = Volatile.Read(ref remoteReads);
             Click(main, "ClassroomModeBack", true);
-            PumpUntil(() => !host.IsVisible && remoteEntry.IsKeyboardFocused, "Back lost the remote exam shortcut");
+            PumpUntil(() => !host.IsVisible && remoteEntry.IsKeyboardFocused && Volatile.Read(ref remoteReads) > beforeReturn &&
+                main.RemoteExamModeText.Text == "课堂模式 · 日常", "Back lost the remote exam shortcut or skipped the fresh read");
             main.UpdateLayout();
             Reachable(main, remoteEntry);
-            Assert(main.RemoteExamSettings.IsExpanded && main.NpepSettingsPanel.IsVisible && switches == 1,
+            Assert(main.RemoteExamSettings.IsExpanded && main.NpepSettingsPanel.IsVisible && switches == 1 &&
+                !main.RemoteExamEndButton.IsEnabled && main.RemoteExamRuntimeMessage.Text.Contains("学校已暂停"),
                 "returning to remote exam closed the section or dispatched a switch");
             Checks.Add("Remote exam opens the existing classroom workspace and restores the school section and focus without applying settings.");
             Click(main, "OpenClassroomMode", true);

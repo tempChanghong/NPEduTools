@@ -805,20 +805,20 @@
                   <StackPanel x:Name="RemoteExamOverview">
                     <Border Background="{DynamicResource TeacherShellContentBrush}" CornerRadius="12" Padding="16,12">
                       <StackPanel>
-                        <DockPanel>
-                          <Button DockPanel.Dock="Right" Content="课堂模式 ›" Style="{DynamicResource TeacherQuiet}" MinHeight="56"
-                                  Margin="10,0,0,0" Click="OpenClassroomModeClicked" VerticalAlignment="Center"
-                                  AutomationProperties.AutomationId="RemoteExamOpenClassroom" AutomationProperties.Name="查看或切换课堂模式"/>
-                          <StackPanel VerticalAlignment="Center">
-                            <TextBlock x:Name="RemoteExamBinding" Text="正在读取学校信息…" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}"/>
-                            <TextBlock x:Name="RemoteExamRuntimeMessage" Text="正在读取录课状态…" TextWrapping="Wrap" FontSize="19"
-                                       FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Margin="0,4,0,0"
-                                       AutomationProperties.HeadingLevel="Level3" AutomationProperties.LiveSetting="Polite"/>
-                          </StackPanel>
+                        <TextBlock x:Name="RemoteExamBinding" Text="正在读取学校信息…" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}"/>
+                        <TextBlock x:Name="RemoteExamRuntimeMessage" Text="正在读取录课状态…" TextWrapping="Wrap" FontSize="19"
+                                   FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Margin="0,4,0,0"
+                                   AutomationProperties.HeadingLevel="Level3" AutomationProperties.LiveSetting="Polite"/>
+                        <DockPanel Margin="0,6,0,0">
+                          <Button x:Name="RemoteExamOpenClassroom" DockPanel.Dock="Right" Content="查看课堂模式" Style="{DynamicResource TeacherQuiet}" MinHeight="56"
+                                  Margin="10,0,0,0" Click="RemoteExamClassroomClicked" VerticalAlignment="Center"
+                                  AutomationProperties.AutomationId="RemoteExamOpenClassroom" AutomationProperties.Name="查看课堂模式"/>
+                          <TextBlock x:Name="RemoteExamModeText" Text="课堂模式待核对" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="16"
+                                     VerticalAlignment="Center" AutomationProperties.AutomationId="RemoteExamMode" AutomationProperties.LiveSetting="Polite"/>
                         </DockPanel>
                         <TextBlock x:Name="RemoteExamGuidance" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" Margin="0,4,0,2"/>
                         <WrapPanel>
-                          <Button x:Name="RemoteExamCheckButton" Content="检查考试环境" Click="RemoteExamCheckClicked" MinHeight="56" Margin="0,8,10,0" Style="{DynamicResource TeacherPrimary}" AutomationProperties.AutomationId="RemoteExamPreflight"/>
+                          <Button x:Name="RemoteExamCheckButton" Content="检查本机环境" Click="RemoteExamCheckClicked" MinHeight="56" Margin="0,8,10,0" Style="{DynamicResource TeacherPrimary}" AutomationProperties.AutomationId="RemoteExamPreflight"/>
                           <Button x:Name="RemoteExamEndButton" Content="解除本次自动录课暂停" Click="RemoteExamEndClicked" MinHeight="56" Margin="0,8,0,0"
                                   Visibility="Collapsed" IsEnabled="False" Style="{DynamicResource TeacherButton}" AutomationProperties.AutomationId="RemoteExamEndLocal"/>
                         </WrapPanel>

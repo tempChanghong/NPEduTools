@@ -364,7 +364,8 @@ public sealed partial class PipeServer(string pipeName, ILessonStatusReader read
                 "本机检查通过：后台具有管理员权限，录制器空闲，程序路径有效。" +
                 (current.ExamAwareReady ? "ExamAware2 桥接已就绪。" : "ExamAware2 桥接尚未就绪，实际切换时需要准备并确认。") +
                 (current.ClassIslandStopped ? "ClassIsland 当前已停止。" : "ClassIsland 当前实例已核实。") +
-                "本次仅检查，没有切换软件或修改自启动。实际远程执行还需要本机许可和学校服务授权。", RemoteExam: RemoteExamSnapshot());
+                "本次仅检查，没有切换软件或修改自启动。实际远程执行还需要本机许可和学校服务授权。",
+                ClassroomMode: classroom?.Snapshot, RemoteExam: RemoteExamSnapshot());
         }
         catch (RemoteExamException error)
         { return new(Protocol.Version, request.RequestId, "Rejected", error.Code, error.LocalMessage ?? RemoteExamPreflightMessage(error.Code)); }
