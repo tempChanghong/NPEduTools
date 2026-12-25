@@ -6,6 +6,13 @@
       <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Resources/RecordingControls.xaml" /></ResourceDictionary.MergedDictionaries>
       <BooleanToVisibilityConverter x:Key="RecordingLocationVisibility" />
       <Style TargetType="Button" BasedOn="{StaticResource TeacherButton}" />
+      <Style x:Key="RecordingDay" TargetType="Button" BasedOn="{StaticResource TeacherSegment}">
+        <Setter Property="MinWidth" Value="{DynamicResource WorkspaceTouchHeight}" />
+        <Setter Property="Padding" Value="9,4" />
+        <Style.Triggers>
+          <Trigger Property="Tag" Value="active"><Setter Property="AutomationProperties.ItemStatus" Value="已选择" /></Trigger>
+        </Style.Triggers>
+      </Style>
       <Style TargetType="TextBox" BasedOn="{StaticResource TeacherInput}" />
       <Style TargetType="ComboBox" BasedOn="{StaticResource RecordingChoice}" />
       <Style TargetType="CheckBox" BasedOn="{StaticResource RecordingCheck}" />
@@ -178,20 +185,29 @@
               <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!-- 宽窗同行排日期与状态，窄窗自然换行不压按钮 -->
+            <!-- Keep the three school days together when the toolbar wraps. -->
             <WrapPanel x:Name="DayToolbar" Margin="0,0,0,2" VerticalAlignment="Center">
-              <Button x:Name="TodayButton" Padding="7,4" MinWidth="50" Content="今天" CommandParameter="0" Style="{DynamicResource TeacherTab}" Click="RelativeDayClicked" AutomationProperties.AutomationId="AutoToday" Margin="0,0,2,2" />
-              <Button x:Name="TomorrowButton" Padding="7,4" MinWidth="50" Content="明天" CommandParameter="1" Style="{DynamicResource TeacherTab}" Click="RelativeDayClicked" AutomationProperties.AutomationId="AutoTomorrow" Margin="0,0,2,2" />
-              <Button x:Name="AfterTomorrowButton" Padding="7,4" MinWidth="50" Content="后天" CommandParameter="2" Style="{DynamicResource TeacherTab}" Click="RelativeDayClicked" AutomationProperties.AutomationId="AutoAfterTomorrow" Margin="0,0,6,2" />
-              <DatePicker x:Name="PlanDate" SelectedDateChanged="PlanDateChanged" Width="136" Margin="0,0,10,2" MinHeight="44"
+              <Border Background="{DynamicResource TeacherActionBrush}" CornerRadius="10" Padding="3" Margin="0,0,10,2">
+                <StackPanel Orientation="Horizontal" KeyboardNavigation.DirectionalNavigation="Cycle">
+                  <Button x:Name="TodayButton" Content="今天" CommandParameter="0" Style="{StaticResource RecordingDay}"
+                          Click="RelativeDayClicked" AutomationProperties.AutomationId="AutoToday" />
+                  <Button x:Name="TomorrowButton" Content="明天" CommandParameter="1" Style="{StaticResource RecordingDay}"
+                          Click="RelativeDayClicked" AutomationProperties.AutomationId="AutoTomorrow" Margin="8,0" />
+                  <Button x:Name="AfterTomorrowButton" Content="后天" CommandParameter="2" Style="{StaticResource RecordingDay}"
+                          Click="RelativeDayClicked" AutomationProperties.AutomationId="AutoAfterTomorrow" />
+                </StackPanel>
+              </Border>
+              <DatePicker x:Name="PlanDate" SelectedDateChanged="PlanDateChanged" Width="150" Margin="0,0,6,2" VerticalAlignment="Center"
                           AutomationProperties.AutomationId="AutoPlanDate" AutomationProperties.Name="指定其他日期" />
               <Button Content="刷新课表" Style="{DynamicResource TeacherQuiet}" Click="RefreshClicked"
-                      AutomationProperties.AutomationId="AutoRefresh" Padding="10,4" Margin="0,0,8,2" />
-              <CheckBox x:Name="OnlyExplicit" Content="当天只录手动安排" AutomationProperties.Name="当天仅录手动安排的课程和时段"
-                        ToolTip="当天不使用每周安排，只录单独指定的课程和时段" MinHeight="44" Margin="8,0,12,2"
-                        Click="OnlyExplicitClicked" VerticalAlignment="Center" AutomationProperties.AutomationId="AutoOnlyExplicit"/>
-              <Button x:Name="NewDated" Content="＋ 添加单次录课" AutomationProperties.AutomationId="AutoNewDated" Style="{DynamicResource TeacherButton}"
-                      Click="NewDatedClicked" MinHeight="44" Padding="10,4" Margin="0,0,0,2"/>
+                      AutomationProperties.AutomationId="AutoRefresh" Padding="8,4" Margin="0,0,8,2" VerticalAlignment="Center" />
+              <WrapPanel VerticalAlignment="Center">
+                <CheckBox x:Name="OnlyExplicit" Content="当天只录手动安排" AutomationProperties.Name="当天仅录手动安排的课程和时段"
+                          ToolTip="当天不使用每周安排，只录单独指定的课程和时段" MinHeight="{DynamicResource WorkspaceTouchHeight}" Margin="0,0,8,2"
+                          Click="OnlyExplicitClicked" VerticalAlignment="Center" AutomationProperties.AutomationId="AutoOnlyExplicit"/>
+                <Button x:Name="NewDated" Content="＋ 添加单次录课" AutomationProperties.AutomationId="AutoNewDated" Style="{DynamicResource TeacherButton}"
+                        Click="NewDatedClicked" Padding="10,4" Margin="0,0,0,2"/>
+              </WrapPanel>
             </WrapPanel>
 
             <StackPanel Grid.Row="1">
@@ -530,7 +546,7 @@
                       </Style>
                     </TextBlock.Style>
                   </TextBlock>
-                  <Button x:Name="ClearRecordSearch" Content="×" FontSize="22" MinHeight="55" MinWidth="55" Padding="0"
+                  <Button x:Name="ClearRecordSearch" Content="×" FontSize="22" MinHeight="56" MinWidth="56" Padding="0"
                           AutomationProperties.Name="清除搜索" Style="{DynamicResource TeacherQuiet}" Click="ClearRecordSearchClicked"
                           Visibility="Collapsed" HorizontalAlignment="Right" />
                 </Grid>

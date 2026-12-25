@@ -26,7 +26,6 @@ public partial class NoiseReferenceWindow
         ReferenceFooter.BorderThickness = new Thickness(0);
         ReferenceFooterActions.HorizontalAlignment = HorizontalAlignment.Center;
         BeginDraft.MinWidth = 180;
-        BeginDraft.MinHeight = ConfirmProfile.MinHeight = 46;
         PrepareTitle.Text = "准备采样";
         SetupHint.Text = "将声级计靠近麦克风，选择 A 加权，关闭 MAX。采样时保持位置不变。";
         VerifiedCredentialHint.Visibility = OriginalChoices.Visibility = Visibility.Collapsed;
@@ -35,7 +34,6 @@ public partial class NoiseReferenceWindow
         SavedReference.Header = "已保存的校准与使用说明";
         RefreshStatus.Content = "刷新";
         RefreshStatus.Padding = new Thickness(8, 3, 8, 3);
-        RefreshStatus.MinHeight = 40;
         UpdateWorkflowInstructions(SelectedWorkflow);
         UpdateButtons();
     }

@@ -15,6 +15,7 @@ internal static partial class Program
         RunSchoolStudyOverviewChecks();
         RunWorkspaceReportThresholdChecks();
         RunStudyReturnChecks();
+        CheckClassroomScale();
         var previous = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Application.Current.Dispatcher));
         string folder = Path.Combine(_output, "workspace-private-fixture");
@@ -169,10 +170,15 @@ internal static partial class Program
                         bounds.Right <= scroll.ViewportWidth + 1 && bounds.Bottom <= scroll.ViewportHeight + 1,
                         $"{control.Name} is clipped in the manual workspace at {main.Width}x{main.Height}: {bounds.Bottom:0}/{scroll.ViewportHeight:0}");
                 }
-                foreach (var (width, height) in new[] { (1040, FixtureWideHeight), (840, 600) })
+                foreach (var (width, height) in new[] { (760, 520), (1040, FixtureWideHeight), (840, 600) })
                 {
                     Resize(width, height);
                     Snapshot(owner, $"manual-reservation-draft-{width}-{height}.png");
+                    foreach (var step in new[] { panel.StartEarlier, panel.StartLater, panel.EndEarlier, panel.EndLater,
+                        panel.PickStartTime, panel.PickEndTime }) CheckClassroomHits(main, step);
+                    foreach (var date in new[] { panel.ManualStartDate, panel.ManualEndDate })
+                        CheckClassroomHits(main, CheckCalendarTarget(main, date));
+                    if (width == 760) continue;
                     var side = (FrameworkElement)panel.FindName("ManualSidePanel");
                     Assert(Grid.GetColumn(side) == (width == 1040 ? 1 : 0),
                         $"manual workspace layout did not reflow at {width} with a {scroll.ActualWidth:0}-DIP content viewport");
@@ -349,12 +355,15 @@ internal static partial class Program
                 ((ComboBox)reference.FindName("WorkflowChoice")).SelectedValue = "Stable";
                 ((TextBox)reference.FindName("Stability")).Text = "1";
                 ((TextBox)reference.FindName("CheckTolerance")).Text = "1";
+                main.UpdateLayout();
+                CheckClassroomTarget(main, reference.RefreshStatus);
+                CheckClassroomHits(main, reference.BeginDraft);
                 ((Button)reference.FindName("BeginDraft")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 PumpUntil(() => ((Button)reference.FindName("StartSample")).IsEnabled, "reference draft did not advance");
                 main.UpdateLayout(); Snapshot(owner, "workspace-calibration-ready.png");
                 var start = (Button)reference.FindName("StartSample"); var location = start.TranslatePoint(new Point(), main);
                 Assert(start.IsVisible && location.Y + start.ActualHeight < main.ActualHeight - 4, "sampling primary action not pinned in compact layout");
-                CheckButtonCenters(main, start);
+                CheckClassroomHits(main, start);
                 start.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 PumpUntil(() => backend.Opens == 1 && ((Button)reference.FindName("CancelSample")).IsEnabled, "embedded owned sample not confirmed");
                 Invoke("HomeNavClicked", main, new RoutedEventArgs());

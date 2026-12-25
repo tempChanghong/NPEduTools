@@ -31,7 +31,7 @@
                       Content="{TemplateBinding Header}"
                       Foreground="{TemplateBinding Foreground}"
                       IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
-                      Cursor="Hand" MinHeight="30" HorizontalAlignment="Left">
+                      Cursor="Hand" MinHeight="{DynamicResource WorkspaceTouchHeight}" HorizontalAlignment="Left">
          <ToggleButton.Template>
           <ControlTemplate TargetType="ToggleButton">
            <Border Background="Transparent" Padding="0,4">
@@ -140,7 +140,6 @@
     <Setter Property="Padding" Value="14,8"/>
     <Style.Triggers>
      <DataTrigger Binding="{Binding Tag, ElementName=ReferenceRoot}" Value="UsbWorkspace">
-      <Setter Property="MinHeight" Value="38"/>
       <Setter Property="Padding" Value="14,5"/>
      </DataTrigger>
     </Style.Triggers>
@@ -149,7 +148,6 @@
     <Setter Property="Padding" Value="14,8"/>
     <Style.Triggers>
      <DataTrigger Binding="{Binding Tag, ElementName=ReferenceRoot}" Value="UsbWorkspace">
-      <Setter Property="MinHeight" Value="38"/>
       <Setter Property="Padding" Value="12,5"/>
      </DataTrigger>
     </Style.Triggers>
@@ -303,7 +301,7 @@
        <TextBlock x:Name="ManagementLabel" Text="管理口令"/>
        <WrapPanel Margin="0,4,0,0">
         <PasswordBox Style="{StaticResource TeacherInput}" x:Name="ManagementSecret" Width="240" MaxLength="128" Margin="0,0,10,4" AutomationProperties.AutomationId="ReferenceSecret"/>
-        <Button Style="{StaticResource TeacherButton}" x:Name="ConfigureManagement" Content="设置管理口令" Click="ManagementClicked" MinHeight="44" Padding="12,7" Margin="0,0,0,4"/>
+        <Button Style="{StaticResource TeacherButton}" x:Name="ConfigureManagement" Content="设置管理口令" Click="ManagementClicked" Padding="12,7" Margin="0,0,0,4"/>
        </WrapPanel>
        <TextBlock x:Name="ManagementHint" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,2,0,8"/>
       </StackPanel>
@@ -315,7 +313,7 @@
           <ResourceDictionary Source="Resources/ManualStudyControls.xaml"/>
          </ResourceDictionary.MergedDictionaries>
          <Style x:Key="UsbOption" TargetType="RadioButton" BasedOn="{StaticResource ManualTimeChoice}">
-          <Setter Property="MinHeight" Value="46"/>
+          <Setter Property="MinHeight" Value="{DynamicResource WorkspaceTouchHeight}"/>
           <Setter Property="MinWidth" Value="0"/>
           <Setter Property="FontSize" Value="14"/>
           <EventSetter Event="Checked" Handler="UsbOptionSelected"/>

@@ -152,6 +152,8 @@ internal static partial class Program
             main.UpdateLayout();
             Assert(list.Items.Count == 1 && !empty.IsVisible && ((TextBlock)plan.FindName("HistoryCount")).Text == "共 1 条 · 1 条需要处理",
                 "search should count only the matching attention rows");
+            CheckClassroomHits(main, plan.ClearRecordSearch);
+            Assert(search.Padding.Right >= plan.ClearRecordSearch.ActualWidth, "clear action overlaps search input");
             Snapshot(main, "recording-history-search.png");
             Click(plan, "ClearRecordSearch");
             main.UpdateLayout();

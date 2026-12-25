@@ -318,10 +318,10 @@ public partial class QuickAccessWindow : Window
             var screen = Screen; var area = screen.WorkingArea; double dpi = Scale();
             double density = Density(screen, dpi);
             var content = SidebarContent;
-            if (content.LayoutTransform is not ScaleTransform transform || transform.ScaleX != density)
+            double target = DesktopDensity.TouchSize(density, dpi);
+            if (content.LayoutTransform is not ScaleTransform transform || transform.ScaleX != density || PauseButton.MinHeight != target)
             {
                 content.LayoutTransform = new ScaleTransform(density, density);
-                double target = MinimumTouchTarget / density;
                 foreach (var button in new[] { ManageShortcutsButton, LayoutButton, LayoutBack, LayoutLeft, LayoutRight, LayoutShape, LayoutMove, HideSidebarLayout,
                     CollapseButton, PowerButton, PauseButton })
                 {

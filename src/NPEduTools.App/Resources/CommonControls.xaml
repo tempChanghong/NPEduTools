@@ -217,9 +217,9 @@
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="DatePicker">
       <Grid x:Name="PART_Root" SnapsToDevicePixels="True">
         <Border x:Name="InputSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" />
-        <Grid Margin="12,1,1,1"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="44" /></Grid.ColumnDefinitions>
+        <Grid Margin="8,1,1,1"><Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
           <DatePickerTextBox x:Name="PART_TextBox" Style="{StaticResource DateInputEditor}" Foreground="{TemplateBinding Foreground}" FontSize="{TemplateBinding FontSize}" VerticalAlignment="Stretch" />
-          <Button x:Name="PART_Button" Grid.Column="1" Focusable="False" MinHeight="44" Padding="0" Background="Transparent" ToolTip="选择日期（Alt + ↓）" AutomationProperties.Name="打开日历">
+          <Button x:Name="PART_Button" Grid.Column="1" Focusable="False" MinWidth="{DynamicResource WorkspaceTouchHeight}" MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="0" Background="Transparent" ToolTip="选择日期（Alt + ↓）" AutomationProperties.Name="打开日历">
             <Button.Template><ControlTemplate TargetType="Button">
               <Border x:Name="CalendarSurface" CornerRadius="6" Background="Transparent">
                 <Path Data="M 3,5 L 17,5 L 17,18 L 3,18 Z M 3,9 L 17,9 M 7,2 L 7,7 M 13,2 L 13,7 M 7,12 L 9,12 M 11,12 L 13,12 M 7,15 L 9,15 M 11,15 L 13,15" Stroke="{DynamicResource TeacherMutedBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center" />

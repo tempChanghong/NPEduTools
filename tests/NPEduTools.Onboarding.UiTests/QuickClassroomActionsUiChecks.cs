@@ -92,10 +92,20 @@ internal static partial class Program
             Assert(RelativeBounds(pause, quick).Bottom <= RelativeBounds(stopButton, quick).Top &&
                 stopButton.ActualWidth > 100 && DockPanel.GetDock((Button)quick.FindName("StudyButton")) == Dock.Bottom,
                 "narrow recording stop or study link ran out of space");
+            CheckClassroomHits(quick, pause);
+            CheckClassroomHits(quick, stopButton);
+            CheckClassroomTarget(quick, quick.PauseButton);
+            CheckClassroomTarget(quick, quick.PowerButton);
             var stopPosition = RelativeBounds(stopButton, quick);
             Click(quick, "RecordingStop"); quick.UpdateLayout();
             var cancel = (Button)quick.FindName("RecordingCancelStop");
-            Assert(cancel.IsVisible && RelativeBounds(cancel, quick) == stopPosition, "cancel moved away from the stop tap");
+            Snapshot(quick, "quick-classroom-confirm.png", frame);
+            var cancelPosition = RelativeBounds(cancel, quick);
+            // WPF can accumulate subpixel transform errors when the scroll offset changes.
+            Assert(cancel.IsVisible && (cancelPosition.TopLeft - stopPosition.TopLeft).Length < .001 &&
+                (cancelPosition.BottomRight - stopPosition.BottomRight).Length < .001,
+                $"cancel moved away from the stop tap: {stopPosition} -> {RelativeBounds(cancel, quick)}");
+            CheckClassroomHits(quick, cancel, stopPosition);
             Click(quick, "RecordingCancelStop"); quick.UpdateLayout();
             skip.BringIntoView(); quick.UpdateLayout();
             var title = (TextBlock)quick.FindName("UpcomingSubject");

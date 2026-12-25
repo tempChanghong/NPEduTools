@@ -271,6 +271,7 @@ internal static partial class Program
                     System.Windows.Automation.AutomationProperties.GetName(stopFromPlan).Contains("手动录课") &&
                     !RelativeBounds(stopFromPlan, main).IntersectsWith(RelativeBounds(Button(plan, "ToggleReal"), main)),
                     "manual stop did not identify its target separately from the automatic master switch");
+                CheckSchoolDays(main, plan);
                 Snapshot(main, "automatic-manual-stop-760-520.png");
                 Click(plan, "StopCurrent");
                 var planStopReview = (WorkspaceReview)plan.FindName("AutomaticReview");
@@ -545,6 +546,7 @@ internal static partial class Program
         PumpUntil(() => grid.ItemContainerGenerator.ContainerFromIndex(2) is DataGridRow,
             "three plan rows were not realized in the initial viewport");
         Reachable(main, (FrameworkElement)plan.FindName("PlanDate"));
+        CheckSchoolDays(main, plan);
         Reachable(main, Button(plan, "ToggleReal"));
         if (Button(plan, "RealSkip").IsVisible)
         {

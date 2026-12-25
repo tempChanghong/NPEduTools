@@ -5,6 +5,11 @@ namespace NPEduTools.App;
 
 internal static class DesktopDensity
 {
+    // WPF rounds the unscaled control to device pixels before applying the layout transform.
+    // At 150% DPI, 55 DIP can become 54 2/3 DIP, just under 44 after the 80% transform.
+    internal static double TouchSize(double density, double dpi) =>
+        Math.Ceiling(Math.Ceiling(44 * dpi / density) / dpi);
+
     public static double Resolve(double preference, double width, double height, double designWidth = 1040, double designHeight = 760)
     {
         if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0) return .9;

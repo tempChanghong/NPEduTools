@@ -153,7 +153,7 @@ public partial class QuickAccessWindow
         PauseButton.Content = _pptActions.Paused ? "继续辅助" : "暂停辅助";
         PauseButton.Visibility = _pptActions.Running ? Visibility.Visible : Visibility.Collapsed;
         PauseButton.IsEnabled = _pptActions.Available && _pptActions.Running;
-        PowerButton.SetResourceReference(StyleProperty, _pptActions.Running ? "PptStopAction" : "TeacherPrimary");
+        PowerButton.SetResourceReference(StyleProperty, _pptActions.Running ? "QuickStop" : "TeacherPrimary");
         ArrangePptActions();
     }
 

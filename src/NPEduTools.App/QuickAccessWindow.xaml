@@ -82,35 +82,14 @@
       <Setter Property="Padding" Value="12,8" />
       <Setter Property="Margin" Value="0,0,0,8" />
     </Style>
-    <Style x:Key="PptStopAction" TargetType="Button" BasedOn="{StaticResource TeacherButton}">
-      <Style.Triggers>
-        <Trigger Property="IsPressed" Value="True">
-          <Setter Property="Background" Value="{DynamicResource TeacherAccentPressedBrush}" />
-          <Setter Property="Foreground" Value="{DynamicResource TeacherAccentPressedTextBrush}" />
-        </Trigger>
-      </Style.Triggers>
-    </Style>
+    <!-- A neutral fill for pause/resume, an outline for stop. Neither is a selected page. -->
     <Style x:Key="QuickAction" TargetType="Button" BasedOn="{StaticResource TeacherButton}">
-      <Setter Property="Background" Value="{DynamicResource TeacherSelectedBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource TeacherSelectedTextBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource TeacherSelectedBrush}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="MinWidth" Value="64" />
-      <Style.Triggers>
-        <Trigger Property="IsMouseOver" Value="True">
-          <Setter Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" />
-          <Setter Property="Background" Value="{DynamicResource TeacherSelectedBrush}" />
-        </Trigger>
-        <Trigger Property="IsPressed" Value="True">
-          <Setter Property="Background" Value="{DynamicResource TeacherAccentBrush}" />
-          <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}" />
-        </Trigger>
-        <Trigger Property="IsEnabled" Value="False">
-          <Setter Property="Background" Value="{DynamicResource TeacherPageBrush}" />
-          <Setter Property="Foreground" Value="{DynamicResource TeacherDisabledBrush}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource TeacherLineBrush}" />
-        </Trigger>
-      </Style.Triggers>
+    </Style>
+    <Style x:Key="QuickStop" TargetType="Button" BasedOn="{StaticResource TeacherButton}">
+      <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource TeacherControlLineBrush}" />
     </Style>
     <Style x:Key="QuickHeaderAction" TargetType="Button" BasedOn="{StaticResource TeacherQuiet}">
       <Setter Property="FontSize" Value="14" />
@@ -439,7 +418,7 @@
                   <Button x:Name="RecordingPause" MinHeight="55" Content="暂停" Padding="10,6"
                           Style="{StaticResource QuickAction}" Click="RecordingPauseClicked" AutomationProperties.AutomationId="QuickRecordingPause" />
                   <Button x:Name="RecordingStop" Grid.Column="2" MinHeight="55" Content="停止并保存" Padding="10,6"
-                          Style="{DynamicResource TeacherButton}" Click="RecordingStopClicked" AutomationProperties.AutomationId="QuickRecordingStop" />
+                          Style="{StaticResource QuickStop}" Click="RecordingStopClicked" AutomationProperties.AutomationId="QuickRecordingStop" />
                 </Grid>
                 <Grid x:Name="RecordingStopConfirmation" Visibility="Collapsed"
                            AutomationProperties.AutomationId="QuickRecordingStopConfirmation">
