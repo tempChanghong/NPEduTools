@@ -93,7 +93,7 @@
               <TextBlock x:Name="ReportStatus" Text="{Binding Status}" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold"
                          AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TeacherMutedBrush}" />
             </WrapPanel>
-            <TextBlock x:Name="ReportTime" Text="{Binding TimeRange}" AutomationProperties.Name="{Binding WindowText}" Typography.NumeralAlignment="Tabular"
+            <TextBlock x:Name="ReportTime" Text="{Binding SummaryPeriod}" AutomationProperties.Name="{Binding WindowText}" Typography.NumeralAlignment="Tabular"
                        Foreground="{DynamicResource TeacherMutedBrush}" FontWeight="Medium" FontSize="15" Margin="0,3,0,0"
                        TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.AutomationId="StudyReportWindowText" />
           </StackPanel>

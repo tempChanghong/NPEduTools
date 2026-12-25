@@ -68,7 +68,12 @@ internal static class StudySchedulePresentation
             (schedule.EffectiveTo is { } end ? $" 至 {end}" : "起") + "；实际执行还受例外日与时间状态影响。";
     }
 
-    internal static string Span(SchoolNoiseWindow window) => window.Start.Date == window.End.Date
-        ? $"{window.Start:yyyy-MM-dd HH:mm}–{window.End:HH:mm}"
-        : $"{window.Start:yyyy-MM-dd HH:mm}–{window.End:yyyy-MM-dd HH:mm}";
+    internal static bool SameMinute(SchoolNoiseWindow window) =>
+        window.Start.Date == window.End.Date && window.Start.Hour == window.End.Hour && window.Start.Minute == window.End.Minute;
+
+    internal static string Span(SchoolNoiseWindow window) => SameMinute(window)
+        ? $"{window.Start:yyyy-MM-dd HH:mm:ss}–{window.End:HH:mm:ss}"
+        : window.Start.Date == window.End.Date
+            ? $"{window.Start:yyyy-MM-dd HH:mm}–{window.End:HH:mm}"
+            : $"{window.Start:yyyy-MM-dd HH:mm}–{window.End:yyyy-MM-dd HH:mm}";
 }

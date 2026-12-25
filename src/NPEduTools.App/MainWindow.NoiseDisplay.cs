@@ -190,6 +190,7 @@ public partial class MainWindow
                 var manualAge=Stopwatch.GetElapsedTime(manualAt);
                 bool manualFresh = manual.Outcome == "Succeeded" && manualAge < TimeSpan.FromSeconds(3.5);
                 UpdateWorkspaceManual(manualFresh ? manual.ManualStudy : null);
+                if (manualFresh && manual.StudyReport is { } identity) ObserveManualReport(identity);
                 _quick?.UpdateStudyReturn(QuickStudyTarget(studyResponse, manual), studyRequestAt);
                 ObserveHomeHomework(_homeManualDisplay, manualFresh ? manual : null);
                 ReconcileExistingManualDisplay(manual, manualAge, studyResponse.StudyPhotos);

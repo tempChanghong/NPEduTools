@@ -64,6 +64,14 @@ internal static partial class Program
             var data = read == 3 ? null : school ? schoolData : manualData;
             if (school && read == 5)
                 data = schoolData with { Window = new(start.AddDays(1), start.AddDays(1).AddMinutes(45)) };
+            if (!school && read == 6)
+                data = manualData with
+                {
+                    Window = new(manualStart, manualStart.AddSeconds(23)), ExpectedSeconds = 23,
+                    SampledSeconds = 21.5, Coverage = 21.5 / 23, Complete = true, Notes = [],
+                    Raw = new("dBFS", 21.5, -41, -22, 0, 0, 0, [])
+                };
+            if (!school && read == 7) data = null;
             return new(1, request.RequestId, "Succeeded", null, "", StudyReport: new(Guid.NewGuid(), "fixture", false, "Report", 0, data));
         }, stop.Token));
         var main = PrivateWorkspace(pipe);
@@ -213,6 +221,29 @@ internal static partial class Program
                     Bounds(school, scroll).Top < Bounds(manual, scroll).Top && details.TabIndex == 3,
                     "different days or tab order were lost on refresh");
                 Checks.Add("Summaries group by start day, sort the newest first and keep expanded details next to the selected source.");
+                void Observe(string? version) => WorkspaceCall(main, "ObserveManualReport",
+                    new StudyReportState(ended.InstanceId, version, false, "Manual", 0, null));
+                Observe("short");
+                PumpUntil(() => manual.Content is StudyWorkspaceReport { State: WorkspaceReportState.Complete },
+                    "an open report page did not pick up the next session");
+                scroll.ScrollToTop();
+                main.UpdateLayout();
+                Assert(!details.IsVisible && ((TextBlock)Find(manual, "StudyReportWindowText")).Text ==
+                    "23:45:00 – 23:45:23  ·  场次时长 23 秒" &&
+                    ((TextBlock)Find(manual, "StudyReportSampledTime")).Text == "21.5 秒", "short session lost seconds or mixed up sampled time");
+                Snapshot(main, "manual-report-short.png");
+                OpenDetails(manual);
+                Observe("short");
+                Assert(details.IsVisible && ((TextBlock)Find(details, "StudyReportDetailsWindow")).Text.Contains("2026-11-19 23:45:00–23:45:23") &&
+                    Volatile.Read(ref manualReads) == 6, "an unchanged report lost its open details");
+                var root = (FrameworkElement)main.Content;
+                root.Visibility = Visibility.Hidden;
+                Observe(null);
+                Assert(details.Content is null && manual.Content is StudyWorkspaceReport { HasData: false },
+                    "a change of class retained old details while the workspace was hidden");
+                root.Visibility = Visibility.Visible;
+                PumpUntil(() => manual.Content is StudyWorkspaceReport { State: WorkspaceReportState.Empty }, "old summary survived a class change");
+                Checks.Add("Short sessions retain seconds and separate sampling time. The same report stays open across bookings and scope loss clears it.");
                 Checks.Add($"Local study reports in the 1040x{FixtureWideHeight}/840x600 main window: first-screen summaries, one scoped details panel, last field reachable, zero samples distinct, actual manual entry keeps focus and reading position after delayed school arrival, another source may fail independently, and stale refresh cannot restore data.");
                 owner.Close();
 

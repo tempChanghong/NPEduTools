@@ -12,6 +12,7 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
     public bool IsDetailsOpen { get; init; }
     public DateTime? LocalStart { get; private init; }
     public string TimeRange { get; private init; } = "";
+    public string SummaryPeriod { get; private init; } = "";
     public string WindowText { get; private init; } = "";
     public string SampledTime { get; private init; } = "";
     public string Coverage { get; private init; } = "";
@@ -36,14 +37,17 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
         if (report.Data is not { } data) return new(title, WorkspaceReportState.Empty, "暂无本机报告");
         if (data.Window is null || data.Raw is null) return Failed(title);
         bool hasSamples = double.IsFinite(data.SampledSeconds) && data.SampledSeconds > 0;
+        var range = SummaryTime(data.Window);
+        string duration = $"场次时长 {Duration(data.ExpectedSeconds)}";
 
         // Available controls the classroom popup. The teacher can still read a returned report.
         return new(title, data.Complete ? WorkspaceReportState.Complete : WorkspaceReportState.Partial,
             data.Complete ? "统计完成" : "统计未完成")
         {
             LocalStart = data.Window.Start.DateTime,
-            TimeRange = SummaryTime(data.Window),
-            WindowText = StudySchedulePresentation.Span(data.Window),
+            TimeRange = range,
+            SummaryPeriod = $"{range}  ·  {duration}",
+            WindowText = $"{StudySchedulePresentation.Span(data.Window)}  ·  {duration}",
             HasValidSamples = hasSamples,
             TrendData = hasSamples && (data.Raw.Trend?.Count > 0 || data.Estimated?.Trend?.Count > 0) ? data : null,
             SampledTime = hasSamples ? Duration(data.SampledSeconds) : "—",
@@ -59,6 +63,7 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
 
     private static string SummaryTime(SchoolNoiseWindow window)
     {
+        if (StudySchedulePresentation.SameMinute(window)) return $"{window.Start:HH:mm:ss} – {window.End:HH:mm:ss}";
         var days = (window.End.Date - window.Start.Date).Days;
         return days switch
         {

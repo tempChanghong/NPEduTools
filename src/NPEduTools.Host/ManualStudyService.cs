@@ -28,16 +28,20 @@ public sealed class ManualStudyService : IAsyncDisposable
     private string? _device,_reason,_reportError;
     private string _phase="Idle";
     private bool _disposed;
-    private StudyReportData? _report;
+    private readonly Func<string?> _reportScope;
+    private string? _sessionScope;
+    private sealed record RecentReport(Guid Session, string? Scope, string Version, StudyReportData Data);
+    private RecentReport? _recent;
     private readonly Dictionary<Guid,(ManualStudyCommand? Command,HostResponse Response)> _requests=[];
     private static readonly StudyNoise DefaultNoise = new(true, null, null, 600, 3);
     private static StudyNoise ManualNoise(StudySettings? settings) => (settings?.Noise ?? DefaultNoise) with { Enabled = true };
     public StudyDisplayService Display {get;}
     public ManualStudyService(NoiseService noise,Func<(string? Scope,bool Selected,StudyHostState State)> school,
         Func<bool> blocked,string directory,TimeProvider? time=null,bool background=true,Func<bool>? projection=null, Func<int>? displayLeadSeconds=null,
-        Func<TimeSpan?>? inactivity=null)
+        Func<TimeSpan?>? inactivity=null, Func<string?>? reportScope=null)
     {
         _lead = displayLeadSeconds ?? (() => 120);
+        _reportScope = reportScope ?? (() => school().Scope);
         _noise=noise;_school=school;_blocked=blocked;_directory=directory;_time=time??TimeProvider.System;
         Display=new(Source,_time,noise.StudyThresholds,Path.Combine(directory,"reminders"),(scope,v,p)=>noise.ResolveCalibration(_school().Scope,_school().State.Version,p),noise.RecordStudyReminder,projection,inactivity)
         {
@@ -67,7 +71,12 @@ public sealed class ManualStudyService : IAsyncDisposable
         new(1,r.RequestId,outcome,error,message,Noise:_noise.Snapshot(),ManualStudy:Status());
     public HostResponse Handle(HostRequest r)
     {
-        if(r.Capability=="manual.study.status"){Tick();return Reply(r) with {Study=Display.Snapshot()};}
+        if (r.Capability == "manual.study.status")
+        {
+            Tick();
+            // The open workspace can invalidate stale details without polling for the full trend.
+            return Reply(r) with { Study = Display.Snapshot(), StudyReport = ReportIdentity() };
+        }
         if (r.Capability is "manual.study.banjian" or "manual.study.banjian.edit")
         {
             if (!_blocked()) return Display.Handle(r);
@@ -103,7 +112,8 @@ public sealed class ManualStudyService : IAsyncDisposable
                 _permission = permission;
                 _displayLeadSeconds = Math.Min(lead, (int)Math.Ceiling(Math.Max(0, (start - now).TotalSeconds)));
                 _session=Guid.NewGuid();_start=start;_end=end;_hasEnd=c.EndUtc is not null;_hide=c.HideSeconds;_device=c.DeviceId;
-                _reason=_reportError=null;_report=null;_phase="Waiting";_revision++;
+                _sessionScope = _reportScope();
+                _reason=_reportError=null;_phase="Waiting";_revision++;
                 Tick();
             }
             else if(c.Action=="end")
@@ -158,29 +168,44 @@ public sealed class ManualStudyService : IAsyncDisposable
     {
         lock(_sync)
         {
-            if(noise.SessionId!=_session || !_noise.IsManualStudy(noise.SessionId) || _report is not null)return;
-            var data=_noise.StudyReportSnapshot();if(data is null)return;
+            if(noise.SessionId!=_session || !_noise.IsManualStudy(noise.SessionId) || _phase=="Ended")return;
+            var data=_noise.StudyReportSnapshot();if(data is null || data.SessionId!=_session)return;
             _reason=_noise.ManualStudyEndReason(_session!.Value)??_reason??(noise.State=="Faulted"?"CaptureFault":"UserEnded");
             _end=_start!.Value.AddSeconds(Math.Clamp(data.ElapsedSeconds,.001,10800));_ended=_time.GetTimestamp();_phase="Ended";_revision++;
-            _report=new(new(_start.Value.ToLocalTime(),_end.Value.ToLocalTime()),Math.Max(.001,data.ElapsedSeconds),data.Raw.SampledSeconds,
+            var report=new StudyReportData(new(_start.Value.ToLocalTime(),_end.Value.ToLocalTime()),Math.Max(.001,data.ElapsedSeconds),data.Raw.SampledSeconds,
                 Math.Clamp(data.Raw.SampledSeconds/Math.Max(.001,data.ElapsedSeconds),0,1),data.Raw.SampledSeconds>0?100*data.ClippedSeconds/data.Raw.SampledSeconds:0,
                 data.Frames,data.DisciplineReminders,data.Raw,data.Estimated,data.Complete,["手动自习 · "+ReasonText(_reason),"dBFS 与估算 dB(A) 分开统计；缺样不记作安静。"],Mode:"Manual",ClockSource:"Windows");
-            if (data.EstimateReason is not null) _report=_report with {Notes=_report.Notes.Append("参考已失效或不可用；估算数据仅包含有效参考期间。").ToArray()};
-            if (data.ReferenceNote is {} referenceNote) _report=_report with {Notes=_report.Notes.Append(referenceNote).ToArray()};
+            if (data.EstimateReason is not null) report=report with {Notes=report.Notes.Append("参考已失效或不可用；估算数据仅包含有效参考期间。").ToArray()};
+            if (data.ReferenceNote is {} referenceNote) report=report with {Notes=report.Notes.Append(referenceNote).ToArray()};
+            _recent = new(data.SessionId, _sessionScope, Version, report);
             try
             {
                 Directory.CreateDirectory(_directory);string file=Path.Combine(_directory,_session.Value.ToString("N")+".json");
-                string temp=file+".tmp";File.WriteAllText(temp,JsonSerializer.Serialize(new {Kind="Manual",SessionId=_session,Reason=_reason,Report=_report},Protocol.Json));File.Move(temp,file,true);
+                string temp=file+".tmp";File.WriteAllText(temp,JsonSerializer.Serialize(new {Kind="Manual",SessionId=_session,Reason=_reason,Report=report},Protocol.Json));File.Move(temp,file,true);
                 foreach(var old in Directory.EnumerateFiles(_directory,"*.json").OrderByDescending(File.GetLastWriteTimeUtc).Where((p,i)=>i>=50 || File.GetLastWriteTimeUtc(p)<_time.GetUtcNow().UtcDateTime.AddDays(-14)))File.Delete(old);
             }
             catch(Exception e)when(e is IOException or UnauthorizedAccessException){_reportError="MANUAL_REPORT_STORE_UNAVAILABLE";}
         }
     }
     private static string ReasonText(string? reason)=>reason switch {"ScheduledTakeover"=>"被学校定时自习接管","PlannedEnd"=>"到达指定结束时间","ThreeHourLimit"=>"达到三小时上限","CaptureFault"=>"采集异常结束","BackgroundExit"=>"后台退出",_=>"主动结束"};
+    private RecentReport? CurrentScopeReport()
+    {
+        if (_recent is { } report && report.Scope != _reportScope()) _recent = null;
+        return _recent;
+    }
+    private StudyReportState ReportIdentity()
+    {
+        lock (_sync) return new(_instance, CurrentScopeReport()?.Version, false, "Manual", 0, null);
+    }
     public StudyReportState Report()
     {
-        lock(_sync){double elapsed=_phase=="Ended"?_time.GetElapsedTime(_ended).TotalSeconds:double.MaxValue;
-            return new(_instance,Version,_report is not null && _reason!="ScheduledTakeover" && elapsed>=5 && elapsed<305,"Manual",Math.Max(0,305-elapsed),_report);}
+        lock (_sync)
+        {
+            var report = CurrentScopeReport();
+            bool current = report is not null && report.Session == _session && _phase == "Ended" && _reason != "ScheduledTakeover";
+            double elapsed = current ? _time.GetElapsedTime(_ended).TotalSeconds : double.MaxValue;
+            return new(_instance, report?.Version, elapsed is >= 5 and < 305, "Manual", Math.Max(0, 305 - elapsed), report?.Data);
+        }
     }
     private string Version=>Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(_session?.ToString()??"idle")));
     private static DateTimeOffset Wall(DateTimeOffset utc)=>new(utc.ToLocalTime().DateTime,TimeSpan.Zero);

@@ -25,6 +25,9 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
     private SchoolClockTracker _tracker = new();
     private string? _scope, _version;
     private string? _reportScopeHash;
+    // A transition away and back between two polls must still retire the old manual report.
+    private string _manualReportScope = Guid.NewGuid().ToString("N");
+    internal string ManualReportScope { get { lock (_sync) return _manualReportScope; } }
     private JsonObject? _configurationScope;
     private string _source = "None", _error = "WAITING_CONFIGURATION";
     private StudySettings? _settings;
@@ -89,6 +92,7 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
             _capture?.BindStudyCapture(scope);
             _scope = scope; _settings = null; _version = null; _confirmedAt = null; _source = "None"; _running = null;
             _configurationScope = null; _reportScopeHash = null;
+            _manualReportScope = Guid.NewGuid().ToString("N");
             ClearHomework(); ClearSeating(); _seatingRevisionVersion = null; _highestSeatingRevision = 0;
             _tracker = new(); _error = scope is null ? "NOT_ELIGIBLE" : "WAITING_CONFIGURATION"; _state = Empty(_error);
         }
@@ -111,13 +115,15 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
             if (_version != configuration.Text("version")) ClearHomework();
             if (!sameExecution) _running = null;
             _configurationScope = configuration["scope"]!.DeepClone().AsObject();
-            _reportScopeHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+            var reportScopeHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
             {
                 Binding = _scope,
                 School = _configurationScope.Text("schoolId"),
                 Term = _configurationScope.Text("termId"),
                 Class = _configurationScope.Text("classId")
             })));
+            if (_reportScopeHash != reportScopeHash) _manualReportScope = Guid.NewGuid().ToString("N");
+            _reportScopeHash = reportScopeHash;
             _seatingClassId = configuration["scope"]!.AsObject().Text("classId");
             _source = nextSource; _settings = nextSettings;
             _version = configuration.Text("version"); _confirmedAt = Elapsed; _error = "";

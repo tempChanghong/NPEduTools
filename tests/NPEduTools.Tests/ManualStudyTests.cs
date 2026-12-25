@@ -27,12 +27,12 @@ public sealed partial class ManualStudyTests
         public bool Blocked=false;public int Lead=120;public long LastInput;public Func<int>? ReadLead;public readonly NoiseService Noise;public readonly ManualStudyService Manual;
         public (string? Scope, bool Selected, StudyHostState State) School = (null, false,
             new(null,"UNAVAILABLE","","","Outside","",false,null,null,null,null));
-        public Fixture(bool managed = false)
+        public Fixture(bool managed = false, Func<string?>? reportScope = null)
         {
             Noise=new(_=>{var c=new Capture();Captures.Add(c);return c;},()=>[new("mic","Synthetic")],Time,
                 management: managed ? new NoiseManagementStore(Path.Combine(Folder,"management"), Time) : null);
             Manual=new(Noise,()=>School,()=>Blocked,Folder,Time,false,displayLeadSeconds:()=>ReadLead?.Invoke()??Lead,
-                inactivity:()=>TimeSpan.FromMilliseconds(Time.Ms-LastInput));
+                inactivity:()=>TimeSpan.FromMilliseconds(Time.Ms-LastInput), reportScope: reportScope);
         }
         public HostResponse Start(DateTimeOffset? start=null,DateTimeOffset? end=null,int? hide=600)
         {var s=Manual.Status();return Manual.Handle(new(1,Guid.NewGuid(),"manual.study.command",ManualStudy:new("start",s.InstanceId,s.Revision,DeviceId:"mic",StartUtc:start,EndUtc:end,HideSeconds:hide)));}

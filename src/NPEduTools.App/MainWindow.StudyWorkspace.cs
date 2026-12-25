@@ -26,6 +26,7 @@ public partial class MainWindow
     private long _workspaceReportGeneration;
     private CancellationTokenSource? _workspaceReportRead;
     private ContentControl? _workspaceOpenReport;
+    private (Guid Host, string? Version)? _manualReportIdentity;
 
     private void InitializeStudyWorkspace()
     {
@@ -66,6 +67,16 @@ public partial class MainWindow
     }
     private void UpdateWorkspaceManual(ManualStudyState? state)
     { _workspaceManual = state; RefreshWorkspaceHome(); }
+    private void ObserveManualReport(StudyReportState identity)
+    {
+        var next = (identity.InstanceId, identity.Version);
+        if (_manualReportIdentity == next) return;
+        _manualReportIdentity = next;
+        if (_workspaceOpenReport == WorkspaceManualReport) SelectWorkspaceReportDetails(null);
+        // A window hidden at the screen edge may return without another navigation event.
+        if (StudyWorkspace.Visibility == Visibility.Visible && WorkspaceReports.Visibility == Visibility.Visible)
+            _ = RefreshWorkspaceReportsAsync();
+    }
     private void UpdateWorkspaceReadiness(NoiseState? noise, StudySettings? settings, NoiseCalibrationStatus? calibration = null)
     {
         WorkspaceReadiness.Text = noise is null ? "麦克风状态待确认" :
