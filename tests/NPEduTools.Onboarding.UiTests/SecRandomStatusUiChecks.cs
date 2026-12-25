@@ -17,6 +17,7 @@ internal static partial class Program
             RunCalibrationDrawCheck();
             RunSecRandomLayoutChecks();
             RunEmbeddedSecRandomWorkspaceCheck();
+            RunSecRandomRecoveryChecks();
             RunSecRandomAccessChecks();
             RunSecRandomRequestOrderingCheck();
             RunSecRandomLostReplyCheck();

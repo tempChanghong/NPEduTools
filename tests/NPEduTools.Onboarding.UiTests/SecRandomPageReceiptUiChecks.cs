@@ -116,12 +116,19 @@ internal static partial class Program
                 Assert(!draw.IsEnabled && verify.IsVisible && lookups.Last() == original && acknowledge.IsVisible != legacy,
                     "an absent exact receipt or unrelated legacy snapshot released the gate or offered an unsafe confirmation");
 
+                if (!legacy)
+                {
+                    Click(owner, "AcknowledgeButton");
+                    Assert(((TextBlock)owner.FindName("ConfirmHint")).Text.Contains("再次查询") &&
+                        Button(owner, "CancelReceipt").IsVisible, "missing receipt did not explain the last lookup");
+                }
                 var completed = new SecRandomOperation(original, "quick-draw", "Succeeded", "本次抽取已完成", DateTimeOffset.UtcNow,
                     Winner: new("current", "确属本次的同学", ""));
                 Volatile.Write(ref exact, completed);
                 if (legacy) Volatile.Write(ref global, completed);
                 else Volatile.Write(ref global, new SecRandomOperation(Guid.NewGuid(), "check", "Succeeded", "另一项检查已覆盖状态", DateTimeOffset.UtcNow));
-                if (verify.IsVisible) Click(owner, "CheckSidebarDrawButton");
+                if (!legacy) Click(owner, "ConfirmReceipt"); // A late exact receipt wins over manual dismissal.
+                else if (verify.IsVisible) Click(owner, "CheckSidebarDrawButton");
                 PumpUntil(() => draw.IsEnabled && !verify.IsVisible && winner.Text.Contains("确属本次的同学"),
                     "same-request final receipt did not show the actual winning result");
                 Assert(draws.Count == 1 && lookups.All(id => id == original) && !winner.Text.Contains("以前的同学") &&
