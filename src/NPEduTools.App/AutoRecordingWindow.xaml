@@ -504,7 +504,7 @@
             <Border Style="{DynamicResource SettingsGroupSurface}" Padding="16,12" CornerRadius="{DynamicResource WorkspaceCardRadius}" Margin="0,0,0,12">
               <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
-                  <Button x:Name="OpenLatestVideo" Content="打开视频" Style="{DynamicResource TeacherPrimary}"
+                  <Button x:Name="OpenLatestVideo" Content="打开原视频" Style="{DynamicResource TeacherPrimary}"
                           MinHeight="56" Click="OpenLatestVideoClicked" Margin="0,0,6,0" />
                   <Button x:Name="OpenLatestFolder" Content="打开最近保留位置" Style="{DynamicResource TeacherButton}"
                           MinHeight="56" Click="OpenLatestFolderClicked" />
@@ -612,7 +612,7 @@
                     <StackPanel x:Name="ShareCopyActions" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                       <Button x:Name="OpenShareCopy" Content="打开分享副本" Style="{DynamicResource TeacherPrimary}"
                               Click="OpenShareCopyClicked" MinHeight="44" Padding="10,6" Margin="4,0,0,0" Visibility="Collapsed"/>
-                      <Button x:Name="OpenShareCopyFolder" Content="打开所在位置" Style="{StaticResource ResultAction}" Click="OpenShareCopyClicked"/>
+                      <Button x:Name="OpenShareCopyFolder" Content="打开副本文件夹" Style="{StaticResource ResultAction}" Click="OpenShareCopyClicked"/>
                     </StackPanel>
                   </Grid>
                   <TextBlock x:Name="ShareOpenError" Style="{StaticResource HistoryStatus}" Foreground="{DynamicResource TeacherWarningBrush}"/>
@@ -689,22 +689,22 @@
                           <StackPanel Grid.Column="1" VerticalAlignment="Top" HorizontalAlignment="Right"
                                       MaxWidth="{Binding Tag.ActionWidth, RelativeSource={RelativeSource AncestorType=ListBox}, FallbackValue=300}">
                             <WrapPanel>
-                              <Button Content="打开视频" Padding="8,6" Style="{DynamicResource TeacherButton}" Click="OpenRecordVideoClicked" MinHeight="56" Margin="0,0,4,4"
+                              <Button Content="打开原视频" Padding="8,6" Style="{DynamicResource TeacherButton}" Click="OpenRecordVideoClicked" MinHeight="56" Margin="0,0,4,4"
                                       Visibility="{Binding HasVideo, Converter={StaticResource RecordingLocationVisibility}}" />
                               <Button Content="导出分享副本" Padding="7,3" Visibility="{Binding CanExportShare, Converter={StaticResource RecordingLocationVisibility}}" Style="{DynamicResource TeacherButton}" Click="ExportShareCopyClicked" MinHeight="56" Margin="0,0,4,4"
                                         IsEnabled="{Binding Tag.CanExport, RelativeSource={RelativeSource AncestorType=ListBox}, FallbackValue=False}"
-                                        ToolTip="保留原片，另存上限为 500 MB 的分享副本，保留原帧率与音频"
-                                      AutomationProperties.Name="{Binding ShareActionName}" AutomationProperties.HelpText="保留原片，另存上限为 500 MB 的分享副本">
+                                        ToolTip="保留原视频，另存上限为 500 MB 的分享副本，保留原帧率与音频"
+                                      AutomationProperties.Name="{Binding ShareActionName}" AutomationProperties.HelpText="保留原视频，另存上限为 500 MB 的分享副本">
                                 <Button.ContentTemplate>
                                   <DataTemplate>
                                     <StackPanel>
                                       <TextBlock Text="{Binding}" TextAlignment="Center" />
-                                      <TextBlock Text="保留原片 · ≤500 MB" FontSize="12" TextAlignment="Center" />
+                                      <TextBlock Text="保留原视频 · ≤500 MB" FontSize="12" TextAlignment="Center" />
                                     </StackPanel>
                                   </DataTemplate>
                                 </Button.ContentTemplate>
                               </Button>
-                              <Button Content="{Binding FolderAction}" Padding="8,6" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordFolderClicked" MinHeight="56" Margin="0,0,4,4"
+                              <Button Content="{Binding FolderAction}" AutomationProperties.Name="{Binding FolderActionName}" Padding="8,6" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordFolderClicked" MinHeight="56" Margin="0,0,4,4"
                                       Visibility="{Binding HasFolder, Converter={StaticResource RecordingLocationVisibility}}" />
                               <Button Content="检查保存位置" Style="{DynamicResource TeacherQuiet}" Click="RecheckExecutionClicked" MinHeight="56" Margin="0,0,4,4"
                                       Visibility="{Binding CanRecheck, Converter={StaticResource RecordingLocationVisibility}}"

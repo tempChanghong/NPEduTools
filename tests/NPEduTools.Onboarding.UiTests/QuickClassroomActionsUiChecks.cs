@@ -71,6 +71,7 @@ internal static partial class Program
             quick.UpdateStudy("学校自习时段", "自习进行中", "", "查看学校自习", true);
             quick.UpdateRecording(recording);
             quick.UpdateAutomaticRecording(schedule, true);
+            Assert(Equals(quick.AutomaticSkipDay.Content, "跳过今天的自动录课…"), "sidebar missed day-skip review");
             ShowReturn(scheduled);
             quick.OpenPanel(); quick.UpdateLayout();
             Reachable(quick, back); Reachable(quick, skip);

@@ -65,7 +65,7 @@ public partial class AutoRecordingWindow
         ClearShareOpenError();
         if (_shareCopy is { } previous)
         {
-            PreviousShareFeedback.Text = "上次成功 · " + previous.Lesson.Label;
+            PreviousShareFeedback.Text = "上次成功 · 分享副本 · " + previous.Lesson.Label;
             PreviousShareFeedback.Visibility = Visibility.Visible;
             BindLocator(LocatePreviousShare, previous.Lesson);
             Grid.SetRow(ShareCopyActions, 1);
@@ -73,7 +73,7 @@ public partial class AutoRecordingWindow
         }
         CancelShareExportButton.Visibility = Visibility.Visible;
         CancelShareExportButton.IsEnabled = true;
-        SetShareExportFeedback("正在检查原录课视频…", "SettingsSecondaryText");
+        SetShareExportFeedback("正在检查原视频…", "SettingsSecondaryText");
         ShareExportFeedback.BringIntoView();
         UpdateMediaActionAvailability();
 
@@ -82,7 +82,7 @@ public partial class AutoRecordingWindow
             if (_shutdown || _shareExport != export || export.IsCancellationRequested) return;
             string stage = value.Phase switch
             {
-                "Inspecting" => "正在检查原录课视频",
+                "Inspecting" => "正在检查原视频",
                 "Copying" => "正在创建分享副本",
                 "Analyzing" => "正在分析视频",
                 "Checking" => "正在校验分享副本",
@@ -113,7 +113,7 @@ public partial class AutoRecordingWindow
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
             System.ComponentModel.Win32Exception or InvalidOperationException or JsonException or ArgumentException or NotSupportedException)
         {
-            if (!_shutdown) SetShareExportFeedback("导出分享副本失败。" + error.Message, "TeacherErrorBrush");
+            if (!_shutdown) SetShareExportFeedback("本次导出失败。" + error.Message, "TeacherErrorBrush");
         }
         finally
         {
@@ -154,7 +154,7 @@ public partial class AutoRecordingWindow
         OpenShareCopy.Content = previous ? "打开上次副本" : "打开分享副本";
         OpenShareCopy.SetResourceReference(StyleProperty, previous ? "TeacherButton" : "TeacherPrimary");
         AutomationProperties.SetName(OpenShareCopy, "打开分享副本，" + context + copy.Lesson.Label);
-        AutomationProperties.SetName(OpenShareCopyFolder, "打开分享副本所在文件夹，" + context + copy.Lesson.Label);
+        AutomationProperties.SetName(OpenShareCopyFolder, "打开副本文件夹，" + context + copy.Lesson.Label);
     }
 
     private async void OpenShareCopyClicked(object sender, RoutedEventArgs e)

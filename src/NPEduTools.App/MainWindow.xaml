@@ -395,7 +395,7 @@
               <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
               <TextBlock Text="课堂工作台" FontSize="30" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"
                          AutomationProperties.HeadingLevel="Level1" />
-              <TextBlock x:Name="TodayText" Grid.Column="1" ToolTip="本机日期；自动录课使用 ClassIsland 校准后的时间。"
+              <TextBlock x:Name="TodayText" Grid.Column="1" TextAlignment="Right" AutomationProperties.AutomationId="HomeDate"
                          Foreground="{DynamicResource TeacherMutedBrush}" FontSize="15" VerticalAlignment="Center" Margin="16,0,0,0" />
             </Grid>
             <TextBlock x:Name="HomeMessage" Foreground="{DynamicResource TeacherWarningBrush}" Background="{DynamicResource TeacherPageBrush}"

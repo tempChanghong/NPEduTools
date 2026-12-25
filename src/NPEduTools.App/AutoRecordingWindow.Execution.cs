@@ -19,7 +19,7 @@ public partial class AutoRecordingWindow
     private sealed record ExecutionRow(string TimeAndSubject, string Outcome, string Reason, string? Video,
         string? Recovery, RecordingExecution? RecoverySource = null, Guid? ExportableSession = null, Guid? RecheckSession = null, Guid? Session = null)
     {
-        public string Location => Video is not null ? "视频：" + Video : Recovery is not null ? "保留片段：" + Recovery : "";
+        public string Location => Video is not null ? "原视频：" + Video : Recovery is not null ? "保留片段：" + Recovery : "";
         public string? Folder => Video is not null ? Path.GetDirectoryName(Video) : Recovery;
         public bool HasVideo => !string.IsNullOrWhiteSpace(Video);
         public bool HasFolder => !string.IsNullOrWhiteSpace(Folder);
@@ -30,7 +30,8 @@ public partial class AutoRecordingWindow
         public string RecoveryActionName => $"仅恢复可用片段，{TimeAndSubject}";
         public string ShareActionName => $"导出分享副本，{TimeAndSubject}";
         public string RecheckActionName => $"检查保存位置，{TimeAndSubject}";
-        public string FolderAction => Video is not null ? "打开文件夹" : Outcome is "录课中断" or "结果待核对" ? "检查保留片段" : "打开保留片段";
+        public string FolderActionName => $"{FolderAction}，{TimeAndSubject}";
+        public string FolderAction => Video is not null ? "打开原视频文件夹" : Outcome is "录课中断" or "结果待核对" ? "检查保留片段" : "打开保留片段";
         public override string ToString() => string.Join("\n", TimeAndSubject, Outcome, Reason, Location);
     }
     private void RecordFilterChanged(object sender, SelectionChangedEventArgs e)
@@ -142,7 +143,7 @@ public partial class AutoRecordingWindow
         OpenLatestFolder.Visibility = result.HasFolder ? Visibility.Visible : Visibility.Collapsed;
         OpenLatestVideo.IsEnabled = result.HasVideo;
         OpenLatestFolder.IsEnabled = result.HasFolder;
-        OpenLatestFolder.Content = result.Recovery is not null ? "打开保留片段" : "打开文件夹";
+        OpenLatestFolder.Content = result.Recovery is not null ? "打开保留片段" : "打开原视频文件夹";
     }
 
     private void RecordingChanged(RecordingState state)
@@ -293,10 +294,13 @@ public partial class AutoRecordingWindow
             throw new InvalidDataException("恢复组件未返回可确认的视频位置。");
         return receipt;
     }
+    internal Action<string> OpenRecordingPath { get; set; } =
+        path => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+
     private void OpenLatestPath(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return;
-        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); RecordsError.Text = ""; }
+        try { OpenRecordingPath(path); RecordsError.Text = ""; }
         catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception or ArgumentException)
         { RecordsError.Text = "无法打开该位置，请检查文件是否已移动。"; }
     }
@@ -385,7 +389,7 @@ public partial class AutoRecordingWindow
             _realRecording.State.Control?.SessionId) : null);
         RealSkipDay.Visibility = browsing ? Visibility.Collapsed : Visibility.Visible;
         RealSkipDay.IsEnabled = dayAvailable;
-        RealSkipDay.Content = resume ? "恢复今天的自动录课" : "跳过今天的自动录课…";
+        RealSkipDay.Content = resume ? "恢复今天的自动录课" : AutomaticRecordingReview.SkipDayLabel(_realRecording.State);
         RealSkipDay.ToolTip = resume ? "恢复今天余下的自动录课安排。" : "只跳过学校日期当天的自动录课。";
         AutomaticReview.Revalidate();
     }

@@ -945,6 +945,7 @@ public partial class QuickAccessWindow : Window
             { Enabled: true, SuspendedByMode: false, NextState: "SkippedToday", SkipDate: not null };
         AutomaticResumeDay.Visibility = resume ? Visibility.Visible : Visibility.Collapsed;
         AutomaticResumeDay.IsEnabled = resume && !_skipPending && _currentRecording is not null;
+        AutomaticSkipDay.Content = AutomaticRecordingReview.SkipDayLabel(_currentRecording);
         AutomaticSkipDay.IsEnabled = _canSkipDay && !_skipPending && !SkipCoolingDown && _currentRecording is not null;
         AutomaticReview.Revalidate();
         AutomaticSkipDay.Visibility = _canSkipDay

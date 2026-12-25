@@ -59,7 +59,9 @@ internal static partial class Program
                 Assert(owner.Title.Contains("(Beta)"), "USB reference lost Beta title");
                 Assert(backend.Opens == 0 && backend.Enumerations == 0 && capture is null, "load touched devices");
                 Assert(((WrapPanel)owner.FindName("ManualReferenceInputs")).Visibility == Visibility.Collapsed, "USB page allows manual override");
+                Assert(Equals(Button(owner, "RefreshStatus").Content, "刷新状态"), "empty secret offered verification");
                 ((PasswordBox)owner.FindName("ManagementSecret")).Password = "wrong-password";
+                Assert(Equals(Button(owner, "RefreshStatus").Content, "验证口令并刷新"), "entered secret did not offer verification");
                 Click(owner, "RefreshStatus");
                 PumpUntil(() => ((TextBlock)owner.FindName("OperationMessage")).Text.Contains("验证未通过"), "refresh did not reject wrong password");
                 Assert(backend.Opens == 0 && capture is null, "refresh verification touched sensors");
@@ -79,10 +81,13 @@ internal static partial class Program
                 uiType.GetMethod("UpdateButtons", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(owner, null);
                 Assert(Button(owner,"RefreshStatus").IsVisible && Button(owner,"SetupStep").IsEnabled && !Button(owner,"ConfirmProfile").IsEnabled,
                     "lost connection traps sampling view or permits stale save");
+                Assert(Equals(Button(owner, "RefreshStatus").Content, "刷新状态"), "disconnect exposed hidden credentials");
                 Click(owner,"SetupStep");
+                Assert(Equals(Button(owner, "RefreshStatus").Content, "验证口令并刷新"), "reconnect action lost verification");
                 Assert(((PasswordBox)owner.FindName("ManagementSecret")).IsVisible,"lost connection cannot reach credentials");
                 Click(owner,"RefreshStatus");
                 PumpUntil(()=>((FrameworkElement)owner.FindName("SamplePanel")).IsVisible && Button(owner,"CancelSample").IsEnabled,"refresh could not return to the active sampling step");
+                Assert(Equals(Button(owner, "RefreshStatus").Content, "刷新状态"), "reconnected sampling still offered verification");
                 Assert(backend.Opens==1,"workflow recovery started an extra USB capture");
                 var observer = new NoiseReferenceWindow(pipe, "synthetic-meter") { Owner = owner };
                 observer.Show(); PumpUntil(() => Button(observer, "CancelSample").IsEnabled, "observer did not see current capture");

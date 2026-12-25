@@ -206,7 +206,20 @@ public partial class MainWindow : Window
         HomeNav.Tag = settings ? null : "active";
         UpdateSettingsNavigation();
     }
-    private void RefreshToday() => TodayText.Text = DateTime.Now.ToString("M月d日 dddd", System.Globalization.CultureInfo.GetCultureInfo("zh-CN"));
+    private void RefreshToday() => TodayText.Text = HomeDate(DateTime.Today, _workspaceSchool);
+
+    internal static string HomeDate(DateTime local, StudyHostState? state)
+    {
+        var culture = System.Globalization.CultureInfo.GetCultureInfo("zh-CN");
+        string today = local.ToString("M月d日 dddd", culture);
+        if (state is not { ClockReady: true, SchoolNow: { } now })
+            return $"学校时间待确认\n本机日期 {today}";
+
+        // SchoolNow is already a wall clock. Converting its offset would change the school day.
+        if (state.ClockSource == "Windows" || now.Date == local.Date) return today;
+        string format = now.Year == local.Year ? "M月d日 dddd" : "yyyy年M月d日";
+        return $"学校日期 {now.ToString(format, culture)}\n本机日期 {local.ToString(format, culture)}";
+    }
     private void OpenQuickClicked(object sender, RoutedEventArgs e)
     {
         if (_quick is not { } sidebar) return;

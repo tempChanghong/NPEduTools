@@ -32,6 +32,22 @@ internal static partial class Program
         {
             Exercise(main, owner =>
             {
+                var date = Element<TextBlock>("TodayText");
+                var local = new DateTime(2026, 10, 13);
+                var midnight = new DateTimeOffset(2026, 10, 14, 0, 1, 0, TimeSpan.FromHours(14));
+                Assert(MainWindow.HomeDate(local, school) == "10月13日 星期二" &&
+                    MainWindow.HomeDate(local, school with { SchoolNow = midnight }).StartsWith("学校日期 10月14日") &&
+                    MainWindow.HomeDate(local, school with { ClockSource = "Windows", SchoolNow = midnight }) == "10月13日 星期二",
+                    "home date used the upcoming lesson, converted the school offset or mislabelled Windows time");
+                Invoke("UpdateStudyHome", school with { SchoolNow = new DateTimeOffset(DateTime.Today.AddDays(1)) });
+                Assert(date.Text.StartsWith("学校日期") && date.Text.Contains("本机日期"), "cross-day sources missing");
+                Invoke("UpdateStudyHome", school with { ClockReady = false });
+                Assert(date.Text.StartsWith("学校时间待确认") && !date.Text.Contains("学校日期"), "stale date retained");
+                main.UpdateLayout();
+                Snapshot(main, "home-date-pending.png");
+                Invoke("UpdateStudyHome", school with { SchoolNow = new DateTimeOffset(DateTime.Today) });
+                Assert(!date.Text.Contains("日期") && !date.Text.Contains("待确认"), "same-day date did not recover");
+                Checks.Add("Home dates distinguish offsets, unconfirmed school time and same-day recovery without changing schedules.");
                 Invoke("UpdateStudyHome", school); Invoke("UpdateWorkspaceManual", manual); Recording(idle, automatic);
                 Assert(Element<TextBlock>("WorkspaceTaskTitle").Text.Contains("没有自习") && Element<TextBlock>("RecordingHomeTitle").Text.Contains("没有录课"),
                     "confirmed idle tasks are not distinguished");

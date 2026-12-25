@@ -10,8 +10,6 @@ public partial class NoiseReferenceWindow
     private Action? _usbWorkspaceChanged;
     private bool _usbNeedsMeterCheck;
     private bool InUsbWorkspace => _usbWorkspaceMeter is not null;
-    private bool CredentialsAreHidden() => ReferenceCredentials.Visibility == Visibility.Collapsed ||
-        ManagementSecret.Password.Length == 0;
 
     internal void UseUsbWorkspace(SoundMeterDevice meter, Action changed)
     {
@@ -32,7 +30,6 @@ public partial class NoiseReferenceWindow
         UsbOptions.Visibility = Visibility.Visible;
         TimeMode.SelectionChanged += (_, _) => SyncUsbChoices();
         SavedReference.Header = "已保存的校准与使用说明";
-        RefreshStatus.Content = "刷新";
         RefreshStatus.Padding = new Thickness(8, 3, 8, 3);
         UpdateWorkflowInstructions(SelectedWorkflow);
         UpdateButtons();
@@ -119,7 +116,6 @@ public partial class NoiseReferenceWindow
         }
         else
         {
-            SamplingInstructions.Text = "两段各 30 秒，含预热共约 70 秒。保持声级计和麦克风的位置及设置不变。结果不会自动保存。";
             SamplingStatus.Text = "第 1 段待采 · 第一段有效后才自动开始第 2 段。";
         }
     }

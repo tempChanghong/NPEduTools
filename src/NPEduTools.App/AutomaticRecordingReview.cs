@@ -39,6 +39,10 @@ internal static class AutomaticRecordingReview
             () => client.SendAsync("stop"));
     }
 
+    internal static string SkipDayLabel(RecordingState? state) =>
+        state is { Active: true, Control: { Owner: "Automatic", SessionId: var session } } && session != Guid.Empty
+            ? "跳过今天的自动录课…" : "跳过今天的自动录课";
+
     // Both actions can stop an automatic recording. A manual recording must keep running.
     internal static Task RequestAsync(WorkspaceReview review, Button source, FrameworkElement overview,
         string action, RecordingState state, Func<bool> available, Func<RecordingState?> current,

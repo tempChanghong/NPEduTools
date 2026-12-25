@@ -124,7 +124,7 @@ internal static partial class Program
             Assert(((TextBlock)plan.FindName("LatestRecording")).Text.Contains("结果待核对") &&
                 !((Button)plan.FindName("OpenLatestVideo")).IsEnabled && !((Button)plan.FindName("OpenLatestFolder")).IsEnabled,
                 "unconfirmed live result advertised a saved video or recovery folder");
-            AssertRow(0, saved, "已保存", video, ["打开视频", "导出分享副本", "打开文件夹"]);
+            AssertRow(0, saved, "已保存", video, ["打开原视频", "导出分享副本", "打开原视频文件夹"]);
             AssertRow(1, interrupted, "录课中断", fragments, ["检查保留片段", "检查保存位置", "仅恢复可用片段"]);
             AssertRow(2, unknown, "结果待核对", actions: ["检查保存位置"]);
             AssertRow(3, unknownWithParts, "结果待核对", pendingFragments, ["检查保留片段", "检查保存位置", "仅恢复可用片段"]);
@@ -179,7 +179,8 @@ internal static partial class Program
             Checks.Add("Manual video stays visible across empty and filtered automatic history. A single action resets both criteria.");
             CheckShareExportReceipt(video);
             CheckShareExportControls(main, plan, Row, state => ApplyHistory(history, state),
-                () => clientType.GetMethod("MarkUnavailable", flags)!.Invoke(client, [null, null]), video, capture);
+                () => clientType.GetMethod("MarkUnavailable", flags)!.Invoke(client, [null, null]), video, capture,
+                path => ApplyHistory([Entry("数学", "Recorded", "视频已保存", 6) with { OutputFile = path }, saved]));
             CheckShareExportWorkerProtocol(main, plan, () => Row(0), source => ApplyHistory([saved with { OutputFile = source }]));
             ApplyHistory(history);
 

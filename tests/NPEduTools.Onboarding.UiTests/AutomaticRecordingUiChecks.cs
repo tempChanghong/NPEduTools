@@ -62,9 +62,13 @@ internal static partial class Program
                     [new HostResponse(Protocol.Version, Guid.NewGuid(), "Succeeded", null, "隔离回执",
                         Automatic: active, Recording: new("Paused", "已暂停", Control: target))]);
                 Recording(control with { Owner = "Manual" });
+                Assert(Equals(Button(owner, "RealSkipDay").Content, "跳过今天的自动录课"),
+                    "manual recording suggested a confirmation for an immediate action");
                 Assert(Text("StopTarget") == "手动录课已暂停" && !((TextBlock)owner.FindName("StopScope")).IsVisible,
                     "paused manual recording mislabeled in automatic settings");
                 Recording(control);
+                Assert(Equals(Button(owner, "RealSkipDay").Content, "跳过今天的自动录课…"),
+                    "paused automatic recording did not signal a review");
                 Assert(Text("StopTarget") == "自动录课已暂停" && ((TextBlock)owner.FindName("StopScope")).IsVisible,
                     "paused automatic recording missing target and scope");
                 Click(owner, "StopCurrent");
@@ -139,7 +143,7 @@ internal static partial class Program
                 owner.UpdateLayout();
                 Assert(list.Items.Count == 1 && list.Items[0].ToString()!.Contains("保留片段") &&
                     Descendants<Button>(list).Any(action => action.IsVisible && Equals(action.Content, "打开保留片段")) &&
-                    !Descendants<Button>(list).Any(action => action.IsVisible && Equals(action.Content, "打开视频")),
+                    !Descendants<Button>(list).Any(action => action.IsVisible && Equals(action.Content, "打开原视频")),
                     "unsuccessful history row did not show a recovery location and the matching action");
                 recordFilter.SelectedIndex = 0;
                 Snapshot(owner, "teacher-recording-history.png");

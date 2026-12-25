@@ -199,6 +199,6 @@ public partial class NoiseReferenceWindow
 
     private void ReviewNewPair(Button source, NoiseReferenceState snapshot) =>
         ReviewReference(source, snapshot, new("重新采集两段", _usbWorkspaceMeter!.Name,
-            "每段采集 30 秒，含预热约 70 秒。请保持声级计和麦克风位置不变。",
+            "每段采集 30 秒，两段加上预热共约 70 秒。请保持声级计和麦克风位置不变。",
             "本次采样记录将被替换。已保存的校准结果保留。", "重采两段"), "start", "Primary");
 }

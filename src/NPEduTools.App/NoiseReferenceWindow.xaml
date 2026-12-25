@@ -215,7 +215,7 @@
        </Style>
       </TextBlock.Style>
      </TextBlock>
-     <Button x:Name="RefreshStatus" Content="验证口令 / 刷新" Click="RefreshClicked" Padding="12,7" Margin="12,0,0,2" Style="{StaticResource TeacherQuiet}" VerticalAlignment="Center"/>
+     <Button x:Name="RefreshStatus" Content="刷新状态" Click="RefreshClicked" Padding="12,7" Margin="12,0,0,2" Style="{StaticResource TeacherQuiet}" VerticalAlignment="Center"/>
     </WrapPanel>
     <StackPanel>
     <TextBlock x:Name="DeviceStatus" Text="正在读取本机状态…" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap">
@@ -424,6 +424,8 @@
         <TextBlock x:Name="ManualSegmentSummary" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Visibility="Collapsed" Margin="0,0,0,8"/>
         <Expander x:Name="SampleDetails" Header="采样记录与诊断" IsExpanded="True" HorizontalContentAlignment="Stretch" Style="{StaticResource ManualFlatExpander}">
          <StackPanel x:Name="LegacySampleDetailsBody" Margin="0,6,0,0">
+          <TextBlock x:Name="SamplingDetailsText" Visibility="Collapsed" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,0,0,8"/>
           <TextBlock x:Name="MeterStatus" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}">
            <TextBlock.Style>
             <Style TargetType="TextBlock">

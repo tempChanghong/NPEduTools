@@ -348,10 +348,18 @@ internal static partial class Program
                     ((PasswordBox)connected.FindName("ManagementSecret")).Password.Length == 0, "same-page transition lost credentials or retained closed-panel secret");
                 Assert(((FrameworkElement)reference.FindName("ReferenceCredentials")).Visibility == Visibility.Collapsed,
                     "same-page verified reference repeated the password form");
+                Assert(Equals(reference.RefreshStatus.Content, "刷新状态"), "hidden credentials offered verification");
                 typeof(NoiseReferenceWindow).GetMethod("ShowAccess", flags)!.Invoke(reference, [noise.Protection() with { CredentialRevision = 99 }]);
                 Assert(((FrameworkElement)reference.FindName("ReferenceCredentials")).IsVisible &&
                     ((PasswordBox)reference.FindName("ManagementSecret")).Password.Length == 0, "changed credential revision retained a verified password");
-                ((PasswordBox)reference.FindName("ManagementSecret")).Password = secret;
+                Assert(Equals(reference.RefreshStatus.Content, "刷新状态"), "expired credentials offered verification");
+                reference.ManagementSecret.Password = secret;
+                Assert(Equals(reference.RefreshStatus.Content, "验证口令并刷新"), "typed password did not switch the action");
+                main.UpdateLayout();
+                Snapshot(owner, "workspace-calibration-verify.png");
+                reference.ManagementSecret.Clear();
+                Assert(Equals(reference.RefreshStatus.Content, "刷新状态"), "cleared password still offered verification");
+                reference.ManagementSecret.Password = secret;
                 ((ComboBox)reference.FindName("WorkflowChoice")).SelectedValue = "Stable";
                 ((TextBox)reference.FindName("Stability")).Text = "1";
                 ((TextBox)reference.FindName("CheckTolerance")).Text = "1";
@@ -360,7 +368,18 @@ internal static partial class Program
                 CheckClassroomHits(main, reference.BeginDraft);
                 ((Button)reference.FindName("BeginDraft")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 PumpUntil(() => ((Button)reference.FindName("StartSample")).IsEnabled, "reference draft did not advance");
+                Assert(Equals(reference.RefreshStatus.Content, "刷新状态") && reference.ManagementSecret.Password.Length > 0 &&
+                    reference.SamplingInstructions.Text.Contains("6 dB") && !reference.SamplingInstructions.Text.Contains("预热") &&
+                    reference.SamplingDetailsText.Text.Contains("预热 5 秒") && !reference.SampleDetails.IsExpanded,
+                    "sampling step offered password verification or lost the strict-mode instructions");
                 main.UpdateLayout(); Snapshot(owner, "workspace-calibration-ready.png");
+                reference.SampleDetails.IsExpanded = true;
+                main.UpdateLayout();
+                Assert(reference.SamplingDetailsText.IsVisible, "sampling details cannot be expanded");
+                Snapshot(owner, "workspace-calibration-details.png");
+                reference.SampleDetails.IsExpanded = false;
+                main.UpdateLayout();
+                Checks.Add("Calibration action follows hidden, expired, entered and cleared credentials. Strict sampling keeps 6 dB visible.");
                 var start = (Button)reference.FindName("StartSample"); var location = start.TranslatePoint(new Point(), main);
                 Assert(start.IsVisible && location.Y + start.ActualHeight < main.ActualHeight - 4, "sampling primary action not pinned in compact layout");
                 CheckClassroomHits(main, start);

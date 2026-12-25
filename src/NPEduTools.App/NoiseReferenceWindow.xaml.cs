@@ -19,6 +19,7 @@ public partial class NoiseReferenceWindow : Window
         _verifiedAccess = state;
         ReferenceCredentials.Visibility = Visibility.Collapsed;
         VerifiedCredentialHint.Visibility = Visibility.Visible;
+        UpdateRefreshLabel();
     }
     private void RestoreCredentials(bool clear)
     {
@@ -26,7 +27,7 @@ public partial class NoiseReferenceWindow : Window
         ReferenceCredentials.Visibility = Visibility.Visible;
         VerifiedCredentialHint.Visibility = Visibility.Collapsed;
         if (clear) ManagementSecret.Clear();
-        if (InUsbWorkspace) RefreshStatus.Content = "验证口令／刷新";
+        UpdateRefreshLabel();
     }
     private async Task ReadAccessAsync(CancellationToken token, long stamp)
     {
@@ -69,6 +70,12 @@ public partial class NoiseReferenceWindow : Window
     public NoiseReferenceWindow(string pipe, string? meterPath = null)
     {
         _pipe = pipe; _meterPath = meterPath; InitializeComponent(); DesktopDialogSizing.Attach(this, pipe);
+        ManagementSecret.PasswordChanged += (_, _) =>
+        {
+            using var password = ManagementSecret.SecurePassword;
+            _hasRefreshSecret = password.Length > 0;
+            UpdateRefreshLabel();
+        };
         ReferenceSampleLayout.Children.Remove(ReferenceSampleReading);
         LegacySampleDetailsBody.Children.Add(ReferenceSampleReading);
         OptionalRangeInputs.IsExpanded = true;
@@ -121,11 +128,16 @@ public partial class NoiseReferenceWindow : Window
         UpdateButtons();
     }
     private Task ReadAsync() => ReadCoreAsync(false);
-    private async Task ReadCoreAsync(bool force)
+    private Task ReadCoreAsync(bool force)
     {
         if ((!force && (_reading || _busy)) || _closing || _lifetime.IsCancellationRequested ||
-            (_manualWorkspace && !_manualVisible)) return;
-        long stamp = _order.Advance(); _activeRead = stamp; _reading = true;
+            (_manualWorkspace && !_manualVisible)) return Task.CompletedTask;
+        return ReadStatusAsync(_order.Advance());
+    }
+
+    private async Task ReadStatusAsync(long stamp)
+    {
+        _activeRead = stamp; _reading = true;
         try
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token); deadline.CancelAfter(3500);
@@ -226,7 +238,8 @@ public partial class NoiseReferenceWindow : Window
         SamplingStatus.Text = state.State == "Sampling" ? (field ? state.Draft!.Samples.Any(s => s.Role == "Primary") ? "第二段复核 · " : "第一段参考 · " : "") + $"预热／采样中 · 已采有效统计 {state.MeasuredSeconds:F1} / {Progress.Maximum:g} 秒 · 总过程 {state.ProgressSeconds:F1} / 最多 {NoiseReferenceCalibration.CaptureLimit(state.Draft?.Workflow??"Stable"):g} 秒。" +
             (_manualWorkspace ? "返回后本段仍可完成，到时自动释放设备。" : "关闭此窗口不会无限占用设备，到时自动释放。") :
             state.State == "Busy" ? "当前采集占用或运行保护生效（准备／自习／考试、暂停或状态未确认），暂不可操作参考校准。" :
-            state.State == "Unsupported" ? "当前后台尚不支持 A 加权参考采样，请更新后台。" : state.CaptureMessage ?? "请选择电平开始采样；重采同一电平会替换其旧统计和参考读数。";
+            state.State == "Unsupported" ? "当前后台尚不支持 A 加权参考采样，请更新后台。" : state.CaptureMessage ??
+            (usb ? "重采同一电平会替换上次的采样数据和读数。" : "请选择电平开始采样；重采同一电平会替换其旧统计和参考读数。");
         if (InUsbWorkspace) RenderUsbSamplingStatus(state, shownDraft);
         if (_manualWorkspace) RenderManualSegments(previous, state, changed);
         else if (changed)
@@ -286,7 +299,7 @@ public partial class NoiseReferenceWindow : Window
             if (InUsbWorkspace)
             {
                 SyncUsbChoices();
-                ClassroomGuide.Text = "自动采集两段，每段 30 秒，含预热约 70 秒。无需刻意保持安静。";
+                ClassroomGuide.Text = "自动采集两段，每段 30 秒。两段加上预热共约 70 秒。无需刻意保持安静。";
                 if (classroom && _state?.Draft is null) BeginDraft.Content = "开始校准";
             }
         }
@@ -294,11 +307,22 @@ public partial class NoiseReferenceWindow : Window
         LimitInstructions.Text=_manualWorkspace ? "允许波动和复核允许差值均填 0.1–5 dB。修改门槛须新建草稿。" :
             field ? "现场模式：允许声场波动 0.1–20 dB，默认 20；自动通过差值 0.1–3 dB，默认 3。超过自动门槛但不超过 5 dB 需明确确认，超过 5 dB 不能保存。这些是工程门槛，不是精度保证。修改后须新建草稿。" :
             "严格模式：允许波动与复核差值均为 0.1–5 dB，须明确填写。两段参考至少相差 6 dB；这些不是设备精度。修改后须新建草稿。";
-        SamplingInstructions.Text=_manualWorkspace
-            ? $"仪表 A/{(_state?.Draft?.TimeWeighting == "Fast" ? "FAST" : "SLOW")}。两段同期读数至少相差 6 dB。"
-            :
-            field ? "两段各 30 秒，含预热共约 70 秒。保持声级计和麦克风的位置及设置不变，无需刻意改变音量。第一段有效后自动采第二段。采样失败、取消、断线或关闭窗口会停止续采。结果不会自动保存。" :
-            "先采第一电平，再换一个稳定电平作复核。两段参考至少相差 6 dB；此间隔用于检查输入链路，不是精度承诺。每次先预热 5 秒，再收集约 10 秒统计，总过程最多 20 秒。";
+        if (_meterPath is not null)
+        {
+            SamplingInstructions.Text = field
+                ? "保持声级计和麦克风的位置、设置不变，无需刻意改变音量。采完两段后请核对并保存。"
+                : "依次采集「第一电平」和「复核电平」。每段音量要稳定，两段读数至少相差 6 dB。";
+            SamplingDetailsText.Visibility = Visibility.Visible;
+            SamplingDetailsText.Text = field
+                ? "每段采样 30 秒，两段加上预热共约 70 秒。第一段有效后自动采第二段。采样失败、取消、断线或退出会停止续采。结果不会自动保存。"
+                : "每段先预热 5 秒，再采集约 10 秒，最长 20 秒。6 dB 的间隔用于检查输入链路，不能代表设备精度。";
+        }
+        else
+        {
+            SamplingInstructions.Text = _manualWorkspace
+                ? $"仪表 A/{(_state?.Draft?.TimeWeighting == "Fast" ? "FAST" : "SLOW")}。两段同期读数至少相差 6 dB。"
+                : "先采第一电平，再换一个稳定电平作复核。两段参考至少相差 6 dB；此间隔用于检查输入链路，不是精度承诺。每次先预热 5 秒，再收集约 10 秒统计，总过程最多 20 秒。";
+        }
         RoleChoice.Visibility=field?Visibility.Collapsed:Visibility.Visible;
         StartSample.Content = workflow == "Classroom" ? "开始第 1 段" : field ? "开始现场校准（两段自动）" : "开始本段采样";
     }
@@ -370,6 +394,7 @@ public partial class NoiseReferenceWindow : Window
             MeterStatus.Text = "仪表读数待确认 · 不沿用旧 USB 读数";
         }
         UpdateSteps();
+        UpdateRefreshLabel();
         if (InUsbWorkspace) UpdateUsbActions();
         ReferenceReview.Revalidate();
         _usbWorkspaceChanged?.Invoke();
@@ -518,30 +543,40 @@ public partial class NoiseReferenceWindow : Window
         ReferenceMaximum.Text = sample?.ReferenceMaximumDbA?.ToString(CultureInfo.CurrentCulture) ?? "";
         SameWindow.IsChecked = sample?.SameWindowConfirmed == true; UpdateButtons();
     }
+    // Step 2/3 hide the entire setup panel, even if its password box still holds a value.
+    private bool _hasRefreshSecret;
+    private bool VerifyOnRefresh => _step == 1 && ReferenceCredentials.Visibility == Visibility.Visible && _hasRefreshSecret;
+
+    private void UpdateRefreshLabel() =>
+        RefreshStatus.Content = VerifyOnRefresh ? "验证口令并刷新" : "刷新状态";
+
     private async void RefreshClicked(object sender, RoutedEventArgs e)
     {
         if (_busy || _closing || _verifying || _lifetime.IsCancellationRequested) return;
-        if (_manualWorkspace && (_step != 1 || string.IsNullOrEmpty(ManagementSecret.Password)) ||
-            InUsbWorkspace && CredentialsAreHidden())
+        if (!VerifyOnRefresh)
         { await ReadCoreAsync(true); return; }
-        string? manualSecret = _manualWorkspace ? ManagementSecret.Password : null;
-        _busy = _verifying = true; _order.Advance(); UpdateButtons();
-        await ReadCoreAsync(true);
-        if (_manualWorkspace && (!_manualVisible || manualSecret != ManagementSecret.Password))
-        { _busy = _verifying = false; UpdateButtons(); return; }
+        if (_manualWorkspace && !_manualVisible) return;
+        string secret = ManagementSecret.Password;
         long stamp = _order.Advance();
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token); deadline.CancelAfter(3500);
+        bool Current() => _order.Current(stamp) && !_closing && !_lifetime.IsCancellationRequested &&
+            (!_manualWorkspace || _manualVisible) && secret == ManagementSecret.Password;
+        _busy = _verifying = true;
         try
         {
-            var reply = await CalibrationAccess.VerifyAsync(_pipe, ManagementSecret.Password, deadline.Token);
-            if (!_order.Current(stamp) || _lifetime.IsCancellationRequested || (_manualWorkspace && !_manualVisible)) return;
+            UpdateButtons();
+            await ReadStatusAsync(stamp);
+            if (!Current()) return;
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            deadline.CancelAfter(3500);
+            var reply = await CalibrationAccess.VerifyAsync(_pipe, secret, deadline.Token);
+            if (!Current()) return;
             ShowAccess(reply.NoiseProtection ?? _access);
-            OperationMessage.Text = reply.Outcome == "Succeeded" ? _connected ? "管理口令验证通过；校准状态已刷新。" : "管理口令验证通过；采样状态仍待确认，请重试刷新。" :
+            OperationMessage.Text = reply.Outcome == "Succeeded" ? _connected ? "管理口令验证通过，校准状态已刷新。" : "管理口令验证通过。校准状态待确认，请稍后刷新。" :
                 CalibrationAccess.Message(reply.ErrorCode, reply.Message, _access);
             if (reply.Outcome != "Succeeded") RestoreCredentials(false);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or TimeoutException or System.Text.Json.JsonException)
-        { if (!_lifetime.IsCancellationRequested) OperationMessage.Text = "管理验证响应未确认，请检查后台连接后重试。"; }
+        { if (Current()) OperationMessage.Text = "未能确认口令，请检查后台连接后重试。"; }
         finally { _busy = _verifying = false; UpdateButtons(); }
     }
     private async void ManagementClicked(object sender, RoutedEventArgs e)
