@@ -14,6 +14,7 @@ public partial class MainWindow
     private NpepNotice? _notificationReaderNotice;
     private CancellationTokenSource? _notificationReaderRead;
     private double _notificationConnectionOffset;
+    private double? _notificationHomeOffset;
     private enum ReaderPause { None, WaitingForList, ListUnavailable, ReadyToRetry, RequestFailed }
     private ReaderPause _readerPause;
     private bool HasActiveReader => _notificationReaderTarget is not null &&
@@ -32,8 +33,9 @@ public partial class MainWindow
         };
         NotificationWorkspace.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key != Key.Escape || _notificationReaderTarget is null) return;
-            ReturnToNotificationList();
+            if (e.Key != Key.Escape) return;
+            if (_notificationReaderTarget is null) LeaveNotificationWorkspace();
+            else ReturnToNotificationList();
             e.Handled = true;
         };
         SizeChanged += (_, _) =>
@@ -45,6 +47,24 @@ public partial class MainWindow
     private void NotificationWorkspaceEntryClicked(object sender, RoutedEventArgs e)
     {
         if (!NotificationWorkspaceEntry.IsVisible || !NotificationWorkspaceEntry.IsEnabled) return;
+        OpenNotificationWorkspace(null);
+        // The school section was already active, so its selection did not change.
+        QueueNavigationReveal();
+    }
+
+    private void HomeNotificationsClicked(object sender, RoutedEventArgs e)
+    {
+        if (!HomeNotifications.IsVisible || !HomeNotifications.IsEnabled) return;
+        double offset = HomePage.VerticalOffset;
+        SetSettingsCategory("Npep", refresh: false);
+        SelectPage(true);
+        OpenNotificationWorkspace(offset);
+    }
+
+    private void OpenNotificationWorkspace(double? homeOffset)
+    {
+        _notificationHomeOffset = homeOffset;
+        NotificationWorkspaceBack.Content = homeOffset.HasValue ? "← 返回主页" : "← 返回学校互联";
         _notificationConnectionOffset = SettingsScroll.VerticalOffset;
         SettingsScroll.Visibility = Visibility.Collapsed;
         NotificationWorkspace.Visibility = Visibility.Visible;
@@ -55,12 +75,23 @@ public partial class MainWindow
 
     private void HideNotificationWorkspace()
     {
+        _notificationHomeOffset = null;
         NotificationWorkspace.Visibility = Visibility.Collapsed;
         SettingsScroll.Visibility = Visibility.Visible;
     }
 
-    private void NotificationWorkspaceBackClicked(object sender, RoutedEventArgs e)
+    private void NotificationWorkspaceBackClicked(object sender, RoutedEventArgs e) => LeaveNotificationWorkspace();
+
+    private void LeaveNotificationWorkspace()
     {
+        if (_notificationHomeOffset is { } offset)
+        {
+            SelectPage(false);
+            HomePage.ScrollToVerticalOffset(offset);
+            HomePage.UpdateLayout();
+            if (!HomeNotifications.Focus()) HomeNav.Focus();
+            return;
+        }
         HideNotificationWorkspace();
         UpdateSettingsNavigation();
         SettingsScroll.ScrollToVerticalOffset(_notificationConnectionOffset);

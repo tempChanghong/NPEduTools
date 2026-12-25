@@ -63,7 +63,8 @@ public partial class MainWindow
         var labelDock = compact ? Dock.Top : Dock.Left;
         DockPanel.SetDock(HomeStudyLabel, labelDock);
         DockPanel.SetDock(HomeRecordingLabel, labelDock);
-        bool stackStatus = page.ActualWidth < 680;
+        bool stackStatus = page.ActualWidth < 720;
+        DockPanel.SetDock(HomeNotifications, page.ActualWidth < 340 ? Dock.Bottom : Dock.Right);
         Grid.SetColumnSpan(ClassroomModeCard, stackStatus ? 2 : 1);
         Grid.SetColumnSpan(HomeSchoolRow, stackStatus ? 2 : 1);
         Grid.SetColumn(HomeSchoolRow, stackStatus ? 0 : 1);

@@ -24,6 +24,7 @@ internal static partial class Program
             RunNotificationReaderChecks();
             RunNotificationRecoveryChecks();
             RunNotificationReadingPositionChecks();
+            RunWorkspaceNavigationPositionChecks();
             RunLongNotificationChecks();
             RunNotificationEntryOrdering(previewFirst: false, stale: false);
             RunNotificationEntryOrdering(previewFirst: false, stale: true);

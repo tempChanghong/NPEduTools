@@ -37,7 +37,19 @@ internal static partial class Program
                 Assert(study.IsVisible, "isolated active study fixture was not displaying");
                 main.Activate();
                 main.Width = 1040; main.Height = FixtureWideHeight;
+                var home = (ScrollViewer)main.FindName("HomePage");
+                var homeEntry = Button(main, "HomeNotifications");
+                homeEntry.BringIntoView(); main.UpdateLayout();
+                double homeOffset = home.VerticalOffset;
+                Click(main, "HomeNotifications"); main.UpdateLayout();
+                Assert(Button(main, "NotificationWorkspaceBack").IsVisible &&
+                    Equals(Button(main, "NotificationWorkspaceBack").Content, "← 返回主页"), "home shortcut lost its origin");
+                Click(main, "NotificationWorkspaceBack"); main.UpdateLayout();
+                Assert(home.IsVisible && Math.Abs(home.VerticalOffset - homeOffset) < 2 && homeEntry.IsKeyboardFocused,
+                    "inbox did not return to the home shortcut");
+                Checks.Add("Home opens the same inline inbox and returns to its original scroll position and keyboard focus");
                 ShowNotificationSettings(main, expandPreview: false);
+                Assert(Equals(Button(main, "NotificationWorkspaceBack").Content, "← 返回学校互联"), "settings inherited home return");
                 Assert(!((Expander)main.FindName("NotificationPreviewExpander")).IsExpanded, "style preview replaces the main task by default");
                 typeof(MainWindow).GetField("_inboxOffset", NoticeMembers)!.SetValue(main, 10);
                 ApplyNoticePage(main, inbox);

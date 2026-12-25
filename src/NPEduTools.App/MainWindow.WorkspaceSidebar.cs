@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Threading;
 
 namespace NPEduTools.App;
 
@@ -14,6 +15,7 @@ public partial class MainWindow
     private double _workspaceTouchSize = 44;
     private int _workspaceOverflowCount;
     private Button? _workspaceOverflowFocus;
+    private bool _navigationRevealPending;
     private readonly List<(Button Button, TextBlock Label, TextBlock Icon)> _workspaceNavigation = [];
     private Button[] _workspaceOverflowCandidates = [];
 
@@ -23,12 +25,15 @@ public partial class MainWindow
         // and explicit background action stay reachable at every height.
         _workspaceOverflowCandidates = [AboutNav, ClassroomModeNav, ExamAwareNav, SecRandomNav];
         var activeTag = DependencyPropertyDescriptor.FromProperty(TagProperty, typeof(Button));
-        foreach (var button in _workspaceOverflowCandidates)
-            activeTag.AddValueChanged(button, WorkspaceOverflowSelectionChanged);
+        // More mirrors the displaced selection. Only observe the actual destinations.
+        var destinations = WorkspaceNavigationItems.Children.OfType<Button>()
+            .Where(button => button != WorkspaceNavigationMore).ToArray();
+        foreach (var button in destinations)
+            activeTag.AddValueChanged(button, WorkspaceSelectionChanged);
         Closed += (_, _) =>
         {
-            foreach (var button in _workspaceOverflowCandidates)
-                activeTag.RemoveValueChanged(button, WorkspaceOverflowSelectionChanged);
+            foreach (var button in destinations)
+                activeTag.RemoveValueChanged(button, WorkspaceSelectionChanged);
         };
         Loaded += (_, _) =>
         {
@@ -72,7 +77,46 @@ public partial class MainWindow
         {
             if (WindowState == WindowState.Minimized) DismissWorkspaceActions();
         };
-        WorkspaceNavigationScroll.SizeChanged += (_, _) => ApplyWorkspaceOverflow();
+        WorkspaceNavigationScroll.SizeChanged += (_, e) =>
+        {
+            ApplyWorkspaceOverflow();
+            if (e.HeightChanged) QueueNavigationReveal();
+        };
+        WorkspaceNavigationItems.SizeChanged += (_, e) =>
+        {
+            if (e.HeightChanged) QueueNavigationReveal();
+        };
+    }
+
+    private void WorkspaceSelectionChanged(object? sender, EventArgs e)
+    {
+        if (sender is not Button destination) return;
+        if (_workspaceOverflowCandidates.Contains(destination)) UpdateOverflowSelection();
+        if (Equals(destination.Tag, "active")) QueueNavigationReveal();
+    }
+
+    private void QueueNavigationReveal()
+    {
+        // Page changes can briefly select Home. Resolve the final visible button after layout,
+        // including More when it represents a compact destination. Never take content focus.
+        if (_navigationRevealPending) return;
+        _navigationRevealPending = true;
+        Dispatcher.InvokeAsync(() =>
+        {
+            _navigationRevealPending = false;
+            var scroll = WorkspaceNavigationScroll;
+            if (!scroll.IsVisible || scroll.ViewportHeight <= 0 || scroll.ScrollableHeight <= 0) return;
+            var selected = WorkspaceNavigationItems.Children.OfType<Button>()
+                .FirstOrDefault(button => button.IsVisible && Equals(button.Tag, "active"));
+            if (selected is null || selected.ActualHeight <= 0) return;
+
+            double top = selected.TranslatePoint(new Point(), WorkspaceNavigationItems).Y;
+            double bottom = top + selected.ActualHeight;
+            double offset = scroll.VerticalOffset;
+            if (top < offset) scroll.ScrollToVerticalOffset(top);
+            else if (bottom > offset + scroll.ViewportHeight)
+                scroll.ScrollToVerticalOffset(bottom - scroll.ViewportHeight);
+        }, DispatcherPriority.Loaded);
     }
 
     private void FitWorkspaceCaption()
@@ -100,6 +144,7 @@ public partial class MainWindow
     private void ApplyWorkspaceSidebar()
     {
         bool compact = _workspaceSidebarChoice ?? ActualWidth < 900;
+        if (compact != _workspaceSidebarCompact) QueueNavigationReveal();
         _workspaceSidebarCompact = compact;
         SizeWorkspaceSidebar();
         WorkspaceBrand.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
@@ -172,7 +217,7 @@ public partial class MainWindow
             _workspaceOverflowCandidates[index].Visibility = index < count ? Visibility.Collapsed : Visibility.Visible;
         WorkspaceNavDivider2.Visibility = count == _workspaceOverflowCandidates.Length ? Visibility.Collapsed : Visibility.Visible;
         WorkspaceNavigationMore.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        WorkspaceOverflowSelectionChanged(this, EventArgs.Empty);
+        UpdateOverflowSelection();
         if (focused is not null) WorkspaceNavigationMore.Focus();
         else if (fromMore && _workspaceOverflowFocus is { IsVisible: true } original)
         {
@@ -188,7 +233,7 @@ public partial class MainWindow
     private static double SidebarHeight(FrameworkElement element) =>
         (double.IsNaN(element.Height) ? element.MinHeight : element.Height) + element.Margin.Top + element.Margin.Bottom;
 
-    private void WorkspaceOverflowSelectionChanged(object? sender, EventArgs e)
+    private void UpdateOverflowSelection()
     {
         var current = _workspaceNavigation.Find(item => Equals(item.Button.Tag, "active") &&
             _workspaceOverflowCandidates.Take(_workspaceOverflowCount).Contains(item.Button)).Label?.Text;

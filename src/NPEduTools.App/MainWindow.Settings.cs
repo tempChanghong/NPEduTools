@@ -59,7 +59,9 @@ public partial class MainWindow
     private void ConnectionsSettingsClicked(object sender, RoutedEventArgs e) => ShowConnectionSettings();
     private void NpepSettingsClicked(object sender, RoutedEventArgs e) => ShowSettingsCategory("Npep");
 
-    private void SelectSettingsCategory(string category)
+    private void SelectSettingsCategory(string category) => SetSettingsCategory(category, refresh: true);
+
+    private void SetSettingsCategory(string category, bool refresh)
     {
         HideNotificationWorkspace();
         GeneralSettingsPanel.Visibility = category == "General" ? Visibility.Visible : Visibility.Collapsed;
@@ -73,7 +75,7 @@ public partial class MainWindow
         SettingsScroll.ScrollToTop();
         if (category == "Teaching") ReadManualStudyPreferences();
         if (category == "Connections") { _ = RefreshAdminAsync(); _ = RefreshClassIslandBridgeAsync(); }
-        if (category == "Npep") _ = RefreshNpepAsync();
+        if (refresh && category == "Npep") _ = RefreshNpepAsync();
     }
 
     private void ShowSettingsCategory(string category)

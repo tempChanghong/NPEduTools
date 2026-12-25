@@ -139,9 +139,10 @@ internal static partial class Program
             Checks.Add("On a 500-DIP-high window, More contains only the displaced entries, follows the active destination, supports Enter and Escape, and maps the keyboard choice back to the original main-window page.");
 
             Resize(840, 380);
-            more.BringIntoView();
             PumpUntil(() => scroll.ScrollableHeight > 0 && scroll.VerticalOffset > 0 && FullyIn(more, scroll),
-                "the exceptionally short rail could not scroll More into view");
+                "the exceptionally short rail did not reveal the current destination in More");
+            Assert(Equals(more.Tag, "active") && AutomationProperties.GetName(more).Contains("关于"),
+                "the compact destination lost its current page marker");
             var scrollbar = (ScrollBar)scroll.Template.FindName("PART_VerticalScrollBar", scroll);
             Assert(scrollbar.IsVisible && scrollbar.ActualWidth <= 4.5 && exit.IsVisible,
                 "the short-height fallback no longer uses a small overlay or obscures the footer");
