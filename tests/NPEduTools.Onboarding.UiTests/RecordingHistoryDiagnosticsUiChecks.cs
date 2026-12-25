@@ -124,6 +124,7 @@ internal static partial class Program
                     $"{entry.Subject}: unexpected actions {string.Join(", ", buttons.Select(button => button.Content))}");
             }
 
+            CheckHistorySearchAndOpen(main, plan, Row, ApplyHistory);
             CheckRecordingRecheck(main, plan, pipe, (RecordingClient)client, unknown, saved, Row);
             ApplyHistory(history, new("Unconfirmed", "录制连接中断，结果尚未核对。", OutputFile: video));
             Assert(list.Items.Count == history.Length && !empty.IsVisible, "confirmed history is incomplete");
@@ -351,6 +352,18 @@ internal static partial class Program
                 ((TextBlock)plan.FindName("ShareExportFeedback")).Text.Contains("语文"),
                 "partial recovery displaced a different lesson's recheck or share result");
             Snapshot(main, capture + "-partial-recovery.png");
+            var launch = plan.OpenRecordingPath;
+            plan.OpenRecordingPath = _ => throw new IOException();
+            Press(plan.OpenRecoveredVideo);
+            Assert(plan.RecoveryOpenError.Text.Contains("地理") && plan.RecoveryOpenError.Text.Contains("恢复视频") && recovered.Text.Contains("已部分恢复") &&
+                plan.ShareOpenError.Text.Contains("分享副本"), "recovery open failure overwrote another receipt");
+            Snapshot(main, "recovered-video-open-failed.png");
+            plan.OpenRecordingPath = _ => { };
+            Press(plan.OpenRecoveredVideo);
+            Assert(!plan.RecoveryOpenError.IsVisible && plan.ShareOpenError.Text.Contains("分享副本"),
+                "recovery retry cleared the wrong error");
+            plan.OpenRecordingPath = launch;
+            Checks.Add("A recovered video failure and retry leave the recovery result and previous share error intact.");
             Checks.Add("Inline recovery preserves the filter, invalidates on changed sessions, recording or navigation and submits once.");
 
             var share = plan.OpenShareCopy.ToolTip;
@@ -416,10 +429,13 @@ internal static partial class Program
                 plan.RecoveryDetails.ActualHeight >= 80, "expanded recovery did not fit the feedback viewport");
             Snapshot(main, capture + "-details.png");
             var opened = new List<string>();
+            plan.OpenRecordingPath = _ => throw new UnauthorizedAccessException();
+            Press(folder);
+            PumpUntil(() => plan.RecoveryOpenError.Text.Contains("保留片段"), "recovery folder failure not shown");
             plan.OpenRecordingPath = opened.Add;
             Press(folder);
             PumpUntil(() => opened.Count == 1, "folder action did not open the original source");
-            Assert(opened[0] == fragments, "filter redirected the folder");
+            Assert(opened[0] == fragments && plan.RecoveryOpenError.Text == "", "filter redirected the folder or kept a stale error");
             ApplyHistory(history.Where(entry => entry.SessionId != interrupted.SessionId).ToArray());
             Assert(!folder.IsVisible, "a different lesson with the same folder inherited the action");
             ApplyHistory(history);

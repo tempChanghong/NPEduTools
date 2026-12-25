@@ -62,7 +62,6 @@ public partial class AutoRecordingWindow
         BindLocator(LocateShare, _exportLesson);
         AutomationProperties.SetName(CancelShareExportButton, "取消导出分享副本，" + row.TimeAndSubject);
         ShareExportPanel.Visibility = Visibility.Visible;
-        ClearShareOpenError();
         if (_shareCopy is { } previous)
         {
             PreviousShareFeedback.Text = "上次成功 · 分享副本 · " + previous.Lesson.Label;
@@ -99,6 +98,7 @@ public partial class AutoRecordingWindow
             PreviousShareFeedback.Visibility = Visibility.Collapsed;
             LocatePreviousShare.Tag = null;
             LocatePreviousShare.Visibility = Visibility.Collapsed;
+            _shareFailure = OpenFailure.None;
             ClearShareOpenError();
             LabelCopyActions(_shareCopy, previous: false);
             SetShareExportFeedback($"已导出分享副本（{receipt.Bytes / 1_000_000d:0.##} MB）。", "TeacherSuccessBrush");
@@ -166,9 +166,13 @@ public partial class AutoRecordingWindow
         {
             await RecordingShareExportClient.VerifyReceiptFileAsync(copy.Receipt);
             if (_shutdown || !ReferenceEquals(copy, _shareCopy)) return;
-            ClearShareOpenError();
             string file = copy.Receipt.OutputFile;
-            OpenLatestPath(sender == OpenShareCopyFolder ? Path.GetDirectoryName(file) : file);
+            bool folder = sender == OpenShareCopyFolder;
+            var failure = OpenPath(folder ? Path.GetDirectoryName(file) : file, folder, _shareFailure);
+            if (_shutdown || !ReferenceEquals(copy, _shareCopy)) return;
+            _shareFailure = failure;
+            if (failure == OpenFailure.None) ClearShareOpenError();
+            else ShowLessonFeedback(ShareOpenError, copy.Lesson, OpenMessage(failure, parts: false, share: true), "TeacherErrorBrush");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {

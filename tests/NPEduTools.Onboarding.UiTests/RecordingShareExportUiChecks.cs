@@ -186,6 +186,22 @@ internal static partial class Program
                 ClickButton(originalFolder);
                 Assert(opened.SequenceEqual(new[] { Path.GetDirectoryName(copy), Path.GetDirectoryName(other) }),
                     "the last share and filtered original did not retain distinct destinations");
+                plan.OpenRecordingPath = _ => throw new System.ComponentModel.Win32Exception();
+                ClickButton(open);
+                PumpUntil(() => open.IsEnabled && plan.ShareOpenError.Text.Contains("无法打开分享副本"),
+                    "verified copy launch failure was mistaken for invalid receipt");
+                Assert(plan.ShareOpenError.Text.Contains(label) && !plan.LatestOpenError.IsVisible,
+                    "previous copy error described the latest lesson");
+                Snapshot(main, "previous-share-open-failed.png");
+                ClickButton(folder);
+                PumpUntil(() => folder.IsEnabled && plan.ShareOpenError.Text.Contains("副本文件夹"), "share folder failure missing");
+                plan.OpenRecordingPath = opened.Add;
+                ClickButton(open);
+                PumpUntil(() => open.IsEnabled && opened.Count == 3, "share retry did not launch the file");
+                Assert(plan.ShareOpenError.Text.Contains("无法打开副本文件夹"), "file success cleared a different action");
+                ClickButton(folder);
+                PumpUntil(() => folder.IsEnabled && plan.ShareOpenError.Text == "", "folder success kept the error");
+                Checks.Add("Verified share file and folder launch failures remain on the previous receipt and clear separately.");
             }
             finally { plan.OpenRecordingPath = launch; }
         }

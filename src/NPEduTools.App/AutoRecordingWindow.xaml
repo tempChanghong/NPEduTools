@@ -540,14 +540,25 @@
             <local:WorkspaceReview x:Name="RecoveryReview" AutomationProperties.AutomationId="RecordingRecoveryReview"/>
           </ScrollViewer>
           <Grid x:Name="HistoryOverview">
+            <Grid.Resources>
+              <Style x:Key="RecordingOpenError" TargetType="TextBlock" BasedOn="{StaticResource SettingsHint}">
+                <Setter Property="Foreground" Value="{DynamicResource TeacherErrorBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="Margin" Value="0,4,0,0"/>
+                <Setter Property="AutomationProperties.LiveSetting" Value="Polite"/>
+                <Style.Triggers>
+                  <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                </Style.Triggers>
+              </Style>
+            </Grid.Resources>
             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
             <Border Style="{DynamicResource SettingsGroupSurface}" Padding="16,12" CornerRadius="{DynamicResource WorkspaceCardRadius}" Margin="0,0,0,12">
               <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
                   <Button x:Name="OpenLatestVideo" Content="打开原视频" Style="{DynamicResource TeacherPrimary}"
-                          MinHeight="56" Click="OpenLatestVideoClicked" Margin="0,0,6,0" />
+                          MinHeight="56" Click="OpenLatestClicked" Margin="0,0,6,0" />
                   <Button x:Name="OpenLatestFolder" Content="打开最近保留位置" Style="{DynamicResource TeacherButton}"
-                          MinHeight="56" Click="OpenLatestFolderClicked" />
+                          MinHeight="56" Click="OpenLatestClicked" />
                 </StackPanel>
                 <StackPanel VerticalAlignment="Center">
                   <WrapPanel>
@@ -564,6 +575,7 @@
                              Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite" />
                   <TextBlock x:Name="LatestRecordingPath" Style="{DynamicResource SettingsHint}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                              ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                  <TextBlock x:Name="LatestOpenError" Style="{StaticResource RecordingOpenError}"/>
                 </StackPanel>
               </DockPanel>
             </Border>
@@ -571,9 +583,9 @@
               <DockPanel>
                 <Grid DockPanel.Dock="Right" Width="224" VerticalAlignment="Center" Margin="10,0,0,0">
                   <TextBox x:Name="RecordSearch" TextChanged="RecordSearchChanged" MinHeight="56" Padding="12,4,58,4"
-                           VerticalContentAlignment="Center" AutomationProperties.Name="搜索自动录课记录"
-                           AutomationProperties.HelpText="按课程、日期、文件名或原因搜索" />
-                  <TextBlock Text="搜索自动录课记录" FontSize="14" Margin="12,0" VerticalAlignment="Center"
+                           VerticalContentAlignment="Center" AutomationProperties.Name="搜索最近的自动录课记录"
+                           AutomationProperties.HelpText="按课程、日期、开课时间、状态、原因、视频文件名或片段文件夹名搜索" />
+                  <TextBlock Text="搜索课程、时间或状态" FontSize="14" Margin="12,0" VerticalAlignment="Center"
                              Foreground="{DynamicResource TeacherMutedBrush}" IsHitTestVisible="False">
                     <TextBlock.Style>
                       <Style TargetType="TextBlock">
@@ -592,11 +604,11 @@
                 </Grid>
                 <ComboBox DockPanel.Dock="Right" x:Name="RecordFilter" SelectedIndex="0" SelectionChanged="RecordFilterChanged" Width="174" MinHeight="56" VerticalAlignment="Top"
                           AutomationProperties.Name="自动录课记录筛选">
-                  <ComboBoxItem Content="全部自动记录" /><ComboBoxItem Content="需要处理" /><ComboBoxItem Content="已保存" /><ComboBoxItem Content="老师跳过" />
+                  <ComboBoxItem Content="全部状态" /><ComboBoxItem Content="需要处理" /><ComboBoxItem Content="已保存" /><ComboBoxItem Content="老师跳过" />
                 </ComboBox>
                 <StackPanel VerticalAlignment="Center">
                   <WrapPanel>
-                    <TextBlock Text="自动录课记录" Style="{DynamicResource SettingsLabel}" FontSize="17" />
+                    <TextBlock Text="最近的自动录课记录" Style="{DynamicResource SettingsLabel}" FontSize="17" TextWrapping="Wrap" />
                     <TextBlock x:Name="HistoryWaiting" Text="等待更新" Margin="8,0,0,0" VerticalAlignment="Center"
                                Foreground="{DynamicResource TeacherWarningBrush}" FontSize="14" Visibility="Collapsed"
                                AutomationProperties.LiveSetting="Polite" />
@@ -605,13 +617,6 @@
                              TextWrapping="Wrap" Margin="0,3,0,0" AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
               </DockPanel>
-              <TextBlock x:Name="RecordsError" Foreground="{DynamicResource TeacherErrorBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
-                <TextBlock.Style>
-                  <Style TargetType="TextBlock">
-                    <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
-                  </Style>
-                </TextBlock.Style>
-              </TextBlock>
               <ScrollViewer x:Name="HistoryMessages" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                             MaxHeight="184" PanningMode="VerticalOnly" Focusable="False">
                 <StackPanel>
@@ -658,6 +663,7 @@
                                AutomationProperties.AutomationId="RecoveryDetails" AutomationProperties.Name="恢复详情"/>
                     </DockPanel>
                   </Grid>
+                  <TextBlock x:Name="RecoveryOpenError" Style="{StaticResource RecordingOpenError}"/>
                   <Grid x:Name="ShareExportPanel" Margin="0,4,0,0" Visibility="Collapsed">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -677,7 +683,7 @@
                       <Button x:Name="OpenShareCopyFolder" Content="打开副本文件夹" Style="{StaticResource ResultAction}" Click="OpenShareCopyClicked"/>
                     </StackPanel>
                   </Grid>
-                  <TextBlock x:Name="ShareOpenError" Style="{StaticResource HistoryStatus}" Foreground="{DynamicResource TeacherWarningBrush}"/>
+                  <TextBlock x:Name="ShareOpenError" Style="{StaticResource RecordingOpenError}"/>
                 </StackPanel>
               </ScrollViewer>
             </StackPanel>
@@ -748,6 +754,8 @@
                             <TextBlock Text="{Binding Location}" Style="{DynamicResource SettingsHint}" Margin="0,2,0,0"
                                        TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Location}"
                                        Visibility="{Binding HasLocation, Converter={StaticResource RecordingLocationVisibility}}" />
+                            <TextBlock Text="{Binding OpenError}" Style="{StaticResource RecordingOpenError}"
+                                       AutomationProperties.AutomationId="HistoryOpenError"/>
                           </StackPanel>
                           <StackPanel Grid.Column="1" VerticalAlignment="Top" HorizontalAlignment="Right"
                                       MaxWidth="{Binding Tag.ActionWidth, RelativeSource={RelativeSource AncestorType=ListBox}, FallbackValue=300}">
@@ -793,7 +801,7 @@
                              Foreground="{DynamicResource TeacherMutedBrush}" Visibility="Collapsed" />
                   <Button x:Name="ClearRecordFilters" Content="清除筛选" Style="{DynamicResource TeacherQuiet}"
                           MinHeight="44" Margin="0,4,0,0" HorizontalAlignment="Center" Click="ClearRecordFiltersClicked"
-                          AutomationProperties.HelpText="清空搜索并显示全部自动录课记录" Visibility="Collapsed" />
+                          AutomationProperties.HelpText="清空搜索并重置状态筛选" Visibility="Collapsed" />
                 </StackPanel>
               </Grid>
             </Border>

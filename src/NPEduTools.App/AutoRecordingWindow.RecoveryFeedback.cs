@@ -15,6 +15,8 @@ public partial class AutoRecordingWindow
     }
 
     private string? _recoveryFolder;
+    private Lesson? _recoveryLesson;
+    private int _recoveryOpenRequest;
     internal Action<string> CopyRecoveryText { get; set; } = Clipboard.SetText;
 
     private static bool IsPartName(string? name) => name is { Length: 13 } &&
@@ -107,27 +109,52 @@ public partial class AutoRecordingWindow
         LocateRecovery.Tag is Guid session && _recordRows.Any(entry => entry.SessionId == session &&
             CanOfferRecovery(entry) && entry.RecoveryDirectory == folder);
 
-    private void RefreshRecoveryFolder() =>
-        OpenRecoveryParts.Visibility = _recoveryFolder is { } folder && CurrentRecoveryFolder(folder)
-            ? Visibility.Visible : Visibility.Collapsed;
+    private void RefreshRecoveryFolder()
+    {
+        bool available = _recoveryFolder is { } folder && CurrentRecoveryFolder(folder);
+        OpenRecoveryParts.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+        if (!available && _recoveryFolder is not null)
+        {
+            _recoveryOpenRequest++;
+            _recoveryFolder = null;
+            RecoveryOpenError.Text = "";
+        }
+    }
+
+    private void OpenRecoveredVideoClicked(object sender, RoutedEventArgs e)
+    {
+        if (_recoveredVideo is not { } file) return;
+        int request = ++_recoveryOpenRequest;
+        bool opened = TryOpenRecordingPath(file);
+        if (!_shutdown && request == _recoveryOpenRequest)
+            ShowRecoveryOpenResult(opened ? "" : "无法打开恢复视频。请检查保存位置。");
+    }
+
+    private void ShowRecoveryOpenResult(string message)
+    {
+        RecoveryOpenError.Text = message.Length > 0 && _recoveryLesson is { } lesson
+            ? $"{lesson.Label} · {message}" : message;
+        if (message.Length > 0) RecoveryOpenError.BringIntoView();
+    }
 
     private async void OpenRecoveryPartsClicked(object sender, RoutedEventArgs e)
     {
         if (_recoveryFolder is not { } folder || !CurrentRecoveryFolder(folder)) return;
-        var session = LocateRecovery.Tag;
+        int request = ++_recoveryOpenRequest;
         bool exists = await FolderAvailableAsync(folder);
-        if (_shutdown || _recoveryFolder != folder || !Equals(session, LocateRecovery.Tag) || !CurrentRecoveryFolder(folder)) return;
-        if (exists) OpenLatestPath(folder);
-        else
-        {
-            _recoveryFolder = null;
-            RefreshRecoveryFolder();
-            RecordsError.Text = "暂时无法打开这节课的保留片段，请检查保存位置。";
-        }
+        if (_shutdown || request != _recoveryOpenRequest || _recoveryFolder != folder || !CurrentRecoveryFolder(folder)) return;
+        bool opened = exists && TryOpenRecordingPath(folder);
+        if (!_shutdown && request == _recoveryOpenRequest)
+            ShowRecoveryOpenResult(opened ? "" : "无法打开保留片段。请检查保存位置。");
     }
 
-    private void ResetRecoveryResult()
+    // A single attempt offers either its recovered video or the retained parts after failure.
+    private void ResetRecoveryResult(Lesson lesson)
     {
+        _recoveryOpenRequest++;
+        _recoveryLesson = lesson;
+        BindLocator(LocateRecovery, lesson);
+        RecoveryOpenError.Text = "";
         _recoveredVideo = _recoveryFolder = null;
         OpenRecoveredVideo.ToolTip = null;
         OpenRecoveredVideo.Visibility = OpenRecoveryParts.Visibility = ToggleRecoveryDetails.Visibility = Visibility.Collapsed;

@@ -20,6 +20,7 @@ public partial class AutoRecordingWindow
     private sealed record ExecutionRow(string TimeAndSubject, string Outcome, string Reason, string? Video,
         string? Recovery, RecordingExecution? RecoverySource = null, Guid? ExportableSession = null, Guid? RecheckSession = null, Guid? Session = null)
     {
+        public string OpenError { get; init; } = "";
         public string Location => Video is not null ? "原视频：" + Video : Recovery is not null ? "保留片段：" + Recovery : "";
         public string? Folder => Video is not null ? Path.GetDirectoryName(Video) : Recovery;
         public bool HasVideo => !string.IsNullOrWhiteSpace(Video);
@@ -56,11 +57,20 @@ public partial class AutoRecordingWindow
         RecordSearch.Focus();
     }
 
-    private static bool MatchesSearch(RecordingExecution entry, string query) =>
-        entry.Subject?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
-        entry.Date.ToString("yyyy-MM-dd").Contains(query, StringComparison.Ordinal) ||
-        entry.Reason?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
-        entry.Phase == "Recorded" && Path.GetFileName(entry.OutputFile)?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
+    private static string HistoryLabel(RecordingExecution entry) =>
+        $"{entry.Subject} · {entry.Date:yyyy-MM-dd} {entry.Start:HH:mm}";
+
+    private static bool MatchesSearch(RecordingExecution entry, string query)
+    {
+        if (HistoryLabel(entry).Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            PhaseLabel(entry).Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            entry.Reason?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) return true;
+
+        var source = HistorySource(entry);
+        string? leaf = source.Video is not null ? Path.GetFileName(source.Video) :
+            Path.GetFileName(source.Recovery?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        return leaf?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
+    }
 
     private void RefreshRecordRows(bool polling = false)
     {
@@ -78,13 +88,7 @@ public partial class AutoRecordingWindow
             _ => true
         }).ToArray();
         _recordAttention = _recordFilter == 0 ? matches.Count(NeedsAttention) : 0;
-        var visible = rows.Select(e => new ExecutionRow(
-            $"{e.Subject} · {e.Date:yyyy-MM-dd} {e.Start:HH:mm}", PhaseLabel(e), e.Reason,
-            e.Phase == "Recorded" && !string.IsNullOrWhiteSpace(e.OutputFile) ? e.OutputFile : null,
-            string.IsNullOrWhiteSpace(e.RecoveryDirectory) ? null : e.RecoveryDirectory,
-            CanOfferRecovery(e) ? e : null,
-            CanOfferShareExport(e) ? e.SessionId : null,
-            CanOfferRecheck(e) ? e.SessionId : null, e.SessionId)).ToArray();
+        var visible = rows.Select(HistoryRow).ToArray();
         var position = UpdateHistoryRows(visible, polling);
         RefreshHistoryStatus();
         RefreshHistoryFeedback();
@@ -147,6 +151,7 @@ public partial class AutoRecordingWindow
         bool confirmed = _selectedRecording is not null || _realRecording.StateAvailable;
         bool selectedEarlier = _selectedRecording is not null && (state != current || !_realRecording.StateAvailable);
         var result = LatestResult(state);
+        RefreshLatestOpenError(state, result);
         LatestRecording.Text = confirmed ? state.Message : "本次录制状态未确认。";
         if (confirmed && state.Phase == "Unconfirmed")
             LatestRecording.Text = state.Control?.Owner == "Manual" ? "本次录课结果待核对，请检查保存位置。" : "本次录课结果待核对，请查看下方记录。";
@@ -190,17 +195,6 @@ public partial class AutoRecordingWindow
         UpdateMediaActionAvailability();
         RefreshAutomaticControls();
     }
-    private void OpenLatestVideoClicked(object sender, RoutedEventArgs e) => OpenLatestPath(LatestResult(_selectedRecording ?? _realRecording.State).Video);
-    private void OpenLatestFolderClicked(object sender, RoutedEventArgs e) => OpenLatestPath(LatestResult(_selectedRecording ?? _realRecording.State).Folder);
-    private void OpenRecordVideoClicked(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { DataContext: ExecutionRow row }) OpenLatestPath(row.Video);
-    }
-    private void OpenRecordFolderClicked(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { DataContext: ExecutionRow row }) OpenLatestPath(row.Folder);
-    }
-    private void OpenRecoveredVideoClicked(object sender, RoutedEventArgs e) => OpenLatestPath(_recoveredVideo);
     private void CancelRecoveryClicked(object sender, RoutedEventArgs e) => _recovery?.Cancel();
     private void RecoverAvailableClicked(object sender, RoutedEventArgs e)
     {
@@ -211,8 +205,7 @@ public partial class AutoRecordingWindow
         var lesson = new Lesson(selected.SessionId, row.TimeAndSubject);
         void Invalidated()
         {
-            ResetRecoveryResult();
-            BindLocator(LocateRecovery, lesson);
+            ResetRecoveryResult(lesson);
             ShowLessonFeedback(RecoveryFeedback, lesson, _realRecording.StateAvailable && _realRecording.State.Active
                 ? "当前录课尚未结束，请保存后恢复片段。" : "录课记录或处理状态已更新，请重新选择要恢复的课程。", "TeacherWarningBrush");
         }
@@ -231,9 +224,8 @@ public partial class AutoRecordingWindow
         deadline.CancelAfter(TimeSpan.FromMinutes(23));
         _recovery = recovery;
         UpdateMediaActionAvailability();
-        ResetRecoveryResult();
+        ResetRecoveryResult(lesson);
         CancelRecovery.Visibility = Visibility.Visible;
-        BindLocator(LocateRecovery, lesson);
         System.Windows.Automation.AutomationProperties.SetName(CancelRecovery, "取消片段恢复，" + lesson.Label);
         ShowLessonFeedback(RecoveryFeedback, lesson, "正在检查并恢复片段…", "SettingsSecondaryText");
         RecoveryFeedback.BringIntoView();
@@ -325,13 +317,6 @@ public partial class AutoRecordingWindow
     internal Action<string> OpenRecordingPath { get; set; } =
         path => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
 
-    private void OpenLatestPath(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path)) return;
-        try { OpenRecordingPath(path); RecordsError.Text = ""; }
-        catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception or ArgumentException)
-        { RecordsError.Text = "无法打开该位置，请检查文件是否已移动。"; }
-    }
     private void StopCurrentClicked(object sender, RoutedEventArgs e)
     {
         SetAutomaticFeedback(null);
@@ -356,6 +341,7 @@ public partial class AutoRecordingWindow
         if (RealEvents.ItemsSource is null || !_recordRows.SequenceEqual(state.Recent))
         {
             _recordRows = state.Recent;
+            PruneHistoryOpenErrors();
             RefreshRecordRows(polling: true);
         }
         else RefreshHistoryStatus();
