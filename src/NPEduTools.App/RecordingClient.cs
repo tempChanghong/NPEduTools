@@ -7,6 +7,7 @@ using NPEduTools.Contracts;
 namespace NPEduTools.App;
 
 internal enum SidebarStopPhase { Requesting, Saving, Saved, Failed, Unconfirmed, Rejected }
+internal enum AutomaticReadState { Pending, Available, Unavailable }
 internal sealed record SidebarStop(RecorderControl Target, SidebarStopPhase Phase, long RequestedAt);
 
 /// <summary>UI client only. Host owns the recorder; no capture process is owned by the WPF dispatcher.</summary>
@@ -25,7 +26,8 @@ internal sealed class RecordingClient : IAsyncDisposable
     public RecordingState State { get; private set; } = new("Idle", "准备录制");
     public bool StateAvailable { get; private set; }
     internal SidebarStop? StopFromSidebar { get; private set; }
-    public bool AutomaticAvailable { get; private set; }
+    internal AutomaticReadState AutomaticRead { get; private set; }
+    public bool AutomaticAvailable => AutomaticRead == AutomaticReadState.Available;
     public AutomaticRecordingState Automatic { get; private set; } = new(false, Guid.Empty, "自动录制未启用", null, []);
     internal bool AutomaticRestartNeedsEnable { get; private set; }
     public event Action<RecordingState>? Changed;
@@ -126,7 +128,8 @@ internal sealed class RecordingClient : IAsyncDisposable
     }
     private void MarkUnavailable(RecordingState? previous = null, string? error = null)
     {
-        StateAvailable = false; AutomaticAvailable = false;
+        StateAvailable = false;
+        AutomaticRead = AutomaticReadState.Unavailable;
         if (StopFromSidebar is { Phase: SidebarStopPhase.Requesting } stop &&
             stop.Target.Matches((previous ?? State).Control))
             StopFromSidebar = stop with { Phase = SidebarStopPhase.Unconfirmed };
@@ -157,14 +160,14 @@ internal sealed class RecordingClient : IAsyncDisposable
                 else AutomaticRestartNeedsEnable = false;
                 _lastConfirmedAutomaticOwned = auto.Enabled && auto.ClientId == _client;
             }
-            AutomaticAvailable = true;
+            AutomaticRead = AutomaticReadState.Available;
             Automatic = auto;
             if (!auto.Enabled && response.Outcome == "Succeeded") SetNextSettingsIssue(null);
             AutomaticChanged?.Invoke(auto);
         }
         else
         {
-            AutomaticAvailable = false;
+            AutomaticRead = AutomaticReadState.Unavailable;
             AutomaticChanged?.Invoke(Automatic with { Message = "后台未确认自动录课状态", Error = "等待完整状态回执。" });
         }
         if (response.Recording is not { } state)

@@ -595,7 +595,12 @@
                   <ComboBoxItem Content="全部自动记录" /><ComboBoxItem Content="需要处理" /><ComboBoxItem Content="已保存" /><ComboBoxItem Content="老师跳过" />
                 </ComboBox>
                 <StackPanel VerticalAlignment="Center">
-                  <TextBlock Text="自动录课记录" Style="{DynamicResource SettingsLabel}" FontSize="17" />
+                  <WrapPanel>
+                    <TextBlock Text="自动录课记录" Style="{DynamicResource SettingsLabel}" FontSize="17" />
+                    <TextBlock x:Name="HistoryWaiting" Text="等待更新" Margin="8,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TeacherWarningBrush}" FontSize="14" Visibility="Collapsed"
+                               AutomationProperties.LiveSetting="Polite" />
+                  </WrapPanel>
                   <TextBlock x:Name="HistoryCount" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="14"
                              TextWrapping="Wrap" Margin="0,3,0,0" AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
@@ -781,8 +786,10 @@
                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="500"
                             Visibility="{Binding Visibility, ElementName=RealEventsEmpty}">
                   <Path Style="{DynamicResource EmptySymbol}" Data="{DynamicResource SymbolRecord}" x:Name="RecordEmptySymbol"/>
-                  <TextBlock x:Name="RealEventsEmpty" Text="暂无自动录课记录" TextAlignment="Center"
+                  <TextBlock x:Name="RealEventsEmpty" Text="正在读取自动录课记录…" TextAlignment="Center"
                              TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" />
+                  <TextBlock x:Name="HistoryHint" TextAlignment="Center" TextWrapping="Wrap" FontSize="14" Margin="0,6,0,0"
+                             Foreground="{DynamicResource TeacherMutedBrush}" Visibility="Collapsed" />
                   <Button x:Name="ClearRecordFilters" Content="清除筛选" Style="{DynamicResource TeacherQuiet}"
                           MinHeight="44" Margin="0,4,0,0" HorizontalAlignment="Center" Click="ClearRecordFiltersClicked"
                           AutomationProperties.HelpText="清空搜索并显示全部自动录课记录" Visibility="Collapsed" />

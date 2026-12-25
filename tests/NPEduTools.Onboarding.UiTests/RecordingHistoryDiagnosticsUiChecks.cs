@@ -67,6 +67,8 @@ internal static partial class Program
         {
             main.Show();
             main.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
+            ApplyHistory([saved, unknown]);
+            clientType.GetMethod("MarkUnavailable", flags)!.Invoke(client, [null, null]);
             Click(main, "RecordingNav");
             Click(main, "RecordingRecordsTab");
             main.UpdateLayout();
@@ -82,6 +84,10 @@ internal static partial class Program
             string capture = $"recording-history-{actual.Width:0}x{actual.Height:0}";
             if (actual != requested) capture += "-fallback-for-840x600";
             Checks.Add($"Recording history viewport: requested 840×600 DIP; actual {actual.Width:0}×{actual.Height:0} DIP.");
+            Assert(plan.HistoryWaiting.IsVisible && plan.HistoryCount.Text == "上次读取 2 条 · 1 条需要处理" &&
+                list.Items.Count == 2 && !empty.IsVisible, "a workspace opened after disconnect missed the cached history");
+            Snapshot(main, "history-open-after-disconnect.png");
+            Checks.Add("Opening the records tab after a disconnect immediately identifies the previous snapshot, including attention count.");
 
             ListBoxItem Row(int index)
             {
@@ -162,14 +168,71 @@ internal static partial class Program
             var reset = (Button)plan.FindName("ClearRecordFilters");
             const string manualName = "手动录课示例.mp4";
             var manualVideo = new RecordingState("Saved", "手动录课已保存", OutputFile: Path.Combine(fragments, manualName));
+            void ManualOnly()
+            {
+                apply.Invoke(client, [new HostResponse(Protocol.Version, Guid.NewGuid(), "Succeeded", null,
+                    "manual result only", Recording: manualVideo)]);
+                main.UpdateLayout();
+            }
+            var exporter = plan.ShareExporter;
+            var recover = plan.RecoverParts;
+            int mediaRequests = 0;
+            plan.ShareExporter = (_, _, _) => { mediaRequests++; throw new InvalidOperationException("unexpected export"); };
+            plan.RecoverParts = (_, _) => { mediaRequests++; throw new InvalidOperationException("unexpected recovery"); };
+            filter.SelectedIndex = 2;
+            search.Text = "语文";
+            list.SelectedIndex = 0;
+            var selected = list.SelectedItem;
+            var source = list.ItemsSource;
+            clientType.GetMethod("MarkUnavailable", flags)!.Invoke(client, [null, null]);
+            main.UpdateLayout();
+            Assert(plan.HistoryWaiting.IsVisible && plan.HistoryCount.Text == "上次读取 8 条 · 匹配 1 条" &&
+                !empty.IsVisible && ReferenceEquals(selected, list.SelectedItem) &&
+                FlowElements<Button>(Row(0)).Any(button => button.IsVisible && button.IsEnabled && Equals(button.Content, "打开原视频")),
+                "disconnect lost the saved file or made a filtered cache look current");
+            Snapshot(main, "history-cached.png");
+            ApplyHistory(history.ToArray());
+            Assert(!plan.HistoryWaiting.IsVisible && plan.HistoryCount.Text == "共 1 条" &&
+                ReferenceEquals(source, list.ItemsSource) && ReferenceEquals(selected, list.SelectedItem) &&
+                search.Text == "语文" && filter.SelectedIndex == 2, "identical reconnect rebound rows or kept a stale label");
+            apply.Invoke(client, [new HostResponse(Protocol.Version, Guid.NewGuid(), "Rejected", "Unavailable", "未连接")]);
+            main.UpdateLayout();
+            Assert(plan.HistoryWaiting.IsVisible && ReferenceEquals(source, list.ItemsSource),
+                "missing both states did not identify the previous snapshot");
+            ApplyHistory(history);
+            ManualOnly();
+            Assert(plan.HistoryWaiting.IsVisible && plan.LatestRecordingTitle.Text == manualName &&
+                ReferenceEquals(source, list.ItemsSource), "manual-only response confirmed or cleared automatic history");
+            search.Text = "音乐";
+            main.UpdateLayout();
+            Assert(empty.Text.Contains("上次读取") && plan.HistoryWaiting.IsVisible && reset.IsVisible &&
+                plan.HistoryCount.Text == "上次读取 8 条 · 匹配 0 条", "filtered cache lost its source or reset action");
+            Reachable(main, reset);
+            Snapshot(main, "history-cached-no-match.png");
+            var filtered = list.ItemsSource;
+            ApplyHistory(history, manualVideo);
+            Assert(!plan.HistoryWaiting.IsVisible && empty.Text == "最近的记录中没有匹配项" &&
+                ReferenceEquals(filtered, list.ItemsSource) && search.Text == "音乐" && filter.SelectedIndex == 2,
+                "reconnecting a filtered list did not update the empty explanation in place");
+            Click(plan, "ClearRecordFilters");
             ApplyHistory([], manualVideo);
-            Assert(empty.Text == "暂无自动录课记录" && !reset.IsVisible && ((TextBlock)plan.FindName("HistoryCount")).Text == "",
+            ManualOnly();
+            Assert(empty.Text.Contains("暂时无法读取") && plan.HistoryHint.IsVisible && !reset.IsVisible &&
+                plan.LatestRecordingTitle.Text == manualName, "missing automatic receipt was reported as confirmed empty");
+            Snapshot(main, "history-unavailable.png");
+            plan.ShareExporter = exporter;
+            plan.RecoverParts = recover;
+            Assert(mediaRequests == 0, "availability changes replayed a media operation");
+            Checks.Add("Automatic history ages independently of manual results. Offline files, filters, selection and list identity survive identical reconnects without replay.");
+            ApplyHistory([], manualVideo);
+            Assert(empty.Text == "暂无自动录课记录" && !plan.HistoryHint.IsVisible && !reset.IsVisible && ((TextBlock)plan.FindName("HistoryCount")).Text == "",
                 "no automatic history looked like a failed search");
+            Snapshot(main, "history-confirmed-empty.png");
             ApplyHistory(history, manualVideo);
             filter.SelectedIndex = 1;
             search.Text = manualName;
             main.UpdateLayout();
-            Assert(empty.Text == "没有匹配的自动录课记录" && reset.IsVisible && list.Items.Count == 0 &&
+            Assert(empty.Text == "最近的记录中没有匹配项" && reset.IsVisible && list.Items.Count == 0 &&
                 ((TextBlock)plan.FindName("LatestRecordingTitle")).Text == manualName, "manual result disappeared or was searched as automatic");
             Reachable(main, reset);
             Snapshot(main, "history-no-automatic-match.png");

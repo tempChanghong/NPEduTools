@@ -31,7 +31,15 @@ internal static partial class Program
                 var idle = new AutomaticRecordingState(false, Guid.Empty, "自动录课未启用", null, []);
                 void Show(AutomaticRecordingState state) => apply.Invoke(client,
                     [new HostResponse(Protocol.Version, Guid.NewGuid(), "Succeeded", null, "隔离回执", Automatic: state, Recording: new("Idle", "隔离空闲"))]);
+                Assert(window.RealEventsEmpty.Text == "正在读取自动录课记录…", "initial history was reported as empty before the first reply");
+                clientType.GetMethod("MarkUnavailable", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(client, [null, null]);
+                Assert(window.RealEventsEmpty.Text.Contains("暂时无法读取") && window.HistoryHint.Text.Contains("自动更新"),
+                    "a failed first poll continued to show loading or empty history");
+                Show(idle with { Error = "自动录课设置待检查" });
+                Assert(window.RealEventsEmpty.Text.Contains("无法确认"), "ambiguous empty receipt was reported as confirmed empty");
                 Show(idle);
+                Assert(window.RealEventsEmpty.Text == "暂无自动录课记录", "a confirmed empty poll retained the unavailable state");
+                Checks.Add("Initial read, failed first poll, ambiguous empty snapshot and confirmed empty history have distinct descriptions.");
                 var preview = Text("PreviewStatus");
                 Click(owner, "ToggleReal"); // No saved options: validation exits before any recording command.
                 string validation = "请先到“录课控制 → 修改录制设置”配置屏幕、音源和目录";

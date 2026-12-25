@@ -12,6 +12,7 @@ public partial class AutoRecordingWindow
     private bool _automaticChanging;
     private RecordingExecution[] _recordRows = [];
     private int _recordFilter;
+    private int _recordAttention;
     private CancellationTokenSource? _recovery;
     private string? _recoveredVideo;
     internal sealed record PartialRecoveryReceipt(string OutputFile, bool IsPartial, string[] SkippedParts);
@@ -76,14 +77,7 @@ public partial class AutoRecordingWindow
             3 => HasTeacherSkip(e),
             _ => true
         }).ToArray();
-        int attention = matches.Count(NeedsAttention);
-        HistoryCount.Text = rows.Length == 0 ? "" : _recordFilter == 0 && attention > 0
-            ? $"共 {rows.Length} 条 · {attention} 条需要处理" : $"共 {rows.Length} 条";
-        RealEventsEmpty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        bool noMatch = rows.Length == 0 && _recordRows.Length > 0;
-        RealEventsEmpty.Text = noMatch ? "没有匹配的自动录课记录" : "暂无自动录课记录";
-        ClearRecordFilters.Visibility = noMatch ? Visibility.Visible : Visibility.Collapsed;
-        RecordEmptySymbol.Visibility = noMatch ? Visibility.Collapsed : Visibility.Visible;
+        _recordAttention = _recordFilter == 0 ? matches.Count(NeedsAttention) : 0;
         RealEvents.ItemsSource = rows.Select(e => new ExecutionRow(
             $"{e.Subject} · {e.Date:yyyy-MM-dd} {e.Start:HH:mm}", PhaseLabel(e), e.Reason,
             e.Phase == "Recorded" && !string.IsNullOrWhiteSpace(e.OutputFile) ? e.OutputFile : null,
@@ -91,8 +85,38 @@ public partial class AutoRecordingWindow
             CanOfferRecovery(e) ? e : null,
             CanOfferShareExport(e) ? e.SessionId : null,
             CanOfferRecheck(e) ? e.SessionId : null, e.SessionId)).ToArray();
+        RefreshHistoryStatus();
         RefreshHistoryFeedback();
         UpdateMediaActionAvailability();
+    }
+
+    private void RefreshHistoryStatus()
+    {
+        int count = RealEvents.Items.Count;
+        bool cached = !_realRecording.AutomaticAvailable && _recordRows.Length > 0;
+        HistoryWaiting.Visibility = cached ? Visibility.Visible : Visibility.Collapsed;
+        string total = cached ? $"上次读取 {_recordRows.Length} 条" : $"共 {count} 条";
+        if (cached && (_recordFilter != 0 || !string.IsNullOrWhiteSpace(RecordSearch.Text)))
+            HistoryCount.Text = $"{total} · 匹配 {count} 条";
+        else if (count == 0) HistoryCount.Text = "";
+        else HistoryCount.Text = _recordAttention > 0 ? $"{total} · {_recordAttention} 条需要处理" : total;
+        RealEventsEmpty.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool noMatch = count == 0 && _recordRows.Length > 0;
+        ClearRecordFilters.Visibility = noMatch ? Visibility.Visible : Visibility.Collapsed;
+        RecordEmptySymbol.Visibility = noMatch ? Visibility.Collapsed : Visibility.Visible;
+        if (count > 0) return;
+        RealEventsEmpty.Text = _realRecording.AutomaticRead switch
+        {
+            AutomaticReadState.Pending => "正在读取自动录课记录…",
+            AutomaticReadState.Unavailable when cached => "上次读取的记录中没有匹配项",
+            AutomaticReadState.Unavailable => "暂时无法读取自动录课记录",
+            _ when noMatch => "最近的记录中没有匹配项",
+            _ when !string.IsNullOrWhiteSpace(_realRecording.Automatic.Error) => "暂时无法确认是否有自动录课记录",
+            _ => "暂无自动录课记录"
+        };
+        HistoryHint.Text = _realRecording.AutomaticRead == AutomaticReadState.Unavailable && !cached
+            ? "连接恢复后会自动更新。" : "";
+        HistoryHint.Visibility = HistoryHint.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
     private static ExecutionRow LatestResult(RecordingState state) => new("", "", state.Message,
         state.Phase == "Saved" && !string.IsNullOrWhiteSpace(state.OutputFile) ? state.OutputFile : null,
@@ -325,7 +349,13 @@ public partial class AutoRecordingWindow
         ToggleReal.SetResourceReference(StyleProperty, state.Enabled ? "TeacherButton" : "TeacherPrimary");
         ToggleReal.ToolTip = state.SuspendedByMode ? "课堂模式暂停仍然有效；开启总开关不会解除暂停。" : "使用已保存的录制设置，按计划和学校时间执行。";
 
-        if (RealEvents.ItemsSource is null || !_recordRows.SequenceEqual(state.Recent)) { _recordRows = state.Recent; RefreshRecordRows(); }
+        // Connection changes can arrive with identical rows. Keep the list and its selection intact.
+        if (RealEvents.ItemsSource is null || !_recordRows.SequenceEqual(state.Recent))
+        {
+            _recordRows = state.Recent;
+            RefreshRecordRows();
+        }
+        else RefreshHistoryStatus();
         // RecordingClient publishes history before it updates StateAvailable on reconnect.
         if (!_sendingRecheck && _recheck is not null && _realRecording.StateAvailable) ResolveRecheck();
         RefreshAutomaticControls();
