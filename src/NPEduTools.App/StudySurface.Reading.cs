@@ -20,13 +20,14 @@ public partial class StudySurface
     public double ActionTarget => (double)GetValue(ActionTargetProperty);
 
     private StudyHomeworkSnapshot? _readingSnapshot;
+    private bool _previewExpired;
     private HomeworkReadingLayout _readingLayout = HomeworkReadingLayout.Fit;
     private IInputElement? _readerFocusBeforeCoverage;
-    private bool ReaderOpen => _readingSnapshot is not null;
+    private bool ReaderOpen => _readingSnapshot is not null || _previewExpired;
     private bool PickerOpen => HomeworkPicker.Visibility == Visibility.Visible;
     private bool ReaderCovered => StageNotice.Visibility == Visibility.Visible || SeatingOpen || _editingSeating;
     private bool ReaderAcceptsInput => ReaderOpen && !ReaderCovered && !_paused;
-    private bool PreviewingHomework => ReaderOpen && !ReferenceEquals(_readingSnapshot, _overviewHomework);
+    private bool PreviewingHomework => _previewExpired || _readingSnapshot is not null && !ReferenceEquals(_readingSnapshot, _overviewHomework);
     private bool CanShowPreview => !ReaderBody.IsLayingOut && ReaderBody.HasReadingPlan;
     private (HomeworkChoice Choice, Point Start, StylusDevice? Stylus)? _choicePress;
 
@@ -65,7 +66,9 @@ public partial class StudySurface
     {
         if (!ReaderOpen) return;
         _readingSnapshot = null;
+        _previewExpired = false;
         ReaderUpdate.SetTarget(null);
+        ReaderLatest.SetTarget(null);
         ShowReaderUpdate.SetTarget(null);
         _readerFocusBeforeCoverage = null;
         HomeworkReader.Visibility = Visibility.Collapsed;
@@ -107,7 +110,7 @@ public partial class StudySurface
             return;
         }
         if (!changed) return;
-        var previous = _readerFocusBeforeCoverage;
+        var previous = _previewExpired ? ExpiredPreview : _readerFocusBeforeCoverage;
         _readerFocusBeforeCoverage = null;
         if (previous is null || !ReferenceEquals(Keyboard.Focus(previous), previous))
             (PickerOpen ? CloseHomeworkPicker : ReturnFromReader).Focus();
@@ -153,13 +156,51 @@ public partial class StudySurface
     private void ReaderUpdateClicked(object sender, RoutedEventArgs e)
     {
         if (!ReaderAcceptsInput || PickerOpen || ReaderBody.IsLayingOut ||
-            ReadyHomework is not { Snapshot: var snapshot } || ReferenceEquals(snapshot, _readingSnapshot)) return;
+            ReadyHomework is not { Snapshot: var snapshot } ready || ReferenceEquals(snapshot, _readingSnapshot) ||
+            sender is not TargetedActionButton button || button != (_previewExpired ? ReaderLatest : ReaderUpdate) ||
+            !Equals(button.Target, ready.Id)) return;
 
         if (!PreviewingHomework) _readerBookmark = ReaderBody.Position;
+        _previewExpired = false;
         _readingSnapshot = snapshot;
         ReaderBody.Show(snapshot, _readingLayout);
         UpdateReaderControls();
         ReturnFromReader.Focus();
+    }
+
+    private void ExpireHomeworkPreview()
+    {
+        if (!PreviewingHomework || _previewExpired) return;
+        bool moveFocus = ReaderAcceptsInput && ReadingInput.IsKeyboardFocusWithin && !ReturnFromReader.IsKeyboardFocused;
+        // Keep the reader open (and rotation paused) without retaining selectable or pending preview content.
+        _previewExpired = true;
+        _readingSnapshot = null;
+        ClosePicker(false);
+        ReaderBody.Clear(); // Cancels outstanding layout and raises ReadingChanged.
+        if (moveFocus) ExpiredPreview.Focus();
+    }
+
+    private void UpdatePreviewNotice(PreparedHomework? ready)
+    {
+        bool available = _previewExpired && ready is not null;
+        bool restoreFocus = _previewExpired && ReaderLatest.IsKeyboardFocused && !available && ReaderAcceptsInput;
+        ExpiredPreview.Visibility = _previewExpired ? Visibility.Visible : Visibility.Collapsed;
+        ReaderModeBar.Visibility = ReaderFooter.Visibility = _previewExpired ? Visibility.Collapsed : Visibility.Visible;
+        ReaderBody.Visibility = _previewExpired ? Visibility.Hidden : Visibility.Visible;
+        PreviewBadge.Visibility = PreviewingHomework && !_previewExpired ? Visibility.Visible : Visibility.Collapsed;
+        ReaderLatest.SetTarget(available ? ready?.Id : null);
+        ReaderLatest.IsEnabled = available;
+        ReaderLatest.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+        if (!_previewExpired) return;
+
+        bool original = _loadedHomework is not null && _timeline.State?.Homework?.SnapshotId == _loadedHomework;
+        bool waiting = !available && !original && !UsingCachedHomework && !_overviewPreparationFailed;
+        ExpiredPreviewTitle.Text = waiting ? "作业已更新" : "这份预览已过期";
+        ExpiredPreviewHint.Text = available ? "自习总览仍保留原来的作业。" :
+            UsingCachedHomework ? "连接恢复后可查看最新作业。" :
+            original ? "当前作业与原页一致，请返回原页。" :
+            _overviewPreparationFailed ? "最新作业暂时无法排版，请返回原页。" : "正在获取最新内容…";
+        if (restoreFocus) ExpiredPreview.Focus();
     }
 
     private void ReaderPreviousClicked(object sender, RoutedEventArgs e) => ChangeReaderPage(-1);
@@ -167,7 +208,7 @@ public partial class StudySurface
 
     private void ChangeReaderPage(int direction)
     {
-        if (!ReaderAcceptsInput || PickerOpen || ReaderBody.IsLayingOut || _readingLayout == HomeworkReadingLayout.OnePage) return;
+        if (!ReaderAcceptsInput || _previewExpired || PickerOpen || ReaderBody.IsLayingOut || _readingLayout == HomeworkReadingLayout.OnePage) return;
         ReaderBody.ChangePage(direction);
     }
 
@@ -178,19 +219,18 @@ public partial class StudySurface
         bool eachItem = _readingLayout == HomeworkReadingLayout.EachItem;
         bool preview = PreviewingHomework;
         var ready = ReadyHomework;
-        bool update = ready is not null && !ReferenceEquals(ready.Snapshot, _readingSnapshot);
-        bool currentPreview = preview && ReferenceEquals(ready?.Snapshot, _readingSnapshot);
+        UpdatePreviewNotice(ready);
+        bool update = !preview && ready is not null && !ReferenceEquals(ready.Snapshot, _readingSnapshot);
+        bool currentPreview = preview && ready is not null && ReferenceEquals(ready.Snapshot, _readingSnapshot);
         bool cached = UsingCachedHomework;
         int count = ReaderBody.PageCount;
         int page = ReaderBody.PageIndex;
         bool dense = !loading && !cached && !update && ReaderBody.Position is not null &&
             _readingLayout == HomeworkReadingLayout.OnePage && ReaderBody.IsDense;
         ReaderAutoPage.Visibility = dense ? Visibility.Visible : Visibility.Collapsed;
-        string status = cached ? "正在显示上次同步的作业" :
-            update ? (preview ? "有更新的作业" : "有新作业") :
-            preview && !currentPreview ? "预览已过期，请返回原页" :
+        ReaderStatus.Text = _previewExpired ? "" : cached ? "正在显示上次同步的作业" :
+            update ? "有新作业" :
             !loading && ReaderBody.Position is null ? "今日暂无作业" : dense ? "内容较密" : "";
-        ReaderStatus.Text = !preview ? status : status.Length == 0 ? "新版预览" : $"新版预览 · {status}";
         ReturnFromReader.Content = preview ? "返回原页" : "返回自习";
         ReturnFromReader.ToolTip = preview ? "返回总览原页 (Esc)" : "返回自习 (Esc)";
         System.Windows.Automation.AutomationProperties.SetName(ReturnFromReader,
@@ -199,8 +239,11 @@ public partial class StudySurface
         ShowReaderUpdate.SetTarget(currentPreview ? ready?.Id : null);
         ReaderUpdate.Visibility = update ? Visibility.Visible : Visibility.Collapsed;
         ReaderUpdate.IsEnabled = update && !loading;
+        bool canPresent = currentPreview && CanShowPreview;
+        bool focusBody = !canPresent && ShowReaderUpdate.IsKeyboardFocused && !_previewExpired && ReaderAcceptsInput;
         ShowReaderUpdate.Visibility = currentPreview ? Visibility.Visible : Visibility.Collapsed;
-        ShowReaderUpdate.IsEnabled = currentPreview && CanShowPreview;
+        ShowReaderUpdate.IsEnabled = canPresent;
+        if (focusBody) ReaderBody.Focus();
         PickHomework.IsEnabled = !loading && count > 0;
         bool showPages = !loading && count > 0 && (eachItem || _readingLayout == HomeworkReadingLayout.Fit && count > 1);
         ReaderPageNavigation.Visibility = showPages ? Visibility.Visible : Visibility.Collapsed;

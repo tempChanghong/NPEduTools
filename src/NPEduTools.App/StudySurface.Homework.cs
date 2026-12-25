@@ -67,6 +67,7 @@ public partial class StudySurface
     {
         ShowHomeworkUpdate.SetTarget(null);
         ReaderUpdate.SetTarget(null);
+        ReaderLatest.SetTarget(null);
         ShowReaderUpdate.SetTarget(null);
         var pending = _overviewPreparation;
         _overviewPreparation = null;
@@ -75,6 +76,8 @@ public partial class StudySurface
         _overviewPreparationFailed = false;
         _latestHomework = _loadedHomework;
         _drawnPage = -1;
+        // Loss of freshness alone keeps the authorized cached preview. Only discard it with its revision.
+        ExpireHomeworkPreview();
     }
     private static StudyHomeworkPage[] BuildOverviewPages(StudyHomeworkSnapshot snapshot, string family, CancellationToken token = default)
     {
@@ -138,7 +141,8 @@ public partial class StudySurface
         HomeworkReadingPosition? anchor;
         if (sender == ShowReaderUpdate)
         {
-            if (!ReaderAcceptsInput || !ReferenceEquals(_readingSnapshot, update.Snapshot) || !CanShowPreview) return;
+            if (!ReaderAcceptsInput || !Equals(ShowReaderUpdate.Target, update.Id) ||
+                !ReferenceEquals(_readingSnapshot, update.Snapshot) || !CanShowPreview) return;
             anchor = ReaderBody.Position;
             CloseReader(false);
         }

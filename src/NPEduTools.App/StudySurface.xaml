@@ -294,10 +294,17 @@
            AutomationProperties.Name="NPClassworks 标识"/>
           <StackPanel Margin="13,0,0,0" VerticalAlignment="Center">
            <TextBlock Text="NPClassworks" FontSize="28" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="#F2B56B"/>
-           <TextBlock Text="今日作业" FontSize="23" Foreground="#B8C6BC" Margin="0,2,0,0"/>
+           <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+            <TextBlock Text="今日作业" FontSize="23" Foreground="#B8C6BC" VerticalAlignment="Center"/>
+            <Border x:Name="PreviewBadge" Visibility="Collapsed" Margin="14,0,0,0" CornerRadius="8"
+             Background="#443621" Padding="12,2">
+             <TextBlock Text="预览中" FontSize="25" FontFamily="{DynamicResource TeacherHeadingFont}"
+              FontWeight="SemiBold" Foreground="#FFD395" AutomationProperties.LiveSetting="Polite"/>
+            </Border>
+           </StackPanel>
           </StackPanel>
          </StackPanel>
-         <Border Background="#17211B" BorderBrush="#425448" BorderThickness="1" CornerRadius="14"
+         <Border x:Name="ReaderModeBar" Background="#17211B" BorderBrush="#425448" BorderThickness="1" CornerRadius="14"
           Padding="4" HorizontalAlignment="Center" VerticalAlignment="Center">
           <StackPanel x:Name="ReaderModes" Orientation="Horizontal" KeyboardNavigation.TabNavigation="Once">
            <RadioButton x:Name="ReaderOnePage" Content="全部放一页" GroupName="HomeworkReadingLayout" Style="{StaticResource ReaderMode}" Click="ReaderModeClicked" IsTabStop="False"/>
@@ -312,7 +319,24 @@
          </StackPanel>
         </Grid>
         <local:HomeworkReaderView x:Name="ReaderBody" Grid.Row="1" Focusable="True" AutomationProperties.Name="作业正文"/>
-        <Grid Grid.Row="2">
+        <StackPanel x:Name="ExpiredPreview" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Center"
+         HorizontalAlignment="Center" Focusable="True" KeyboardNavigation.IsTabStop="False"
+         AutomationProperties.LabeledBy="{Binding ElementName=ExpiredPreviewTitle}">
+         <Viewbox Width="76" Height="76" Margin="0,0,0,24" HorizontalAlignment="Center">
+          <Canvas Width="48" Height="48">
+           <Path Data="M 6,20 A 18.5,18.5 0 1 1 8,34 M 5,10 L 6,20 L 16,19 M 24,13 L 24,24 L 32,29"
+            Stroke="#FFD395" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+          </Canvas>
+         </Viewbox>
+         <TextBlock x:Name="ExpiredPreviewTitle" FontSize="48" FontFamily="{DynamicResource TeacherHeadingFont}"
+          FontWeight="SemiBold" Foreground="#F2F5F2" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+         <TextBlock x:Name="ExpiredPreviewHint" FontSize="28" Foreground="#B8C6BC" Margin="0,14,0,0"
+          TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+         <local:TargetedActionButton x:Name="ReaderLatest" Content="查看最新作业" Width="240" Margin="0,36,0,0"
+          Style="{StaticResource HomeworkUpdateAction}" HorizontalAlignment="Center" Visibility="Collapsed"
+          Click="ReaderUpdateClicked" AutomationProperties.HelpText="先预览最新内容，保留总览原页"/>
+        </StackPanel>
+        <Grid x:Name="ReaderFooter" Grid.Row="2">
          <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
           <Button x:Name="PickHomework" Content="选择作业" Width="170" Style="{StaticResource ReaderAction}" Click="PickHomeworkClicked"/>
           <TextBlock x:Name="ReaderStatus" FontSize="23" Foreground="#B8C6BC" Margin="20,0,0,0" VerticalAlignment="Center" MaxWidth="620" TextWrapping="Wrap"

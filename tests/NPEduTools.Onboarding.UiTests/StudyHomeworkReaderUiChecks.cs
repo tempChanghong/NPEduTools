@@ -44,7 +44,8 @@ internal static partial class Program
         ];
         var original = new StudyHomeworkSnapshot(state.Version!, "2026-10-12", work);
         var superseded = original with { Items = [Work("b", "物理走班 B", "中间版作业。") with { Revision = 2 }] };
-        var updated = original with { Items = [Work("b", "物理走班 B", "新版作业。") with { Revision = 3 }] };
+        var updated = original with { Items = [Work("b", "行政一班", "改为完成 60 页练习，写出速度公式。", "课后练习") with { Revision = 3 }] };
+        var latest = original with { Items = [Work("b", "行政一班", "改为完成 68 页练习，写出速度公式。", "课后练习") with { Revision = 4 }] };
         string kind = manual ? "manual" : "school";
         T Element<T>(string name) where T : FrameworkElement => (T)surface.FindName(name);
         var body = Element<HomeworkReaderView>("ReaderBody");
@@ -55,6 +56,10 @@ internal static partial class Program
         var picker = Element<Grid>("HomeworkPicker");
         var choices = Element<ListBox>("HomeworkChoices");
         var pick = Element<Button>("PickHomework");
+        var badge = Element<Border>("PreviewBadge");
+        var expired = Element<StackPanel>("ExpiredPreview");
+        var viewLatest = Element<TargetedActionButton>("ReaderLatest");
+        var hint = Element<TextBlock>("ExpiredPreviewHint");
         var pager = (StudyHomeworkPager)typeof(StudySurface).GetField("_pager", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(surface)!;
         StudyHomeworkPage[] Pages() =>
             (StudyHomeworkPage[])typeof(StudySurface).GetField("_pages", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(surface)!;
@@ -233,7 +238,8 @@ internal static partial class Program
             Apply();
             surface.ApplyHomework(updatedId, superseded);
             var newer = Element<Button>("ReaderUpdate");
-            Assert(newer.IsVisible && pager.Page == openedPage, "copying did not pause rotation or announce a new snapshot");
+            Assert(newer.IsVisible && pager.Page == openedPage && !badge.IsVisible && !expired.IsVisible && body.IsVisible,
+                "incoming updates replaced official homework or interrupted copying");
             var supersedingId = new string('c', 64);
             state = state with { Homework = state.Homework! with { SnapshotId = supersedingId } };
             Apply();
@@ -252,11 +258,13 @@ internal static partial class Program
                 "adopting the update in the reader also replaced the overview");
             var showPreview = Element<Button>("ShowReaderUpdate");
             Assert(showPreview.IsVisible && showPreview.IsEnabled && Equals(back.Content, "返回原页") &&
-                Element<TextBlock>("ReaderStatus").Text.Contains("新版预览"), "preview omitted presentation or return action");
+                badge.IsVisible && body.IsVisible && !expired.IsVisible, "preview omitted badge, presentation or return action");
             Snapshot(window, $"study-reader-{kind}-preview.png");
+            showPreview.Focus();
             surface.Apply(state, null, TimeSpan.FromSeconds(2));
             Activate(showPreview);
-            Assert(!showPreview.IsEnabled && reader.IsVisible, "stale preview could be presented");
+            Assert(!showPreview.IsEnabled && body.IsVisible && body.IsKeyboardFocused && badge.IsVisible && !expired.IsVisible,
+                "a cached preview was expired, lost focus or could be presented");
             Assert(reader.IsVisible && Element<TextBlock>("ReaderStatus").Text.Contains("上次同步的作业"),
                 "short loss of transport removed still-eligible cached work or failed to label it");
             surface.Apply(state with { Reason = "OFFLINE_CONTINUING" }, null);
@@ -264,6 +272,52 @@ internal static partial class Program
             Assert(reader.IsVisible && !showPreview.IsVisible, "offline continuation accepted a stale update");
             Apply();
             Assert(showPreview.IsVisible, "reconnection did not restore the verified presentation action");
+
+            // Announcements precede the payload. A held gesture must never follow a revision change.
+            showPreview.Focus();
+            Press(showPreview, Key.Space);
+            Assert(showPreview.IsPressed, "preview presentation key did not arm");
+            string nextId = new('6', 64);
+            state = state with { Homework = state.Homework! with { SnapshotId = nextId } };
+            Apply();
+            ReleaseSpace(showPreview);
+            surface.ApplyHomework(supersedingId, updated);
+            window.UpdateLayout();
+            Assert(expired.IsVisible && expired.IsKeyboardFocused && !badge.IsVisible && !body.IsVisible &&
+                body.PageCount == 0 && body.Children.Count == 0 && !showPreview.IsPressed && !viewLatest.IsVisible &&
+                !showPreview.IsVisible && !pick.IsVisible && !Element<Border>("ReaderModeBar").IsVisible &&
+                hint.Text.Contains("获取") && pager.Page == openedPage, "obsolete content or controls survived the announcement");
+            Snapshot(window, $"study-reader-{kind}-expired-loading.png");
+            Activate(pick);
+            Activate(newer);
+            Activate(showPreview);
+            Assert(!picker.IsVisible && expired.IsVisible && body.Position is null, "a stale input reopened the old preview");
+            surface.ApplyHomework(nextId, latest);
+            window.UpdateLayout();
+            Assert(expired.IsVisible && viewLatest.IsEnabled && Equals(viewLatest.Target, nextId) &&
+                !body.IsVisible && !showPreview.IsVisible && pager.Page == openedPage, "new payload skipped explicit preview");
+            Target(viewLatest);
+            Snapshot(window, $"study-reader-{kind}-expired-ready.png");
+            viewLatest.Focus();
+            surface.Apply(state with { Reason = "OFFLINE_CONTINUING" }, null);
+            Activate(viewLatest);
+            Assert(expired.IsKeyboardFocused && !viewLatest.IsVisible && !body.IsVisible && hint.Text.Contains("连接"),
+                "connection loss exposed an expired assignment or accepted the next one");
+            Apply();
+            viewLatest.Focus();
+            Press(viewLatest, Key.Space);
+            Assert(viewLatest.IsPressed, "latest preview key did not arm");
+            Publish('7', superseded);
+            ReleaseSpace(viewLatest);
+            Assert(!viewLatest.IsPressed && expired.IsVisible && !body.IsVisible && !showPreview.IsVisible,
+                "releasing a held key opened another revision");
+            Publish('8', latest);
+            Activate(viewLatest);
+            Ready();
+            Assert(badge.IsVisible && body.IsVisible && !expired.IsVisible && showPreview.IsEnabled &&
+                Equals(((TargetedActionButton)showPreview).Target, new string('8', 64)) && pager.Page == openedPage,
+                "latest preview did not require explicit presentation or lost the original page");
+            Snapshot(window, $"study-reader-{kind}-preview-latest.png");
             Press(back, Key.Escape);
             Assert(!reader.IsVisible && overview.IsEnabled && open.IsKeyboardFocused && pager.Page == openedPage,
                 "Escape did not restore the original overview page and entry focus");
@@ -278,7 +332,7 @@ internal static partial class Program
             Assert(pager.Page == openedPage && Pages().Length > 1, "overview applied pending work before the new interval elapsed");
             clock.Ms += 1000;
             Apply();
-            Assert(Pages() is [{ Items: [{ Text: "新版作业。" }] }], "overview did not adopt the pending snapshot at the boundary");
+            Assert(Pages() is [{ Items: [{ Item.Revision: 4 }] }], "overview did not adopt the pending snapshot at the boundary");
 
             void Publish(char id, StudyHomeworkSnapshot revision)
             {
@@ -309,15 +363,33 @@ internal static partial class Program
             Activate(newer);
             Ready();
             Assert(showPreview.IsEnabled, "latest preview cannot be presented");
+            Activate(pick);
+            var obsoleteRow = Row(0);
+            Pointer(obsoleteRow, UIElement.PreviewMouseDownEvent);
+            if (!manual)
+            {
+                // A new scheduled window opens its seat map over the picker before the revision arrives.
+                state = state with { Window = state.Window! with { Start = state.Window.Start.AddSeconds(-1) } };
+                Apply();
+                Assert(Element<Border>("SeatingOverlay").IsVisible, "scheduled seating failed to cover the preview");
+            }
             var many = original with { Items = Enumerable.Range(1, 52).Select(i => Work("item" + i, "测试班", $"第 {i} 题", "练习")).ToArray() };
             Publish('1', many);
+            Pointer(obsoleteRow, UIElement.PreviewMouseUpEvent);
+            if (!manual)
+            {
+                Assert(Element<Border>("SeatingOverlay").IsKeyboardFocusWithin, "expiring preview took focus from seating");
+                Press(surface, Key.Escape);
+                Assert(expired.IsKeyboardFocused, "closing seating restored focus to an obsolete choice");
+            }
             Activate(showPreview);
-            Assert(reader.IsVisible && !showPreview.IsVisible && !newer.IsVisible, "offered an obsolete or unfinished update");
+            Assert(expired.IsVisible && !picker.IsVisible && choices.Items.Count == 0 && !body.IsVisible &&
+                !showPreview.IsVisible && !newer.IsVisible && !viewLatest.IsVisible, "old choices survived an unfinished update");
             Publish('2', superseded);
             Activate(showPreview);
-            Assert(reader.IsVisible && newer.IsVisible && !showPreview.IsVisible && Pages().Length > 1,
+            Assert(reader.IsVisible && viewLatest.IsVisible && !showPreview.IsVisible && Pages().Length > 1,
                 "a superseded preview displayed a different revision");
-            Activate(newer);
+            Activate(viewLatest);
             Ready();
             Activate(showPreview);
             Assert(!reader.IsVisible && open.IsKeyboardFocused && Pages() is [{ Items: [{ Text: "中间版作业。" }] }],
@@ -390,6 +462,15 @@ internal static partial class Program
             Ready();
             Target(showPreview);
             Snapshot(window, $"study-reader-{kind}-compact-preview.png");
+            Publish('9', latest);
+            Target(viewLatest);
+            Target(back);
+            Snapshot(window, $"study-reader-{kind}-compact-expired.png");
+            state = state with { Homework = state.Homework! with { SnapshotId = originalId } };
+            Apply();
+            Assert(!viewLatest.IsVisible && hint.Text.Contains("原页") && expired.IsVisible,
+                "withdrawing the update left the preview waiting forever");
+            Publish('9', latest);
             Activate(back);
             window.UpdateLayout();
             Target(show);
@@ -397,6 +478,16 @@ internal static partial class Program
             Activate(open);
             Ready();
             Checks.Add($"Study homework ({kind}): same-row selection, preview bookmark, single-page presentation, held Space, superseded and offline revisions, compact actions");
+            Checks.Add($"Study previews ({kind}): cleared expired body and picker, late results, held keys, offline recovery, explicit latest preview and return");
+            Activate(newer);
+            Publish('0', updated);
+            Assert(expired.IsVisible && body.Children.Count == 0 && !body.IsLayingOut,
+                "an interrupted preview layout retained its content");
+            state = state with { Homework = manual ? null : state.Homework! with { State = "DISABLED", SnapshotId = null } };
+            Apply();
+            surface.ApplyHomework(new string('0', 64), updated);
+            Assert(!reader.IsVisible && !open.IsEnabled && viewLatest.Target is null && body.PageCount == 0,
+                "withdrawn access left the latest preview reachable");
             surface.Suspend();
             Assert(!reader.IsVisible && body.PageCount == 0, "whole-window suspend retained an interactive reading layer");
             Checks.Add($"Study reader ({kind}): outline continuation, three layouts, same-subject selection, two snapshot positions, input shield, revocation, 44-DIP compact targets and hold progress");
