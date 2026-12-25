@@ -7,6 +7,44 @@ namespace NPEduTools.Tests;
 public sealed class NpepConnectionSessionTests
 {
     [Theory]
+    [InlineData("2031-04-07T19:30:00.000Z", 8, "2031-04-08 03:30:00", "+08:00")]
+    [InlineData("2031-04-07T02:15:04Z", -4, "2031-04-06 22:15:04", "-04:00")]
+    [InlineData("2031-04-07T23:30:45+02:00", 0, "2031-04-07 21:30:45", "+00:00")]
+    public void Pairing_deadlines_use_the_local_date_and_offset(string raw, int offset, string expected, string suffix)
+    {
+        var zone = TimeZoneInfo.CreateCustomTimeZone("fixture", TimeSpan.FromHours(offset), "fixture", "fixture");
+        var result = NpepConnectionSession.FormatExpiry(raw, false, zone);
+        Assert.Contains("配对截止时间", result);
+        Assert.Contains(expected, result);
+        Assert.Contains("本机 UTC" + suffix, result);
+        Assert.Contains("换机申请截止时间", NpepConnectionSession.FormatExpiry(raw, true, zone));
+    }
+
+    [Theory]
+    [InlineData("2000-01-01T00:00:00Z", "本机 UTC")]
+    [InlineData("2031-02-31T02:15:00Z", "无法识别")]
+    [InlineData("2031-04-07T02:15:00", "无法识别")]
+    [InlineData("", "待确认")]
+    public async Task Server_alone_decides_whether_a_pending_code_is_usable(string raw, string hint)
+    {
+        var host = new Host { Snapshot = State("PENDING") with
+            { Pairing = new() { ["userCode"] = "TEST2345", ["expiresAt"] = raw } } };
+        var session = new NpepConnectionSession(host.Send);
+        await session.RefreshAsync();
+        Assert.Contains(hint, session.Expiry);
+        Assert.True(session.ShowCode);
+        Assert.NotNull(session.PairingCopyTarget);
+        if (raw.Length > 0) Assert.Contains(raw, session.TechnicalDetails);
+        host.Snapshot = host.Snapshot with { Error = "PAIRING_EXPIRED" };
+        await session.RefreshAsync();
+        Assert.False(session.ShowCode);
+        Assert.False(session.ShowRequestExpiry);
+        Assert.Null(session.PairingCopyTarget);
+        Assert.True(session.CanUnpair);
+        Assert.All(host.Requests, request => Assert.Null(request.Npep));
+    }
+
+    [Theory]
     [InlineData(null, "查找完成")]
     [InlineData("NETWORK_UNAVAILABLE", "班级查找失败，请重试或重新检查服务。")]
     [InlineData("RATE_LIMIT", "查找过于频繁，请稍后重试。")]

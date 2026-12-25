@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -120,7 +121,9 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
         ? _state?.RequestedScreenBindingId ?? "" : _state.RequestedScreenName;
     public string RequestedDeviceName => _state?.RequestedDeviceName ?? "";
     public bool ReplacementCandidate => _state is { PairingSource: "REPLACEMENT", State: "CREATING" or "PENDING" or "APPROVED" or "CONFIRMING" };
-    public bool ShowRequestExpiry => !ShowCode && _state is { State: "PENDING" or "APPROVED" } && Text(_state.Pairing, "expiresAt").Length > 0;
+    private bool RequestInvalidated => _state?.Error is "PAIRING_EXPIRED" or "PAIRING_CANCELLED" or "PAIRING_CODE_UNAVAILABLE"
+        or "BINDING_CHANGED" or "INSTANCE_MISMATCH" or "PREAUTHORIZATION_CHANGED" or "APPROVER_NO_LONGER_AUTHORIZED";
+    public bool ShowRequestExpiry => !RequestInvalidated && !ShowCode && RequestExpiry.Length > 0;
     public bool ShowCompanionTools => !_admissionReplyUnconfirmed && !SchoolVerified &&
         _state?.State is not ("CREATING" or "PENDING" or "APPROVED" or "CONFIRMING");
     public string CurrentRequestTarget
@@ -140,7 +143,8 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
     public string ConfirmLabel => ReplacementCandidate ? "确认换机" : "确认连接";
     public bool ShowConnectionAdvice => _state is null || _feedback is not null || _state.Error is not null ||
         _state.ReportingPaused || (!ShowCreate && _state.Connection != "ONLINE") || _state.State == "STORE_UNAVAILABLE";
-    public bool ShowCode => _state?.State == "PENDING" && _state.PairingSource is not ("SCREEN" or "REPLACEMENT");
+    public bool ShowCode => !RequestInvalidated && _state is { State: "PENDING", PairingSource: not ("SCREEN" or "REPLACEMENT") }
+        && !string.IsNullOrWhiteSpace(PairingCode);
     public bool ShowBinding => _state?.Approval is not null;
     public bool ShowConfirm => _state?.State == "APPROVED";
     public bool ShowActive => HasPairing;
@@ -378,7 +382,8 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
         _state?.Message ?? "暂时无法读取后台状态，请在连接恢复后重新检查。");
     public string Error => NpepConnectionPresentation.Cause(ShowBindingManagement ? _state?.Error : _feedbackCode ?? _state?.Error, _state);
     public string NextAction => NpepConnectionPresentation.NextAction(_state, _feedbackCode);
-    public string TechnicalDetails => NpepConnectionPresentation.Details(_state, _feedbackCode, _feedbackRequestId, _feedback);
+    public string TechnicalDetails => NpepConnectionPresentation.Details(_state, _feedbackCode, _feedbackRequestId, _feedback) +
+        (RequestExpiry.Length == 0 ? "" : $"\n服务器返回的截止时间：{RequestExpiry}");
     public bool HasConfirmedReceipt => !_admissionReplyUnconfirmed && NpepConnectionPresentation.HasConfirmedReceipt(_state);
     public string Receipt => NpepConnectionPresentation.Receipt(_state);
     public string BoundSchool => BindingField("schoolName");
@@ -387,7 +392,23 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
     private string BindingField(string field) => Text(_state?.Approval, field) is { Length: > 0 } value ? value : "暂无记录";
     public string ServerIdentity => _state?.Server is null ? "" : $"地址：{_state.Origin}\n实例：{Text(_state.Server, "serverInstanceId")}\n部署标识：{Text(_state.Server, "deploymentEpoch")}";
     public string PairingCode => Text(_state?.Pairing, "userCode");
-    public string Expiry => (ReplacementCandidate ? "换机申请截止（学校服务器 UTC）：" : "配对截止（学校服务器 UTC）：") + Text(_state?.Pairing, "expiresAt");
+    // Status revisions also change during ordinary polling. Only the actual application owns the copy receipt.
+    internal readonly record struct CopyTarget(string Origin, string Instance, string Epoch, string? Source, string Id, string Code);
+    internal CopyTarget? PairingCopyTarget => ShowCode ? new(BoundOrigin, Text(_state?.Server, "serverInstanceId"),
+        Text(_state?.Server, "deploymentEpoch"), _state?.PairingSource, Text(_state?.Pairing, "pairingId"), PairingCode) : null;
+
+    private string RequestExpiry => _state is { State: "PENDING" or "APPROVED" } ? Text(_state.Pairing, "expiresAt") : "";
+    public string Expiry => FormatExpiry(RequestExpiry, ReplacementCandidate, TimeZoneInfo.Local);
+    private static readonly string[] ExpiryFormats = ["yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz"];
+    internal static string FormatExpiry(string raw, bool replacement, TimeZoneInfo zone)
+    {
+        string label = replacement ? "换机申请截止时间" : "配对截止时间";
+        if (string.IsNullOrWhiteSpace(raw)) return $"{label}待确认";
+        if (!DateTimeOffset.TryParseExact(raw, ExpiryFormats, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var instant))
+            return $"{label}无法识别，请在「故障排查」中核对。";
+        var local = TimeZoneInfo.ConvertTime(instant, zone);
+        return FormattableString.Invariant($"{label}  {local:yyyy-MM-dd HH:mm:ss}（本机 UTC{local:zzz}）");
+    }
     public string Binding => $"学校：{Text(_state?.Approval, "schoolName")}\n班级：{Text(_state?.Approval, "administrativeClassName")}\n大屏：{Text(_state?.Approval, "screenBindingName")}";
     public string BoundOrigin => _state?.Origin ?? "";
     public string BindingIdentity => $"学校：{Text(_state?.Approval, "schoolId")}\n班级：{Text(_state?.Approval, "administrativeClassId")}\n大屏：{Text(_state?.Approval, "screenBindingId")}\n批准编号：{Text(_state?.Approval, "approvalId")}";

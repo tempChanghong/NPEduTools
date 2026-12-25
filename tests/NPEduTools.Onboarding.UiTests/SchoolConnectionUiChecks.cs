@@ -192,6 +192,7 @@ internal static partial class Program
             Assert(review.IsVisible && Window.GetWindow(review) == window, "setup opened an external removal prompt");
             ((Button)review.FindName("CancelButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Assert(!review.IsVisible && Button(window, "NextButton").IsEnabled, "setup did not return from removal");
+            CheckPairingFeedback(window, school, (ScrollViewer)window.FindName("PageScroll"), "oobe");
             window.Close();
         });
         Assert(requests.All(r => r.Capability == "npep.status" && r.Npep is null), "OOBE rendering mutated school state");
@@ -282,6 +283,8 @@ internal static partial class Program
             session.RefreshAsync().GetAwaiter().GetResult(); window.UpdateLayout();
             Assert(!((Expander)Find(view, "NpepBindingManagement")).IsExpanded && ((TextBlock)Find(view, "NpepReceipt")).Text.Contains("暂无"),
                 "newly bound device exposed setup actions or fabricated a receipt");
+            SizeFixtureWindow(window, new Size(840, 600));
+            CheckPairingFeedback(window, view, scroll, "settings");
             window.Close();
         });
         Assert(requests.Count(r => r.Npep?.Action == "apply-class" && r.Npep.ScreenBindingId == "room-a") == 1 &&
@@ -290,6 +293,103 @@ internal static partial class Program
         Checks.Add("Settings home entry shows status, receipt and guidance before scrolling; pairing and ownership consent stay inline until bound");
         RunClassCatalogueUiChecks();
         RunSchoolManagementChecks();
+    }
+
+    private static void CheckPairingFeedback(Window window, NpepConnectionControl view, ScrollViewer scroll, string surface)
+    {
+        const string expiry = "2031-04-07T19:30:00.000Z";
+        NpepState Pending(string code, string id) => new(1, "PENDING", "WAITING", "等待学校管理员确认",
+            Origin: "https://school.example", Pairing: new() { ["userCode"] = code, ["pairingId"] = id, ["expiresAt"] = expiry });
+        var state = Pending("TEST2345", "first");
+        var session = new NpepConnectionSession((request, _) =>
+        {
+            Assert(request.Capability == "npep.status" && request.Npep is null, "pairing feedback issued a command");
+            return Task.FromResult(new HostResponse(1, request.RequestId, "Succeeded", null, "", Npep: state));
+        });
+        void Apply(NpepState next)
+        {
+            state = next;
+            session.RefreshAsync().GetAwaiter().GetResult();
+            window.UpdateLayout();
+        }
+        view.Bind(session);
+        Apply(state);
+        scroll.ScrollToTop();
+        window.UpdateLayout();
+        var copy = (Button)Find(view, "NpepCopyCode");
+        var originalPosition = copy.TranslatePoint(new Point(), scroll);
+        var feedback = view.CopyFeedback;
+        bool busy = false;
+        var writes = new List<string>();
+        view.CopyPairingCode = text =>
+        {
+            writes.Add(text);
+            if (busy) throw new System.Runtime.InteropServices.ExternalException("fixture: clipboard busy");
+        };
+        void CheckVisible(string name)
+        {
+            window.UpdateLayout();
+            Assert((copy.TranslatePoint(new Point(), scroll) - originalPosition).Length < 1, "copy result moved the button");
+            Snapshot(window, $"pairing-{surface}-{name}.png");
+            var viewport = (FrameworkElement)scroll.Template.FindName("PART_ScrollContentPresenter", scroll);
+            foreach (var item in new FrameworkElement[] { copy, feedback, (TextBlock)Find(view, "NpepPairingCode"),
+                (TextBlock)Find(view, "NpepCodeExpiry") })
+            {
+                var bounds = item.TransformToAncestor(viewport).TransformBounds(new Rect(item.RenderSize));
+                Assert(item.IsVisible && scroll.VerticalOffset == 0 && bounds.Top >= -1 && bounds.Bottom <= viewport.ActualHeight + 1 &&
+                    bounds.Left >= -1 && bounds.Right <= viewport.ActualWidth + 1, $"{surface} {name} needs scrolling: {bounds} in {viewport.RenderSize}");
+            }
+        }
+
+        view.LocalMessage.Text = "诊断摘要已保存到本机。";
+        Press(copy);
+        Apply(state with { Revision = 2 });
+        Apply(state with { Revision = 3, Pairing = new() { ["pairingId"] = "first", ["userCode"] = "TEST2345",
+            ["expiresAt"] = "2031-04-07T19:30:00+00:00" } });
+        Assert(feedback.Text == "已复制", "a formatting-only timestamp change cleared the current result");
+        Apply(Pending("TEST2345", "first"));
+        Assert(feedback.Text == "已复制" && writes.SequenceEqual(["TEST2345"]) && view.LocalMessage.Text.Contains("已保存"),
+            "a poll lost the result, rewrote the clipboard, or replaced diagnostics");
+        Assert(((TextBlock)Find(view, "NpepCodeExpiry")).Text.Contains("本机 UTC") && session.TechnicalDetails.Contains(expiry) &&
+            !session.TechnicalDetails.Contains("TEST2345"), "local deadline or technical timestamp missing, or code duplicated");
+        CheckVisible("success");
+        busy = true;
+        Press(copy);
+        Apply(state);
+        Assert(feedback.Text.Contains("手动记录") && !feedback.Text.Contains("已复制"), "failed copy retained success");
+        CheckVisible("busy");
+        Apply(new(4, "UNPAIRED", "OFFLINE", "已取消"));
+        Assert(feedback.Text.Length == 0, "cancel retained feedback");
+        Apply(Pending("TEST6789", "second"));
+        Assert(feedback.Text.Length == 0 && writes.Count == 2, "new application replayed the old copy");
+        Snapshot(window, $"pairing-{surface}-new.png");
+        busy = false;
+        foreach (var next in new[] { Pending("TEST6789", "third"), Pending("TEST9999", "third"),
+            Pending("TEST9999", "third") with { Origin = "https://other.example" } })
+        {
+            Press(copy);
+            Assert(feedback.Text == "已复制", "current code could not be copied");
+            Apply(next);
+            Assert(feedback.Text.Length == 0, "a changed application inherited the previous result");
+        }
+        foreach (var closed in new[] { state with { Error = "PAIRING_EXPIRED" }, state with { Error = "PAIRING_CANCELLED" },
+            state with { State = "APPROVED" }, state with { PairingSource = "REPLACEMENT" } })
+        {
+            Apply(Pending("TEST9999", "third"));
+            Press(copy);
+            int before = writes.Count;
+            Apply(closed);
+            copy.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert(!copy.IsVisible && feedback.Text.Length == 0 && writes.Count == before, "non-copyable application allowed stale copy");
+        }
+        Assert(session.Expiry.Contains("换机申请") && session.Expiry.Contains("本机 UTC"), "replacement deadline lost its context");
+        Assert(((TextBlock)Find(view, "NpepRequestExpiry")).IsVisible, "replacement hid its deadline");
+        Snapshot(window, $"pairing-{surface}-replacement.png");
+        Apply(Pending("TEST6789", "fourth"));
+        Press(copy);
+        view.Bind(session);
+        Assert(feedback.Text.Length == 0, "rebinding retained the old receipt");
+        Checks.Add($"{surface}: inline pairing result fits first viewport, survives polls only for its own application, and stays separate from diagnostics. Clipboard simulated.");
     }
 
     private static Button OpenPauseAction(NpepConnectionControl view)

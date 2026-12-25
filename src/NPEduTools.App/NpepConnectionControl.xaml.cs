@@ -10,6 +10,8 @@ public partial class NpepConnectionControl : UserControl
 {
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private NpepConnectionSession? _session;
+    private NpepConnectionSession.CopyTarget? _copyTarget;
+    internal Action<string> CopyPairingCode { get; set; } = Clipboard.SetText;
     private int _providerRevision;
     private int _classSelectionRevision;
     private int _classInputRevision;
@@ -35,6 +37,7 @@ public partial class NpepConnectionControl : UserControl
         Unloaded += (_, _) =>
         {
             _timer.Stop();
+            ClearCopyFeedback();
             LeaveManagement();
             if (_session is { } session) session.PropertyChanged -= SessionChanged;
             LeaveClassSelection();
@@ -67,6 +70,7 @@ public partial class NpepConnectionControl : UserControl
     }
     public void Bind(NpepConnectionSession session)
     {
+        ClearCopyFeedback();
         LeaveManagement();
         if (_session is { } previous)
         {
@@ -92,6 +96,7 @@ public partial class NpepConnectionControl : UserControl
     private string ConnectionContext() => (_session?.BoundOrigin ?? "") + "\n" + (_session?.BindingIdentity ?? "");
     private void SessionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (_copyTarget is not null && _copyTarget != _session?.PairingCopyTarget) ClearCopyFeedback();
         RemovalReview.Revalidate();
         if (_session is { } session && (session.ProviderRevision != _providerRevision || session.ClassSelectionRevision != _classSelectionRevision))
         {
@@ -214,12 +219,22 @@ public partial class NpepConnectionControl : UserControl
         await session.RequestReplacementAsync(secret);
     }
     private async void RecoverClicked(object sender, RoutedEventArgs e) { if (_session is { } session) await session.RecoverAsync(); }
+    private void ClearCopyFeedback()
+    {
+        _copyTarget = null;
+        CopyFeedback.Text = "";
+    }
     private void CopyCodeClicked(object sender, RoutedEventArgs e)
     {
-        if (_session?.PairingCode is not { Length: > 0 } code) return;
-        try { Clipboard.SetText(code); LocalMessage.Text = "已复制配对码，仅提供给学校管理员。"; }
+        if (_session?.PairingCopyTarget is not { } target) return;
+        _copyTarget = target;
+        bool copied;
+        try { CopyPairingCode(target.Code); copied = true; }
         catch (Exception error) when (error is ExternalException or InvalidOperationException)
-        { LocalMessage.Text = "暂时无法复制，请手动记录配对码。"; }
+        { copied = false; }
+        if (_copyTarget != target) return;
+        CopyFeedback.SetResourceReference(TextBlock.ForegroundProperty, copied ? "TeacherSuccessBrush" : "TeacherWarningBrush");
+        CopyFeedback.Text = copied ? "已复制" : "暂时无法复制，请手动记录。";
     }
     private async void ExportDiagnosticsClicked(object sender, RoutedEventArgs e)
     {
