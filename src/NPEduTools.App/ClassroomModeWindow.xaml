@@ -70,6 +70,12 @@
        <TextBlock x:Name="ActualExamAwareText" TextWrapping="Wrap" FontSize="13" Margin="0,0,18,2" AutomationProperties.AutomationId="ClassroomActualExamAware"/>
        <TextBlock x:Name="PauseText" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,0,0,2" TextWrapping="Wrap"/>
       </WrapPanel>
+      <DockPanel x:Name="RecordingOutcome" Visibility="Collapsed" Margin="0,4,0,4">
+       <Button x:Name="RecordingRecordsButton" DockPanel.Dock="Right" Content="查看录制记录" Style="{StaticResource TeacherQuiet}"
+               Click="RecordingRecordsClicked" MinHeight="56" Margin="8,0,0,0" AutomationProperties.AutomationId="ClassroomRecordingRecords"/>
+       <TextBlock x:Name="RecordingOutcomeText" TextWrapping="Wrap" FontSize="14" VerticalAlignment="Center"
+                  AutomationProperties.AutomationId="ClassroomRecordingOutcome" AutomationProperties.LiveSetting="Polite"/>
+      </DockPanel>
       <TextBlock x:Name="RuntimeProgressText" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource TeacherTextBrush}" Margin="0,2,0,2"
                  AutomationProperties.AutomationId="ClassroomRuntimeProgress" AutomationProperties.LiveSetting="Polite"/>
       <TextBlock x:Name="RecoveryText" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="14" Margin="0,2,0,0"/>
@@ -204,7 +210,7 @@
     <Border x:Name="SetupCard" Background="Transparent" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="2,4,2,0">
      <StackPanel>
       <DockPanel>
-       <Button x:Name="SetupRefresh" MinHeight="56" DockPanel.Dock="Right" Content="重新检查" Style="{StaticResource TeacherQuiet}" Click="SetupRefreshClicked"
+       <Button x:Name="SetupRefresh" MinHeight="56" DockPanel.Dock="Right" Content="检查软件配置" Style="{StaticResource TeacherQuiet}" Click="SetupRefreshClicked"
                AutomationProperties.AutomationId="ClassroomSetupRefresh"/>
        <StackPanel VerticalAlignment="Center">
         <TextBlock Text="切换前检查" FontSize="15" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>

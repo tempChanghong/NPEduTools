@@ -35,7 +35,13 @@ public partial class MainWindow
             _classroomModeWindow = new ClassroomModeWindow(_pipe,
                 () => OpenClassroomSettings(ShowClassIslandPathSettings, "SetupClassIslandButton"),
                 () => OpenClassroomSettings(() => AdminPanelClicked(this, new RoutedEventArgs()), "SetupAdminButton"),
-                OpenClassroomExamAware);
+                OpenClassroomExamAware)
+            {
+                ReadRecording = () => _recording is { StateAvailable: true } ? _recording.State : null,
+                ReadExecution = id => _recording is { AutomaticAvailable: true }
+                    ? _recording.Automatic.Recent.FirstOrDefault(item => item.SessionId == id) : null,
+                OpenRecordingRecords = () => ShowRecordingWorkspace("Records")
+            };
             _classroomModeWindow.SetWorkspaceReturn(ReturnFromClassroomMode);
             ClassroomModeWorkspaceHost.Content = new WorkspacePanel(_classroomModeWindow, this, _classroomModeWindow.WorkspaceVisibilityChanged);
             Closed += (_, _) => _classroomModeWindow.Shutdown();

@@ -264,7 +264,11 @@ public sealed partial class PipeServer(string pipeName, ILessonStatusReader read
                     response = new(Protocol.Version, request.RequestId, "Rejected", "ClassroomBusy", "课堂模式正在切换，请等待完成或恢复提示后再停止后台。");
                 }
                 else if (request.Capability.StartsWith("classroom.", StringComparison.Ordinal))
+                {
                     response = classroom?.Handle(request) ?? new(Protocol.Version, request.RequestId, "Rejected", "ClassroomUnavailable", "请更新并重启后台以使用课堂模式。");
+                    if (request.Capability == "classroom.status" && recording?.State is { } current)
+                        response = response with { Recording = new(current.Phase, current.Message, Control: current.Control) };
+                }
                 else if (request.Capability == "host.stop")
                 {
                     if (prepareStop is not null && !prepareStop())

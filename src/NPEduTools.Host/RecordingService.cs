@@ -794,7 +794,7 @@ public sealed partial class RecordingService : IAsyncDisposable
             // Revalidate the owner and clock while the deliberate pause continues.
             TryCompleteAutomaticRecovery();
             // The remote exam path reserves an idle recorder and only blocks new starts.
-            if (_modePaused()) await StopAutomaticAsync("课堂模式暂停自动录制");
+            if (_modePaused() && State.Phase != "Saving") await StopAutomaticAsync("课堂模式暂停自动录制");
             return;
         }
         if (_enabled && _automaticRecoveryUntil != 0)
@@ -988,10 +988,17 @@ public sealed partial class RecordingService : IAsyncDisposable
             (previous.End <= now || state.Phase == "Saving") &&
             (!previous.Selected || (previous.Fixed || next.Fixed || previousProfile == nextProfile) && previous.Lesson.Start < next.Lesson.Start);
     }
-    public async Task PauseForClassroomModeAsync()
+    public async Task PauseForClassroomModeAsync(Guid? expectedSession, Action commitPause)
     {
         await _gate.WaitAsync();
-        try { await StopAutomaticAsync("课堂模式暂停自动录制"); }
+        try
+        {
+            var actual = RecordingContract.InterruptibleAutomaticSession(State);
+            if (actual != expectedSession)
+                throw new InvalidOperationException("当前录课已变化，请重新核对要结束的课程。");
+            commitPause();
+            if (actual.HasValue) await StopAutomaticAsync("课堂模式暂停自动录制");
+        }
         finally { _gate.Release(); }
     }
     public async Task<IDisposable> ReserveIdleForRuntimeAsync(CancellationToken token = default)

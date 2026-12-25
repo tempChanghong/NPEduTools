@@ -304,7 +304,8 @@ public static class Protocol
         if (request.Capability is "classroom.set" or "classroom.retry" ? request.ClassroomMode?.Target is not ("Daily" or "Exam") : request.ClassroomMode is not null)
             return "InvalidClassroomMode";
         if (request.ClassroomMode is { } mode &&
-            ((mode.SwitchRunning && mode.Target == "Daily" && !mode.ExamWorkSaved) ||
+            ((mode.StopAutomaticSession is { } session && (session == Guid.Empty || request.Capability != "classroom.set")) ||
+             (mode.SwitchRunning && mode.Target == "Daily" && !mode.ExamWorkSaved) ||
              (mode.ExamWorkSaved && (!mode.SwitchRunning || mode.Target != "Daily")) ||
              (request.Capability == "classroom.retry" && !mode.SwitchRunning))) return "InvalidRuntimeConfirmation";
         if (request.Capability.StartsWith("classroom.", StringComparison.Ordinal) && request.ObserveMs != 0) return "UnexpectedParameters";

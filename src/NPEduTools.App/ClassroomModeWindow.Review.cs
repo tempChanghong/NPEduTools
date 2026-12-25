@@ -6,15 +6,15 @@ namespace NPEduTools.App;
 
 public partial class ClassroomModeWindow
 {
-    private sealed record ModeReviewRequest(string Capability, string? Target, bool Running, ClassroomModeState State, Button Source);
+    private sealed record ModeReviewRequest(string Capability, string? Target, bool Running, ClassroomModeState State, Button Source, Guid? AutomaticSession = null);
     private ModeReviewRequest? _review;
     private bool _verificationCancelled;
 
     // Polling continues during review. A refreshed timestamp alone does not change the proposed operation.
     private bool ReviewCurrent(ModeReviewRequest review) =>
         !_closing && !_sending && !_setupBusy && !_awaitingVerification && review.Source.IsEnabled &&
-        SameOperationState(_state, review.State) &&
-        (review.Capability != "classroom.set" || review.Running == (SwitchRunning.IsChecked == true));
+        review.AutomaticSession == _automaticSession && SameOperationState(_state, review.State) &&
+        (review.Capability is not ("classroom.set" or "classroom.refresh") || review.Running == (SwitchRunning.IsChecked == true));
 
     private static bool SameOperationState(ClassroomModeState? current, ClassroomModeState original) =>
         current is { Busy: false } && current.Revision == original.Revision &&
@@ -25,6 +25,7 @@ public partial class ClassroomModeWindow
 
     private void BeginReview(ModeReviewRequest review)
     {
+        review = review with { AutomaticSession = _automaticSession };
         if (_review is not null || !review.Source.IsVisible || !ReviewCurrent(review)) return;
         _review = review;
         bool daily = review.Target == "Daily";
@@ -60,6 +61,30 @@ public partial class ClassroomModeWindow
             ConfirmModeReview.Content = retry ? "确认重试" : review.Running ? "确认即时切换" : "确认应用设置";
         }
 
+        if (review.Capability == "classroom.set" && review.AutomaticSession is { } id)
+        {
+            string course = RecordingSubject(id);
+            if (DailyAlreadyMatches(review.State, review.Target, review.Running))
+            {
+                // An explicit read also protects against drift between review and dispatch.
+                _review = review with { Capability = "classroom.refresh", Target = null };
+                ReviewScope.Text = "仅核实设置";
+                ReviewTitle.Text = "核对日常模式设置";
+                ReviewChanges.Text = $"正在自动录制{course}。本节录课继续。";
+                ReviewRuntime.Text = "检查 ClassIsland 和 ExamAware2 的自启动状态，不更改设置或切换软件。";
+                ReviewNotice.Text = "如果设置已变化，请核对后再决定是否重新应用。";
+                ConfirmModeReview.Content = "核对日常设置";
+            }
+            else
+            {
+                ReviewScope.Text = review.Running ? "结束本节录课并切换软件" : "结束本节录课并应用设置";
+                ReviewChanges.Text = $"正在自动录制{course}。继续后将结束本节录课并尝试保存。";
+                ReviewRuntime.Text = (daily ? "开启 ClassIsland 自启动，关闭 ExamAware2 自启动。" :
+                    "关闭 ClassIsland 自启动，开启 ExamAware2 自启动。自动录课计划保留。") + ReviewRuntime.Text;
+                ConfirmModeReview.Content = review.Running ? "结束录课并切换" : "结束录课并应用";
+            }
+        }
+
         ModeOverview.Visibility = Visibility.Collapsed;
         ModeReview.Visibility = Visibility.Visible;
         ModeScroll.ScrollToTop();
@@ -81,8 +106,10 @@ public partial class ClassroomModeWindow
 
     private void InvalidateReview()
     {
+        bool recordingChanged = _state is not null && _review?.AutomaticSession != _automaticSession;
         DismissReview();
-        SetOperationFeedback("状态已变化，本次操作未提交。请核对最新结果后再选择。");
+        SetOperationFeedback(recordingChanged ? "当前录课已变化，本次操作未提交。请重新核对课程。" :
+            "状态已变化，本次操作未提交。请核对最新结果后再选择。");
         ModeScroll.ScrollToTop();
     }
 
@@ -96,7 +123,7 @@ public partial class ClassroomModeWindow
         _review = null;
         _verificationCancelled = false;
         ReviewActions.Visibility = Visibility.Collapsed;
-        ReviewProgress.Text = "正在核对管理权限…";
+        ReviewProgress.Text = review.Capability == "classroom.refresh" ? "正在核对自启动设置…" : "正在核对管理权限…";
         ReviewProgress.Visibility = Visibility.Visible;
         ModeScroll.ScrollToTop();
         try

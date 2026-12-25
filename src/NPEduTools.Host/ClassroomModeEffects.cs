@@ -81,7 +81,8 @@ public sealed partial class ClassroomModeEffects(LaunchService launch, ExamAware
         }
         throw new InvalidOperationException("ExamAware 自启动设置未得到确认。");
     }
-    public Task PauseRecordingAsync() => recording.PauseForClassroomModeAsync();
+    public Task PauseRecordingAsync(Guid? expectedSession, Action commitPause) =>
+        recording.PauseForClassroomModeAsync(expectedSession, commitPause);
 
     public async Task ValidateRemoteAsync(CancellationToken token)
     {

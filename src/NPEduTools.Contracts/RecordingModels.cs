@@ -48,6 +48,9 @@ public sealed record RecordingState(string Phase, string Message, double Seconds
 
 public static class RecordingContract
 {
+    public static Guid? InterruptibleAutomaticSession(RecordingState? state) =>
+        state is { Active: true, Phase: not "Saving", Control: { Owner: "Automatic" } control } ? control.SessionId : null;
+
     public const int DefaultMaximumMegabytesPerHour = 1000;
     public const string UpdateNextOptions = "update-next-options";
     public const string CheckNextOptions = "check-next-options";

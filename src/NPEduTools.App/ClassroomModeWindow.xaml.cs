@@ -92,7 +92,11 @@ public partial class ClassroomModeWindow : Window
         _generation++;
         _workspaceSetupPending = visible;
         if (!visible) ModeVerification.Cancel();
-        if (visible && !_sending) Disconnected("正在重新核实后台状态…");
+        if (visible && !_sending)
+        {
+            Disconnected("正在重新核实后台状态…");
+            SetupSummary.Text = "正在重新检查软件配置…";
+        }
     }
 
     private bool CanPoll() => !_closing && !_sending && WorkspacePanel.Visible(this) &&
@@ -101,8 +105,10 @@ public partial class ClassroomModeWindow : Window
     private async Task<HostResponse> RequestAsync(string capability, string? target = null, long? revision = null,
         bool running = false, Action? beforeSend = null)
     {
+        var reviewedSession = _automaticSession;
+        Guid? stopSession = capability == "classroom.set" ? reviewedSession : null;
         var request = new HostRequest(Protocol.Version, Guid.NewGuid(), capability,
-            ExpectedRevision: revision, ClassroomMode: target is null ? null : new(target, running, running && target == "Daily"));
+            ExpectedRevision: revision, ClassroomMode: target is null ? null : new(target, running, running && target == "Daily", stopSession));
         string reason = "本次课堂模式操作尚未授权。";
         long visit = _workspaceVisit;
         bool mutation = Protocol.NoiseInterruption(request);
@@ -131,10 +137,14 @@ public partial class ClassroomModeWindow : Window
             // Polling pauses during authorization. Recheck the reviewed state before using its ticket.
             ReviewProgress.Text = "正在核对最新课堂状态…";
             var latest = await HostClient.RequestAsync(_pipe, "classroom.status", deadline.Token);
+            if (StillCurrent() && latest.Outcome == "Succeeded")
+                _automaticSession = RecordingContract.InterruptibleAutomaticSession(latest.Recording ?? ReadRecording?.Invoke());
             if (!StillCurrent() || latest.Outcome != "Succeeded" || original is null ||
                 !SameOperationState(latest.ClassroomMode, original) ||
+                reviewedSession != _automaticSession ||
                 capability == "classroom.set" && running != (SwitchRunning.IsChecked == true))
                 return new(Protocol.Version, request.RequestId, "Rejected", "CLASSROOM_REVIEW_STALE",
+                    reviewedSession != _automaticSession ? "当前录课已变化，本次未提交。请重新核对课程。" :
                     "课堂状态已变化或无法核实，本次未提交。请重新核对。", ClassroomMode: latest.Outcome == "Succeeded" ? latest.ClassroomMode : null);
             deadline.CancelAfter(TimeSpan.FromSeconds(5));
         }
@@ -146,6 +156,7 @@ public partial class ClassroomModeWindow : Window
     private static string Enabled(bool value) => value ? "开启" : "关闭";
     private void Render(ClassroomModeState state)
     {
+        bool reconnected = _state is null;
         bool layoutChanged = _state?.Mode != state.Mode;
         _state = state;
         if (layoutChanged) UpdateModeLayout();
@@ -159,11 +170,15 @@ public partial class ClassroomModeWindow : Window
                     : "请恢复切换前设置。");
             else SetOperationFeedback("已重新核实自启动设置。", success: true);
         }
+        if (_awaitingVerification && !_sending && reconnected)
+            SetOperationFeedback("未收到后台结果。已重新连接，请先核实切换结果。");
+        RefreshButton.Content = _awaitingVerification ? "核实切换结果" : "核实自启动";
         RenderActualResults(state);
         ModeTitle.Text = ClassroomModePresentation.From(state).Title;
         StatusText.Text = state.Message;
         TrackSwitchResult(state);
-        PauseText.Text = state.AutomaticPaused ? "自动录课已暂停，原计划保留" : "自动录课按原计划判断";
+        PauseText.Text = state.AutomaticPaused ? "自动录课已暂停，原计划保留" :
+            _automaticSession is { } session ? $"正在自动录制{RecordingSubject(session)}" : "自动录课按原计划判断";
         UpdateStatusVisibility();
         ActualText.Text = state.Actual is { } actual ?
             $"核实于 {state.CheckedAt?.ToLocalTime():yyyy-MM-dd HH:mm:ss}\nClassIsland 管理员自启动：{Enabled(actual.ClassIslandEnabled)}\nExamAware2 登录自启动登记：{Enabled(actual.ExamAwareEnabled)}" : "自启动设置尚未核实。";
@@ -194,6 +209,9 @@ public partial class ClassroomModeWindow : Window
                     {
                         if (response.ClassroomMode is { } state)
                         {
+                            var recording = response.Recording ?? ReadRecording?.Invoke();
+                            _automaticSession = RecordingContract.InterruptibleAutomaticSession(recording);
+                            RenderRecordingOutcome(recording);
                             Render(state);
                             if (_workspaceSetupPending && !_setupBusy && !state.Busy && state.Phase != "Unavailable")
                             {
@@ -217,6 +235,9 @@ public partial class ClassroomModeWindow : Window
     {
         _generation++;
         _state = null;
+        _automaticSession = null;
+        RenderRecordingOutcome(null);
+        if (WorkspacePanel.Embedded(this)) _workspaceSetupPending = true;
         UpdateModeLayout();
         if (_review is not null) InvalidateReview();
         RenderActualResults(null);
@@ -240,6 +261,7 @@ public partial class ClassroomModeWindow : Window
         long revision = confirmedRevision ?? _state.Revision;
         var checkedBefore = _state.CheckedAt ?? DateTimeOffset.MinValue;
         bool sendingCommand = false;
+        var recordingAtReview = _automaticSession;
         long visit = _workspaceVisit;
         _generation++;
         _pendingSwitch = null;
@@ -269,6 +291,8 @@ public partial class ClassroomModeWindow : Window
                 if (_state is not null) Render(_state);
                 return;
             }
+            if (capability == "classroom.set" && response.Outcome is "Accepted" or "Succeeded")
+                TrackRecording(recordingAtReview);
             if (refresh && _awaitingVerification && response is { Outcome: "Accepted" or "Succeeded", ClassroomMode: not null })
                 _verificationAfter = checkedBefore;
             if (!refresh && response is { Outcome: "Accepted" or "Succeeded", ClassroomMode: null })
@@ -303,6 +327,7 @@ public partial class ClassroomModeWindow : Window
                     ? "未收到后台结果。请等待重新连接并核实状态，不要重复切换。"
                     : "无法核实学校管理权限，本次未提交切换。";
                 Disconnected(message);
+                if (capability == "classroom.set" && sendingCommand) TrackRecording(recordingAtReview);
                 if (!refresh && sendingCommand) RequireVerification(message);
                 else ShowOperationFeedback(message);
             }
@@ -314,6 +339,7 @@ public partial class ClassroomModeWindow : Window
     {
         _awaitingVerification = true;
         _verificationAfter = null;
+        RefreshButton.Content = "核实切换结果";
         SetOperationFeedback(message);
         if (WorkspacePanel.Visible(this)) OperationFeedbackText.BringIntoView();
     }

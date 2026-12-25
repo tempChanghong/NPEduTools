@@ -16,6 +16,14 @@ internal static partial class Program
             Actual: ClassroomExam().Recovery!.Startup, CheckedAt: DateTimeOffset.UtcNow, MatchesMode: true);
         int switches = 0, verifications = 0, setupReads = 0;
         string mode = "deny";
+        int loseRefresh = 0;
+        var firstSession = Guid.NewGuid();
+        var secondSession = Guid.NewGuid();
+        var thirdSession = Guid.NewGuid();
+        RecordingState recording = new("Recording", "fixture", Control: new("Automatic", firstSession, "math", 0, 0));
+        var now = DateTimeOffset.UtcNow;
+        var entry = new RecordingExecution("math", Guid.Empty, DateOnly.FromDateTime(now.Date), false, now,
+            now.AddMinutes(45), "数学", firstSession, "Recording", "fixture");
         var instance = Guid.NewGuid();
         var session = Guid.NewGuid();
         var version = new string('a', 64);
@@ -31,8 +39,9 @@ internal static partial class Program
             switch (request.Capability)
             {
                 case "classroom.status":
-                    return Task.FromResult(new HostResponse(1, request.RequestId, "Succeeded", null, current.Message, ClassroomMode: current));
+                    return Task.FromResult(new HostResponse(1, request.RequestId, "Succeeded", null, current.Message, ClassroomMode: current, Recording: Volatile.Read(ref recording)));
                 case "classroom.refresh":
+                    if (Interlocked.Exchange(ref loseRefresh, 0) == 1) throw new System.IO.IOException("drop verification reply");
                     Interlocked.Increment(ref verifications);
                     Volatile.Write(ref state, current with { CheckedAt = DateTimeOffset.UtcNow, Message = "已重新核实实际设置，ClassIsland 仍在运行。" });
                     return Task.FromResult(new HostResponse(1, request.RequestId, "Accepted", null, "正在核实实际设置",
@@ -49,9 +58,11 @@ internal static partial class Program
                     return Task.FromResult(grant);
                 case "classroom.set":
                     Assert(rule == "both" && grants.Last() == (request.RequestId, request.NoiseAuthorization) &&
-                        request.ExpectedRevision == 8 && request.ClassroomMode is { Target: "Exam", SwitchRunning: true },
+                        request.ExpectedRevision == 8 && request.ClassroomMode is { Target: "Exam", SwitchRunning: true } change &&
+                        change.StopAutomaticSession == thirdSession,
                         "the original confirmation or classroom policy was bypassed");
                     Interlocked.Increment(ref switches);
+                    Volatile.Write(ref recording, recording with { Phase = "Saving" });
                     var incomplete = ClassroomExam();
                     Volatile.Write(ref state, incomplete with { Revision = 9, Message = "ExamAware2 已准备，ClassIsland 的弹窗阻止退出。",
                         RecentRequests = [request.RequestId], Runtime = new("Exam", incomplete.Actual!, DateTimeOffset.UtcNow) });
@@ -84,6 +95,7 @@ internal static partial class Program
                 }));
             Assert(new WindowInteropHelper(page).Handle == 0 && WorkspacePanel.DialogOwner(page) == main && new WindowInteropHelper(main).Handle == hwnd,
                 "classroom mode did not share the original HWND and dialog owner");
+            page.ReadExecution = id => entry.SessionId == id ? entry : null;
             var scroll = (ScrollViewer)page.FindName("ModeScroll");
             var details = (Expander)page.FindName("SetupDetails");
             var immediate = (CheckBox)page.FindName("SwitchRunning");
@@ -112,6 +124,24 @@ internal static partial class Program
             main.UpdateLayout();
             var cancel = Button(page, "CancelModeReview");
             var confirm = Button(page, "ConfirmModeReview");
+            Click(page, "DailyButton");
+            PumpUntil(() => cancel.IsVisible, "daily review missing");
+            Assert(page.ReviewChanges.Text.Contains("数学") && page.ReviewChanges.Text.Contains("录课继续") &&
+                !confirm.Content.ToString()!.Contains("结束"), "matched daily suggested interrupting the recording");
+            Snapshot(main, "keep-lesson.png");
+            Click(main, "ClassroomConfirmReview", true);
+            PumpUntil(() => verifications == 1 && exam.IsEnabled && !confirm.IsVisible, "matching daily check sent a mode change");
+            Assert(switches == 0 && grants.IsEmpty, "read-only verification changed the mode");
+            Click(main, "ClassroomExam", true);
+            PumpUntil(() => cancel.IsVisible, "exam review missing");
+            Assert(page.ReviewChanges.Text.Contains("数学") && page.ReviewChanges.Text.Contains("尝试保存") &&
+                confirm.Content.ToString()!.Contains("结束录课"), "confirmation omitted the active lesson or promised a save");
+            Snapshot(main, "end-lesson.png");
+            entry = entry with { Subject = "语文", SessionId = secondSession };
+            Volatile.Write(ref recording, recording with { Control = new("Automatic", secondSession, "chinese", 0, 0) });
+            PumpUntil(() => !confirm.IsVisible && feedback.Text.Contains("未提交"), "changing only the recording left the previous review live");
+            Assert(switches == 0 && exam.IsEnabled, "the previous lesson review sent a switch");
+            Checks.Add("The same daily setup preserves the lesson. An exam review names the recording and expires on a new session even without a mode revision.");
             Click(main, "ClassroomExam", true);
             PumpUntil(() => cancel.IsVisible && cancel.IsKeyboardFocused, "missing settings-only review");
             Click(main, "ClassroomCancelReview", true);
@@ -191,19 +221,46 @@ internal static partial class Program
             PumpUntil(() => feedback.Text.Contains("课堂状态已变化") && exam.IsEnabled, "stale grant did not require a fresh review");
             Assert(grants.Count == 2 && switches == 0, "stale authorization changed classroom mode");
             OpenVerification();
+            entry = entry with { Subject = "物理", SessionId = thirdSession };
+            Volatile.Write(ref recording, recording with { Control = new("Automatic", thirdSession, "physics", 0, 0) });
+            SubmitVerification();
+            PumpUntil(() => feedback.Text.Contains("当前录课已变化") && exam.IsEnabled, "changed recording did not invalidate the ticket");
+            Assert(grants.Count == 3 && switches == 0 && !page.RecordingOutcome.IsVisible, "stale recording ticket sent a command or claimed a video");
+            Checks.Add("A different lesson during verification invalidates the grant even with an unchanged classroom revision.");
+            OpenVerification();
             SubmitVerification();
             PumpUntil(() => Volatile.Read(ref switches) == 1 && refresh.IsEnabled && feedback.Text.Contains("未收到后台结果"),
                 "the lost response did not leave a read-only way to verify the original switch");
-            Assert(grants.Count == 3 && !exam.IsEnabled && !retry.IsEnabled && !restore.IsEnabled, "an unverified switch still allowed a write");
+            Assert(grants.Count == 4 && !exam.IsEnabled && !retry.IsEnabled && !restore.IsEnabled, "an unverified switch still allowed a write");
             Capture(840, 600, "unconfirmed", refresh, feedback);
+
+            PumpUntil(() => page.RecordingOutcome.IsVisible && page.RecordingOutcomeText.Text.Contains("正在保存"),
+                "the mode acknowledgement was mistaken for a saved video");
+            Snapshot(main, "saving-lesson.png");
+            Volatile.Write(ref recording, recording with { Phase = "Idle", Control = null });
+            entry = entry with { Phase = "Failed" };
+            PumpUntil(() => page.RecordingOutcomeText.Text.Contains("未完成") && page.RecordingRecordsButton.IsVisible,
+                "a failed recording lacks an in-window path to its record");
+            entry = entry with { Phase = "Recorded", OutputFile = "fixture.mp4" };
+            PumpUntil(() => page.RecordingOutcomeText.Text.Contains("视频已保存"), "confirmed video outcome was not shown");
+            Checks.Add("During a lost switch acknowledgement the matching recording is shown as saving until its own receipt arrives.");
 
             int beforeSetup = Volatile.Read(ref setupReads);
             CheckReturn("ClassroomSetupClassIsland", "ReturnToClassroomCheck");
             CheckReturn("ClassroomSetupAdmin", "ReturnToClassroomCheck");
             CheckReturn("ClassroomSetupExamAware", "ExamAwareBack");
             PumpUntil(() => Volatile.Read(ref setupReads) > beforeSetup && refresh.IsEnabled, "return did not refresh setup or preserve verification");
-            Assert(immediate.IsChecked == true && Volatile.Read(ref switches) == 1 && Volatile.Read(ref verifications) == 0,
+            Assert(immediate.IsChecked == true && Volatile.Read(ref switches) == 1 && Volatile.Read(ref verifications) == 1,
                 "configuration navigation cleared the option, replayed the original switch, or sent an unsolicited refresh command");
+            Volatile.Write(ref loseRefresh, 1);
+            Click(main, "ClassroomRefresh", true);
+            PumpUntil(() => feedback.Text.Contains("未能核实实际设置"), "missing lost check result");
+            PumpUntil(() => refresh.IsEnabled && feedback.Text.Contains("已重新连接"), "reconnected feedback still asks the user to wait");
+            Assert(!retry.IsEnabled && !restore.IsEnabled && Equals(refresh.Content, "核实切换结果") &&
+                Equals(page.SetupRefresh.Content, "检查软件配置"), "rechecking software could be mistaken for confirming the switch");
+            scroll.ScrollToTop();
+            Snapshot(main, "recheck-after-reconnect.png");
+            Checks.Add("A failed verification followed by reconnection points to a single read-only switch check; no replay.");
             Click(main, "ClassroomRefresh", true);
             PumpUntil(() => refresh.IsEnabled && retry.IsEnabled && restore.IsEnabled, "verified partial result did not expose the recovery choices");
             Capture(1040, 760, "recovery", retry, feedback);
@@ -244,10 +301,10 @@ internal static partial class Program
                 "retry retained a password after switching to USB or lost the original intent");
             Click(main, "ClassroomModeBack", true);
             PumpUntil(() => retry.IsKeyboardFocused && !verify.IsVisible, "back did not restore retry focus");
-            Assert(grants.Count == 3, "cancelling retry or restore issued a grant");
+            Assert(grants.Count == 4, "cancelling retry or restore issued a grant");
             Checks.Add("Recovery and retry show separate targets and actions. USB-only and either-factor cancellation send no grants.");
             CheckCaptionStateChanges(main, hwnd);
-            Assert(Volatile.Read(ref switches) == 1 && Volatile.Read(ref verifications) == 1 && new WindowInteropHelper(page).Handle == 0,
+            Assert(Volatile.Read(ref switches) == 1 && Volatile.Read(ref verifications) == 2 && new WindowInteropHelper(page).Handle == 0,
                 "an extra mode write or second native work window appeared");
             Click(main, "ClassroomModeBack", true);
             PumpUntil(() => !host.IsVisible && homeEntry.IsKeyboardFocused, "Back did not restore the homepage and original focus");

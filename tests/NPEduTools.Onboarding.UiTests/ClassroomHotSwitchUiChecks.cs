@@ -120,7 +120,7 @@ internal static partial class Program
         { Startup = Startup with { ClassIslandEnabled = enabled }; return Task.CompletedTask; }
         public Task SetExamAwareAsync(ClassroomStartupSnapshot expected, bool enabled)
         { Startup = Startup with { ExamAwareEnabled = enabled }; return Task.CompletedTask; }
-        public Task PauseRecordingAsync() => Task.CompletedTask;
+        public Task PauseRecordingAsync(Guid? expectedSession, Action commitPause) { commitPause(); return Task.CompletedTask; }
         public Task RunRuntimeAsync(ClassroomRuntimeIntent intent, Action<string, string> progress) => new ClassroomRuntimeCoordinator(this).RunAsync(intent, progress);
         public Task ValidateAsync(ClassroomStartupSnapshot expected)
         { Assert(expected == Startup, "runtime changed before dispatch"); return Task.CompletedTask; }

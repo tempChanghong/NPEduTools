@@ -69,7 +69,7 @@ public sealed partial class ExamAwareTests
             DailyReady = true;
         }
         public Task<ClassroomStartupSnapshot> ObserveAsync(bool connect) => Task.FromResult(Actual);
-        public Task PauseRecordingAsync() { Pauses++; return Task.CompletedTask; }
+        public Task PauseRecordingAsync(Guid? expectedSession, Action commitPause) { commitPause(); Pauses++; return Task.CompletedTask; }
         public Task ValidateRemoteAsync(CancellationToken token) => Task.CompletedTask;
         public Task SetClassIslandAsync(ClassroomStartupSnapshot expected, bool enabled)
         {

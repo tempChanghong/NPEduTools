@@ -62,7 +62,8 @@ public partial class ClassroomModeWindow
     {
         if (DailyButton is null || ExamButton is null) return;
         bool running = SwitchRunning.IsChecked == true;
-        DailyButton.Content = SwitchActionName("Daily", running);
+        DailyButton.Content = _automaticSession.HasValue && DailyAlreadyMatches(_state, "Daily", running)
+            ? "核对日常设置" : SwitchActionName("Daily", running);
         ExamButton.Content = SwitchActionName("Exam", running);
     }
 
