@@ -1,6 +1,8 @@
 using System.IO;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -36,8 +38,8 @@ internal static partial class Program
         StudyHomeworkItem[] work =
         [
             Work("lab", "行政一班", longText, "实验记录"),
-            Work("a", "物理走班 A", "完成 42 页练习，写出受力分析。"),
-            Work("b", "物理走班 B", "旧版作业。"),
+            Work("a", "行政一班", "完成 42 页练习，写出受力分析。", "课后练习"),
+            Work("b", "行政一班", "完成 55 页练习，写出速度公式。", "课后练习"),
             Work("empty", "空白来源", " ")
         ];
         var original = new StudyHomeworkSnapshot(state.Version!, "2026-10-12", work);
@@ -75,6 +77,25 @@ internal static partial class Program
             }
         }
         void Target(FrameworkElement control) => AssertStudyReaderTarget(surface, control);
+        ListBoxItem Row(int index) => (ListBoxItem)choices.ItemContainerGenerator.ContainerFromIndex(index);
+        void CheckChoiceRows()
+        {
+            owner.UpdateLayout();
+            Assert(Row(0).ActualHeight == surface.ActionTarget && Descendants<TextBlock>(Row(0)).Count(t => t.IsVisible) == 3,
+                "a distinct assignment acquired an extra line");
+            foreach (int index in new[] { 1, 2 })
+            {
+                var row = Row(index);
+                Target(row);
+                string bodyText = work[index].Content;
+                var detail = Descendants<TextBlock>(row).Single(t => t.IsVisible && t.Text == bodyText);
+                var label = UIElementAutomationPeer.CreatePeerForElement(row)!.GetName();
+                Assert(label.Contains(bodyText) && label.Contains("行政一班") && label.Contains("物理") && label.Contains("课后练习"),
+                    "the accessible name omitted the distinction between assignments");
+                Assert(detail.TranslatePoint(new Point(0, detail.ActualHeight), row).Y <= row.ActualHeight,
+                    "the distinguishing text extends below the row");
+            }
+        }
         void Blocked(bool escapeClosesSeating = false)
         {
             var input = Element<Grid>("ReadingInput");
@@ -151,12 +172,14 @@ internal static partial class Program
             Activate(pick);
             Assert(picker.IsVisible && !Element<Grid>("ReadingControls").IsEnabled && choices.Items.Count == 3,
                 "picker did not isolate its input or filtered assignment list");
+            CheckChoiceRows();
+            if (!manual) CheckHomeworkChoiceLabels(surface);
             if (!manual) Snapshot(window, "study-reader-school-picker.png");
             Press(choices, Key.Escape);
             Assert(reader.IsVisible && !picker.IsVisible && pick.IsKeyboardFocused, "first Escape did not close only the picker");
             Activate(pick);
-            var firstRow = (ListBoxItem)choices.ItemContainerGenerator.ContainerFromIndex(0);
-            var secondRow = (ListBoxItem)choices.ItemContainerGenerator.ContainerFromIndex(1);
+            var firstRow = Row(0);
+            var secondRow = Row(1);
             void Pointer(UIElement target, RoutedEvent route)
             {
                 MouseEventArgs input = route == UIElement.PreviewMouseMoveEvent || route == UIElement.LostMouseCaptureEvent
@@ -181,6 +204,11 @@ internal static partial class Program
             Pointer(firstRow, UIElement.PreviewMouseDownEvent);
             Pointer(firstRow, UIElement.PreviewMouseUpEvent);
             Assert(!picker.IsVisible && body.Position?.ItemId == "lab", "same-row click did not select an assignment");
+            Activate(pick);
+            var excerpt = Descendants<TextBlock>(Row(1)).Single(t => t.Text == work[1].Content);
+            Pointer(excerpt, UIElement.PreviewMouseDownEvent);
+            Pointer(excerpt, UIElement.PreviewMouseUpEvent);
+            Assert(!picker.IsVisible && body.Position?.ItemId == "a", "clicking the 42-page excerpt chose the wrong item");
             Activate(pick);
             choices.SelectedIndex = 2;
             choices.Focus();
@@ -281,7 +309,7 @@ internal static partial class Program
             Activate(newer);
             Ready();
             Assert(showPreview.IsEnabled, "latest preview cannot be presented");
-            var many = original with { Items = Enumerable.Range(1, 52).Select(i => Work("item" + i, "测试班", $"第 {i} 题")).ToArray() };
+            var many = original with { Items = Enumerable.Range(1, 52).Select(i => Work("item" + i, "测试班", $"第 {i} 题", "练习")).ToArray() };
             Publish('1', many);
             Activate(showPreview);
             Assert(reader.IsVisible && !showPreview.IsVisible && !newer.IsVisible, "offered an obsolete or unfinished update");
@@ -300,7 +328,16 @@ internal static partial class Program
             Ready();
             Activate(newer);
             Ready();
-            body.SelectItem("item52");
+            Activate(pick);
+            Pointer(Row(0), UIElement.PreviewMouseDownEvent);
+            choices.ScrollIntoView(choices.Items[51]);
+            window.UpdateLayout();
+            Pointer(Row(51), UIElement.PreviewMouseUpEvent);
+            Assert(picker.IsVisible && AutomationProperties.GetName(Row(51)).Contains("第 52 题"),
+                "scrolling selected an assignment or left a recycled label behind");
+            choices.SelectedIndex = 51;
+            Press(choices, Key.Enter);
+            Assert(!picker.IsVisible && body.Position?.ItemId == "item52", "last row lost its assignment ID");
             Activate(showPreview);
             Assert(!reader.IsVisible && pager.Page > 0 && Pages()[pager.Page].Items.Any(part => part.Item.Id == "item52"),
                 "presenting a large revision lost the teacher's selected item");
@@ -342,6 +379,11 @@ internal static partial class Program
             Target(pick);
             Target(Element<RadioButton>("ReaderFit"));
             Snapshot(window, $"study-reader-{kind}-compact.png");
+            Activate(pick);
+            CheckChoiceRows();
+            Snapshot(window, $"study-reader-{kind}-compact-picker.png");
+            Press(choices, Key.Escape);
+            Checks.Add($"Study picker ({kind}): visible and accessible excerpts, compact targets, pointer, keyboard and recycled rows");
             Publish('4', updated);
             Target(newer);
             Activate(newer);
@@ -366,6 +408,32 @@ internal static partial class Program
             surface.Stop();
             owner.Close();
         }
+    }
+
+    private static void CheckHomeworkChoiceLabels(StudySurface surface)
+    {
+        StudyHomeworkItem Item(string id, string title, string content, string source = "一班") =>
+            new("private-" + id, 1, "物理", title, content, [new("class", source)]);
+        HomeworkChoice[] Build(params StudyHomeworkItem[] items) =>
+            HomeworkChoice.Build(items, surface.FontFamily, (FontFamily)surface.FindResource("TeacherHeadingFont"));
+
+        string prefix = new('练', 80);
+        var rows = Build(Item("a", prefix + "甲", ""), Item("b", prefix + "乙", ""), Item("blank", "", "  "));
+        Assert(rows.Length == 2 && rows[0].Summary == rows[1].Summary && rows[0].Detail!.Contains("甲") &&
+            rows[1].Detail!.Contains("乙") && rows[0].AccessibleName.Contains(prefix + "甲"),
+            "long titles were indistinguishable after ellipsis or lost their accessible title");
+        rows = Build(Item("a", "实验", prefix + "👩‍🔬 42"), Item("b", "实验", prefix + "👩‍🔬 55"),
+            Item("c", "实验", "另一项实验"));
+        Assert(rows[0].Detail!.Contains("👩‍🔬 42") && rows[1].Detail!.Contains("👩‍🔬 55"),
+            "long common text hid the difference or split a grapheme");
+        rows = Build(Item("a", "", "实验\n完成 42 页"), Item("b", "实验", "完成 55 页"));
+        Assert(rows[0].Detail!.Contains("42") && rows[1].Detail!.Contains("55"), "mixed title fallback lost an excerpt");
+        rows = Build(Item("a", "练习", ""), Item("b", "练习", " \n "), Item("c", "练习", "", "二班"));
+        Assert(rows[0].Detail != rows[1].Detail && rows[0].Detail!.Contains("1") && rows[1].Detail!.Contains("2") &&
+            rows[2].Detail is null && rows.All(row => !row.AccessibleName.Contains("private-")),
+            "identical assignments lacked local numbering, exposed IDs or affected a different class");
+        rows = Build(Item("a", "练习", "同题", prefix + "甲班"), Item("b", "练习", "同题", prefix + "乙班"));
+        Assert(rows[0].Detail!.Contains("甲班") && rows[1].Detail!.Contains("乙班"), "clipped sources were indistinguishable");
     }
 
     private static void AssertStudyReaderTarget(StudySurface surface, FrameworkElement control)

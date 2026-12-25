@@ -349,6 +349,7 @@
            LostStylusCapture="CancelHomeworkChoice" ScrollViewer.ScrollChanged="CancelHomeworkChoice">
            <ListBox.ItemContainerStyle>
             <Style TargetType="ListBoxItem">
+             <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}"/>
              <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
              <Setter Property="MinHeight" Value="{Binding ActionTarget, RelativeSource={RelativeSource AncestorType=local:StudySurface}}"/>
              <Setter Property="Padding" Value="16,6"/>
@@ -375,11 +376,22 @@
            </ListBox.ItemContainerStyle>
            <ListBox.ItemTemplate>
             <DataTemplate>
-             <Grid>
+             <Grid VerticalAlignment="Center">
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <Grid.ColumnDefinitions><ColumnDefinition Width="204"/><ColumnDefinition/><ColumnDefinition Width="242"/></Grid.ColumnDefinitions>
               <TextBlock Text="{Binding Subject}" FontSize="26" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
               <TextBlock Grid.Column="1" Text="{Binding Summary}" FontSize="23" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,16,0"/>
-              <TextBlock Grid.Column="2" Text="{Binding Sources}" FontSize="21" Foreground="#B8C6BC" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Sources}"/>
+              <TextBlock Grid.Column="2" Text="{Binding Sources}" FontSize="21" Foreground="#B8C6BC" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding FullSources}"/>
+              <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Detail}"
+               FontSize="22" Foreground="{StaticResource StudyMint}" Margin="0,4,0,4" TextTrimming="CharacterEllipsis">
+               <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                 <Style.Triggers>
+                  <DataTrigger Binding="{Binding Detail}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                 </Style.Triggers>
+                </Style>
+               </TextBlock.Style>
+              </TextBlock>
              </Grid>
             </DataTemplate>
            </ListBox.ItemTemplate>

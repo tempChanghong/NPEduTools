@@ -1,7 +1,7 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using NPEduTools.Contracts;
 using NPEduTools.Core;
 
@@ -29,8 +29,6 @@ public partial class StudySurface
     private bool PreviewingHomework => ReaderOpen && !ReferenceEquals(_readingSnapshot, _overviewHomework);
     private bool CanShowPreview => !ReaderBody.IsLayingOut && ReaderBody.HasReadingPlan;
     private (HomeworkChoice Choice, Point Start, StylusDevice? Stylus)? _choicePress;
-
-    private sealed record HomeworkChoice(string Id, string Subject, string Summary, string Sources);
 
     private void StudyViewportSizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -216,8 +214,7 @@ public partial class StudySurface
     private void PickHomeworkClicked(object sender, RoutedEventArgs e)
     {
         if (!ReaderAcceptsInput || PickerOpen || !PickHomework.IsEnabled || _readingSnapshot is not { } snapshot) return;
-        HomeworkChoices.ItemsSource = snapshot.Items.Where(StudyHomeworkPages.IsDisplayable).Select(item => new HomeworkChoice(
-            item.Id, item.Subject, HomeworkSummary(item), string.Join(" · ", item.Sources.Select(source => source.Name)))).ToArray();
+        HomeworkChoices.ItemsSource = HomeworkChoice.Build(snapshot.Items, FontFamily, (FontFamily)FindResource("TeacherHeadingFont"));
         HomeworkChoices.SelectedItem = HomeworkChoices.Items.Cast<HomeworkChoice>().FirstOrDefault(item => item.Id == ReaderBody.Position?.ItemId);
         if (HomeworkChoices.SelectedIndex < 0 && HomeworkChoices.HasItems) HomeworkChoices.SelectedIndex = 0;
         HomeworkPicker.Visibility = Visibility.Visible;
@@ -229,17 +226,6 @@ public partial class StudySurface
             if (HomeworkChoices.ItemContainerGenerator.ContainerFromItem(current) is ListBoxItem row && row.Focus()) return;
         }
         CloseHomeworkPicker.Focus();
-    }
-
-    private static string HomeworkSummary(StudyHomeworkItem item)
-    {
-        var text = (string.IsNullOrWhiteSpace(item.Title) ? item.Content : item.Title).AsSpan().TrimStart();
-        int end = text.IndexOfAny('\r', '\n');
-        if (end >= 0) text = text[..end];
-        int length = 0;
-        for (int i = 0; i < 64 && length < text.Length; i++)
-            length += StringInfo.GetNextTextElementLength(text[length..]);
-        return length < text.Length ? text[..length].ToString() + "…" : text.ToString();
     }
 
     private void CloseHomeworkPickerClicked(object sender, RoutedEventArgs e)
