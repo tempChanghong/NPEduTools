@@ -90,8 +90,8 @@ public partial class MainWindow
         });
         RemoteExamRuntimeDetails.Text = RemoteExamPresentation.RuntimeDetails(state);
         RemoteExamRuntimeDetailsPanel.Visibility = state is null ? Visibility.Collapsed : Visibility.Visible;
-        RemoteExamHistory.ShowHistory(state?.History);
         UpdateRemoteExamControls();
+        RemoteExamHistory.ShowStatus(state);
     }
 
     private void ReportPauseInvalidation() => ShowRemoteExamFeedback(

@@ -102,6 +102,43 @@ internal static partial class Program
                     var section = (Expander)owner.FindName("RemoteExamSettings");
                     section.Visibility = Visibility.Visible;
                     section.IsExpanded = true;
+                    if (!paused && invalid == "request-id")
+                    {
+                        var disclosure = (Expander)history.Parent;
+                        disclosure.IsExpanded = true;
+                        Apply(initial);
+                        owner.UpdateLayout();
+                        var current = initial;
+                        var otherSchool = initial.Policy with { Binding = "另一学校" };
+                        var rebound = otherSchool with { Scope = "另一绑定" };
+                        foreach (var policy in new[] { otherSchool, rebound, rebound with { ConsentId = Guid.NewGuid() } })
+                        {
+                            var old = Descendants<Expander>(history).Single();
+                            old.IsExpanded = true;
+                            owner.UpdateLayout();
+                            ((TextBox)old.Content).Select(0, 12);
+                            current = current with { Policy = policy };
+                            Apply(current);
+                            owner.UpdateLayout();
+                            Assert(!old.IsVisible && !Descendants<Expander>(history).Single().IsExpanded,
+                                "identical receipt crossed a school or binding change");
+                        }
+                        foreach (var unavailable in new RemoteExamStatus?[] { null, current with { StorageError = "READ_FAILED" },
+                            current with { Policy = current.Policy with { Error = "POLICY_STORE_UNAVAILABLE" } } })
+                        {
+                            Descendants<Expander>(history).Single().IsExpanded = true;
+                            Apply(unavailable);
+                            owner.UpdateLayout();
+                            Assert(history.HistoryItems.Items.Count == 0 && history.EmptyHistory.Text.Contains("无法确认"),
+                                "unconfirmed status retained a readable snapshot");
+                            Apply(current);
+                            owner.UpdateLayout();
+                            Assert(!Descendants<Expander>(history).Single().IsExpanded, "reconnection revived old details");
+                        }
+                        disclosure.IsExpanded = false;
+                        Assert(requests.Count == 0 && context.Active == 0 && !server.IsConnected, "applying history sent an exam request");
+                        Checks.Add("Identical operation IDs do not carry disclosure across schools, bindings, unreadable storage or reconnection. Rendering issues no commands.");
+                    }
                     Apply(initial);
                     owner.UpdateLayout();
                     Assert(Button(owner, "RemoteExamEndButton").IsVisible == paused && !Button(owner, "RemoteExamEndButton").IsEnabled &&
