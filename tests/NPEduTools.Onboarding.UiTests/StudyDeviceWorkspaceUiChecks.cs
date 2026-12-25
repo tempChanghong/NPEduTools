@@ -15,6 +15,7 @@ internal static partial class Program
 {
     private static void RunStudyDeviceWorkspaceChecks()
     {
+        RunCameraVerificationChecks();
         const string secret = "fixture-workspace-school";
         string directory = Path.Combine(_output, "isolated-host");
         var catalog = new NoiseDevice[] { new("mic-a", "讲台原麦克风"), new("mic-b", "同名阵列麦克风"), new("mic-c", "同名阵列麦克风") };
@@ -57,9 +58,11 @@ internal static partial class Program
             }
             if (request.Capability == "noise.devices")
             {
-                if (Interlocked.Exchange(ref failVerification, 0) != 0)
+                int failure = Interlocked.Exchange(ref failVerification, 0);
+                if (failure == 1)
                     return Task.FromResult(new HostResponse(1, request.RequestId, "Rejected", "NoiseBusy", "隔离读取失败"));
-                return Task.FromResult(noise.Handle(request));
+                var snapshot = noise.Handle(request);
+                return Task.FromResult(failure == 2 ? snapshot with { Noise = snapshot.Noise! with { Revision = 0 } } : snapshot);
             }
             if (request.NoiseManagement is { Action: "replace-microphone", DeviceId: { } target })
             {
@@ -147,9 +150,15 @@ internal static partial class Program
                 verify.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 Assert(!verify.IsEnabled && candidate.Text.StartsWith("本次选择：") && message.Text.Contains("正在核对"),
                     "checking a lost receipt briefly treated it as an unsaved edit");
-                PumpUntil(() => verify.IsEnabled && message.Text == "更换结果待确认", "failed refresh lost its retry action");
+                PumpUntil(() => verify.IsEnabled && message.Text.Contains("更换结果待确认") && message.Text.Contains("设备状态"),
+                    "failed refresh lost its reason or retry action");
                 Assert(!mic.IsVisible && !confirm.IsEnabled && changes.Count == 1 && candidate.Text.Contains(options["mic-b"].Name),
                     "failed read re-enabled saving or forgot the requested device");
+                Interlocked.Exchange(ref failVerification, 2);
+                verify.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => verify.IsEnabled && message.Text.Contains("最新"), "a stale microphone snapshot confirmed the save");
+                Assert(verify.IsVisible && !mic.IsVisible && changes.Count == 1 && candidate.Text.Contains(options["mic-b"].Name),
+                    "old microphone state consumed the draft or replayed the write");
                 ReturnTo(schoolEntry);
                 Click(schoolPage, "DeviceWorkspaceEntry");
                 PumpUntil(() => status.Text.Contains("已保存") && !status.Text.Contains("不可用") && message.Text == "已保存本次选择。" && !verify.IsVisible,

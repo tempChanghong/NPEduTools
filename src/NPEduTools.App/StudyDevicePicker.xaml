@@ -151,7 +151,7 @@
      </StackPanel>
     </StackPanel>
     <DockPanel Margin="0,6,0,0">
-     <Button x:Name="VerifyMicrophone" DockPanel.Dock="Right" Style="{StaticResource TeacherButton}" AutomationProperties.Name="刷新核对麦克风" Content="刷新核对"
+     <Button x:Name="VerifyMicrophone" DockPanel.Dock="Right" Style="{StaticResource TeacherButton}" AutomationProperties.Name="刷新核对麦克风" AutomationProperties.AutomationId="StudyVerifyMicrophone" Content="刷新核对"
              MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="12,6" Margin="8,0,0,0" Click="RefreshClicked" Visibility="Collapsed"/>
      <TextBlock x:Name="DeviceMessage" AutomationProperties.LiveSetting="Polite" Style="{StaticResource OptionalAlertText}" VerticalAlignment="Center" AutomationProperties.AutomationId="StudyDeviceMessage"/>
     </DockPanel>
@@ -181,7 +181,7 @@
      <TextBlock x:Name="PendingCameraStatus" Style="{StaticResource PendingDeviceText}" AutomationProperties.AutomationId="StudyPendingCameraStatus" VerticalAlignment="Center"/>
     </DockPanel>
     <DockPanel Margin="0,6,0,0">
-     <Button x:Name="VerifyCamera" DockPanel.Dock="Right" Style="{StaticResource TeacherButton}" AutomationProperties.Name="刷新核对摄像头" Content="刷新核对"
+     <Button x:Name="VerifyCamera" DockPanel.Dock="Right" Style="{StaticResource TeacherButton}" AutomationProperties.Name="刷新核对摄像头" AutomationProperties.AutomationId="StudyVerifyCamera" Content="刷新核对"
              MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="12,6" Margin="8,0,0,0" Click="RefreshClicked" Visibility="Collapsed"/>
      <TextBlock x:Name="CameraMessage" AutomationProperties.LiveSetting="Polite" Style="{StaticResource OptionalAlertText}" VerticalAlignment="Center" AutomationProperties.AutomationId="StudyCameraMessage"/>
     </DockPanel>

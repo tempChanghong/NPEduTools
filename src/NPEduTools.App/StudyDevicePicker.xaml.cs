@@ -11,7 +11,8 @@ public partial class StudyDevicePicker : UserControl
 {
     public event EventHandler? SelectionSaved;
     public event EventHandler? StatusChanged;
-    public string Summary => !_connected ? "设备状态待刷新" :
+    public string Summary => _cameraAttempt is not null ? "摄像头更换结果待确认" :
+        _microphoneAttempt is not null ? "麦克风更换结果待确认" : !_connected ? "设备状态待刷新" :
         (_noise?.SelectedDeviceId is not {} id ? "麦克风待配置" : _microphones.Any(d => d.Id == id) ? "麦克风已配置" : "已选麦克风不可用") + " · " +
         (CameraReadError ?? (_camera is null ? "摄像头状态待确认" : _camera.CameraId is null ? "未使用摄像头" : _camera.CameraAvailable == true ? "摄像头已配置" : "已选摄像头待确认")) +
         (_camera?.Locked == true ? " · 学校已锁定" : "");
@@ -25,7 +26,12 @@ public partial class StudyDevicePicker : UserControl
     private bool _deviceWorkspace;
     private DeviceAttempt? _microphoneAttempt, _cameraAttempt;
     private sealed record DeviceAttempt(Guid Instance, long Revision, string? Previous, string? Target,
-        string PreviousName, string TargetName);
+        string PreviousName, string TargetName)
+    {
+        public string? ReadIssue { get; init; }
+        public string PendingText => ReadIssue is null ? "更换结果待确认" : "更换结果待确认。" + ReadIssue;
+        public bool IsOlderSnapshot(Guid instance, long revision) => instance == Instance && revision < Revision;
+    }
 
     private DeviceAttempt MicrophoneAttempt(Guid instance, long revision, string? target) =>
         new(instance, revision, _noise?.SelectedDeviceId, target,
@@ -122,17 +128,33 @@ public partial class StudyDevicePicker : UserControl
             if (generation != _generation) return;
             if (cameras.StudyDevices is not { } cameraState ||
                 cameraState.InstanceId == Guid.Empty || cameraState.Revision < 0 || cameraState.Cameras is null ||
-                cameraState.Cameras.Any(device => device is null) || cameraState.MicrophoneChangeToken == Guid.Empty ||
+                cameraState.CameraId is not null && !NoiseContract.ValidDeviceId(cameraState.CameraId) ||
+                cameraState.Cameras.Any(device => device is null || !NoiseContract.ValidDeviceId(device.Id) ||
+                    string.IsNullOrWhiteSpace(device.Name) || device.Name.Length > 512 || device.Name.Any(char.IsControl)) ||
+                cameraState.MicrophoneChangeToken == Guid.Empty ||
                 cameraState.MicrophoneChangeToken.HasValue && (legacyHost || !cameraState.Locked))
                 throw new InvalidDataException("摄像头与设备锁定状态未确认。");
-            // A camera-only read failure can still carry an explicit current microphone grant.
-            bool cameraOnlyFailure = !legacyHost && cameraState.Locked && cameraState.MicrophoneChangeToken.HasValue &&
-                cameras is { Outcome: "Rejected", ErrorCode: "CameraDevicesUnavailable" or "CameraConfigurationUnavailable" } &&
-                cameras.ErrorCode == cameraState.Error && (cameraState.CameraId is null || NoiseContract.ValidDeviceId(cameraState.CameraId)) &&
-                cameraState.Cameras.All(device => NoiseContract.ValidDeviceId(device.Id) &&
-                    !string.IsNullOrWhiteSpace(device.Name) && device.Name.Length <= 512 && !device.Name.Any(char.IsControl));
-            if (cameras.Outcome != "Succeeded" && !cameraOnlyFailure)
+            // A diagnostic is not permission to edit. Only the current school grant can
+            // keep the microphone usable when the camera read was rejected.
+            bool cameraReadFailed = cameras is { Outcome: "Rejected", ErrorCode: "CameraDevicesUnavailable" or "CameraConfigurationUnavailable" } &&
+                cameras.ErrorCode == cameraState.Error;
+            if (cameras.Outcome != "Succeeded" && !cameraReadFailed)
                 throw new InvalidDataException("后台未确认本机设备策略。");
+            if (cameraReadFailed && (legacyHost || !cameraState.Locked || !cameraState.MicrophoneChangeToken.HasValue))
+            {
+                _connected = false;
+                if (_microphoneAttempt is { } pendingMic)
+                    _microphoneAttempt = pendingMic with { ReadIssue = "设备策略待确认，请稍后再核对。" };
+                ShowCameraReadIssue(cameraState);
+                return;
+            }
+            // Do not let a stale snapshot consume the draft before reconciliation.
+            if (_cameraAttempt?.IsOlderSnapshot(cameraState.InstanceId, cameraState.Revision) == true ||
+                _microphoneAttempt?.IsOlderSnapshot(microphoneState.InstanceId, microphoneState.Revision) == true)
+            {
+                ReportReadFailure("尚未读到最新的设备设置，请稍后再核对。");
+                return;
+            }
             _noise = microphoneState; _microphones = DistinguishMicrophones(microphones.NoiseDevices); _camera = cameraState;
             var calibration = NoiseCalibrationPresentation.Describe(microphones.NoiseCalibrationStatus, microphones.Noise,
                 System.Diagnostics.Stopwatch.GetElapsedTime(calibrationAt).TotalSeconds < 3.5);
@@ -140,19 +162,41 @@ public partial class StudyDevicePicker : UserControl
             _connected = true; _rendering = true;
             RenderChoices(microphoneState, cameraState);
             _rendering = false; RenderStatus();
-            if (!cameraOnlyFailure && _camera?.Error is { } error) Feedback(true).Text = DeviceError(error);
+            if (cameraState.Error is not null && _cameraAttempt is not null) ShowCameraReadIssue(cameraState);
+            else if (!cameraReadFailed && cameraState.Error is { } error) Feedback(true).Text = DeviceError(error);
             ReconcileDeviceAttempt(false, _microphoneAttempt);
             ReconcileDeviceAttempt(true, _cameraAttempt);
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or TimeoutException or System.Text.Json.JsonException)
         {
             if (generation != _generation) return;
-            _connected = false; DeviceMessage.Text = "暂时无法读取设备状态。请检查后台连接，刷新后再保存。";
-            CalibrationStatus.Text = "校准状态待确认"; CalibrationStatus.ToolTip = null;
-            MicrophoneStatus.Text = "麦克风状态待重新读取"; CameraStatus.Text = "摄像头状态待重新读取";
+            ReportReadFailure(e is InvalidDataException or System.Text.Json.JsonException
+                ? "未能核实设备状态，请稍后再核对。" : "暂时无法连接后台，请稍后再核对。");
+            if (_cameraAttempt is null && _microphoneAttempt is null)
+                DeviceMessage.Text = "暂时无法读取设备状态。请检查后台连接，刷新后再保存。";
         }
         finally { if (generation == _generation) { _rendering = false; _busy = false; UpdateButtons(); } }
     }
+    private void ReportReadFailure(string issue)
+    {
+        _connected = false;
+        if (_cameraAttempt is { } camera) _cameraAttempt = camera with { ReadIssue = issue };
+        if (_microphoneAttempt is { } mic) _microphoneAttempt = mic with { ReadIssue = issue };
+    }
+
+    private void ShowCameraReadIssue(StudyDeviceState state)
+    {
+        string issue = state.Error switch
+        {
+            "CameraDevicesUnavailable" => "暂时读不到摄像头列表，请检查设备连接。",
+            "CameraConfigurationUnavailable" => "无法读取已保存的摄像头设置，请联系学校管理员。",
+            _ => "暂时无法核对摄像头设置。"
+        };
+        if (_cameraAttempt is { } attempt)
+            _cameraAttempt = attempt with { ReadIssue = (state.InstanceId != attempt.Instance ? "后台已变化。" : "") + issue };
+        else CameraMessage.Text = issue;
+    }
+
     private void ReconcileDeviceAttempt(bool camera, DeviceAttempt? attempt)
     {
         // The school overview also reads the picker. Reconcile when the person can see the result.
@@ -160,9 +204,7 @@ public partial class StudyDevicePicker : UserControl
         var message = Feedback(camera);
         if (camera && _camera?.Error is not null) return;
         var instance = camera ? _camera?.InstanceId : _noise?.InstanceId;
-        var revision = camera ? _camera?.Revision : _noise?.Revision;
         var saved = camera ? _camera?.CameraId : _noise?.SelectedDeviceId;
-        if (instance == attempt.Instance && revision < attempt.Revision) return;
         SetAttempt(camera, null);
         string device = camera ? "摄像头" : "麦克风";
         if (instance != attempt.Instance)
@@ -206,6 +248,7 @@ public partial class StudyDevicePicker : UserControl
         bool locked = _camera?.Locked == true;
         bool allowed = _camera?.MicrophoneChangeToken is { } policyToken && policyToken != Guid.Empty;
         bool micAwaiting = _microphoneAttempt is not null, cameraAwaiting = _cameraAttempt is not null;
+        DeviceRefresh.Visibility = cameraAwaiting || micAwaiting ? Visibility.Hidden : Visibility.Visible;
         bool editable = !_busy && _connected && Idle;
         bool alternative = _microphones.Any(d => d.Id != _noise?.SelectedDeviceId);
         bool chosen = StudyMicrophone.SelectedValue is string target && target != _noise?.SelectedDeviceId &&
@@ -244,20 +287,18 @@ public partial class StudyDevicePicker : UserControl
         VerifyMicrophone.Visibility = micAwaiting ? Visibility.Visible : Visibility.Collapsed;
         VerifyCamera.Visibility = cameraAwaiting ? Visibility.Visible : Visibility.Collapsed;
         VerifyMicrophone.IsEnabled = VerifyCamera.IsEnabled = !_busy;
-        string result = _busy ? "正在核对更换结果…" : "更换结果待确认";
         if (_microphoneAttempt is { } micAttempt)
         {
             MicrophoneStatus.Text = "上次保存：" + micAttempt.PreviousName;
             PendingMicrophoneStatus.Text = "本次选择：" + micAttempt.TargetName;
-            DeviceMessage.Text = result;
+            DeviceMessage.Text = _busy ? "正在核对更换结果…" : micAttempt.PendingText;
             if (locked) SchoolMicrophoneHint.Text = _connected ? "学校已锁定采集设备。" : "上次设备策略：学校已锁定采集设备。";
         }
         if (_cameraAttempt is { } cameraAttempt)
         {
             CameraStatus.Text = "上次保存：" + cameraAttempt.PreviousName;
             PendingCameraStatus.Text = "本次选择：" + cameraAttempt.TargetName;
-            CameraMessage.Text = result;
-            if (!_connected && !micAwaiting) DeviceMessage.Text = "";
+            CameraMessage.Text = _busy ? "正在核对更换结果…" : cameraAttempt.PendingText;
         }
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -379,7 +420,10 @@ public partial class StudyDevicePicker : UserControl
         if (!restore || !IsVisible || _busy || Window.GetWindow(this)?.IsActive != true ||
             System.Windows.Input.Keyboard.FocusedElement is not null) return;
         var button = (Button)sender;
-        (button.IsVisible ? button : DeviceRefresh).Focus();
+        if (button.IsVisible) button.Focus();
+        else if (VerifyCamera.IsVisible) VerifyCamera.Focus();
+        else if (VerifyMicrophone.IsVisible) VerifyMicrophone.Focus();
+        else DeviceRefresh.Focus();
     }
     private async void ConfirmSchoolMicrophoneClicked(object sender, RoutedEventArgs e)
     {
