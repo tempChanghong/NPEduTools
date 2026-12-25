@@ -14,6 +14,14 @@ public partial class MainWindow
     private NpepNotice? _notificationReaderNotice;
     private CancellationTokenSource? _notificationReaderRead;
     private double _notificationConnectionOffset;
+    private double? _notificationResumeOffset;
+    private enum ReaderPause { None, WaitingForList, ListUnavailable, ReadyToRetry, RequestFailed }
+    private ReaderPause _readerPause;
+    private bool HasActiveReader => _notificationReaderTarget is not null &&
+        (_notificationReaderRead is not null || _notificationReaderNotice is not null || _readerPause != ReaderPause.None);
+    private const string ReaderUpdated = "这条通知已有新版本，请从列表重新选择。";
+    private const string ReaderUnavailable = "暂时无法在线核对这条通知。";
+    private const string ReaderRetryReady = "列表已同步，重试可重新核对正文。";
 
     private void InitializeNotificationWorkspace()
     {
@@ -76,16 +84,23 @@ public partial class MainWindow
         NotificationReaderLayout.ColumnDefinitions[1].Width = wide ? new(5, GridUnitType.Star) : new(0);
         Grid.SetColumn(NotificationReaderPane, wide ? 1 : 0);
         NotificationReaderPane.Margin = wide ? new(14, 0, 0, 0) : new(0);
-        NotificationListPane.Visibility = wide || !detailOpen ? Visibility.Visible : Visibility.Collapsed;
         NotificationReaderPane.Visibility = wide || detailOpen ? Visibility.Visible : Visibility.Collapsed;
+        NotificationListPane.Visibility = wide || !detailOpen ? Visibility.Visible : Visibility.Collapsed;
         NotificationReaderBack.Visibility = !wide && detailOpen ? Visibility.Visible : Visibility.Collapsed;
         NotificationWorkspaceBack.Visibility = wide || !detailOpen ? Visibility.Visible : Visibility.Collapsed;
-        if (focusDetail) NotificationReaderBack.Focus();
-        if (leavingNarrowBack)
+        if (IsActive && (focusDetail || leavingNarrowBack))
         {
-            if (_notificationReaderNotice is null) NotificationReaderStatus.Focus();
-            else NotificationReaderTitle.Focus();
+            // On first open the collapsed ScrollViewer has not arranged its article yet.
+            NotificationReaderPane.UpdateLayout();
+            FocusNotificationReader();
         }
+    }
+
+    private void FocusNotificationReader()
+    {
+        if (_notificationReaderNotice is not null) NotificationReaderTitle.Focus();
+        else if (NotificationReaderRetry.IsVisible) NotificationReaderRetry.Focus();
+        else NotificationReaderStatus.Focus();
     }
 
     private async Task OpenNotificationReaderAsync(string scope, NpepNoticeSummary summary)
@@ -93,12 +108,48 @@ public partial class MainWindow
         if (!NotificationWorkspace.IsVisible) return;
         CancelNotificationReaderRead();
         var target = new NotificationReaderTarget(scope, _inboxNavigationVersion, summary, NotificationListScroll.VerticalOffset);
+        _notificationResumeOffset = null;
         _notificationReaderTarget = target;
         _notificationReaderNotice = null;
+        _readerPause = ReaderPause.None;
         SetNotificationReaderText("正在核对通知…");
         LayoutNotificationWorkspace(NotificationWorkspace.ActualWidth);
         NotificationReaderScroll.ScrollToTop();
         await ReadNotificationBodyAsync(target, initial: true);
+    }
+
+    private async void NotificationReaderRetryClicked(object sender, RoutedEventArgs e)
+    {
+        if (!NotificationReaderRetry.IsVisible || _notificationReaderRead is not null ||
+            _notificationReaderTarget is not { } target) return;
+        if (!CheckReaderSelection(target)) return;
+        _readerPause = ReaderPause.None;
+        SetNotificationReaderText("正在核对通知…");
+        NotificationReaderStatus.Focus();
+        await ReadNotificationBodyAsync(target, initial: true);
+    }
+
+    private NpepNoticeSummary? ReaderRow(NotificationReaderTarget target) =>
+        NotificationInboxItems.Items.Cast<NpepNoticeSummary>()
+            .FirstOrDefault(item => item.PublicationId == target.Summary.PublicationId);
+
+    private static bool CanReadInline(NotificationReaderTarget target, NpepNoticeSummary? row) =>
+        row is not null && row.Revision == target.Summary.Revision && (!row.PopupEnabled || row.Dismissed);
+
+    private bool CheckReaderSelection(NotificationReaderTarget target)
+    {
+        if (target.Scope != _inboxScope || target.NavigationVersion != _inboxNavigationVersion)
+        {
+            InvalidateNotificationReader("通知列表已更新，请重新选择。");
+            return false;
+        }
+        // Polls contain one page, not the complete set of publications.
+        var row = ReaderRow(target);
+        if (CanReadInline(target, row)) return true;
+        if (row is null) InvalidateNotificationReader("列表已更新，这条通知不在当前页。");
+        else if (row.Revision > target.Summary.Revision) InvalidateNotificationReader(ReaderUpdated);
+        else InvalidateNotificationReader("请从列表重新选择这条通知。");
+        return false;
     }
 
     private async Task ReadNotificationBodyAsync(NotificationReaderTarget target, bool initial)
@@ -116,27 +167,42 @@ public partial class MainWindow
             var request = new HostRequest(Protocol.Version, Guid.NewGuid(), "npep.notifications", Notification: command);
             var response = await HostClient.RequestAsync(_pipe, request, deadline.Token);
             if (!StillCurrent()) return;
-            if (response is not { Outcome: "Succeeded", Inbox: { Connection: "ONLINE", CanPresent: true } inbox } ||
-                inbox.Scope != target.Scope)
+            if (!CheckReaderSelection(target)) return;
+            if (response.Inbox is { } reply && (reply.Scope != target.Scope || reply.Connection == "DISABLED"))
             {
-                InvalidateNotificationReader("暂时无法在线核对。请稍后重新选择这条通知。");
+                InvalidateNotificationReader("通知列表已更新，请重新选择。");
+                return;
+            }
+            if (response is not { Outcome: "Succeeded", Inbox: { Connection: "ONLINE", CanPresent: true } verified })
+            {
+                PauseNotificationReader(ReaderPause.RequestFailed);
                 return;
             }
             if (VerifiedNotice(response, target.Scope, summary.PublicationId, summary.Revision) is not { } notice)
             {
-                InvalidateNotificationReader("此通知已变化，请从列表重新选择。");
+                bool newer = verified.Items.Any(row => row.PublicationId == summary.PublicationId &&
+                    row.Revision > summary.Revision);
+                InvalidateNotificationReader(newer ? ReaderUpdated : "未找到这个版本的通知，请返回列表查看。");
                 return;
             }
             if (!initial && notice == _notificationReaderNotice) return;
+            // The status collapses on success. Check focus before changing its visibility.
+            bool focusTitle = initial && IsActive && (NotificationReaderStatus.IsKeyboardFocused ||
+                Keyboard.FocusedElement is Button { Tag: NpepNoticeSummary row } && row == target.Summary);
             _notificationReaderNotice = notice;
             if (initial) RememberViewedNotification(target, notice);
             SetNotificationReaderText("", notice, summary);
-            if (initial && Keyboard.FocusedElement is Button { Tag: NpepNoticeSummary row } && row == target.Summary)
-                NotificationReaderTitle.Focus();
+            if (focusTitle) NotificationReaderTitle.Focus();
+            if (_notificationResumeOffset is { } offset)
+            {
+                _notificationResumeOffset = null;
+                NotificationReaderScroll.UpdateLayout();
+                NotificationReaderScroll.ScrollToVerticalOffset(offset);
+            }
         }
         catch (Exception error) when (IsManagementError(error))
         {
-            if (StillCurrent()) InvalidateNotificationReader("暂时无法在线核对。请稍后重新选择这条通知。");
+            if (StillCurrent()) PauseNotificationReader(ReaderPause.RequestFailed);
         }
         finally
         {
@@ -146,32 +212,48 @@ public partial class MainWindow
 
     private void ObserveNotificationReaderInbox(NpepInboxState inbox)
     {
-        if (_notificationReaderTarget is not { } target || (_notificationReaderNotice is null && _notificationReaderRead is null)) return;
+        if (!HasActiveReader || _notificationReaderTarget is not { } target) return;
         if (inbox.Connection != "ONLINE" || !inbox.CanPresent)
         {
-            InvalidateNotificationReader("通知暂时无法在线核对，正文已隐藏。");
+            PauseNotificationReader(ReaderPause.ListUnavailable);
             return;
         }
-        if (inbox.Scope != target.Scope || !inbox.Items.Any(row =>
-                row.PublicationId == target.Summary.PublicationId && row.Revision == target.Summary.Revision))
-        {
-            InvalidateNotificationReader("此通知已变化，请从列表重新选择。");
-            return;
-        }
+        if (!CheckReaderSelection(target)) return;
+        // A successful list poll does not verify the body or resolve a failed get.
+        if (_readerPause is ReaderPause.ListUnavailable or ReaderPause.WaitingForList)
+            InvalidateNotificationReader(ReaderRetryReady, ReaderPause.ReadyToRetry);
+        if (_readerPause != ReaderPause.None) return;
         if (_notificationReaderRead is null) _ = ReadNotificationBodyAsync(target, initial: false);
     }
 
-    private void InvalidateNotificationReader(string message)
+    private void PauseNotificationReader(ReaderPause reason)
+    {
+        // A stale page cannot establish that a publication moved or was revised.
+        if (reason == ReaderPause.ListUnavailable && _notificationReaderTarget is { } target &&
+            !CanReadInline(target, ReaderRow(target))) reason = ReaderPause.WaitingForList;
+        if (_readerPause == reason) return;
+        if (_notificationReaderNotice is not null) _notificationResumeOffset = NotificationReaderScroll.VerticalOffset;
+        InvalidateNotificationReader(reason switch
+        {
+            ReaderPause.RequestFailed => "暂时无法在线核对正文，请稍后重试。",
+            ReaderPause.WaitingForList => "正在等待通知列表重新同步。",
+            _ => ReaderUnavailable
+        }, reason);
+    }
+
+    private void InvalidateNotificationReader(string message, ReaderPause pause = ReaderPause.None)
     {
         if (_notificationReaderTarget is null) return;
         CancelNotificationReaderRead();
         if (_notificationReaderTarget.Scope == _viewedSchool)
             _viewedNoticeDetails.Remove((_notificationReaderTarget.Summary.PublicationId, _notificationReaderTarget.Summary.Revision));
         _notificationReaderNotice = null;
-        bool restoreFocus = NotificationReaderPane.IsKeyboardFocusWithin && !NotificationReaderBack.IsKeyboardFocused;
+        bool restoreFocus = IsActive && NotificationReaderPane.IsKeyboardFocusWithin;
+        _readerPause = pause;
+        if (pause == ReaderPause.None) _notificationResumeOffset = null;
         SetNotificationReaderText(message);
         NotificationReaderScroll.ScrollToTop();
-        if (restoreFocus) NotificationReaderStatus.Focus();
+        if (restoreFocus) FocusNotificationReader();
     }
 
     private void ReturnToNotificationList()
@@ -197,7 +279,9 @@ public partial class MainWindow
     private void ResetNotificationReader()
     {
         CancelNotificationReaderRead();
+        _notificationResumeOffset = null;
         _notificationReaderTarget = null;
+        _readerPause = ReaderPause.None;
         _notificationReaderNotice = null;
         SetNotificationReaderText(NotificationReaderPrompt);
         LayoutNotificationWorkspace(NotificationWorkspace.ActualWidth);
@@ -215,6 +299,8 @@ public partial class MainWindow
 
     private void SetNotificationReaderText(string status, NpepNotice? notice = null, NpepNoticeSummary? summary = null)
     {
+        NotificationReaderRetry.Visibility = _readerPause is ReaderPause.None or ReaderPause.WaitingForList
+            ? Visibility.Collapsed : Visibility.Visible;
         NotificationReaderStatus.Text = status;
         NotificationEmptyIcon.Visibility = notice is null ? Visibility.Visible : Visibility.Collapsed;
         NotificationReaderDivider.Visibility = notice is null ? Visibility.Collapsed : Visibility.Visible;

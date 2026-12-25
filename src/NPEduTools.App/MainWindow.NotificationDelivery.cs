@@ -81,7 +81,15 @@ public partial class MainWindow
                 catch (Exception error) when (IsManagementError(error))
                 {
                     if (navigationVersion == _inboxNavigationVersion)
-                        ClearNotificationInbox(0, "通知后台暂不可用，正在重试。");
+                    {
+                        const string unavailable = "通知后台暂不可用，正在重试。";
+                        if (HasActiveReader)
+                        {
+                            NotificationInboxMessage.Text = unavailable;
+                            PauseNotificationReader(ReaderPause.ListUnavailable);
+                        }
+                        else ClearNotificationInbox(0, unavailable);
+                    }
                     InvalidateUnverifiedNotification();
                 }
                 finally { _notificationReading = false; }

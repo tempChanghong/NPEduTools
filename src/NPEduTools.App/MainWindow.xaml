@@ -1330,6 +1330,9 @@
                           </Style>
                         </TextBlock.Style>
                       </TextBlock>
+                      <Button x:Name="NotificationReaderRetry" Content="重试" Style="{DynamicResource TeacherPrimary}" Visibility="Collapsed"
+                              HorizontalAlignment="Center" MinWidth="112" MinHeight="48" Margin="0,10,0,0" Click="NotificationReaderRetryClicked"
+                              AutomationProperties.AutomationId="NotificationReaderRetry" AutomationProperties.Name="重新核对这条通知" />
                       <TextBlock x:Name="NotificationReaderTitle" FontSize="23" LineHeight="32" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap"
                                  Focusable="True" KeyboardNavigation.IsTabStop="False"
                                  AutomationProperties.AutomationId="NotificationReaderTitle" AutomationProperties.HeadingLevel="Level2">

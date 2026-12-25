@@ -93,6 +93,25 @@ internal static partial class Program
                 readerScroll.ScrollToEnd(); main.UpdateLayout();
                 PumpUntil(() => progress.Text.EndsWith("100%"), "long reader progress did not reach the end");
                 Snapshot(main, "notification-reader-end.png");
+                var retry = Button(main, "NotificationReaderRetry");
+                double readingOffset = readerScroll.VerticalOffset;
+                ApplyNoticePage(main, inbox with { Connection = "STALE", CanPresent = false });
+                main.UpdateLayout();
+                Assert(retry.IsVisible && back.IsVisible && !progress.IsVisible && body.Text.Length == 0 &&
+                    title.Text.Length == 0 && meta.Text.Length == 0, "offline reader retained content or lost retry");
+                Snapshot(main, "notification-retry-840-600.png");
+                ApplyNoticePage(main, inbox);
+                Assert(retry.IsVisible && body.Text.Length == 0, "poll automatically exposed a paused notice");
+                using (var resume = new NoticeExchange(pipe, deadline.Token))
+                {
+                    Click(main, "NotificationReaderRetry"); Click(main, "NotificationReaderRetry");
+                    resume.Expect(ForNotice(notice));
+                    Assert(!retry.IsVisible && body.Text.Length == 0, "retry was not single-flight");
+                    resume.Reply(inbox with { Current = notice });
+                    PumpUntil(() => body.Text.Length > 0 && Math.Abs(readerScroll.VerticalOffset - readingOffset) < 2,
+                        "verified retry failed to restore the long article position");
+                }
+                Checks.Add("Inline retry hides stale body and progress, verifies the same notice once and restores its scroll offset");
                 Assert(readerScroll.VerticalOffset > 0 && back.TranslatePoint(new(back.ActualWidth / 2, back.ActualHeight / 2), main) == backPosition,
                     "long notice scrolled away the fixed return action");
                 Click(main, "NotificationReaderBack");
@@ -143,12 +162,23 @@ internal static partial class Program
                     again.Expect(ForNotice(notice)); again.Reply(inbox with { Current = notice });
                     PumpUntil(() => body.Text.Length > 0, "notification did not reopen");
                 }
+                ApplyNoticePage(main, inbox with { Connection = "STALE", CanPresent = false });
+                ApplyNoticePage(main, inbox with { Items = revised });
+                Assert(!retry.IsVisible && body.Text.Length == 0 && status.Text.Contains("已有新版本"), "revised item retained retry");
+                Click(main, "NotificationReaderBack"); main.UpdateLayout();
+                ApplyNoticePage(main, inbox);
+                using (var reopen = new NoticeExchange(pipe, deadline.Token))
+                {
+                    NoticeRow(main, 7).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    reopen.Expect(ForNotice(notice)); reopen.Reply(inbox with { Current = notice });
+                    PumpUntil(() => body.Text.Length > 0, "original item did not reopen");
+                }
                 using (var recheck = new NoticeExchange(pipe, deadline.Token))
                 {
                     ApplyNoticePage(main, inbox);
                     recheck.Expect(ForNotice(notice));
                     recheck.Reply(inbox with { Current = null });
-                    PumpUntil(() => body.Text.Length == 0 && status.Text.Contains("已变化"), "withdrawn body stayed visible after exact recheck");
+                    PumpUntil(() => body.Text.Length == 0 && status.Text.Contains("未找到这个版本"), "withdrawn body stayed visible after exact recheck");
                 }
                 Assert(!progress.IsVisible && body.Children.Count == 0, "withdrawal retained long notice progress or paragraphs");
                 Assert(back.IsVisible && title.Text.Length == 0 && meta.Text.Length == 0 && study.IsVisible &&
