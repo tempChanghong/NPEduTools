@@ -48,11 +48,7 @@ public partial class MainWindow : Window
         InitializeBridgeClock();
         _homeRecoveryExpiry.Tick += (_, _) => RefreshHomeHomeworkAction();
         Closed += (_, _) => _homeRecoveryExpiry.Stop();
-        ExecutablePathBox.TextChanged += (_, _) =>
-        {
-            if (!HasClassIslandPathDraft) _classIslandPathDraftRevision = null;
-            UpdatePathDraftIndicator();
-        };
+        ExecutablePathBox.TextChanged += (_, _) => RefreshPathEditor();
         StateChanged += (_, _) => UpdateExamAwareWindowState();
         Closed += (_, _) => ShutdownExitWarning();
         DataContext = _model;
@@ -404,51 +400,16 @@ public partial class MainWindow : Window
     private bool CurrentLaunchQuery(long generation) => generation == _launchUiGeneration &&
         !_lifetime.IsCancellationRequested && !_actionInProgress && !_exitBusy;
 
-    private bool HasClassIslandPathDraft =>
-        !string.Equals(ExecutablePathBox.Text.Trim(), _savedPath ?? "", StringComparison.OrdinalIgnoreCase);
+    private void ShowLaunchData(HostResponse response) => ApplyLaunchData(response);
 
-    private void UpdatePathDraftIndicator()
-    {
-        ClassIslandPathDraft.Visibility = HasClassIslandPathDraft ? Visibility.Visible : Visibility.Collapsed;
-        System.Windows.Automation.AutomationProperties.SetItemStatus(ExecutablePathBox,
-            HasClassIslandPathDraft ? ClassIslandPathDraft.Text : "");
-    }
-
-    private void ShowLaunchData(HostResponse response) => ApplyLaunchData(response, rebaseDraft: false);
-
-    private void ApplyClassIslandConfiguration(LaunchData data, bool rebaseDraft)
-    {
-        if (_configurationLoaded && data.Settings.Revision <= _configurationRevision) return;
-        bool keepDraft = HasClassIslandPathDraft &&
-            !string.Equals(ExecutablePathBox.Text.Trim(), data.Settings.ExecutablePath ?? "", StringComparison.OrdinalIgnoreCase);
-        if (keepDraft && !rebaseDraft && _hasReadLaunchConfiguration)
-            _classIslandPathDraftRevision ??= _configurationRevision;
-        else
-            _classIslandPathDraftRevision = null;
-        _configurationRevision = data.Settings.Revision;
-        _savedPath = data.Settings.ExecutablePath;
-        if (_restartOfferedFor != _savedPath) { _restartOfferedFor = null; StartButton.Content = "启动"; }
-        if (!keepDraft) ExecutablePathBox.Text = _savedPath ?? "";
-        UpdatePathDraftIndicator();
-        _configurationLoaded = true;
-        _hasReadLaunchConfiguration = true;
-        ConfigurationMessage.Text = keepDraft
-            ? _classIslandPathDraftRevision is { } revision && revision != _configurationRevision
-                ? "后台的路径配置已更新。输入已保留，请先重新读取配置再决定是否保存。"
-                : "已读取保存的路径，保留未保存的输入。"
-            : _savedPath is null ? "请选择本机 ClassIsland 程序，然后保存路径。" : "已读取保存的程序路径。";
-    }
-
-    private void ApplyLaunchData(HostResponse response, bool rebaseDraft)
+    private void ApplyLaunchData(HostResponse response, string? submittedPath = null, bool reload = false)
     {
         if (response.Launch is not { } data)
         {
-            ConfigurationMessage.Text = response.Message;
-            StartButton.IsEnabled = false;
+            WarnPathConfiguration(response.Message);
             return;
         }
-        ApplyClassIslandConfiguration(data, rebaseDraft);
-        if (data.StorageWarning is not null) ConfigurationMessage.Text = data.StorageWarning;
+        ApplyClassIslandConfiguration(data, submittedPath, reload);
         var operation = data.Execution;
         if (_unifiedVerification is { } verifying && operation?.RequestId == verifying)
         {
@@ -491,32 +452,41 @@ public partial class MainWindow : Window
 
     private async Task SavePathAsync()
     {
-        if (_actionInProgress || _adminBusy) return;
+        if (!CanSavePath) return;
+        var request = new HostRequest(Protocol.Version, Guid.NewGuid(), "classisland.config.set",
+            ExecutablePath: ExecutablePathBox.Text.Trim(), ExpectedRevision: _configurationRevision);
+        if (Protocol.Validate(request) is not null) { RefreshPathEditor("请先选择有效的程序路径。"); return; }
         long generation = ++_launchUiGeneration;
         _actionInProgress = true;
         StartButton.IsEnabled = false;
         RefreshAdminControls();
         try
         {
-            var request = new HostRequest(Protocol.Version, Guid.NewGuid(), "classisland.config.set",
-                ExecutablePath: ExecutablePathBox.Text.Trim(), ExpectedRevision: _classIslandPathDraftRevision ?? _configurationRevision);
-            if (Protocol.Validate(request) is not null) { ConfigurationMessage.Text = "请先选择有效的程序路径。"; return; }
             var response = await ManagementRequestAsync(request);
             if (_lifetime.IsCancellationRequested) return;
             if (generation != _launchUiGeneration)
             {
                 _configurationLoaded = false;
-                ConfigurationMessage.Text = "后台连接已变化，请重新读取配置后核对保存结果。";
+                WarnPathConfiguration("后台连接已变化，请重新读取配置后核对保存结果。");
                 return;
             }
-            if (response.Outcome == "Succeeded")
+            if (response.Outcome == "Succeeded" && response.Launch is null)
+                throw new InvalidDataException("Missing saved configuration.");
+            if (response.ErrorCode == "ConfigurationConflict" && response.Launch is { } conflict &&
+                conflict.Settings.Revision <= _configurationRevision)
             {
+                // A replaced Host may start with a different revision sequence.
                 _configurationLoaded = false;
-                ApplyLaunchData(response, rebaseDraft: true);
-                await CheckSavedProgramAsync(response.Launch, generation);
-                if (!CurrentBridgeInspection(generation)) return;
+                _classIslandPathDraftRevision = _configurationRevision;
             }
-            ConfigurationMessage.Text = response.Message;
+            if (response.Outcome == "Succeeded" || response.ErrorCode == "ConfigurationConflict" ||
+                response.Launch?.StorageWarning is not null)
+            {
+                ApplyLaunchData(response, response.Outcome == "Succeeded" ? request.ExecutablePath : null);
+                await CheckSavedProgramAsync(response.Launch, generation);
+            }
+            else if (response.ErrorCode == "StorageUnavailable") WarnPathConfiguration(response.Message);
+            else if (PathInputMatches(request.ExecutablePath)) RefreshPathEditor(response.Message);
         }
         catch (Exception ex) when (IsManagementError(ex))
         {
@@ -524,7 +494,7 @@ public partial class MainWindow : Window
             {
                 _configurationLoaded = false;
                 ShowClassIslandProgramStatus(null, "保存状态待核实");
-                ConfigurationMessage.Text = "未能确认路径已保存，请重新读取配置后核对。";
+                WarnPathConfiguration("未能确认路径已保存，请重新读取配置后核对。");
             }
         }
         finally { _actionInProgress = false; RefreshAdminControls(); }
@@ -540,12 +510,16 @@ public partial class MainWindow : Window
         {
             var response = await ManagementRequestAsync(new(Protocol.Version, Guid.NewGuid(), "classisland.config.get"));
             if (!CurrentLaunchQuery(generation)) return;
-            _configurationLoaded = false;
-            ApplyLaunchData(response, rebaseDraft: true);
+            if (response is not { Outcome: "Succeeded", Launch: not null })
+            {
+                WarnPathConfiguration(response.Message);
+                return;
+            }
+            ApplyLaunchData(response, reload: true);
             await CheckSavedProgramAsync(response.Launch, generation);
         }
         catch (Exception ex) when (IsManagementError(ex))
-        { if (CurrentLaunchQuery(generation)) ConfigurationMessage.Text = "后台未连接，暂时无法读取配置。"; }
+        { if (CurrentLaunchQuery(generation)) WarnPathConfiguration("后台未连接，暂时无法读取配置。"); }
     }
 
     private static bool IsManagementError(Exception ex) => ex is IOException or InvalidDataException or JsonException or

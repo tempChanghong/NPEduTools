@@ -1048,15 +1048,27 @@
 
                 <Expander x:Name="ClassIslandConfiguration" Header="程序位置" Tag="&#xE8B7;" Style="{StaticResource SettingsDisclosure}" IsExpanded="True" Margin="0,6,0,0" AutomationProperties.AutomationId="ClassIslandConfiguration">
                   <StackPanel Margin="0,8,0,0">
-                    <TextBlock x:Name="ClassIslandPathDraft" Text="新位置尚未保存" Foreground="{DynamicResource TeacherWarningBrush}"
+                    <TextBlock x:Name="ClassIslandPathDraft" Text="新位置尚未保存" TextWrapping="Wrap" Foreground="{DynamicResource TeacherWarningBrush}"
                                Visibility="Collapsed" FontSize="13" Margin="0,0,0,4" AutomationProperties.LiveSetting="Polite" />
                     <TextBox Style="{StaticResource TeacherInput}" x:Name="ExecutablePathBox" AutomationProperties.AutomationId="ExecutablePath" AutomationProperties.Name="ClassIsland 程序路径" />
                     <WrapPanel Margin="0,10,0,4">
                       <Button Style="{StaticResource TeacherButton}" Content="选择文件" Click="BrowseClicked" Margin="0,0,8,6" MinHeight="{DynamicResource WorkspaceTouchHeight}" AutomationProperties.AutomationId="BrowseExecutable" />
-                      <Button Content="保存" Style="{StaticResource TeacherPrimary}" Click="SavePathClicked" Margin="0,0,8,6" MinHeight="{DynamicResource WorkspaceTouchHeight}" AutomationProperties.AutomationId="SaveExecutable" />
+                      <Button x:Name="SaveExecutableButton" Content="保存" Style="{StaticResource TeacherPrimary}" Click="SavePathClicked" IsEnabled="False" Margin="0,0,8,6" MinHeight="{DynamicResource WorkspaceTouchHeight}" AutomationProperties.AutomationId="SaveExecutable" />
+                      <Button x:Name="RestoreExecutableButton" Content="还原已保存位置" Click="RestoreExecutableClicked" Visibility="Collapsed"
+                              Style="{StaticResource TeacherButton}" Margin="0,0,8,6" MinHeight="{DynamicResource WorkspaceTouchHeight}" AutomationProperties.AutomationId="RestoreExecutable" />
+                      <Button x:Name="KeepPathDraftButton" Content="保留输入" Visibility="Collapsed" Click="KeepPathDraftClicked"
+                              Style="{StaticResource TeacherButton}" Margin="0,0,8,6" MinHeight="{DynamicResource WorkspaceTouchHeight}" AutomationProperties.AutomationId="KeepExecutableDraft" />
                       <Button Content="重新读取" Style="{StaticResource TeacherQuiet}" Click="ReloadClicked" Margin="0,0,0,6" MinHeight="{DynamicResource WorkspaceTouchHeight}" AutomationProperties.AutomationId="ReloadConfiguration" />
                     </WrapPanel>
-                    <TextBlock x:Name="ConfigurationMessage" Text="正在读取路径配置…" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,0" AutomationProperties.AutomationId="ConfigurationMessage" />
+                    <Expander x:Name="SavedClassIslandLocation" Visibility="Collapsed" Style="{StaticResource TeacherExpander}"
+                              AutomationProperties.Name="查看已保存的完整路径" Margin="0,0,0,4">
+                      <Expander.Header>
+                        <TextBlock x:Name="SavedLocationSummary" FontSize="14" TextTrimming="CharacterEllipsis" />
+                      </Expander.Header>
+                      <TextBox x:Name="SavedExecutablePath" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent"
+                               Foreground="{DynamicResource TeacherTextBrush}" Padding="10,4" FontSize="14" AutomationProperties.Name="已保存的完整路径" />
+                    </Expander>
+                    <TextBlock x:Name="ConfigurationMessage" AutomationProperties.LiveSetting="Polite" Text="正在读取路径配置…" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,0" AutomationProperties.AutomationId="ConfigurationMessage" />
                   </StackPanel>
                 </Expander>
 

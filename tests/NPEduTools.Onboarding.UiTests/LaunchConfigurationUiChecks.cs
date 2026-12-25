@@ -19,7 +19,7 @@ internal static partial class Program
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Application.Current.Dispatcher));
         try
         {
-            foreach (string scenario in new[] { "save-lost", "reload-save", "reload-error-save", "reload-reload", "poll-reload", "poll-error" })
+            foreach (string scenario in new[] { "save-lost", "save-edit", "save-conflict", "reload-conflict", "reload-save", "reload-error-save", "reload-reload", "poll-reload", "poll-error" })
                 RunLaunchConfigurationCheck(scenario);
         }
         finally { SynchronizationContext.SetSynchronizationContext(previous); }
@@ -59,7 +59,7 @@ internal static partial class Program
                     using var oldServer = Server();
                     bool polling = scenario is "poll-reload" or "poll-error";
                     Task<HostRequest>? oldRead = null; Task? oldTask = null;
-                    if (scenario != "save-lost")
+                    if (scenario is not ("save-lost" or "save-edit" or "save-conflict" or "reload-conflict"))
                     {
                         oldRead = Read(oldServer, polling ? "classisland.execution.get" : "classisland.config.get");
                         oldTask = polling ? poll = (Task)typeof(MainWindow).GetMethod("ManagementLoopAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [lifetime.Token])!
@@ -67,7 +67,14 @@ internal static partial class Program
                         PumpUntil(() => oldRead.IsCompleted, "older configuration query did not arrive"); oldRead.GetAwaiter().GetResult();
                     }
                     else oldServer.Dispose();
-                    bool saving = scenario is "reload-save" or "reload-error-save" or "save-lost";
+                    var input = (TextBox)window.FindName("ExecutablePathBox");
+                    var messageBlock = (TextBlock)window.FindName("ConfigurationMessage");
+                    if (scenario == "reload-conflict")
+                    {
+                        input.Text = @"C:\My\ClassIsland.exe";
+                        LaunchConfigurationSnapshot(window, freshData);
+                    }
+                    bool saving = scenario is "save-conflict" or "save-edit" or "reload-save" or "reload-error-save" or "save-lost";
                     using var freshServer = Server();
                     if (saving)
                     {
@@ -81,7 +88,15 @@ internal static partial class Program
                             var save = await Read(freshServer, "classisland.config.set");
                             Assert(save.ExecutablePath == freshData.Settings.ExecutablePath && save.ExpectedRevision == 1 && save.NoiseAuthorization is null,
                                 "save does not use the selected path and original revision");
+                            if (scenario == "save-edit")
+                            {
+                                Assert(!Button(window, "RestoreExecutableButton").IsEnabled, "restore enabled with a pending write");
+                                input.Text = oldData.Settings.ExecutablePath;
+                            }
                             if (scenario == "save-lost") freshServer.Disconnect();
+                            else if (scenario == "save-conflict")
+                                await Protocol.WriteAsync(freshServer, new HostResponse(Protocol.Version, save.RequestId, "Rejected",
+                                    "ConfigurationConflict", "隔离后台切换", Launch: new(new(0, @"C:\Other\ClassIsland.exe"), null)), deadline.Token);
                             else await Protocol.WriteAsync(freshServer, new HostResponse(Protocol.Version, save.RequestId, "Succeeded", null,
                                 "隔离保存成功", Launch: freshData), deadline.Token);
                         }
@@ -97,7 +112,35 @@ internal static partial class Program
                         Reply(freshServer, freshRead.GetAwaiter().GetResult(), freshData, "隔离新读取");
                         PumpUntil(() => reload.IsCompleted, "newer configuration query did not complete"); reload.GetAwaiter().GetResult();
                     }
-                    if (scenario != "save-lost")
+                    if (scenario == "save-edit")
+                    {
+                        Assert(input.Text == oldData.Settings.ExecutablePath && messageBlock.Text.Contains("仍需保存") &&
+                            Button(window, "SaveExecutableButton").IsEnabled, "receipt erased the next edit or described it as saved");
+                        Click(window, "RestoreExecutableButton");
+                        Assert(input.Text == freshData.Settings.ExecutablePath, "restore did not use the confirmed save");
+                    }
+                    else if (scenario == "save-conflict")
+                    {
+                        Assert(input.Text == freshData.Settings.ExecutablePath && !Button(window, "SaveExecutableButton").IsEnabled &&
+                            Button(window, "KeepPathDraftButton").Visibility == Visibility.Visible, "conflicting save was silently accepted");
+                        Click(window, "RestoreExecutableButton");
+                        Assert(input.Text == @"C:\Other\ClassIsland.exe", "wrong location after Host replacement");
+                    }
+                    else if (scenario == "reload-conflict")
+                    {
+                        Assert(!Button(window, "SaveExecutableButton").IsEnabled && input.Text == @"C:\My\ClassIsland.exe" &&
+                            Button(window, "KeepPathDraftButton").Visibility == Visibility.Visible, "reload silently rebased a conflict");
+                        LaunchConfigurationSnapshot(window, freshData with { StorageWarning = "隔离存储警告" });
+                        Click(window, "RestoreExecutableButton");
+                        Assert(!Button(window, "AdminRefresh").IsEnabled && !Button(window, "StartButton").IsEnabled,
+                            "uncertain program location allowed admin actions or launch");
+                        input.Text = oldData.Settings.ExecutablePath;
+                        Assert(messageBlock.Text == "隔离存储警告" && !Button(window, "SaveExecutableButton").IsEnabled,
+                            "restore or typing cleared a storage warning");
+                        LaunchConfigurationSnapshot(window, freshData);
+                        Assert(messageBlock.Text != "隔离存储警告", "healthy same-revision read kept stale storage warning");
+                    }
+                    else if (scenario != "save-lost")
                     {
                         Assert(!((TextBlock)window.FindName("ClassIslandPathDraft")).IsVisible &&
                             ((TextBlock)window.FindName("ClassIslandProgramStatus")).Text.StartsWith("已保存的位置"),
@@ -136,6 +179,10 @@ internal static partial class Program
                     else
                     {
                         Assert(((TextBlock)window.FindName("ConfigurationMessage")).Text.Contains("未能确认"), "lost save was reported as successful");
+                        input.Text = oldData.Settings.ExecutablePath;
+                        input.Text = freshData.Settings.ExecutablePath;
+                        Assert(messageBlock.Text.Contains("未能确认") && !Button(window, "SaveExecutableButton").IsEnabled,
+                            "editing after a lost receipt hid the warning or enabled replay");
                         freshServer.Dispose();
                         using var recoveryServer = Server();
                         var read = Read(recoveryServer, "classisland.execution.get");

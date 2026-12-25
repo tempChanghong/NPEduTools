@@ -195,10 +195,43 @@ internal static partial class Program
                 Invoke("ShowClassIslandPathSettings");
                 PumpUntil(() => pathField.IsKeyboardFocused, "path shortcut did not reveal/focus the folded field");
                 var draft = (TextBlock)window.FindName("ClassIslandPathDraft");
+                var feedback = (TextBlock)window.FindName("ConfigurationMessage");
+                var restore = Button(window, "RestoreExecutableButton");
+                var save = Button(window, "SaveExecutableButton");
+                var saved = (Expander)window.FindName("SavedClassIslandLocation");
+                var savedText = (TextBox)window.FindName("SavedExecutablePath");
+                var keep = Button(window, "KeepPathDraftButton");
+                void Reload()
+                {
+                    var task = LaunchConfigurationTask(main, "ReloadConfigurationAsync");
+                    PumpUntil(() => task.IsCompleted, "configuration reload timed out");
+                    task.GetAwaiter().GetResult();
+                }
+                const string alternate = @"C:\教学软件\备用\ClassIsland.exe";
+                AdminField(main, "_adminBusy", false);
+                pathField.Text = alternate;
+                int attempts = 0;
+                var blocked = ClassIslandLaunch(main, (_, _, _) => { attempts++; throw new Exception("unexpected launch"); });
+                PumpUntil(() => blocked.IsCompleted, "unsaved path did not return to the editor");
+                blocked.GetAwaiter().GetResult();
+                Assert(attempts == 0 && feedback.Text.Contains("还原") && !Button(main, "AdminRefresh").IsEnabled,
+                    "launch or admin inspection was allowed for a draft");
+                Reload();
+                Assert(pathField.Text == alternate && savedText.Text == path && restore.IsVisible && save.IsEnabled &&
+                    feedback.Text.Contains("保留"), "explicit read lost the draft or its recovery action");
+                feedback.BringIntoView(); window.UpdateLayout();
+                InspectViewport(pathField, restore, save, saved);
+                Snapshot(window, "classisland-restore-840-600.png");
+                Click(main, "RestoreExecutableButton");
+                Assert(pathField.Text == path && !draft.IsVisible && !restore.IsVisible && !saved.IsVisible && !save.IsEnabled &&
+                    !feedback.Text.Contains("保留") && Button(main, "AdminRefresh").IsEnabled,
+                    "restore retained stale feedback or left admin actions disabled");
+                AdminField(main, "_adminBusy", true);
                 pathField.Text = "edited-fixture.exe";
+                Reload();
                 Assert(draft.IsVisible && draft.Text == "新位置尚未保存", "draft has no inline status");
                 pathField.Text = " " + path.ToUpperInvariant() + " ";
-                Assert(!draft.IsVisible, "normalized saved path looked like an edit");
+                Assert(!draft.IsVisible && !feedback.Text.Contains("保留") && !restore.IsVisible, "normalized saved path looked like an edit");
                 pathField.Text = "edited-fixture.exe";
                 Volatile.Write(ref bridgeFault, 1);
                 RefreshBridge();
@@ -224,6 +257,23 @@ internal static partial class Program
                     "retrying with the visible action did not restore the school-time display");
                 Assert(draft.IsVisible && pathField.Text == "edited-fixture.exe" && course.Text == "未核实" && Window.GetWindow(refreshButton) == window,
                     "rechecking the bridge disturbed the path draft, substituted timetable evidence, or left the main window");
+                AdminField(main, "_adminBusy", false);
+                pathField.Text = alternate;
+                const string remote = @"D:\学校软件\教学工具\ClassIsland\多媒体教室\班级课表与时间服务\正式版\ClassIsland.Desktop\发布包\Windows-x64\ClassIsland.Desktop.exe";
+                LaunchConfigurationSnapshot(main, new(new(3, remote), null));
+                saved.IsExpanded = true;
+                feedback.BringIntoView(); window.UpdateLayout();
+                InspectViewport(pathField, restore, keep, savedText);
+                Assert(savedText.Text == remote && savedText.IsReadOnly && savedText.LineCount > 1 &&
+                    !save.IsEnabled && keep.IsVisible && restore.IsVisible, "long conflicting location is clipped or can be silently overwritten");
+                Snapshot(window, "classisland-conflict-840-600.png");
+                Click(main, "KeepPathDraftButton");
+                Assert(!keep.IsVisible && save.IsEnabled && pathField.Text == alternate, "editing the retained draft triggered a write or lost the input");
+                LaunchConfigurationSnapshot(main, new(new(4, remote + ".changed"), null));
+                Assert(!save.IsEnabled && keep.IsVisible, "renewed conflict was not detected");
+                Click(main, "RestoreExecutableButton");
+                Assert(pathField.Text == remote + ".changed" && !keep.IsVisible && !saved.IsExpanded, "restore selected an obsolete revision");
+                AdminField(main, "_adminBusy", true);
                 config.IsExpanded = false;
                 window.MinWidth = window.MinHeight = 0; window.Width = 1280; window.Height = 680;
                 ((FrameworkElement)window.Content).LayoutTransform = new ScaleTransform(.8, .8);
@@ -232,6 +282,7 @@ internal static partial class Program
                 Assert(requests.All(r => r.Capability is "classisland.config.get" or "classisland.school-clock"), "view setup or navigation issued a mutation or launched software");
                 window.Close();
             });
+            Checks.Add("ClassIsland path edits block launch, survive reads and clear on restore or normalized input. Long conflicting paths wrap at 840x600 and need a fresh explicit choice.");
             Checks.Add("Actual settings page and fake Host: fresh ClassIsland summary, explicit path shortcut, tab changes and polling preserve drafts/expansion; school-time summary fits simulated 200% work area and all requests are read-only");
             Checks.Add("Native ClassIsland overview at 1040x760 and 840x600: clock, program and course evidence stay separate; the current action fits at both widths while an interrupted, unsaved path remains intact");
         }
@@ -272,7 +323,7 @@ internal static partial class Program
                     Assert(control.IsVisible && position.Top >= -1 && position.Bottom <= viewport.ActualHeight + 1,
                         $"first-time ClassIsland control {control.Name} is clipped ({position}, viewport {viewport.ActualHeight})");
                 }
-                Assert(string.IsNullOrEmpty(path.Text) &&
+                Assert(string.IsNullOrEmpty(path.Text) && !save.IsEnabled && !Button(window, "RestoreExecutableButton").IsVisible &&
                     ((TextBlock)window.FindName("ConfigurationMessage")).Text.Contains("请选择本机 ClassIsland 程序") &&
                     requests.All(r => r is "classisland.config.get" or "classisland.school-clock"),
                     "first setup filled or changed a local program path");

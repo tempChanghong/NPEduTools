@@ -134,10 +134,11 @@ public partial class MainWindow
             if (!CurrentBridgeInspection(generation)) return null;
             if (response is not { Outcome: "Succeeded", Launch: { StorageWarning: null } data })
             {
+                WarnPathConfiguration(response.Launch?.StorageWarning ?? response.Message);
                 ShowClassIslandProgramStatus(null, "保存状态待核实");
                 return null;
             }
-            ApplyClassIslandConfiguration(data, rebaseDraft: false);
+            ApplyClassIslandConfiguration(data);
             return data;
         }
         catch (Exception error) when (IsManagementError(error))

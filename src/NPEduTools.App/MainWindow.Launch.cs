@@ -19,9 +19,10 @@ public partial class MainWindow
     internal async Task StartClassIslandAsync(Func<string, string, string?, Task<AdminResult>> run)
     {
         if (_actionInProgress || _adminBusy || _pendingStartId is not null || _exitBusy || _lifetime.IsCancellationRequested) return;
-        if (string.IsNullOrWhiteSpace(_savedPath) || !string.Equals(ExecutablePathBox.Text.Trim(), _savedPath, StringComparison.OrdinalIgnoreCase))
+        if (_configurationWarning is not null || string.IsNullOrWhiteSpace(_savedPath) || HasClassIslandPathDraft)
         {
-            ConfigurationMessage.Text = "请先保存当前程序路径，再启动 ClassIsland。";
+            RefreshPathEditor(_savedPath is null ? "请先保存当前程序路径，再启动 ClassIsland。"
+                : "请先保存新位置，或还原已保存位置再启动。");
             ShowClassIslandPathSettings(); return;
         }
         string path = _savedPath;
@@ -37,6 +38,11 @@ public partial class MainWindow
             if (_lifetime.IsCancellationRequested) return;
             if (result.Outcome == "NeedsElevation")
             {
+                if (_configurationWarning is not null || _savedPath != path || HasClassIslandPathDraft)
+                {
+                    SetLaunchMessage("程序位置已更改，请核对后重新启动。");
+                    return;
+                }
                 SetLaunchMessage(result.Message);
                 result = await run(result.ErrorCode == "TaskAccessDenied" ? "launch-elevated" : "elevate", path, result.Status?.Fingerprint);
                 if (_lifetime.IsCancellationRequested) return;
