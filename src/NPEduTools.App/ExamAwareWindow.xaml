@@ -256,23 +256,24 @@
                   TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,0,0,6"/>
        <TextBlock x:Name="PlayerStateText" Text="放映状态：未知" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,8"
                   AutomationProperties.AutomationId="ExamAwarePlayerState" AutomationProperties.LiveSetting="Polite"/>
-       <WrapPanel x:Name="PlanActions" Margin="0,0,0,4">
-        <Button Style="{StaticResource TeacherButton}" x:Name="PreparePlanButton" MinHeight="56" Content="选择并校验方案…" Click="PreparePlanClicked" IsEnabled="False" Margin="0,0,8,6" AutomationProperties.AutomationId="ExamAwarePreparePlan"/>
-        <Button Style="{StaticResource TeacherQuiet}" x:Name="CancelPlanReadButton" MinHeight="56" Content="取消读取" Click="CancelPlanReadClicked" Visibility="Collapsed" Margin="0,0,8,6" AutomationProperties.AutomationId="ExamAwareCancelPlanRead"/>
-        <Button Style="{StaticResource TeacherPrimary}" x:Name="PresentPlanButton" MinHeight="56" Content="开始放映" Click="PresentPlanClicked" IsEnabled="False" Margin="0,0,0,6" AutomationProperties.AutomationId="ExamAwarePresentPlan"/>
-       </WrapPanel>
-       <TextBlock x:Name="PlanFileText" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,2,0,6">
+       <TextBlock x:Name="PlanFileText" TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,4" AutomationProperties.AutomationId="ExamAwarePlanFile">
         <TextBlock.Style>
          <Style TargetType="TextBlock">
           <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
          </Style>
         </TextBlock.Style>
        </TextBlock>
-       <Border Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1" CornerRadius="6" Padding="10,8">
+       <TextBlock x:Name="PlanOperationText" TextWrapping="Wrap" FontSize="14" Margin="0,0,0,8" Foreground="{DynamicResource TeacherMutedBrush}"
+                  AutomationProperties.AutomationId="ExamAwarePlanOperation" AutomationProperties.LiveSetting="Polite"/>
+       <WrapPanel x:Name="PlanActions" Margin="0,0,0,4">
+        <Button Style="{StaticResource TeacherPrimary}" x:Name="RetryPlanButton" MinHeight="56" Content="重新读取并校验" Click="RetryPlanClicked" Visibility="Collapsed" Margin="0,0,8,6" AutomationProperties.AutomationId="ExamAwareRetryPlan"/>
+        <Button Style="{StaticResource TeacherButton}" x:Name="PreparePlanButton" MinHeight="56" Content="选择并校验方案…" Click="PreparePlanClicked" IsEnabled="False" Margin="0,0,8,6" AutomationProperties.AutomationId="ExamAwarePreparePlan"/>
+        <Button Style="{StaticResource TeacherQuiet}" x:Name="CancelPlanReadButton" MinHeight="56" Content="取消读取" Click="CancelPlanReadClicked" Visibility="Collapsed" Margin="0,0,8,6" AutomationProperties.AutomationId="ExamAwareCancelPlanRead"/>
+        <Button Style="{StaticResource TeacherPrimary}" x:Name="PresentPlanButton" MinHeight="56" Content="开始放映" Click="PresentPlanClicked" IsEnabled="False" Margin="0,0,0,6" AutomationProperties.AutomationId="ExamAwarePresentPlan"/>
+       </WrapPanel>
+       <Border x:Name="PlanSummaryBox" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1" CornerRadius="6" Padding="10,8">
         <TextBlock x:Name="PlanSummaryText" TextWrapping="Wrap" FontSize="14" LineHeight="23" AutomationProperties.AutomationId="ExamAwarePlanSummary"/>
        </Border>
-       <TextBlock x:Name="PlanOperationText" TextWrapping="Wrap" FontSize="13" Margin="0,8,0,0" Foreground="{DynamicResource TeacherMutedBrush}"
-                  AutomationProperties.AutomationId="ExamAwarePlanOperation" AutomationProperties.LiveSetting="Polite"/>
        <Expander Header="方案识别、格式与退出说明" Style="{DynamicResource TeacherExpander}" AutomationProperties.Name="方案识别、格式与退出说明" Margin="0,8,0,0">
         <StackPanel>
          <TextBlock x:Name="PlanIdentityText" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,4,0,0" AutomationProperties.AutomationId="ExamAwarePlanIdentity">

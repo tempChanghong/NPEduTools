@@ -125,6 +125,9 @@ internal static partial class Program
                 originalOperation.RequestId == request.RequestId && originalPlan.Sha256 == expectedSha,
                 "the real Host did not finish validating the original uploaded bytes");
             Assert(!present.IsEnabled && !Summary().Contains("隔离原编号考试"), "an unrelated success became actionable");
+            ShowExamAware(exam, ViewState()! with { BridgeState = "Disconnected", CanPresent = false, PreparedPlan = null });
+            Assert(!present.IsEnabled && ((TextBlock)exam.FindName("PlanOperationText")).Text.Contains("待核对"),
+                "a transient bridge loss discarded an unconfirmed request or allowed stale playback");
             Volatile.Write(ref responseFlavor, "wrong-digest");
             PumpUntil(() => ViewState()?.PreparedPlan?.Sha256 == wrongHash, "status did not expose the wrong-digest fixture to the page", 8);
             Assert(!present.IsEnabled && !Summary().Contains("隔离原编号考试"), "same request number with different bytes restored the wrong plan");
@@ -142,6 +145,7 @@ internal static partial class Program
             Stage("Exact original plan restored; testing the bounded file size");
 
             var open = typeof(ExamAwareWindow).GetField("_openPlanFile", ExamPlanPrivate)!;
+            var originalOpen = open.GetValue(exam);
             string good = Path.Combine(input, "bounded-current.json"), oversized = Path.Combine(input, "too-large.json");
             byte[] exact = new byte[ExamAwarePlanContract.MaxBytes];
             exact.AsSpan().Fill((byte)' ');
@@ -151,7 +155,9 @@ internal static partial class Program
             var rejected = SelectExamPlanForTest(exam, oversized);
             PumpUntil(() => rejected.IsCompleted && prepare.IsEnabled, "oversized file did not settle");
             rejected.GetAwaiter().GetResult();
-            Assert(!present.IsEnabled && Volatile.Read(ref pipeWrites) == 1, "oversized file was sent or older plan was reenabled");
+            Assert(!present.IsEnabled && Volatile.Read(ref pipeWrites) == 1 &&
+                ((TextBlock)exam.FindName("PlanOperationText")).Text.Contains("超过 24 KiB"),
+                "oversized file was sent, mislabelled or older plan was reenabled");
             See("上限内新方案", SelectExamPlanForTest(exam, good));
             Assert(Volatile.Read(ref pipeWrites) == 2, "exact 24 KiB file did not send exactly once");
             Checks.Add($"T15 {(unc is null ? "local" : "real UNC")} FileStream: exact 24 KiB passes and one byte over is rejected before any Host mutation");
@@ -187,6 +193,8 @@ internal static partial class Program
                 Snapshot(main, "examaware-reading-cancellable-840-600.png");
                 Click(exam, "CancelPlanReadButton");
                 PumpUntil(() => prepare.IsEnabled && !cancel.IsVisible, "cancelling did not reopen choice while old IO was still blocked");
+                Assert(((TextBlock)exam.FindName("PlanOperationText")).Text.Contains("已取消读取") &&
+                    Button(exam, "RetryPlanButton").IsEnabled && !present.IsEnabled, "cancel did not leave a retryable selection");
                 string newer = Path.Combine(input, "picked-after-cancel.json");
                 File.WriteAllBytes(newer, ExamPlanBytes("取消后选择的新方案"));
                 See("取消后选择的新方案", SelectExamPlanForTest(exam, newer));
@@ -215,7 +223,9 @@ internal static partial class Program
                 Checks.Add("T15 held bounded read stays off dispatcher; navigation/reentry preserve the same real window; superseded late bytes cannot send or overwrite new plan");
                 Stage("Both held file stages passed");
             }
-            finally { releaseOpen.Set(); releaseRead.Set(); }
+            finally { releaseOpen.Set(); releaseRead.Set(); open.SetValue(exam, originalOpen); }
+            CheckExamPlanRetry(main, exam, input, ViewState()!, () => Volatile.Read(ref pipeWrites));
+            Assert(Volatile.Read(ref bridgeWrites) == 5, "plan retry did not reach the bridge exactly once");
         }
         finally
         {

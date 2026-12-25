@@ -22,7 +22,8 @@ public partial class ExamAwareWindow
             state.Player is { Known: true, Sessions.Length: > 0 } player ? $"已有 {player.Sessions.Length} 个放映会话" :
             !state.CanPresent ? "放映权限不可用" :
             state.Player is not { Known: true } ? "放映状态待核实" :
-            _prepared is { } plan ? $"已校验 · {plan.ExamName} · {plan.Exams.Length} 场" : "待选择方案";
+            _prepared is { } plan ? $"已校验 · {plan.ExamName} · {plan.Exams.Length} 场" :
+            _selectedFile is not null ? "待校验" : "待选择方案";
         PlanSummaryLabel.ToolTip = PlanSummaryLabel.Text;
     }
 

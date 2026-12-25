@@ -304,7 +304,11 @@ public partial class ExamAwareWindow : Window
         {
             var response = await RequestAsync(capability, save, autoStartEnabled, expectedRevision, plan);
             if (_closing) return;
-            if (plan?.Action == "start" && response.Outcome == "Accepted") _planPreparation = null;
+            if (plan?.Action == "start" && response.Outcome == "Accepted")
+            {
+                _planPreparation = null;
+                _presentationRequestId = response.RequestId;
+            }
             _protocolMismatch = false;
             if (response.Outcome == "Succeeded" && (capability is "examaware.config.set" or "examaware.pairing.reset"))
                 ConnectionChanged(capability);
