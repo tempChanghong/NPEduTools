@@ -68,6 +68,7 @@ internal static partial class Program
     {
         CheckWorkspaceTypography();
         RunWorkspaceFeedbackChecks();
+        RunButtonStateChecks();
         RunDesktopDensityRecoveryChecks();
         RunGeneralSettingsRowChecks();
         string pipe = "NPEduTools.Test.density." + Guid.NewGuid().ToString("N");

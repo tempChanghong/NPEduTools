@@ -4,24 +4,10 @@
   </WindowChrome.WindowChrome>
   <Window.Resources>
     <BooleanToVisibilityConverter x:Key="SchoolToolsVisibility" />
-    <Style x:Key="WorkspaceSegment" TargetType="Button" BasedOn="{StaticResource TeacherQuiet}">
+    <Style x:Key="WorkspaceSegment" TargetType="Button" BasedOn="{StaticResource TeacherSegment}">
       <Setter Property="MinHeight" Value="56" />
       <Setter Property="MinWidth" Value="118" />
       <Setter Property="Padding" Value="10,4" />
-      <Style.Triggers>
-        <Trigger Property="IsMouseOver" Value="True">
-          <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
-        </Trigger>
-        <Trigger Property="Tag" Value="active">
-          <Setter Property="Background" Value="{DynamicResource TeacherAccentBrush}" />
-          <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}" />
-          <Setter Property="FontWeight" Value="SemiBold" />
-        </Trigger>
-        <Trigger Property="IsPressed" Value="True">
-          <Setter Property="Background" Value="{DynamicResource TeacherAccentHoverBrush}" />
-          <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}" />
-        </Trigger>
-      </Style.Triggers>
     </Style>
     <Style x:Key="SidebarGlyph" TargetType="TextBlock" BasedOn="{StaticResource WorkspaceGlyph}" />
     <Style x:Key="SidebarHeading" TargetType="TextBlock">

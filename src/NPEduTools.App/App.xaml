@@ -11,66 +11,10 @@
     <SolidColorBrush x:Key="Ink" Color="#202E35" />
     <SolidColorBrush x:Key="Muted" Color="#718089" />
     <SolidColorBrush x:Key="Accent" Color="#147D68" />
-    <Style TargetType="Button">
-      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
-      <Setter Property="FontSize" Value="14" />
-      <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="MinHeight" Value="48" />
-      <Setter Property="Padding" Value="18,10" />
-      <Setter Property="Background" Value="#EEF2F3" />
-      <Setter Property="Foreground" Value="#31434B" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Grid>
-              <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="{TemplateBinding Padding}">
-                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True" />
-              </Border>
-              <Border x:Name="FocusRing" BorderBrush="{TemplateBinding Foreground}" BorderThickness="2" CornerRadius="8"
-                      Margin="2" IsHitTestVisible="False" Visibility="Hidden"/>
-            </Grid>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Chrome" Property="Opacity" Value="0.84" />
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Chrome" Property="Opacity" Value="0.65" />
-              </Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="Chrome" Property="Opacity" Value="0.4" />
-              </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="FocusRing" Property="Visibility" Value="Visible" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Background" Value="#147D68" />
-      <Setter Property="Foreground" Value="White" />
-    </Style>
-    <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="#718089" />
-    </Style>
-    <Style x:Key="Navigation" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="#65746F" />
-      <Setter Property="HorizontalContentAlignment" Value="Left" />
-      <Setter Property="Margin" Value="0,0,0,6" />
-      <Style.Triggers>
-        <Trigger Property="Tag" Value="active">
-          <Setter Property="Background" Value="#E2F0E9" />
-          <Setter Property="Foreground" Value="#176650" />
-        </Trigger>
-      </Style.Triggers>
-    </Style>
+    <Style TargetType="Button" BasedOn="{StaticResource TeacherButton}" />
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource TeacherPrimary}" />
+    <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource TeacherQuiet}" />
+    <Style x:Key="Navigation" TargetType="Button" BasedOn="{StaticResource TeacherNavigation}" />
     <Style TargetType="TextBox">
       <Setter Property="FocusVisualStyle" Value="{x:Null}" />
       <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />

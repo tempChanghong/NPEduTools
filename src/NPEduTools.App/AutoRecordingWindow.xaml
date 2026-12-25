@@ -127,7 +127,7 @@
                     AutomationProperties.AutomationId="AutoToggleReal" Margin="0,0,6,2" />
             <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1,0,0,0" Margin="4,0,0,2" Padding="10,0,0,0"
                     Visibility="{Binding Visibility, ElementName=StopCurrent}">
-              <Button x:Name="StopCurrent" MinHeight="55" MinWidth="106" Padding="8,3" Style="{DynamicResource TeacherQuiet}"
+              <Button x:Name="StopCurrent" MinHeight="55" MinWidth="106" Padding="8,3" Style="{DynamicResource TeacherButton}"
                       Click="StopCurrentClicked" Visibility="Collapsed" AutomationProperties.AutomationId="AutoStopCurrent">
                 <StackPanel>
                   <TextBlock x:Name="StopTarget" FontSize="13" HorizontalAlignment="Center" />
@@ -144,11 +144,11 @@
                    Style="{DynamicResource SettingsHint}" TextWrapping="Wrap"/>
         <Border Height="1" Background="{DynamicResource TeacherShellLineBrush}" Margin="0,3,0,2" />
         <WrapPanel VerticalAlignment="Center">
-          <local:TargetedActionButton x:Name="RealSkipDay" Content="跳过今天的自动录课" Style="{DynamicResource TeacherQuiet}" Click="RealSkipDayClicked"
-                  AutomationProperties.AutomationId="AutoRealSkipDay" Padding="10,4" Margin="0,0,4,0" />
-          <Button Content="录制设置" Style="{DynamicResource TeacherQuiet}" Click="RecordingSettingsClicked"
+          <local:TargetedActionButton x:Name="RealSkipDay" Content="跳过今天的自动录课…" Style="{DynamicResource TeacherButton}" Click="RealSkipDayClicked"
+                  AutomationProperties.AutomationId="AutoRealSkipDay" Padding="10,4" Margin="0,2,10,2" />
+          <Button Content="录制设置" Style="{DynamicResource TeacherLink}" Click="RecordingSettingsClicked"
                   AutomationProperties.AutomationId="AutoRecordingSettings" Padding="10,4" Margin="0,0,4,0" />
-          <Button Content="课前与课后时长" Style="{DynamicResource TeacherQuiet}" Click="RecordingMarginsClicked"
+          <Button Content="课前与课后时长" Style="{DynamicResource TeacherLink}" Click="RecordingMarginsClicked"
                   AutomationProperties.AutomationId="AutoRecordingMargins" Padding="10,4" Margin="0,0,4,0" />
           <Expander x:Name="AutoSourceDetails" Header="课表与时间" Style="{DynamicResource TeacherExpander}" FontSize="13"
                     VerticalAlignment="Center" AutomationProperties.Name="学校课表与时间详情" />

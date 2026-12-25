@@ -1,7 +1,9 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
+using NPEduTools.Controls;
 using NPEduTools.Contracts;
 using NPEduTools.Core;
 
@@ -229,7 +231,11 @@ public partial class MainWindow
             };
         }
         _workspaceDeviceReportOffset = WorkspaceReportScroll.VerticalOffset;
+        // Keep the input cue when a click moves focus to the new page's Back button.
+        bool pointer = Keyboard.FocusedElement is Button source && ButtonFocus.GetPointer(source);
         RestoreWorkspaceDevices();
+        if (pointer && WorkspaceDevicesBack.IsKeyboardFocused)
+            ButtonFocus.SetPointer(WorkspaceDevicesBack, true);
     }
 
     private void RestoreWorkspaceDevices()
@@ -258,6 +264,7 @@ public partial class MainWindow
 
     private void ReturnFromDevicesClicked(object sender, RoutedEventArgs e)
     {
+        bool pointer = ButtonFocus.GetPointer(WorkspaceDevicesBack);
         string origin = _workspaceDevicesOrigin;
         if (origin == "Settings" && _deviceSettingsReturn is { } restore) restore();
         else if (origin == "Home") SelectPage(false);
@@ -275,7 +282,7 @@ public partial class MainWindow
             if (anchor is not { IsVisible: true }) return;
             if (origin == "Reports") WorkspaceReportScroll.ScrollToVerticalOffset(_workspaceDeviceReportOffset);
             anchor.BringIntoView();
-            anchor.Focus();
+            if (anchor.Focus() && pointer) ButtonFocus.SetPointer(anchor, true);
         }, DispatcherPriority.Input);
     }
     private void WorkspaceCalibrationClicked(object sender, RoutedEventArgs e) => ShowWorkspaceCalibration();

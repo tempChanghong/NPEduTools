@@ -87,7 +87,15 @@ internal static partial class Program
                 var schoolStatus = (TextBlock)schoolPage.FindName("DeviceWorkspaceStatus");
                 PumpUntil(() => schoolEntry.IsVisible && schoolStatus.Text.Contains("已选麦克风不可用"), "school summary did not expose the unavailable mic");
                 Capture(840, 600, "school-entry-narrow", (ScrollViewer)schoolPage.FindName("PageScroll"), schoolEntry, schoolStatus);
+                schoolEntry.Focus();
+                schoolEntry.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                    { RoutedEvent = Mouse.PreviewMouseDownEvent, Handled = true });
                 Click(schoolPage, "DeviceWorkspaceEntry");
+                var deviceBack = Button(main, "WorkspaceDevicesBack");
+                main.UpdateLayout();
+                Assert(deviceBack.IsKeyboardFocused &&
+                    !((Border)deviceBack.Template.FindName("FocusRing", deviceBack)).IsVisible,
+                    "pointer navigation lost Back focus or showed a keyboard outline");
                 var picker = (StudyDevicePicker)((ContentControl)main.FindName("WorkspaceDevicesHost")).Content;
                 var scroll = (ScrollViewer)main.FindName("WorkspaceDevicesScroll");
                 var mic = Field<ComboBox>("StudyMicrophone");

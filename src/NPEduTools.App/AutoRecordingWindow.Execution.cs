@@ -385,7 +385,7 @@ public partial class AutoRecordingWindow
             _realRecording.State.Control?.SessionId) : null);
         RealSkipDay.Visibility = browsing ? Visibility.Collapsed : Visibility.Visible;
         RealSkipDay.IsEnabled = dayAvailable;
-        RealSkipDay.Content = resume ? "恢复今天的自动录课" : "跳过今天的自动录课";
+        RealSkipDay.Content = resume ? "恢复今天的自动录课" : "跳过今天的自动录课…";
         RealSkipDay.ToolTip = resume ? "恢复今天余下的自动录课安排。" : "只跳过学校日期当天的自动录课。";
         AutomaticReview.Revalidate();
     }

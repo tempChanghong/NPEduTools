@@ -71,16 +71,8 @@
     <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}"/>
     <Setter Property="AutomationProperties.LiveSetting" Value="Polite"/>
    </Style>
-   <Style x:Key="DeviceAction" TargetType="Button" BasedOn="{StaticResource TeacherButton}">
-    <Setter Property="MinHeight" Value="{DynamicResource WorkspaceTouchHeight}"/>
+   <Style x:Key="DeviceAction" TargetType="Button" BasedOn="{StaticResource TeacherPrimary}">
     <Setter Property="Padding" Value="12,6"/>
-    <Style.Triggers>
-     <Trigger Property="IsEnabled" Value="True">
-      <Setter Property="Background" Value="{DynamicResource TeacherAccentBrush}"/>
-      <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}"/>
-     </Trigger>
-    </Style.Triggers>
    </Style>
    <Style x:Key="PendingDeviceText" TargetType="TextBlock" BasedOn="{StaticResource OptionalNoteText}">
     <Setter Property="Background" Value="{DynamicResource TeacherHoverBrush}"/>

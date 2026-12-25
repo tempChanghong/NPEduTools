@@ -274,6 +274,10 @@ internal static partial class Program
             Publish(new("Recording", "第三场录课", Seconds: 7, Control: next));
             Checks.Add("Requesting, backend Saving, missing output and confirmed Saved were distinguished. Two stale reads could not replace the later live recording.");
 
+            // The saved-to-live transition can reposition the overlay using the real desktop.
+            // Reapply the simulated work area before computing native touch coordinates.
+            CapHeight();
+            Assert(GeometryIsReachable(stopButton), "stop is outside the short panel after a new recording");
             StartStop();
             PumpUntil(() => Volatile.Read(ref stops) == 2 && status.Text.Contains("无法确认录课是否已停止"), "a lost stop response did not show a result to verify");
             Assert(!pause.IsEnabled && !stopButton.IsEnabled, "disconnect enabled unsafe writes");
