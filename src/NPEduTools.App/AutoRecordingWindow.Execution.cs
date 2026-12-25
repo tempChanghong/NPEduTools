@@ -62,7 +62,7 @@ public partial class AutoRecordingWindow
         entry.Reason?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
         entry.Phase == "Recorded" && Path.GetFileName(entry.OutputFile)?.Contains(query, StringComparison.OrdinalIgnoreCase) == true;
 
-    private void RefreshRecordRows()
+    private void RefreshRecordRows(bool polling = false)
     {
         if (RealEvents is null || RealEventsEmpty is null) return;
         static bool NeedsAttention(RecordingExecution entry) =>
@@ -78,16 +78,19 @@ public partial class AutoRecordingWindow
             _ => true
         }).ToArray();
         _recordAttention = _recordFilter == 0 ? matches.Count(NeedsAttention) : 0;
-        RealEvents.ItemsSource = rows.Select(e => new ExecutionRow(
+        var visible = rows.Select(e => new ExecutionRow(
             $"{e.Subject} · {e.Date:yyyy-MM-dd} {e.Start:HH:mm}", PhaseLabel(e), e.Reason,
             e.Phase == "Recorded" && !string.IsNullOrWhiteSpace(e.OutputFile) ? e.OutputFile : null,
             string.IsNullOrWhiteSpace(e.RecoveryDirectory) ? null : e.RecoveryDirectory,
             CanOfferRecovery(e) ? e : null,
             CanOfferShareExport(e) ? e.SessionId : null,
             CanOfferRecheck(e) ? e.SessionId : null, e.SessionId)).ToArray();
+        var position = UpdateHistoryRows(visible, polling);
         RefreshHistoryStatus();
         RefreshHistoryFeedback();
         UpdateMediaActionAvailability();
+        if (position is not null) RestoreHistoryPosition(position);
+        else if (!polling) HistoryScroll?.ScrollToTop();
     }
 
     private void RefreshHistoryStatus()
@@ -353,7 +356,7 @@ public partial class AutoRecordingWindow
         if (RealEvents.ItemsSource is null || !_recordRows.SequenceEqual(state.Recent))
         {
             _recordRows = state.Recent;
-            RefreshRecordRows();
+            RefreshRecordRows(polling: true);
         }
         else RefreshHistoryStatus();
         // RecordingClient publishes history before it updates StateAvailable on reconnect.

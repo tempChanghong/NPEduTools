@@ -13,6 +13,7 @@ internal static partial class Program
 {
     private static void RunRecordingHistoryDiagnosticsChecks()
     {
+        RunRecordingHistoryReadingChecks();
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         string pipe = "NPEduTools.Test.recording-history." + Guid.NewGuid().ToString("N");
         string preferences = StartupPreferencesStore.PathFor(pipe);

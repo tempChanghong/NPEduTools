@@ -684,7 +684,8 @@
             <Border Grid.Row="2" Style="{DynamicResource SettingsGroupSurface}" Padding="6" CornerRadius="{DynamicResource WorkspaceCardRadius}">
               <Grid>
                 <ListBox x:Name="RealEvents" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                 SizeChanged="HistorySizeChanged"
+                 SizeChanged="HistorySizeChanged" ScrollViewer.CanContentScroll="False"
+                 GotTouchCapture="HistoryGotCapture" LostTouchCapture="HistoryLostCapture" PreviewTouchMove="HistoryTouchMove"
                  ScrollViewer.PanningMode="VerticalOnly" AutomationProperties.AutomationId="AutoRealEvents">
                   <ListBox.ItemContainerStyle>
                     <Style TargetType="ListBoxItem">
@@ -712,7 +713,7 @@
                   </ListBox.ItemContainerStyle>
                   <ListBox.ItemTemplate>
                     <DataTemplate>
-                      <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,0,0,1" Padding="6,8">
+                      <Border DataContext="{Binding Display}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,0,0,1" Padding="6,8">
                         <Grid>
                           <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                           <StackPanel Margin="0,0,8,0">
@@ -751,9 +752,9 @@
                           <StackPanel Grid.Column="1" VerticalAlignment="Top" HorizontalAlignment="Right"
                                       MaxWidth="{Binding Tag.ActionWidth, RelativeSource={RelativeSource AncestorType=ListBox}, FallbackValue=300}">
                             <WrapPanel>
-                              <Button Content="打开原视频" Padding="8,6" Style="{DynamicResource TeacherButton}" Click="OpenRecordVideoClicked" MinHeight="56" Margin="0,0,4,4"
+                              <local:TargetedActionButton Target="{Binding Video}" Content="打开原视频" Padding="8,6" Style="{DynamicResource TeacherButton}" Click="OpenRecordVideoClicked" MinHeight="56" Margin="0,0,4,4"
                                       Visibility="{Binding HasVideo, Converter={StaticResource RecordingLocationVisibility}}" />
-                              <Button Content="导出分享副本" Padding="7,3" Visibility="{Binding CanExportShare, Converter={StaticResource RecordingLocationVisibility}}" Style="{DynamicResource TeacherButton}" Click="ExportShareCopyClicked" MinHeight="56" Margin="0,0,4,4"
+                              <local:TargetedActionButton Target="{Binding Video}" Content="导出分享副本" Padding="7,3" Visibility="{Binding CanExportShare, Converter={StaticResource RecordingLocationVisibility}}" Style="{DynamicResource TeacherButton}" Click="ExportShareCopyClicked" MinHeight="56" Margin="0,0,4,4"
                                         IsEnabled="{Binding Tag.CanExport, RelativeSource={RelativeSource AncestorType=ListBox}, FallbackValue=False}"
                                         ToolTip="保留原视频，另存上限为 500 MB 的分享副本，保留原帧率与音频"
                                       AutomationProperties.Name="{Binding ShareActionName}" AutomationProperties.HelpText="保留原视频，另存上限为 500 MB 的分享副本">
@@ -765,16 +766,16 @@
                                     </StackPanel>
                                   </DataTemplate>
                                 </Button.ContentTemplate>
-                              </Button>
-                              <Button Content="{Binding FolderAction}" AutomationProperties.Name="{Binding FolderActionName}" Padding="8,6" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordFolderClicked" MinHeight="56" Margin="0,0,4,4"
+                              </local:TargetedActionButton>
+                              <local:TargetedActionButton Target="{Binding Folder}" Content="{Binding FolderAction}" AutomationProperties.Name="{Binding FolderActionName}" Padding="8,6" Style="{DynamicResource TeacherQuiet}" Click="OpenRecordFolderClicked" MinHeight="56" Margin="0,0,4,4"
                                       Visibility="{Binding HasFolder, Converter={StaticResource RecordingLocationVisibility}}" />
-                              <Button Content="检查保存位置" Style="{DynamicResource TeacherQuiet}" Click="RecheckExecutionClicked" MinHeight="56" Margin="0,0,4,4"
+                              <local:TargetedActionButton Target="{Binding RecheckSession}" Content="检查保存位置" Style="{DynamicResource TeacherQuiet}" Click="RecheckExecutionClicked" MinHeight="56" Margin="0,0,4,4"
                                       Visibility="{Binding CanRecheck, Converter={StaticResource RecordingLocationVisibility}}"
                                       IsEnabled="{Binding Tag.CanRecheck, RelativeSource={RelativeSource AncestorType=ListBox}, FallbackValue=False}"
                                       ToolTip="立即让后台重新检查这段录课的保存位置；不会重新录制"
                                       AutomationProperties.Name="{Binding RecheckActionName}" />
                             </WrapPanel>
-                            <Button Content="仅恢复可用片段" AutomationProperties.Name="{Binding RecoveryActionName}" Style="{DynamicResource TeacherButton}" Click="RecoverAvailableClicked" MinHeight="56"
+                            <local:TargetedActionButton Target="{Binding Recovery}" Content="仅恢复可用片段" AutomationProperties.Name="{Binding RecoveryActionName}" Style="{DynamicResource TeacherButton}" Click="RecoverAvailableClicked" MinHeight="56"
                                     Visibility="{Binding CanRecover, Converter={StaticResource RecordingLocationVisibility}}"
                                     IsEnabled="{Binding Tag.CanRecover, RelativeSource={RelativeSource AncestorType=ListBox}, FallbackValue=False}" />
                           </StackPanel>

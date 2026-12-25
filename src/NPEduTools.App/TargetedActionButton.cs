@@ -9,7 +9,18 @@ public sealed class TargetedActionButton : Button
 {
     private sealed record Press(object Target, Key Key, TouchDevice? Finger);
     private Press? _press;
-    internal object? Target { get; private set; }
+    public static readonly DependencyProperty TargetProperty = DependencyProperty.Register(
+        nameof(Target), typeof(object), typeof(TargetedActionButton),
+        new PropertyMetadata(null, (sender, change) =>
+        {
+            if (!Equals(change.OldValue, change.NewValue)) ((TargetedActionButton)sender).CancelPress();
+        }));
+
+    public object? Target
+    {
+        get => GetValue(TargetProperty);
+        set => SetValue(TargetProperty, value);
+    }
 
     public TargetedActionButton()
     {
@@ -23,9 +34,8 @@ public sealed class TargetedActionButton : Button
     internal object? SetTarget(object? target)
     {
         if (Equals(target, Target)) return null;
-        Target = target;
         var interrupted = _press?.Target;
-        CancelPress();
+        Target = target;
         return interrupted;
     }
 

@@ -55,17 +55,19 @@ public partial class AutoRecordingWindow
     private void RefreshLocator(Button button)
     {
         bool duplicate = button == LocatePreviousShare && Equals(button.Tag, LocateShare.Tag);
-        button.Visibility = !duplicate && button.Tag is Guid id && _recordRows.Any(entry => entry.SessionId == id) &&
-            !RealEvents.Items.OfType<ExecutionRow>().Any(row => row.Session == id)
+        button.Visibility = !duplicate && button.Tag is Guid id && HasUniqueLesson(id) &&
+            !_historyItems.Any(row => row.Session == id)
             ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private bool HasUniqueLesson(Guid id) => id != Guid.Empty && _recordRows.Count(entry => entry.SessionId == id) == 1;
+
     private void LocateLessonClicked(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: Guid session } || !_recordRows.Any(entry => entry.SessionId == session)) return;
+        if (sender is not Button { Tag: Guid session } || !HasUniqueLesson(session)) return;
         RecordFilter.SelectedIndex = 0;
         RecordSearch.Clear();
-        var row = RealEvents.Items.OfType<ExecutionRow>().FirstOrDefault(item => item.Session == session);
+        var row = _historyItems.FirstOrDefault(item => item.Session == session);
         if (row is null) return;
         RealEvents.SelectedItem = row;
         RealEvents.ScrollIntoView(row);
