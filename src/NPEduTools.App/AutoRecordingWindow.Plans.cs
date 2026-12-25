@@ -44,8 +44,7 @@ public partial class AutoRecordingWindow
         { _writable = false; SetPlanFeedback("录课计划无法读取，原文件已保留；修改及试运行已停用。"); }
         if (_writable && _bookStore.Migrated) ShowPlanNotice($"旧规则已备份并导入，暂未启用。新规则默认排除 {RecordingPlanBook.DefaultExcluded.Length} 项科目，请核对原筛选后再启用。");
         else if (_writable && _bookStore.DefaultExclusionsUpdated) ShowPlanNotice("原默认排除科目已补充周测；明确指定录制的科目和单日安排继续有效。请保存设置。");
-        ExcludedNames.Text = string.Join(Environment.NewLine, _book.ExcludedNames);
-        PauseThrough.SelectedDate = _book.PauseThrough?.ToDateTime(TimeOnly.MinValue);
+        InitializePolicyEditors();
         TrackRuleEdits();
         _ready = true;
         RefreshRuleList();
@@ -102,7 +101,8 @@ public partial class AutoRecordingWindow
     }
     private static TimeOnly ParseTime(string text) => TimeOnly.TryParseExact(text.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
         ? time : throw new InvalidDataException("时间请填写 HH:mm，例如 09:58。");
-    private bool ChangeBook(Func<RecordingPlanBook, RecordingPlanBook> change, string message, Action<string, bool>? feedback = null)
+    private bool ChangeBook(Func<RecordingPlanBook, RecordingPlanBook> change, string message,
+        Action<string, bool>? feedback = null, Action? committed = null)
     {
         if (!_writable) return false;
         void Report(string text, bool error)
@@ -116,6 +116,7 @@ public partial class AutoRecordingWindow
             if (CalendarRecordingPlanner.Validate(next) is { } error) throw new InvalidDataException(error);
             // Commit configuration before exposing it to the rehearsal engine.
             _bookStore.Save(next); _book = next; _savedBook = next;
+            committed?.Invoke();
             RebuildPlans(); _preview.Tick(_source, _plans, _clock.Read(Elapsed), Elapsed); Save(); Render();
             // The plan has committed even if saving the resulting trial history fails.
             Report(_writable ? message : "录课计划已保存，但试运行记录无法保存，试运行已停止。请检查文件夹权限及剩余空间。", !_writable);
@@ -125,7 +126,7 @@ public partial class AutoRecordingWindow
         {
             var reason = error switch
             {
-                UnauthorizedAccessException => "没有写入录课计划的权限，请检查文件夹权限。",
+                UnauthorizedAccessException => "无法写入录课计划。请检查文件是否被占用，以及文件夹是否允许写入。",
                 IOException => "无法保存录课计划。请检查文件是否被占用、磁盘空间是否充足，再重试。",
                 _ => error.Message
             };
@@ -462,7 +463,12 @@ public partial class AutoRecordingWindow
             if (start >= end) throw new InvalidDataException("结束时间须晚于开始时间，并在同一天。");
             var slot = new DatedRecording(id, name, date, start, end);
             return b with { Dated = editing is null ? [.. b.Dated, slot] : b.Dated.Select(d => d.Id == id ? slot : d).ToArray() };
-        }, editing is null ? "已添加单次录课。" : "已保存时段修改。", (text, error) => DayFeedback(DatedFeedback, text, error))) return;
+        }, editing is null ? "已添加单次录课。" : "已保存时段修改。", (text, error) =>
+        {
+            if (!error && ViewedPause is { } pause)
+                DraftFeedback(DatedFeedback, $"{text}{pause}，该时段不录。");
+            else DayFeedback(DatedFeedback, text, error);
+        })) return;
         _refreshingPlans = true;
         try { SelectSlot(id, date); }
         finally { _refreshingPlans = false; }
@@ -516,9 +522,4 @@ public partial class AutoRecordingWindow
         RefreshDatedTarget();
         NewDated.Focus();
     }
-    private void ExclusionsClicked(object sender, RoutedEventArgs e) => ChangeBook(b => b with {
-        ExcludedNames = ExcludedNames.Text.Split(['\r', '\n', ',', '，', ';', '；'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(CalendarRecordingPlanner.NormalizeSubject).Distinct().ToArray(), Subjects = b.Subjects.Where(s => s.Explicit).ToArray() }, "默认排除已保存；明确设置的科目例外继续保留。");
-    private void PauseThroughClicked(object sender, RoutedEventArgs e) => ChangeBook(b => b with {
-        PauseThrough = PauseThrough.SelectedDate is { } date ? DateOnly.FromDateTime(date) : null }, "暂停日期已保存（包含该日），留空表示恢复。");
 }

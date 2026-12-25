@@ -9,7 +9,8 @@ using NPEduTools.Core;
 
 internal static partial class Program
 {
-    private static void RunRecordingDayPlanChecks(bool weekly = false)
+    private enum PlanEditor { Day, Weekly, Policies }
+    private static void RunRecordingDayPlanChecks(PlanEditor editor = PlanEditor.Day)
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         string pipe = "NPEduTools.Test.day-plan." + Guid.NewGuid().ToString("N");
@@ -44,7 +45,7 @@ internal static partial class Program
                 Set("_today", date); Set("_source", source);
                 void Refresh() => type.GetMethod("SetViewDate", flags)!.Invoke(window, [date, true]);
                 Refresh();
-                if (weekly)
+                if (editor == PlanEditor.Weekly)
                 {
                     CheckWeeklyPlanEditor(window, planPath, source, day => { Set("_source", day); Refresh(); });
                     window.Shutdown();
@@ -71,6 +72,115 @@ internal static partial class Program
                     Snapshot(owner, file);
                 }
 
+                if (editor == PlanEditor.Policies)
+                {
+                    var pause = window.PauseThrough;
+                    var names = window.ExcludedNames;
+                    var until = date.AddDays(2);
+                    sections.SelectedIndex = 2;
+                    pause.SelectedDate = until.ToDateTime(TimeOnly.MinValue);
+                    names.Text = "语文";
+                    Click(owner, "SavePause");
+                    Assert(store.Read().PauseThrough == until && !store.Read().ExcludedNames.Contains("语文") &&
+                        window.ExclusionsFeedback.Text.Contains("未保存"), "date save committed or masked the list draft");
+                    pause.SelectedDate = null;
+                    Assert(window.PauseFeedback.Text.Contains("未保存") && window.PauseSummary.Text.Contains("2031-04-09"),
+                        "clearing the date kept the last success or concealed the persisted date");
+                    Refresh();
+                    Capture(window.SavePause, "policies-drafts.png");
+                    using (new FileStream(planPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        Click(owner, "SavePause");
+                        Click(owner, "SaveExclusions");
+                        Assert(window.PauseFeedback.Text.Contains("未应用修改") && window.ExclusionsFeedback.Text.Contains("未应用修改")
+                            && store.Read().PauseThrough == until && names.Text == "语文", "failed writes changed the draft or persisted policy");
+                    }
+                    Click(owner, "SaveExclusions");
+                    Assert(store.Read().ExcludedNames is ["语文"] && store.Read().PauseThrough == until &&
+                        window.PauseFeedback.Text.Contains("未应用修改"), "retry saved a sibling draft or cleared its error");
+                    names.Text = "英语";
+                    Assert(window.ExclusionsFeedback.Text.Contains("未保存"), "old exclusion receipt survived a text edit");
+                    Capture(window.SaveExclusions, "exclusions-draft.png");
+                    Click(owner, "ResetPause");
+                    Assert(pause.SelectedDate == until.ToDateTime(TimeOnly.MinValue) && names.Text == "英语", "reset crossed editor boundaries");
+                    Checks.Add("Pause and exclusion edits, failed writes, retry and reset remain independent across a refresh.");
+
+                    sections.SelectedIndex = 0;
+                    grid.SelectedIndex = 0;
+                    Choose(include);
+                    Assert(include.IsChecked == true && preview.Text.Contains("这节课不录") && preview.Text.Contains("2031-04-09") &&
+                        !window.DayOverrideFeedback.IsVisible && !CalendarRecordingPlanner.Build(store.Read(), date, source)[0].Selected,
+                        "saved include was presented as effective through a date pause");
+                    Capture(window.ViewCoursePause, "day-paused.png");
+                    grid.SelectedIndex = 1;
+                    Choose(include);
+                    margins.SelectedIndex = 1;
+                    Assert(preview.Text.Contains("仍不录") && apply.IsEnabled, "unsaved margin promised recording through the pause");
+                    using (new FileStream(planPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        Click(owner, "ApplyDayMargin");
+                        Assert(margins.IsVisible && margins.SelectedIndex == 1 && apply.IsEnabled &&
+                            window.DayOverrideFeedback.Text.Contains("未应用修改") && store.Read().Overrides.Length == 1,
+                            "locked plan lost the chosen duration or persisted the change");
+                    }
+                    Click(owner, "ApplyDayMargin");
+                    Assert(preview.Text.Contains("这节课不录") && store.Read().Overrides.Length == 2, "paused margin save lost intent or hid pause");
+                    grid.SelectedIndex = 3;
+                    window.DatedName.Text = "单次答疑";
+                    Click(owner, "SaveDated");
+                    Assert(window.DatedFeedback.Text.Contains("该时段不录") && window.ViewDatePause.IsVisible,
+                        "single recording hid the blocking pause");
+                    Checks.Add("Paused single-choice and multiple-duration lessons and fixed slots preserve saved intent without promising a recording.");
+
+                    grid.SelectedIndex = 0;
+                    var bytes = File.ReadAllBytes(planPath);
+                    Click(owner, "ViewCoursePause");
+                    owner.UpdateLayout();
+                    Assert(sections.SelectedIndex == 2 && names.Text == "英语" && window.ExclusionsFeedback.Text.Contains("未保存") &&
+                        File.ReadAllBytes(planPath).SequenceEqual(bytes), "opening pause settings saved or lost a draft");
+                    Capture(window.BackToDay, "policies-review.png");
+                    Click(owner, "ResetExclusions");
+                    Assert(names.Text == "语文" && !window.SaveExclusions.IsEnabled, "reset failed to load the saved exclusion list");
+                    Click(owner, "ReleasePause");
+                    Click(owner, "BackToDay");
+                    owner.UpdateLayout();
+                    Assert(grid.SelectedIndex == 0 && sections.SelectedIndex == 0 && window.PlanDate.SelectedDate == date.ToDateTime(TimeOnly.MinValue)
+                        && include.IsChecked == true && !window.ViewCoursePause.IsVisible && store.Read().PauseThrough is null &&
+                        preview.Text.Contains("08:59") && preview.Text.Contains("状态待确认"), "release changed the lesson or claimed automatic recording");
+                    Capture(include, "day-released.png");
+                    Checks.Add("Read-only navigation preserves both drafts and course selection. Release recomputes the plan without enabling automatic recording.");
+
+                    sections.SelectedIndex = 2;
+                    pause.SelectedDate = date.ToDateTime(TimeOnly.MinValue);
+                    Click(owner, "SavePause");
+                    owner.Width = 840;
+                    owner.Height = 600;
+                    owner.UpdateLayout();
+                    var dateInput = (TextBox)pause.Template.FindName("PART_TextBox", pause);
+                    dateInput.Focus();
+                    dateInput.Text = "invalid";
+                    window.ExcludedNames.Focus();
+                    Assert(window.PauseFeedback.Text.Contains("日期无效") && store.Read().PauseThrough == date,
+                        "invalid keyboard date looked saved or cleared the stored pause");
+                    dateInput.Focus();
+                    dateInput.Text = "2031/04/09";
+                    Assert(window.PauseFeedback.Text.Contains("未保存") && window.SavePause.IsEnabled,
+                        "typed date kept the old receipt until leaving the editor");
+                    window.SavePause.Focus();
+                    Click(owner, "SavePause");
+                    Assert(store.Read().PauseThrough == until, "saving a typed date committed the previous selection");
+                    Capture(window.ReleasePause, "date-pause-compact.png");
+                    pause.SelectedDate = null;
+                    Click(owner, "SavePause");
+                    Assert(store.Read().PauseThrough is null && window.PauseFeedback.Text.Contains("已解除"), "blank date no longer releases the pause");
+                    Set("_writable", false);
+                    Refresh();
+                    Assert(!pause.IsEnabled && !names.IsEnabled && !window.SavePause.IsEnabled && !window.SaveExclusions.IsEnabled,
+                        "read-only policy editors still accepted changes");
+                    Checks.Add("Blank-date save still releases a pause and read-only sessions disable both editors.");
+                    window.Shutdown();
+                    return;
+                }
                 var only = (CheckBox)owner.FindName("OnlyExplicit");
                 void SetPolicy(bool value)
                 {

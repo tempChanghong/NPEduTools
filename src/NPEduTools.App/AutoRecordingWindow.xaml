@@ -227,6 +227,8 @@
               <WrapPanel Margin="0,0,0,5">
               <TextBlock x:Name="DateStatus" Text="等待学校日期" TextWrapping="Wrap" MaxWidth="390" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12"
                          VerticalAlignment="Center" Margin="0,0,12,0" AutomationProperties.AutomationId="AutoDateStatus" />
+              <Button x:Name="ViewDatePause" Content="查看暂停设置" Click="ViewPauseClicked" Visibility="Collapsed"
+                      Style="{DynamicResource TeacherQuiet}" MinHeight="44" AutomationProperties.AutomationId="AutoViewDatePause"/>
               <Border x:Name="PlanOverlapBanner" Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherWarningBrush}"
                       BorderThickness="3,0,0,0" CornerRadius="4" Padding="10,5" Margin="0" Visibility="Collapsed">
                 <TextBlock x:Name="PlanOverlapStatus" TextWrapping="Wrap" Foreground="{DynamicResource TeacherWarningBrush}" FontSize="12"
@@ -280,8 +282,13 @@
                       <RadioButton x:Name="DayExclude" Content="当天不录" Tag="Exclude" Style="{StaticResource DaySegment}" Click="OverrideClicked" AutomationProperties.AutomationId="AutoExclude"/>
                     </UniformGrid>
                   </Border>
-                  <TextBlock x:Name="DayPreview" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource TeacherMutedBrush}"
-                             AutomationProperties.AutomationId="AutoDayPreview" AutomationProperties.LiveSetting="Polite"/>
+                  <DockPanel Margin="0,6,0,0">
+                    <Button x:Name="ViewCoursePause" DockPanel.Dock="Right" Content="查看暂停设置" Click="ViewPauseClicked"
+                            Style="{DynamicResource TeacherQuiet}" MinHeight="44" Margin="8,0,0,0" Visibility="Collapsed"
+                            AutomationProperties.AutomationId="AutoViewCoursePause"/>
+                    <TextBlock x:Name="DayPreview" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource TeacherMutedBrush}"
+                               AutomationProperties.AutomationId="AutoDayPreview" AutomationProperties.LiveSetting="Polite"/>
+                  </DockPanel>
                   <WrapPanel x:Name="DayMarginPicker" Visibility="Collapsed" Margin="0,8,0,0">
                     <Grid>
                       <ComboBox x:Name="DayMargins" MinWidth="220" SelectionChanged="DayMarginsChanged" AutomationProperties.Name="课前与课后时长"
@@ -430,7 +437,7 @@
         </DockPanel>
       </TabItem>
 
-      <TabItem Header="科目与暂停">
+      <TabItem x:Name="SubjectTab" Header="科目与暂停">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
           <StackPanel Margin="6">
             <Border Style="{DynamicResource SettingsGroupSurface}" Padding="12" Margin="0,0,0,12">
@@ -449,16 +456,49 @@
                 <TextBlock x:Name="SubjectFeedback" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="AutoSubjectFeedback" />
               </StackPanel>
             </Border>
-            <TextBlock Text="默认不录的科目" FontSize="16" FontWeight="SemiBold" />
-            <TextBlock Text="每行填写一个完整科目名。单日安排和单独设置的科目优先。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,4,0,8" />
-            <TextBox x:Name="ExcludedNames" AcceptsReturn="True" Height="148" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" AutomationProperties.AutomationId="AutoExcludedNames" />
-            <Button Content="保存排除名单" Style="{DynamicResource TeacherButton}" Click="ExclusionsClicked" HorizontalAlignment="Left" Margin="0,8" AutomationProperties.AutomationId="AutoSaveExclusions" />
-            <TextBlock Text="暂停录课至指定日期（含当天）" Margin="0,12,0,4" />
-            <WrapPanel>
-              <DatePicker x:Name="PauseThrough" Width="168" MinHeight="44" Margin="0,0,8,4" />
-              <Button Content="保存暂停日期" Style="{DynamicResource TeacherButton}" Click="PauseThroughClicked" Margin="0,0,8,4" />
-              <TextBlock Text="清空日期再保存可恢复录课。" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TeacherMutedBrush}"/>
-            </WrapPanel>
+            <Border x:Name="PausePane" Style="{DynamicResource SettingsGroupSurface}" Padding="12" Margin="0,0,0,12">
+              <StackPanel>
+                <DockPanel>
+                  <Button x:Name="BackToDay" DockPanel.Dock="Right" Content="返回当天课程" Style="{DynamicResource TeacherQuiet}"
+                          MinHeight="44" Click="BackToDayClicked" Visibility="Collapsed" AutomationProperties.AutomationId="AutoBackToDay"/>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="按日期暂停自动录课" FontSize="16" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="PauseSummary" TextWrapping="Wrap" Margin="0,3,0,0" AutomationProperties.LiveSetting="Polite"/>
+                  </StackPanel>
+                </DockPanel>
+                <DockPanel Margin="0,10,0,0">
+                  <Button x:Name="ReleasePause" DockPanel.Dock="Right" Content="解除日期暂停" Style="{DynamicResource TeacherButton}" Click="ReleasePauseClicked"
+                          Visibility="Collapsed" Margin="8,0,0,4" VerticalAlignment="Top" AutomationProperties.AutomationId="AutoReleasePause"/>
+                  <WrapPanel>
+                    <DatePicker x:Name="PauseThrough" Width="168" MinHeight="44" Margin="0,0,8,4"
+                                AutomationProperties.Name="暂停截止日期，含当天" AutomationProperties.AutomationId="AutoPauseThrough"/>
+                    <Button x:Name="SavePause" Content="保存暂停日期" Style="{DynamicResource TeacherButton}" Click="PauseThroughClicked"
+                            Margin="0,0,8,4" AutomationProperties.AutomationId="AutoSavePause"/>
+                    <Button x:Name="ResetPause" Content="还原日期" Style="{DynamicResource TeacherQuiet}" Click="ResetPauseClicked"
+                            Visibility="Collapsed" Margin="0,0,0,4" AutomationProperties.AutomationId="AutoResetPause"/>
+                  </WrapPanel>
+                </DockPanel>
+                <TextBlock x:Name="PauseFeedback" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,4,0,0"
+                           AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="AutoPauseFeedback"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{DynamicResource SettingsGroupSurface}" Padding="12">
+              <StackPanel>
+                <DockPanel>
+                  <TextBlock Text="默认不录的科目" FontSize="16" FontWeight="SemiBold" Margin="0,0,12,0"/>
+                  <TextBlock x:Name="ExclusionsFeedback" VerticalAlignment="Center" TextWrapping="Wrap" Visibility="Collapsed"
+                             AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="AutoExclusionsFeedback"/>
+                </DockPanel>
+                <TextBlock Text="每行填写一个完整科目名。单日安排和单独设置的科目优先。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,4,0,8" />
+                <TextBox x:Name="ExcludedNames" AcceptsReturn="True" Height="128" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
+                         AutomationProperties.Name="默认不录的科目" AutomationProperties.AutomationId="AutoExcludedNames" />
+                <WrapPanel Margin="0,8,0,0">
+                  <Button x:Name="SaveExclusions" Content="保存排除名单" Style="{DynamicResource TeacherButton}" Click="ExclusionsClicked" Margin="0,0,8,0" AutomationProperties.AutomationId="AutoSaveExclusions" />
+                  <Button x:Name="ResetExclusions" Content="还原名单" Style="{DynamicResource TeacherQuiet}" Click="ResetExclusionsClicked"
+                          Visibility="Collapsed" Margin="0,0,8,0" AutomationProperties.AutomationId="AutoResetExclusions"/>
+                </WrapPanel>
+              </StackPanel>
+            </Border>
           </StackPanel>
         </ScrollViewer>
       </TabItem>

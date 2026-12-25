@@ -34,6 +34,18 @@ public partial class AutoRecordingWindow
     private (Guid Profile, string Key, LessonSlot Lesson)? _dayTarget;
     private bool _settingDayMargins, _choosingMargin;
 
+    private string AutomaticPlanNote()
+    {
+        if (!_realRecording.AutomaticAvailable) return " · 自动录课状态待确认";
+        if (_realRecording.Automatic.SuspendedByMode) return " · 课堂模式已暂停自动录课";
+        if (!_realRecording.Automatic.Enabled) return " · 自动录课未开启";
+        return _viewDate == _today && SkippedToday ? " · 今天的自动录课已跳过" : "";
+    }
+
+    private string _automaticPlanNote = "";
+    private string PlannedTime(string time, bool skipped) =>
+        skipped ? $"这节课已跳过 · 计划时段 {time}" : $"计划时段 {time}" + _automaticPlanNote;
+
     private void DayMarginsChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_settingDayMargins || !_ready) return;
@@ -44,18 +56,23 @@ public partial class AutoRecordingWindow
     private void RefreshDayOverride()
     {
         var row = Plans.SelectedItem as PlanRow;
-        CourseEditor.Visibility = Visibility.Collapsed;
+        var pause = ViewedPause;
         DayOverrideActions.IsEnabled = DayMargins.IsEnabled = _writable;
-        DayInclude.IsEnabled = DayExclude.IsEnabled = DayInherit.IsEnabled = ApplyDayMargin.IsEnabled = false;
         if (row is null || row.Number == 0 || ViewSource is not { } source || source.ProfileId == Guid.Empty ||
             source.Date != _viewDate)
         {
+            CourseEditor.Visibility = Visibility.Collapsed;
+            ViewDatePause.Visibility = pause is null ? Visibility.Collapsed : Visibility.Visible;
             DayFeedback(DayOverrideFeedback, "");
             _dayTarget = null;
             return;
         }
 
         CourseEditor.Visibility = Visibility.Visible;
+        _automaticPlanNote = AutomaticPlanNote();
+        ViewDatePause.Visibility = Visibility.Collapsed;
+        ViewCoursePause.Visibility = pause is null ? Visibility.Collapsed : Visibility.Visible;
+        DayPreview.SetResourceReference(TextBlock.ForegroundProperty, pause is null ? "TeacherMutedBrush" : "TeacherWarningBrush");
         var target = (source.ProfileId, row.Key, row.Lesson);
         bool same = _dayTarget == target;
         if (!same)
@@ -71,9 +88,10 @@ public partial class AutoRecordingWindow
         DayInclude.IsChecked = saved?.Mode == "Include";
         DayExclude.IsChecked = saved?.Mode == "Exclude";
         DayInherit.IsEnabled = saved is not null || row.Lesson.Enabled;
-        DayMarginPicker.Visibility = Visibility.Collapsed;
         if (!row.Lesson.Enabled || !source.Lessons.Contains(row.Lesson))
         {
+            DayInclude.IsEnabled = DayExclude.IsEnabled = ApplyDayMargin.IsEnabled = false;
+            DayMarginPicker.Visibility = Visibility.Collapsed;
             DayPreview.Text = saved is not null ? "原课程已停用或移除，可清除单节设置。" : "这节课已停用。";
             return;
         }
@@ -102,23 +120,30 @@ public partial class AutoRecordingWindow
 
         bool choosing = choices.Length > 1 && (_choosingMargin || applied is not null);
         DayMarginPicker.Visibility = choosing ? Visibility.Visible : Visibility.Collapsed;
-        DayPreview.Text = row.Skipped ? "这节课已跳过" : row.Scheduled ? $"预计录制 {row.CaptureTime}" : row.Status;
+        ApplyDayMargin.IsEnabled = false;
+        bool currentInclude = saved is { Mode: "Include" } && saved.OriginalStart == row.Lesson.Start && saved.OriginalEnd == row.Lesson.End;
+        string intent = currentInclude ? $"{row.Subject}已设为当天录制。" : "";
+        DayPreview.Text = pause is not null
+            ? $"{intent}{pause}，这节课不录。"
+            : row.Scheduled ? intent + PlannedTime(row.CaptureTime, row.Skipped) : row.Status;
         if (!choosing) return;
         MarginHint.Visibility = DayMargins.SelectedIndex < 0 ? Visibility.Visible : Visibility.Collapsed;
-        ApplyDayMargin.Content = applied is null ? "确认录制" : "应用时长";
+        ApplyDayMargin.Content = applied is null ? "保存安排" : "应用时长";
         if (_choosingMargin && applied is null) DayInclude.IsChecked = true;
         if (DayMargins.SelectedItem is not DayMargin margin)
         {
-            DayPreview.Text = options.Length == 0 ? "还未保存，请选择录制时长。" : "每周安排的时长不同，请先选择本次时长。";
+            DayPreview.Text = pause is not null ? $"{pause}，这节课不录。选择时长后可保存安排。" :
+                options.Length == 0 ? "还未保存，请选择录制时长。" : "每周安排的时长不同，请先选择本次时长。";
             return;
         }
-        if (margin == applied && saved!.OriginalStart == row.Lesson.Start && saved.OriginalEnd == row.Lesson.End && saved.Subject == row.Subject) return;
+        if (margin == applied && currentInclude && saved!.Subject == row.Subject) return;
         var proposed = WithDayOverride(_book, source, row.Lesson, "Include", margin);
         if (CalendarRecordingPlanner.Validate(proposed) is { } error) { DayPreview.Text = error; return; }
         var plan = CalendarRecordingPlanner.Build(proposed, source.Date, source).Single(p => p.Lesson.Number == row.Number);
         ApplyDayMargin.IsEnabled = _writable;
-        DayPreview.Text = plan.Conflict ? "时段冲突，暂不录制" : !plan.Selected ? plan.Reason :
-            (row.Skipped ? "已跳过 · 计划时段 " : "确认后预计录制 ") + $"{plan.Start:HH:mm}–{plan.End:HH:mm}" +
+        DayPreview.Text = pause is not null ? $"{pause}，保存后这节课仍不录。" :
+            plan.Conflict ? "时段冲突，暂不录制" : !plan.Selected ? plan.Reason :
+            "保存后 · " + PlannedTime($"{plan.Start:HH:mm}–{plan.End:HH:mm}", row.Skipped) +
             (string.IsNullOrEmpty(plan.OverlapNotice) ? "" : " · 已按相邻时段调整");
     }
 
@@ -157,22 +182,20 @@ public partial class AutoRecordingWindow
         }
         var margin = DayMargins.SelectedItem as DayMargin;
         if (mode == "Include" && margin is null) { RefreshDayOverride(); return; }
-        _choosingMargin = false;
         bool changed = ChangeBook(b =>
         {
             if (mode != "Inherit" && (!row.Lesson.Enabled || !source.Lessons.Contains(row.Lesson)))
                 throw new InvalidDataException("课表已变化，请重新选择课程。");
             return WithDayOverride(b, source, row.Lesson, mode, margin);
-        }, mode == "Inherit" ? $"{row.Subject} · 已清除单节设置。" :
-            $"{row.Subject} · 已保存当天{(mode == "Include" ? "录制" : "不录")}。不会开启自动录课。",
-            (text, error) => DayFeedback(DayOverrideFeedback, text, error));
+        }, "",
+            (text, error) => DayFeedback(DayOverrideFeedback, text, error), () => _choosingMargin = false);
         if (changed && mode != "Include" && DayMargins.Items.Count > 1)
         {
             _settingDayMargins = true;
             try { DayMargins.SelectedIndex = -1; }
             finally { _settingDayMargins = false; }
         }
-        RefreshDayOverride();
-        DayOverrideFeedback.BringIntoView();
+        if (!changed) RefreshDayOverride();
+        CourseEditor.BringIntoView();
     }
 }

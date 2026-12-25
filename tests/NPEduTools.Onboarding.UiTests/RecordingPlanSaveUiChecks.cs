@@ -17,7 +17,8 @@ internal static partial class Program
         RunRecordingDatedDeleteChecks();
         RunRecordingDatedEditChecks();
         RunRecordingDayPlanChecks();
-        RunRecordingDayPlanChecks(weekly: true);
+        RunRecordingDayPlanChecks(PlanEditor.Weekly);
+        RunRecordingDayPlanChecks(PlanEditor.Policies);
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         string pipe = "NPEduTools.Test.plan-save." + Guid.NewGuid().ToString("N");
         string preferences = StartupPreferencesStore.PathFor(pipe);
@@ -32,7 +33,7 @@ internal static partial class Program
         void Set(string name, object value) => typeof(AutoRecordingWindow).GetField(name, flags)!.SetValue(window, value);
         void Save() => typeof(AutoRecordingWindow).GetMethod("Save", flags)!.Invoke(window, null);
         bool Change(Func<RecordingPlanBook, RecordingPlanBook> change, string message) =>
-            (bool)typeof(AutoRecordingWindow).GetMethod("ChangeBook", flags)!.Invoke(window, [change, message, null])!;
+            (bool)typeof(AutoRecordingWindow).GetMethod("ChangeBook", flags)!.Invoke(window, [change, message, null, null])!;
         string Feedback() => ((TextBlock)window!.FindName("ErrorText")).Text;
         try
         {

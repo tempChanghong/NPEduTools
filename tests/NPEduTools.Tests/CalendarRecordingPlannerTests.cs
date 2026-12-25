@@ -158,6 +158,24 @@ public sealed class CalendarRecordingPlannerTests
         var shifted = book with { Dated = [book.Dated[0] with { Start = new(11, 0), End = new(11, 40) }] };
         var next = Assert.Single(CalendarRecordingPlanner.Build(shifted, Date, null)); Assert.True(preview.IsMarked(Guid.Empty, next));
     }
+    [Fact] public void DatePauseExplainsBothFixedTypesButManualOnlyBlocksJustTheWeeklySlot()
+    {
+        var book = RecordingPlanBook.Create() with
+        {
+            Recurring = [new(Guid.NewGuid(), "每周", true, new(), FixedStart: new(12, 0), FixedEnd: new(12, 30))],
+            Dated = [new(Guid.NewGuid(), "单次", Date, new(14, 0), new(14, 30))],
+            Days = [new(Date, Profile, true)],
+            PauseThrough = Date
+        };
+        var paused = CalendarRecordingPlanner.Build(book, Date, Day());
+        Assert.Equal(3, paused.Length);
+        Assert.All(paused, p => { Assert.False(p.Selected); Assert.Contains("2031-04-07", p.Reason); });
+        var released = CalendarRecordingPlanner.Build(book with { PauseThrough = null }, Date, Day());
+        Assert.False(released[1].Selected);
+        Assert.Equal("本日仅执行明确安排", released[1].Reason);
+        Assert.True(released[2].Selected);
+        Assert.True(Assert.Single(CalendarRecordingPlanner.Build(book, Date.AddDays(1), null)).Selected);
+    }
     [Fact] public void OvernightAndDuplicateRulesAreRejected()
     {
         var book = RecordingPlanBook.Create();

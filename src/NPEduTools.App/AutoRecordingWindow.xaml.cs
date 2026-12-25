@@ -72,6 +72,7 @@ public partial class AutoRecordingWindow : Window
             {
                 CancelRuleDeletion();
                 ClearPlanFeedback();
+                if (!SubjectTab.IsSelected) BackToDay.Visibility = Visibility.Collapsed;
                 RefreshSubjectActions();
             }
             RealSkip.CancelPress();
@@ -213,6 +214,7 @@ public partial class AutoRecordingWindow : Window
     }
     private void Render(bool rows = true)
     {
+        RefreshPolicyEditors();
         UpdateRuleActions();
         rows |= RefreshSkippedLessons();
         PreviewStatus.Text = TrialStatus(_preview.Status);

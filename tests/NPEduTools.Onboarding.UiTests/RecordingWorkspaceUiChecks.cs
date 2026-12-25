@@ -630,15 +630,44 @@ internal static partial class Program
         }
         action.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         var saved = new RecordingPlanBookStore(plansPath).Read().Overrides;
-        Assert(feedback.Text.Contains("语文 · 已保存当天不录") && saved is [{ Number: 2, Mode: "Exclude" }],
-            "retry did not save the selected course or show its inline receipt");
-        feedback.BringIntoView();
+        var preview = (TextBlock)plan.FindName("DayPreview");
+        Assert(feedback.Text.Length == 0 && preview.Text.Contains("当天不录") && action.IsChecked == true &&
+            ((TextBlock)plan.FindName("DayCourse")).Text.Contains("语文") && saved is [{ Number: 2, Mode: "Exclude" }],
+            "retry did not save the selected course or show its effective plan in place of the error");
+        preview.BringIntoView();
         main.UpdateLayout();
-        Reachable(main, feedback);
+        Reachable(main, preview);
         Snapshot(main, "automatic-day-override.png");
         grid.SelectedIndex = 2;
-        Assert(feedback.Text.Length == 0, "the previous course receipt followed the new selection");
+        Assert(feedback.Text.Length == 0 && !preview.Text.Contains("当天不录"), "the previous course result followed the new selection");
         Checks.Add("Plan file lock fails in place and keeps the original chosen course; retry commits only that course and its feedback disappears when another course is selected");
+
+        var today = plan.PlanDate.SelectedDate!.Value;
+        plan.SubjectTab.IsSelected = true;
+        plan.PauseThrough.SelectedDate = today;
+        Click(plan, "SavePause");
+        plan.AutoSections.SelectedIndex = 0;
+        grid.SelectedIndex = 1;
+        main.UpdateLayout();
+        var paused = File.ReadAllBytes(plansPath);
+        Assert(plan.ViewCoursePause.IsVisible && preview.Text.Contains("这节课不录"), "embedded pause status missing");
+        Click(plan, "ViewCoursePause");
+        main.UpdateLayout();
+        Reachable(main, plan.BackToDay);
+        Reachable(main, plan.ReleasePause);
+        Snapshot(main, "workspace-pause-review.png");
+        Click(plan, "BackToDay");
+        main.UpdateLayout();
+        Assert(grid.SelectedIndex == 1 && plan.PlanDate.SelectedDate == today && action.IsChecked == true &&
+            paused.SequenceEqual(File.ReadAllBytes(plansPath)), "viewing the pause changed the current date, course or persisted plan");
+        Click(plan, "ViewCoursePause");
+        Click(plan, "ReleasePause");
+        Click(plan, "BackToDay");
+        main.UpdateLayout();
+        Assert(grid.SelectedIndex == 1 && preview.Text.Contains("当天不录") && !plan.ViewCoursePause.IsVisible,
+            "releasing the pause erased the selected day's explicit exclusion");
+        Checks.Add("Embedded pause review is read-only and returns to the original day and course. Release preserves explicit exclusions.");
+        grid.SelectedIndex = 2;
     }
 
     private static void CheckRecordingPlanScroll(DataGrid plans)

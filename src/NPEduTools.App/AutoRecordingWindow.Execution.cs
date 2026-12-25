@@ -336,6 +336,8 @@ public partial class AutoRecordingWindow
     {
         ToggleReal.IsEnabled = !_automaticChanging && _realRecording.StateAvailable && _realRecording.AutomaticAvailable;
         if (RefreshSkippedLessons()) Render();
+        else if (_ready && CourseEditor.Visibility == Visibility.Visible && _automaticPlanNote != AutomaticPlanNote())
+            RefreshDayOverride();
     }
 
     private sealed record SkipTarget(Guid Owner, UpcomingRecording Lesson, DateOnly? SchoolDate);
