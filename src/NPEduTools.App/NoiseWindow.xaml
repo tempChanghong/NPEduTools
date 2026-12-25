@@ -39,6 +39,14 @@
               <TextBlock x:Name="StateHintText" Style="{StaticResource ManualStudyHint}" Visibility="Collapsed" Margin="0,3,0,0" />
             </StackPanel>
           </DockPanel>
+          <Border Grid.Column="1" x:Name="ReservationDays" Visibility="Collapsed" Style="{StaticResource ManualStudyChoices}" Margin="6,0,0,0">
+            <StackPanel Orientation="Horizontal" KeyboardNavigation.DirectionalNavigation="Cycle">
+              <RadioButton x:Name="ChooseToday" Content="今天" GroupName="ReservationDay" Click="ChooseDay"
+                           Style="{StaticResource ManualTimeChoice}" MinWidth="70" AutomationProperties.Name="改到今天" />
+              <RadioButton x:Name="ChooseTomorrow" Content="明天" GroupName="ReservationDay" Click="ChooseDay"
+                           Style="{StaticResource ManualTimeChoice}" MinWidth="70" AutomationProperties.Name="改到明天" />
+            </StackPanel>
+          </Border>
           <Border Grid.Column="1" x:Name="ManualPeriod" Visibility="Collapsed" Padding="18,10" Margin="10,0,0,0" VerticalAlignment="Center"
                   Background="{DynamicResource TeacherShellNavigationBrush}" CornerRadius="{DynamicResource WorkspaceCardRadius}">
             <StackPanel>
@@ -65,12 +73,18 @@
                 <WrapPanel x:Name="StartFields" Visibility="Collapsed" VerticalAlignment="Center">
                   <DatePicker x:Name="ManualStartDate" Width="150" Style="{StaticResource ManualStudyDate}" Margin="0,0,6,4"
                               AutomationProperties.Name="手动开始日期" AutomationProperties.AutomationId="ManualStartDate" />
-                  <Button x:Name="StartEarlier" Content="−5 分" Click="AdjustTimeClicked" Style="{DynamicResource TeacherButton}" Padding="5,0"
-                          MinWidth="55" MinHeight="55" Margin="0,0,0,4" AutomationProperties.Name="开始时间提前 5 分钟" />
-                  <TextBox x:Name="ManualStartTime" Text="19:00" Width="80" FontWeight="Medium" Typography.NumeralAlignment="Tabular" TextAlignment="Center" MinHeight="55" Style="{DynamicResource TeacherInput}" Margin="5,0,5,4"
-                           AutomationProperties.Name="手动开始时间 HH:mm" AutomationProperties.AutomationId="ManualStartTime" />
-                  <Button x:Name="StartLater" Content="+5 分" Click="AdjustTimeClicked" Style="{DynamicResource TeacherButton}" Padding="5,0"
-                          MinWidth="55" MinHeight="55" Margin="0,0,0,4" AutomationProperties.Name="开始时间推后 5 分钟" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button x:Name="StartEarlier" Content="−5 分" Click="AdjustTimeClicked" Style="{DynamicResource TeacherButton}" Padding="5,0"
+                            MinWidth="55" MinHeight="55" Margin="0,0,0,4" AutomationProperties.Name="开始时间提前 5 分钟" />
+                    <TextBox x:Name="ManualStartTime" Text="19:00" Width="76" MaxLength="5" FontWeight="Medium" Typography.NumeralAlignment="Tabular" TextAlignment="Center" MinHeight="55" Style="{DynamicResource TeacherInput}" Margin="4,0,4,4"
+                             AutomationProperties.Name="手动开始时间 HH:mm" AutomationProperties.AutomationId="ManualStartTime" />
+                    <Button x:Name="StartLater" Content="+5 分" Click="AdjustTimeClicked" Style="{DynamicResource TeacherButton}" Padding="5,0"
+                            MinWidth="55" MinHeight="55" Margin="0,0,0,4" AutomationProperties.Name="开始时间推后 5 分钟" />
+                    <Button x:Name="PickStartTime" Style="{DynamicResource TeacherQuiet}" Width="55" Height="55" Padding="4" Margin="2,0,0,4"
+                            Click="PickTime" AutomationProperties.Name="选择开始时间" ToolTip="选择开始时间">
+                      <Path Data="M 10,0 A 10,10 0 1 1 9.99,0 M 10,4 L 10,10 L 15,13" Stroke="{DynamicResource TeacherAccentBrush}" StrokeThickness="1.8" StrokeLineJoin="Round" />
+                    </Button>
+                  </StackPanel>
                 </WrapPanel>
               </WrapPanel>
             </Border>
@@ -89,26 +103,30 @@
                   <WrapPanel x:Name="EndFields" Visibility="Collapsed" VerticalAlignment="Center">
                     <DatePicker x:Name="ManualEndDate" Width="150" Style="{StaticResource ManualStudyDate}" Margin="0,0,6,4"
                                 AutomationProperties.Name="手动结束日期" AutomationProperties.AutomationId="ManualEndDate" />
-                    <Button x:Name="EndEarlier" Content="−5 分" Click="AdjustTimeClicked" Style="{DynamicResource TeacherButton}" Padding="5,0"
-                            MinWidth="55" MinHeight="55" Margin="0,0,0,4" AutomationProperties.Name="结束时间提前 5 分钟" />
-                    <TextBox x:Name="ManualEndTime" Text="21:30" Width="80" FontWeight="Medium" Typography.NumeralAlignment="Tabular" TextAlignment="Center" MinHeight="55" Style="{DynamicResource TeacherInput}" Margin="5,0,5,4"
-                             AutomationProperties.Name="手动结束时间 HH:mm" AutomationProperties.AutomationId="ManualEndTime" />
-                    <Button x:Name="EndLater" Content="+5 分" Click="AdjustTimeClicked" Style="{DynamicResource TeacherButton}" Padding="5,0"
-                            MinWidth="55" MinHeight="55" Margin="0,0,0,4" AutomationProperties.Name="结束时间推后 5 分钟" />
+                    <StackPanel Orientation="Horizontal">
+                      <Button x:Name="EndEarlier" Content="−5 分" Click="AdjustTimeClicked" Style="{DynamicResource TeacherButton}" Padding="5,0"
+                              MinWidth="55" MinHeight="55" Margin="0,0,0,4" AutomationProperties.Name="结束时间提前 5 分钟" />
+                      <TextBox x:Name="ManualEndTime" Text="21:30" Width="76" MaxLength="5" FontWeight="Medium" Typography.NumeralAlignment="Tabular" TextAlignment="Center" MinHeight="55" Style="{DynamicResource TeacherInput}" Margin="4,0,4,4"
+                               AutomationProperties.Name="手动结束时间 HH:mm" AutomationProperties.AutomationId="ManualEndTime" />
+                      <Button x:Name="EndLater" Content="+5 分" Click="AdjustTimeClicked" Style="{DynamicResource TeacherButton}" Padding="5,0"
+                              MinWidth="55" MinHeight="55" Margin="0,0,0,4" AutomationProperties.Name="结束时间推后 5 分钟" />
+                      <Button x:Name="PickEndTime" Style="{DynamicResource TeacherQuiet}" Width="55" Height="55" Padding="4" Margin="2,0,0,4"
+                              Click="PickTime" AutomationProperties.Name="选择结束时间" ToolTip="选择结束时间">
+                        <Path Data="M 10,0 A 10,10 0 1 1 9.99,0 M 10,4 L 10,10 L 15,13" Stroke="{DynamicResource TeacherAccentBrush}" StrokeThickness="1.8" StrokeLineJoin="Round" />
+                      </Button>
+                    </StackPanel>
                   </WrapPanel>
                 </WrapPanel>
-                <TextBlock Margin="0,2,0,0">
-                  <TextBlock.Style>
-                    <Style TargetType="TextBlock" BasedOn="{StaticResource ManualStudyHint}">
-                      <Setter Property="Text" Value="最多采集 3 小时，学校定时自习优先。" />
-                      <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsChecked, ElementName=UseEnd}" Value="True">
-                          <Setter Property="Text" Value="按 Windows 时间执行，最长 3 小时。学校定时自习优先。" />
-                        </DataTrigger>
-                      </Style.Triggers>
-                    </Style>
-                  </TextBlock.Style>
-                </TextBlock>
+                <WrapPanel x:Name="ManualTimePicker" Visibility="Collapsed" Margin="0,2,0,6">
+                  <TextBlock x:Name="TimePickerLabel" Style="{StaticResource ManualStudyRowLabel}" />
+                  <ComboBox x:Name="ManualHour" Width="84" MinHeight="55" SelectionChanged="PickedTimeChanged" AutomationProperties.Name="小时" />
+                  <TextBlock Text="时" VerticalAlignment="Center" Margin="6,0,10,0" />
+                  <ComboBox x:Name="ManualMinute" Width="84" MinHeight="55" SelectionChanged="PickedTimeChanged" AutomationProperties.Name="分钟" />
+                  <TextBlock Text="分" VerticalAlignment="Center" Margin="6,0,10,0" />
+                  <Button x:Name="ApplyManualTime" Content="确定" Click="CloseTimePicker" Style="{DynamicResource TeacherButton}" MinHeight="55" />
+                  <Button x:Name="CancelManualTime" Content="取消选时" Click="CloseTimePicker" Style="{DynamicResource TeacherQuiet}" MinHeight="55" />
+                </WrapPanel>
+                <TextBlock x:Name="ManualTimeHint" Style="{StaticResource ManualStudyHint}" Margin="0,2,0,0" />
               </StackPanel>
             </Border>
             <Expander Header="临时使用电脑后返回" FontSize="14" Style="{DynamicResource TeacherExpander}" Margin="0,2,0,0"
@@ -233,6 +251,8 @@
         <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
           <TextBlock x:Name="ManualDraftSummary" FontSize="18" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" TextWrapping="Wrap" Visibility="Collapsed"
                      Foreground="{DynamicResource TeacherAccentBrush}" AutomationProperties.AutomationId="ManualDraftSummary" />
+          <TextBlock x:Name="ManualDraftProblem" Style="{StaticResource ManualStudyHint}" Foreground="{DynamicResource TeacherWarningBrush}"
+                     AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ManualDraftProblem" />
           <TextBlock x:Name="ManualActionHint" Style="{StaticResource ManualStudyHint}" Margin="0,0,0,2"
                      AutomationProperties.AutomationId="ManualActionHint" AutomationProperties.LiveSetting="Polite" />
           <TextBlock x:Name="MessageText" Style="{StaticResource ManualStudyHint}" Foreground="{DynamicResource TeacherWarningBrush}"

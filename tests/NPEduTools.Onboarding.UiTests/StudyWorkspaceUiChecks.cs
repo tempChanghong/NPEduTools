@@ -112,6 +112,7 @@ internal static partial class Program
                 Assert(devicesGroup.IsExpanded && microphone.IsKeyboardFocusWithin, "choose microphone did not open and focus the picker");
                 microphone.SelectedIndex = 0;
                 devicesGroup.IsExpanded = false;
+                CheckReservationDraft(panel, owner);
                 RunManualDateBoundaryChecks(panel, manual);
                 Assert(formalCapture == 0, "rejected date started capture");
                 SelectManualTimeOptions(panel, reserve: false, timedEnd: false);
@@ -131,6 +132,9 @@ internal static partial class Program
                 Assert(preview.Text.Contains("次日 00:15") && preview.Text.Contains("30 分钟"),
                     "cross-midnight preview did not use both dates");
                 var endDay = (DatePicker)panel.FindName("ManualEndDate");
+                panel.ChooseToday.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Assert(panel.ManualStartDate.SelectedDate == DateTime.Today && endDay.SelectedDate == future.Date, "shortcut split an overnight interval");
+                panel.ChooseTomorrow.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 endTime.Text = "00:00";
                 Click(panel, "EndEarlier");
                 Assert(endDay.SelectedDate == future.Date && endTime.Text == "23:55" && preview.Text.Contains("10 分钟"),
@@ -226,6 +230,18 @@ internal static partial class Program
                     preview.IsVisible && grantRequests == 1, "late grant submitted or changed the original reservation");
                 Checks.Add("Overnight start verification stays in the main window. Leaving clears the password and prevents delayed grants from saving a reservation.");
                 CheckButtonCenters(main, panel.StartButton);
+                var clock = panel.ReservationNow;
+                Click(panel, "StartButton");
+                PumpUntil(() => verify.IsVisible, "expiry verification did not open");
+                panel.ReservationNow = () => clock().AddDays(3);
+                verify.ManagementPassword.Password = secret;
+                verify.SubmitManagement.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => grantRequests == 2 && !verify.IsVisible && panel.ManualDraftProblem.Text.Contains("开始时间已过"),
+                    "a reservation that expired during verification did not return to the draft");
+                Assert(startRequests == previousStarts && !panel.StartButton.IsEnabled, "expired reservation sent a start command");
+                panel.ReservationNow = clock;
+                panel.RefreshManualLead();
+                Checks.Add("Expiry during authorization preserves the original draft without submitting a start command.");
                 Volatile.Write(ref verifyReservation, 0);
                 Volatile.Write(ref dropReservationReply, 1);
                 Click(panel, "StartButton");

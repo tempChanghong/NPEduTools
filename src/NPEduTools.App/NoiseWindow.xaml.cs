@@ -32,20 +32,22 @@ public partial class NoiseWindow : Window
         InitializeComponent();
         ManualPageScroll.SizeChanged += (_, args) => ArrangeManualPage(args.NewSize.Width);
         ManualStartDate.SelectedDate = ManualEndDate.SelectedDate = DateTime.Today;
+        ReadManualLead();
         DesktopDialogSizing.Attach(this, pipe);
         Closing += (_, args) => { if (!_closing) { args.Cancel = true; Hide(); } };
         IsVisibleChanged += (_, _) =>
         {
-            if (!IsVisible && !WorkspacePanel.Embedded(this)) WorkspaceVisibilityChanged(false);
+            if (!WorkspacePanel.Embedded(this)) WorkspaceVisibilityChanged(IsVisible);
         };
         Closed += (_, _) => _lifetime.Cancel();
         Microphone.SelectionChanged += (_, _) => UpdateButtons();
-        ManualConfiguration.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
-            new TextChangedEventHandler((_, _) => ManualDraftChanged()));
-        ManualStartDate.SelectedDateChanged += (_, _) => ManualDraftChanged();
-        ManualEndDate.SelectedDateChanged += (_, _) => ManualDraftChanged();
-        ManualStartDate.IsKeyboardFocusWithinChanged += (_, _) => RefreshDraftSummary();
-        ManualEndDate.IsKeyboardFocusWithinChanged += (_, _) => RefreshDraftSummary();
+        ManualStartTime.TextChanged += (_, _) => TimeEdited(ManualStartTime);
+        ManualEndTime.TextChanged += (_, _) => TimeEdited(ManualEndTime);
+        ManualHideMinutes.TextChanged += (_, _) => ManualDraftChanged();
+        ManualStartDate.SelectedDateChanged += (_, _) => DateEdited(true);
+        ManualEndDate.SelectedDateChanged += (_, _) => DateEdited(false);
+        ManualStartDate.IsKeyboardFocusWithinChanged += (_, _) => UpdateButtons();
+        ManualEndDate.IsKeyboardFocusWithinChanged += (_, _) => UpdateButtons();
         MessageText.IsVisibleChanged += (_, _) => UpdateDraftVisibility();
         TrendCanvas.IsVisibleChanged += (_, _) => DrawTrend();
         ManualOptionsChanged(this, new RoutedEventArgs());
@@ -57,8 +59,8 @@ public partial class NoiseWindow : Window
         // The main window scales its content on compact displays, which can inflate the
         // layout width seen by this scroll viewer. Use the window width as a second limit.
         bool wide = ManualConfiguration.Visibility == Visibility.Visible &&
-            width >= 760 && WorkspacePanel.DialogOwner(this).ActualWidth >= 930;
-        ManualSideColumn.Width = new GridLength(wide ? 276 : 0);
+            width >= 785 && WorkspacePanel.DialogOwner(this).ActualWidth >= 930;
+        ManualSideColumn.Width = new GridLength(wide ? 238 : 0);
         Grid.SetColumn(ManualSidePanel, wide ? 1 : 0);
         ManualSidePanel.Margin = wide ? new Thickness(10, 0, 0, 0) : new Thickness();
         Grid.SetRow(ManualSidePanel, wide ? 1 : 2);
@@ -68,6 +70,7 @@ public partial class NoiseWindow : Window
         if (_lifetime.IsCancellationRequested) return;
         _uiOperation++;
         if (!visible) ManualVerification.Cancel();
+        else ReadManualLead();
         Render(null); // A hidden snapshot cannot become a fresh execution fact on return.
     }
     private async Task<HostResponse> RequestAsync(string capability, NoiseCommand? command = null)
@@ -172,11 +175,17 @@ public partial class NoiseWindow : Window
             ManualConfiguration.Visibility = configurationVisibility;
             ArrangeManualPage(ManualPageScroll.ActualWidth);
         }
-        ManualConfiguration.IsEnabled = !_busy;
+        ManualConfiguration.IsEnabled = !_busy && !_manualResultUnconfirmed;
+        ReservationDays.Visibility = planning && (booking || UseEnd.IsChecked == true) ? Visibility.Visible : Visibility.Collapsed;
+        ReservationDays.IsEnabled = !_busy && !_manualResultUnconfirmed && _pickingTime is null;
+        if (planning && !_busy) RefreshReservationDate(ReservationNow().LocalDateTime.Date);
+        if (live) HideTimePicker();
         StartEarlier.IsEnabled = StartLater.IsEnabled = EndEarlier.IsEnabled = EndLater.IsEnabled = !_manualResultUnconfirmed;
         StartButton.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
         StartButton.Content = UseStart.IsChecked == true ? "保存预约" : "开始自习";
-        StartButton.IsEnabled = _connected && !_busy && !_manualResultUnconfirmed && canArrange && !captureBusy && !needsDevice;
+        bool ready = _connected && !_busy && planning && !captureBusy && !needsDevice;
+        bool valid = UpdateReservationPreview(ready);
+        StartButton.IsEnabled = ready && valid;
         StopButton.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Content = reservation ? "取消预约" : "结束手动自习";
         StopButton.IsEnabled = _connected && !_busy && !_manualResultUnconfirmed && live && phase != "Stopping" && _manual?.SessionId is not null;
@@ -199,13 +208,14 @@ public partial class NoiseWindow : Window
         if (_manualResultUnconfirmed && !_busy) MessageText.Text = UnconfirmedManualResult;
         Microphone.IsEnabled = !_busy && !captureBusy && !live;
         RefreshButton.IsEnabled = !_busy && !captureBusy;
-        SaveDeviceButton.IsEnabled = StartButton.IsEnabled;
+        SaveDeviceButton.IsEnabled = ready;
         UpdateDraftVisibility();
     }
     private void ManualOptionsChanged(object sender, RoutedEventArgs e)
     {
         if (ManualActionHint is null || StopButton is null) return;
-        ManualDraftChanged();
+        HideTimePicker();
+        ClearTimeError();
         StartFields.Visibility = UseStart.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         EndFields.Visibility = UseEnd.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ManualHideMinutes.IsEnabled = NoManualReturn.IsChecked != true;
@@ -215,39 +225,15 @@ public partial class NoiseWindow : Window
         ManualDraftSummary.Visibility = StartButton.IsEnabled && ManualDraftSummary.Text.Length > 0 &&
             MessageText.Text.Length == 0 && ManualActionHint.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-    private void RefreshDraftSummary()
-    {
-        ManualDraftSummary.Text = DraftSummary();
-        UpdateDraftVisibility();
-    }
-
-    private string DraftSummary()
-    {
-        // DatePicker keeps the previous SelectedDate until typed edits are committed.
-        if (UseStart.IsChecked != true || UseEnd.IsChecked != true ||
-            ManualStartDate.IsKeyboardFocusWithin || ManualEndDate.IsKeyboardFocusWithin) return "";
-        try
-        {
-            var start = ReadLocalTime(ManualStartDate, ManualStartTime.Text);
-            var end = ReadLocalTime(ManualEndDate, ManualEndTime.Text);
-            var duration = end - start;
-            if (duration <= TimeSpan.Zero || duration > TimeSpan.FromHours(3)) return "";
-            var localStart = start.ToLocalTime();
-            var localEnd = end.ToLocalTime();
-            string nextDay = localEnd.Date > localStart.Date ? "次日 " : "";
-            return $"待保存　{localStart:HH:mm} – {nextDay}{localEnd:HH:mm}　·　{duration.TotalMinutes:0} 分钟";
-        }
-        catch (Exception error) when (error is FormatException or ArgumentException)
-        {
-            // Incomplete input has no preview. Submission still uses the existing validation and Host checks.
-            return "";
-        }
-    }
-
     private void ManualDraftChanged()
     {
         if (_adjustingTime) return;
-        RefreshDraftSummary();
+        ClearTimeError();
+        UpdateButtons();
+    }
+
+    private void ClearTimeError()
+    {
         if (_timeValidationMessage is null) return;
         if (MessageText.Text == _timeValidationMessage) MessageText.Text = "";
         _timeValidationMessage = null;
@@ -388,28 +374,14 @@ public partial class NoiseWindow : Window
     private async void StartClicked(object sender, RoutedEventArgs e)
     {
         if (!StartButton.IsEnabled || _manual is not { } m || Microphone.SelectedItem is not NoiseDevice device) return;
-        DateTimeOffset? start = null, end = null;
-        int? hideSeconds = null;
-        try
-        {
-            if (UseStart.IsChecked == true) start = ReadLocalTime(ManualStartDate, ManualStartTime.Text);
-            if (UseEnd.IsChecked == true) end = ReadLocalTime(ManualEndDate, ManualEndTime.Text);
-            if (NoManualReturn.IsChecked != true)
-            {
-                if (!int.TryParse(ManualHideMinutes.Text, out int minutes) || minutes is < 1 or > 180) throw new FormatException();
-                hideSeconds = minutes * 60;
-            }
-        }
-        catch (Exception error) when (error is FormatException or ArgumentException)
-        {
-            _timeValidationMessage = MessageText.Text = "请选择有效日期，时间填写为 HH:mm，返回时长为 1–180 分钟。";
-            return;
-        }
-        await ManualCommandAsync(new("start", m.InstanceId, m.Revision, DeviceId: device.Id, StartUtc: start, EndUtc: end, HideSeconds: hideSeconds), device.Name);
+        var draft = ReadDraft(ReservationNow());
+        if (_pickingTime is not null || draft.Error is not null) { UpdateButtons(); return; }
+        await ManualCommandAsync(new("start", m.InstanceId, m.Revision, DeviceId: device.Id, StartUtc: draft.Start, EndUtc: draft.End, HideSeconds: draft.Hide), device.Name);
     }
     private void AdjustTimeClicked(object sender, RoutedEventArgs e)
     {
         if (_busy || _manualResultUnconfirmed) return;
+        HideTimePicker();
         bool start = sender == StartEarlier || sender == StartLater;
         var picker = start ? ManualStartDate : ManualEndDate;
         var field = start ? ManualStartTime : ManualEndTime;
@@ -424,7 +396,7 @@ public partial class NoiseWindow : Window
                 field.Text = adjusted.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
             }
             finally { _adjustingTime = false; }
-            ManualDraftChanged();
+            DateEdited(start);
         }
         catch (Exception error) when (error is FormatException or ArgumentOutOfRangeException)
         {
@@ -474,6 +446,12 @@ public partial class NoiseWindow : Window
                 {
                     restoreStartFocus = blocked is null;
                     MessageText.Text = blocked ?? (command.StartUtc.HasValue ? "预约未提交。" : "本次开始请求未提交。");
+                    return;
+                }
+                // A passcode prompt can outlast a short reservation. Recheck the exact authorized times.
+                if (ManualStudyTiming.Validate(ReservationNow(), command.StartUtc, command.EndUtc, command.HideSeconds) is not null)
+                {
+                    MessageText.Text = "";
                     return;
                 }
                 request = authorized;

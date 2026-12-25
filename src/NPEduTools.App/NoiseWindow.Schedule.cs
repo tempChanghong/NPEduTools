@@ -1,0 +1,198 @@
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using NPEduTools.Core;
+
+namespace NPEduTools.App;
+
+public partial class NoiseWindow
+{
+    internal Func<DateTimeOffset> ReservationNow { get; set; } = () => DateTimeOffset.UtcNow;
+    private bool _startEdited, _endEdited;
+    private DateTime _defaultDay = DateTime.Today;
+    private TextBox? _pickingTime;
+    private int? _leadSeconds;
+
+    private void ReadManualLead()
+    {
+        try { _leadSeconds = new ManualStudyPreferencesStore(ManualStudyPreferencesStore.PathFor(_pipe)).Read().DisplayLeadSeconds; }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
+        { _leadSeconds = null; }
+    }
+
+    internal void RefreshManualLead()
+    {
+        ReadManualLead();
+        UpdateButtons();
+    }
+
+    private void TimeEdited(TextBox input)
+    {
+        if (_adjustingTime) return;
+        if (input == ManualStartTime) _startEdited = true;
+        else _endEdited = true;
+        HideTimePicker();
+        ManualDraftChanged();
+    }
+
+    private void DateEdited(bool start)
+    {
+        if (_adjustingTime) return;
+        if (start) _startEdited = true;
+        else _endEdited = true;
+        ManualDraftChanged();
+    }
+
+    // A long-running classroom session can keep this page alive for several days.
+    // Do not change a teacher's draft, an incomplete date, or a submitted reservation.
+    private void RefreshReservationDate(DateTime today)
+    {
+        if (_defaultDay == today || ManualStartDate.IsKeyboardFocusWithin || ManualEndDate.IsKeyboardFocusWithin ||
+            ManualStartDate.IsDropDownOpen || ManualEndDate.IsDropDownOpen || _pickingTime is not null) return;
+        _adjustingTime = true;
+        try
+        {
+            if (!_startEdited && ManualStartDate.SelectedDate == _defaultDay) ManualStartDate.SelectedDate = today;
+            if (!_endEdited && ManualEndDate.SelectedDate == _defaultDay) ManualEndDate.SelectedDate = today;
+            _defaultDay = today;
+        }
+        finally { _adjustingTime = false; }
+    }
+
+    private static bool TryClockTime(TextBox input, out TimeOnly time) =>
+        TimeOnly.TryParseExact(input.Text.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
+
+    private void ChooseDay(object sender, RoutedEventArgs e)
+    {
+        if (!ReservationDays.IsEnabled || ReservationDays.Visibility != Visibility.Visible) return;
+        bool booking = UseStart.IsChecked == true;
+        var date = ReservationNow().LocalDateTime.Date.AddDays(sender == ChooseTomorrow ? 1 : 0);
+        // Shift the whole interval on a date shortcut. A manual calendar edit still
+        // affects only its endpoint, as does crossing midnight with a five-minute step.
+        var span = ManualEndDate.SelectedDate - ManualStartDate.SelectedDate;
+        // Midnight can also separate a stale edited start from an untouched end that rolled forward.
+        bool overnight = booking && span == TimeSpan.FromDays(1) &&
+            TryClockTime(ManualStartTime, out var start) && TryClockTime(ManualEndTime, out var end) && end < start;
+        _adjustingTime = true;
+        try
+        {
+            if (booking) { ManualStartDate.SelectedDate = date; _startEdited = true; }
+            if (UseEnd.IsChecked == true || !_endEdited)
+            {
+                ManualEndDate.SelectedDate = overnight ? date.AddDays(1) : date;
+                _endEdited = true;
+            }
+        }
+        finally { _adjustingTime = false; }
+        ManualDraftChanged();
+    }
+
+    private sealed record ReservationDraft(DateTimeOffset? Start = null, DateTimeOffset? End = null,
+        int? Hide = null, string? Error = null);
+
+    private ReservationDraft ReadDraft(DateTimeOffset now)
+    {
+        DateTimeOffset? start = null, end = null;
+        int? hide = null;
+        string field = "开始";
+        try
+        {
+            if (UseStart.IsChecked == true) start = ReadLocalTime(ManualStartDate, ManualStartTime.Text);
+            field = "结束";
+            if (UseEnd.IsChecked == true) end = ReadLocalTime(ManualEndDate, ManualEndTime.Text);
+        }
+        catch (Exception error) when (error is FormatException or ArgumentException)
+        { return new(Error: $"请检查{field}日期和时间，时间格式为 HH:mm。"); }
+        if (NoManualReturn.IsChecked != true)
+        {
+            if (!int.TryParse(ManualHideMinutes.Text, out int minutes) || minutes is < 1 or > 180)
+                return new(Error: "无操作返回时间需在 1–180 分钟内。");
+            hide = minutes * 60;
+        }
+        var errorMessage = ManualStudyTiming.Validate(now, start, end, hide);
+        if (_leadSeconds is null) errorMessage ??= "无法读取提前时间，请在「设备与连接」的「课堂工具」中重新保存。";
+        return new(start, end, hide, errorMessage);
+    }
+
+    private bool UpdateReservationPreview(bool ready)
+    {
+        var now = ReservationNow();
+        var today = now.LocalDateTime.Date;
+        var selected = UseStart.IsChecked == true ? ManualStartDate.SelectedDate : ManualEndDate.SelectedDate;
+        ChooseToday.IsChecked = selected == today;
+        ChooseTomorrow.IsChecked = selected == today.AddDays(1);
+        var draft = ReadDraft(now);
+        bool editingDate = UseStart.IsChecked == true && ManualStartDate.IsKeyboardFocusWithin ||
+            UseEnd.IsChecked == true && ManualEndDate.IsKeyboardFocusWithin;
+        string summary = "", hint = "按 Windows 时间执行，最长 3 小时。学校定时自习优先。";
+        if (ready && !editingDate && _pickingTime is null && draft.Error is null)
+        {
+            if (draft.Start is { } start)
+            {
+                var local = start.LocalDateTime;
+                var date = local.Date == today ? "今天" : local.Date == today.AddDays(1) ? "明天" : local.ToString("yyyy/M/d");
+                var end = (draft.End ?? start.Add(ManualStudyTiming.Limit)).LocalDateTime;
+                string last = (end.Date > local.Date ? "次日 " : "") + end.ToString("HH:mm");
+                summary = draft.End.HasValue
+                    ? $"{date} {local:HH:mm} – {last} · {(draft.End.Value - start).TotalMinutes:0} 分钟"
+                    : $"{date} {local:HH:mm} 开始 · 最晚 {last} 结束";
+                summary = "待保存　" + summary;
+                if (_leadSeconds is { } lead) hint = DisplayTiming(start, now, lead);
+            }
+            else if (draft.End is { } end) summary = $"现在开始 · {(end.LocalDateTime.Date > today ? "明天 " : "")}{end.LocalDateTime:HH:mm} 结束";
+        }
+        ManualTimeHint.Text = hint;
+        ManualDraftSummary.Text = summary;
+        ManualDraftProblem.Text = ready && _timeValidationMessage is null && _pickingTime is null && !editingDate ? draft.Error ?? "" : "";
+        return draft.Error is null && _pickingTime is null;
+    }
+
+    private static string DisplayTiming(DateTimeOffset start, DateTimeOffset now, int lead)
+    {
+        if (lead == 0) return "到点显示画面并开始监测。学校定时自习优先。";
+        var display = start.AddSeconds(-lead).LocalDateTime;
+        string when = start.AddSeconds(-lead) <= now ? "预约后立即" :
+            (display.Date < start.LocalDateTime.Date ? "前一天 " : "") + display.ToString(lead % 60 == 0 ? "HH:mm" : "HH:mm:ss") + " ";
+        return $"{when}显示画面，{start.LocalDateTime:HH:mm} 开始监测。学校定时自习优先。";
+    }
+
+    private void PickTime(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _manualResultUnconfirmed) return;
+        var input = sender == PickStartTime ? ManualStartTime : ManualEndTime;
+        if (_pickingTime == input) { CloseTimePicker(sender, e); return; }
+        _pickingTime = input;
+        TimePickerLabel.Text = input == ManualStartTime ? "开始时间" : "结束时间";
+        ManualHour.ItemsSource ??= Enumerable.Range(0, 24).Select(i => i.ToString("00")).ToArray();
+        ManualMinute.ItemsSource ??= Enumerable.Range(0, 60).Select(i => i.ToString("00")).ToArray();
+        bool valid = TryClockTime(input, out var time);
+        ManualHour.SelectedIndex = valid ? time.Hour : -1;
+        ManualMinute.SelectedIndex = valid ? time.Minute : -1;
+        ApplyManualTime.IsEnabled = valid;
+        ManualTimePicker.Visibility = Visibility.Visible;
+        UpdateButtons();
+        ManualTimePicker.BringIntoView();
+        ManualHour.Focus();
+    }
+
+    private void PickedTimeChanged(object sender, SelectionChangedEventArgs e) =>
+        ApplyManualTime.IsEnabled = ManualHour.SelectedIndex >= 0 && ManualMinute.SelectedIndex >= 0;
+
+    private void HideTimePicker()
+    {
+        _pickingTime = null;
+        ManualTimePicker.Visibility = Visibility.Collapsed;
+    }
+
+    private void CloseTimePicker(object sender, RoutedEventArgs e)
+    {
+        if (_pickingTime is not { } input || _busy || _manualResultUnconfirmed) return;
+        HideTimePicker();
+        if (sender == ApplyManualTime && ApplyManualTime.IsEnabled)
+            input.Text = $"{ManualHour.SelectedItem}:{ManualMinute.SelectedItem}";
+        UpdateButtons();
+        (input == ManualStartTime ? PickStartTime : PickEndTime).Focus();
+    }
+}

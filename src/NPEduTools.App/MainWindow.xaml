@@ -956,14 +956,16 @@
                 <local:SettingsRow Style="{StaticResource SettingsRow}" Icon="M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 M12,6 V12 L16,14">
                   <local:SettingsRow.Header><StackPanel>
                     <TextBlock Text="提前显示自习画面" Style="{DynamicResource SettingsLabel}" />
-                    <TextBlock Text="仅对新预约生效。麦克风和阈值拍照仍按时启动，学校定时安排不变。" Style="{DynamicResource SettingsHint}" />
+                    <TextBlock Text="仅新预约提前显示，麦克风和阈值拍照仍按时启动。" Style="{DynamicResource SettingsHint}" />
                     <TextBlock x:Name="ManualDisplayLeadMessage" Text="可提前 0–30 分钟，设为 0 则准时显示。" Style="{DynamicResource SettingsHint}"
                                AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="ManualDisplayLeadMessage" />
                   </StackPanel></local:SettingsRow.Header>
                   <StackPanel Orientation="Horizontal">
-                    <TextBox x:Name="ManualDisplayLead" Style="{StaticResource TeacherInput}" Text="2" Width="78" MinHeight="56"
+                    <TextBox x:Name="ManualDisplayLead" Style="{StaticResource TeacherInput}" TextChanged="ManualLeadChanged" Width="78" MinHeight="56"
                              AutomationProperties.Name="提前时间（分钟）" AutomationProperties.AutomationId="ManualDisplayLead" />
                     <TextBlock Text="分钟" VerticalAlignment="Center" Margin="8,0,12,0" />
+                    <Button x:Name="ResetManualLead" Style="{DynamicResource TeacherQuiet}" Content="还原" MinHeight="56" Margin="0,0,6,0"
+                            Click="ResetManualLeadClicked" Visibility="Collapsed" AutomationProperties.Name="还原提前时间" />
                     <Button x:Name="SaveManualDisplayLeadButton" Style="{DynamicResource TeacherButton}" Content="保存" MinHeight="56"
                             Click="SaveManualDisplayLead" AutomationProperties.AutomationId="SaveManualDisplayLead" />
                   </StackPanel>

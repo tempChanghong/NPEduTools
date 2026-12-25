@@ -29,15 +29,23 @@ internal static partial class Program
                 clock.Ms += 1800;
                 PumpUntil(() => Element<TextBlock>("Remaining").Text == "—", "stale manual elapsed time stayed live");
                 state=state with{Manual=state.Manual! with{HasPlannedEnd=true,HideSeconds=600}};surface.Apply(state,noise);
-                Assert(Element<TextBlock>("ProgressPercent").Text.EndsWith("%") && Element<TextBlock>("HoldHint").Text.Contains("10 分钟"),"planned end/default hide ignored");Snapshot(w,"manual-planned-end.png");
+                Assert(Element<TextBlock>("Remaining").Text == "—", "replaying the stale timestamp renewed the manual clock");
+                void ApplyFreshSample()
+                {
+                    surface.Apply(state with { SchoolNow = state.SchoolNow?.AddMilliseconds(clock.Ms) }, noise);
+                }
+                ApplyFreshSample();
+                Assert(Element<TextBlock>("ProgressPercent").Text.EndsWith("%") &&
+                    Element<TextBlock>("HoldHint").Text.Contains("10 分钟"), "planned end/default hide ignored");
+                Snapshot(w,"manual-planned-end.png");
                 Assert(Element<TextBlock>("HoldHint").Text.Contains("闲置") && !Element<TextBlock>("HoldHint").Text.Contains("后返回"),"manual return hint still describes elapsed-time return");
                 Assert(Element<TextBlock>("HoldHint").DesiredSize.Width <= Element<Button>("HoldButton").ActualWidth - 12,"idle return hint overflows the existing study button");
-                state=state with{Threshold=new(noise.SessionId!.Value,"High")};surface.Apply(state,noise);
+                state=state with{Threshold=new(noise.SessionId!.Value,"High")};ApplyFreshSample();
                 Assert(((FrameworkElement)surface.FindName("NoiseEdge")).Visibility==Visibility.Visible,"real manual study lost double-threshold visualization");
                 var begin = typeof(StudySurface).GetMethod("TryBeginHold", WorkspaceFlags)!;
                 void BeginEndHold() => Assert(begin.Invoke(surface, [true]) is true, "manual end hold did not start");
-                BeginEndHold();clock.Ms+=1900;surface.Apply(state,noise);Assert(ends==0,"short end press ended session");surface.CancelHold();
-                BeginEndHold();for(int i=0;i<4;i++){clock.Ms+=500;surface.Apply(state,noise);}PumpUntil(()=>ends==1,"long end press did not execute");
+                BeginEndHold();clock.Ms+=1900;ApplyFreshSample();Assert(ends==0,"short end press ended session");surface.CancelHold();
+                BeginEndHold();for(int i=0;i<4;i++){clock.Ms+=500;ApplyFreshSample();}PumpUntil(()=>ends==1,"long end press did not execute");
                 Assert(ends==1,"long end repeated");Checks.Add("Manual display: no seating, long end even with planned end, optional progress, 10 min/no return; synthetic only");w.Close();
             });
         }

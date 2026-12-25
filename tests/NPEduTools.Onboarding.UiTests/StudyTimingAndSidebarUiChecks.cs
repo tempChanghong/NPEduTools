@@ -41,10 +41,27 @@ internal static partial class Program
             report.Show();Refresh();Assert(!quick.IsVisible,"study report failed to hide rail");report.HideDisplay();Refresh();Assert(quick.IsVisible && !quick.IsActive,"report exit activated or failed to restore rail");
             Click(main,"TeachingSettingsTab");((TextBox)main.FindName("ManualDisplayLead")).Text="1.5";Click(main,"SaveManualDisplayLeadButton");
             Assert(new ManualStudyPreferencesStore(ManualStudyPreferencesStore.PathFor(pipe)).Read().DisplayLeadSeconds==90,"settings page did not save local lead without management verification");
+            var lead = main.ManualDisplayLead;
+            Assert(main.ManualDisplayLeadMessage.Text.Contains("已保存") && main.ManualDisplayLeadMessage.Text.Contains("1 分 30 秒")
+                && !main.SaveManualDisplayLeadButton.IsEnabled, "saved lead is missing its exact duration");
+            lead.Text = "5";
+            Assert(main.ManualDisplayLeadMessage.Text.Contains("尚未保存") && main.SaveManualDisplayLeadButton.IsEnabled,
+                "edited lead retained stale success");
+            Click(main,"TeachingSettingsTab");
+            Assert(lead.Text == "5" && main.ManualDisplayLeadMessage.Text.Contains("1 分 30 秒"), "reloading settings lost the draft or current lead");
+            Click(main,"ResetManualLead");
+            Assert(lead.Text == "1.5" && !main.SaveManualDisplayLeadButton.IsEnabled, "reset did not restore the saved lead");
+            Checks.Add("Display lead shows actual seconds, removes stale success on edit, keeps a draft across reloads and reverts without saving.");
+            lead.Text = "0.001";
+            Assert(!main.SaveManualDisplayLeadButton.IsEnabled, "a subsecond draft silently turned into zero");
             ((TextBox)main.FindName("ManualDisplayLead")).Text="invalid";Click(main,"SaveManualDisplayLeadButton");
             Assert(new ManualStudyPreferencesStore(ManualStudyPreferencesStore.PathFor(pipe)).Read().DisplayLeadSeconds==90,"invalid setting overwrote previous preference");
             string preference=ManualStudyPreferencesStore.PathFor(pipe), damaged="{\"Version\":1,\"DisplayLeadSeconds\":-1}";
+            lead.Text = "5";
             File.WriteAllText(preference,damaged);Click(main,"TeachingSettingsTab");
+            Assert(lead.Text == "5" && main.ManualDisplayLeadMessage.Text.Contains("替换"), "read failure discarded a valid draft");
+            lead.Text = "invalid";
+            Click(main,"TeachingSettingsTab");
             Assert(((TextBox)main.FindName("ManualDisplayLead")).Text=="" && ((TextBlock)main.FindName("ManualDisplayLeadMessage")).Text.Contains("无法读取"),"damaged preference did not leave a recoverable settings page");
             Assert(File.ReadAllText(preference)==damaged,"opening settings overwrote damaged preference");
             ((TextBox)main.FindName("ManualDisplayLead")).Text="1.5";Click(main,"SaveManualDisplayLeadButton");
