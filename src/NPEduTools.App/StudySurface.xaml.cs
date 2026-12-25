@@ -197,8 +197,8 @@ public partial class StudySurface : UserControl
         SetEdge(matchingThreshold ? state.Threshold!.Band : "None");
         if (!capturing || estimated && _noise?.Estimate?.State != "Active") _timeline.CancelDiscipline();
         if (_shownNotice == "Discipline" && _timeline.Notice != "Discipline") _audio.Stop();
-        HoldButton.IsEnabled = fresh && state.Phase == "Active" && !_busy;
-        ManageButton.IsEnabled = HoldButton.IsEnabled;
+        // The reader temporarily disables the whole overview. Do not copy an inherited disabled state.
+        HoldButton.IsEnabled = ManageButton.IsEnabled = fresh && state.Phase == "Active" && !_busy;
         if (!HoldButton.IsEnabled) CancelHold();
         var notice = _timeline.Notice;
         if (notice != _shownNotice)

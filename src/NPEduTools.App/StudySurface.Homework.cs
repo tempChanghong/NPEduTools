@@ -183,13 +183,17 @@ public partial class StudySurface
         }
         CommitHomework(update, anchor);
         Render();
-        if (!OpenHomeworkReader.Focus()) ManageButton.Focus();
+        FocusHomeworkOverview();
     }
     private static bool HomeworkAuthorized(StudyHostState state) =>
         state is { PolicyState: "APPLIED", Phase: "Preparing" or "Active" } && state.Settings?.Homework.Enabled != false;
 
     private void RenderHomework(StudyHostState state, bool fresh)
     {
+        bool readerHadFocus = ReadingInput.IsKeyboardFocusWithin;
+        bool entryHadFocus = OpenHomeworkReader.IsKeyboardFocused;
+        bool updateHadFocus = ShowHomeworkUpdate.IsKeyboardFocused;
+        bool pagingHadFocus = Previous.IsKeyboardFocused || Next.IsKeyboardFocused;
         // A school source-policy change revokes old homework even while a
         // manual session retains its own independent version and reading timer.
         var scope = (Display: state.Display?.InstanceId, ManualSession: state.Manual?.SessionId, Version: state.Version,
@@ -240,6 +244,9 @@ public partial class StudySurface
         PageLabel.Text = _pages.Length > 1 ? $"{_pager.Page + 1} / {_pages.Length}" : "";
         RotationLabel.Text = _pages.Length > 1 ? $"每 {_pager.IntervalSeconds} 秒轮换" : "";
         OpenHomeworkReader.IsEnabled = authorized && !ReaderCovered && _pages[_pager.Page].Items.Count > 0;
+        if (!ReaderOpen && (readerHadFocus || entryHadFocus && !OpenHomeworkReader.IsEnabled ||
+            updateHadFocus && !ShowHomeworkUpdate.IsEnabled || pagingHadFocus && _pages.Length <= 1))
+            FocusHomeworkOverview();
         UpdateReaderControls();
         if (_drawnPage == _pager.Page) return;
         _drawnPage = _pager.Page; HomeworkGrid.Children.Clear();

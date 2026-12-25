@@ -34,8 +34,10 @@ public partial class StudySurface
     private void StudyViewportSizeChanged(object sender, SizeChangedEventArgs e)
     {
         double scale = Math.Min(e.NewSize.Width / 1920, e.NewSize.Height / 1080);
-        if (scale > 0)
-            SetValue(ActionTargetProperty, Math.Clamp(Math.Ceiling(MinimumActionTarget / scale), DesignActionTarget, 104));
+        if (scale <= 0) return;
+        bool compact = ActionTarget > DesignActionTarget;
+        SetValue(ActionTargetProperty, Math.Clamp(Math.Ceiling(MinimumActionTarget / scale), DesignActionTarget, 104));
+        if (compact != (ActionTarget > DesignActionTarget)) UpdateReaderControls();
     }
 
     private void OpenHomeworkReaderClicked(object sender, RoutedEventArgs e)
@@ -79,7 +81,14 @@ public partial class StudySurface
         ReadingInput.IsEnabled = ReadingInput.IsHitTestVisible = true;
         UpdateOverviewInput();
         _pager.Advance(false);
-        if (restoreFocus) OpenHomeworkReader.Focus();
+        if (restoreFocus) FocusHomeworkOverview();
+    }
+
+    private void FocusHomeworkOverview()
+    {
+        if (_paused || ReaderOpen || ReaderCovered || !StudyOverview.IsVisible) return;
+        if (OpenHomeworkReader.Focus() || ManageButton.Focus() || SeatingButton.Focus()) return;
+        HomeworkHeading.Focus();
     }
 
     private void UpdateOverviewInput() =>
@@ -113,8 +122,14 @@ public partial class StudySurface
         if (!changed) return;
         var previous = _previewExpired ? ExpiredPreview : _readerFocusBeforeCoverage;
         _readerFocusBeforeCoverage = null;
-        if (previous is null || !ReferenceEquals(Keyboard.Focus(previous), previous))
-            (PickerOpen ? CloseHomeworkPicker : ReturnFromReader).Focus();
+        if (previous is UIElement { IsEnabled: true, IsVisible: true } control && control.Focus()) return;
+        if (PickerOpen) CloseHomeworkPicker.Focus();
+        else FocusReaderBody();
+    }
+
+    private void FocusReaderBody()
+    {
+        if (!ReaderBody.Focus()) ReturnFromReader.Focus();
     }
 
     private void ReaderModeClicked(object sender, RoutedEventArgs e)
@@ -150,8 +165,8 @@ public partial class StudySurface
     private void ReaderAutoPageClicked(object sender, RoutedEventArgs e)
     {
         if (!ReaderAcceptsInput || PickerOpen || !ReaderAutoPage.IsVisible) return;
-        ChangeReaderMode(HomeworkReadingLayout.Fit);
         ReaderFit.Focus();
+        ChangeReaderMode(HomeworkReadingLayout.Fit);
     }
 
     private void ReaderUpdateClicked(object sender, RoutedEventArgs e)
@@ -226,12 +241,28 @@ public partial class StudySurface
         bool cached = UsingCachedHomework;
         int count = ReaderBody.PageCount;
         int page = ReaderBody.PageIndex;
-        bool dense = !loading && !cached && !update && ReaderBody.Position is not null &&
+        bool dense = !_previewExpired && !loading && ReaderBody.Position is not null &&
             _readingLayout == HomeworkReadingLayout.OnePage && ReaderBody.IsDense;
-        ReaderAutoPage.Visibility = dense ? Visibility.Visible : Visibility.Collapsed;
+        bool shortcut = dense && ActionTarget == DesignActionTarget;
+        bool canPick = !loading && count > 0;
+        bool showPages = canPick && (eachItem || _readingLayout == HomeworkReadingLayout.Fit && count > 1);
+        bool canPresent = currentPreview && CanShowPreview;
+
+        // Move before WPF disables the focused button, otherwise the next arrow goes to the window.
+        if (ReaderAcceptsInput && !PickerOpen && !_previewExpired &&
+            ((!shortcut && ReaderAutoPage.IsKeyboardFocused) ||
+             ((!update || loading) && ReaderUpdate.IsKeyboardFocused) ||
+             (!canPresent && ShowReaderUpdate.IsKeyboardFocused) ||
+             (!canPick && PickHomework.IsKeyboardFocused) ||
+             ((!showPages || page == 0) && ReaderPrevious.IsKeyboardFocused) ||
+             ((!showPages || page + 1 >= count) && ReaderNext.IsKeyboardFocused)))
+            FocusReaderBody();
+
+        ReaderDensityHint.Visibility = dense ? Visibility.Visible : Visibility.Collapsed;
+        ReaderDensityHint.Text = shortcut ? "内容较密" : "内容较密，建议自动分页";
+        ReaderAutoPage.Visibility = shortcut ? Visibility.Visible : Visibility.Collapsed;
         ReaderStatus.Text = _previewExpired ? "" : cached ? "正在显示上次同步的作业" :
-            update ? "有新作业" :
-            !loading && ReaderBody.Position is null ? "今日暂无作业" : dense ? "内容较密" : "";
+            update ? "有新作业" : !loading && ReaderBody.Position is null ? "今日暂无作业" : "";
         ReturnFromReader.Content = preview ? "返回原页" : "返回自习";
         ReturnFromReader.ToolTip = preview ? "返回总览原页 (Esc)" : "返回自习 (Esc)";
         System.Windows.Automation.AutomationProperties.SetName(ReturnFromReader,
@@ -240,13 +271,9 @@ public partial class StudySurface
         ShowReaderUpdate.SetTarget(currentPreview ? ready?.Id : null);
         ReaderUpdate.Visibility = update ? Visibility.Visible : Visibility.Collapsed;
         ReaderUpdate.IsEnabled = update && !loading;
-        bool canPresent = currentPreview && CanShowPreview;
-        bool focusBody = !canPresent && ShowReaderUpdate.IsKeyboardFocused && !_previewExpired && ReaderAcceptsInput;
         ShowReaderUpdate.Visibility = currentPreview ? Visibility.Visible : Visibility.Collapsed;
         ShowReaderUpdate.IsEnabled = canPresent;
-        if (focusBody) ReaderBody.Focus();
-        PickHomework.IsEnabled = !loading && count > 0;
-        bool showPages = !loading && count > 0 && (eachItem || _readingLayout == HomeworkReadingLayout.Fit && count > 1);
+        PickHomework.IsEnabled = canPick;
         ReaderPageNavigation.Visibility = showPages ? Visibility.Visible : Visibility.Collapsed;
         ReaderPageLabel.Text = $"{page + 1} / {count}";
         ReaderPrevious.Content = eachItem ? "上一项" : "上一页";
@@ -283,7 +310,7 @@ public partial class StudySurface
         HomeworkPicker.Visibility = Visibility.Collapsed;
         HomeworkChoices.ItemsSource = null;
         ReadingControls.IsEnabled = ReadingControls.IsHitTestVisible = true;
-        if (restoreFocus) PickHomework.Focus();
+        if (restoreFocus && !PickHomework.Focus()) FocusReaderBody();
     }
 
     private HomeworkChoice? ChoiceAt(MouseEventArgs e) =>
@@ -352,6 +379,15 @@ public partial class StudySurface
             if (!e.IsRepeat) CloseSeatingClicked(sender, e);
             return;
         }
+        // A held activation key must not invoke a different action after a focus hand-off.
+        if (e.IsRepeat && e.Key is Key.Enter or Key.Space && !ReaderCovered &&
+            (ReadingInput.IsKeyboardFocusWithin || OpenHomeworkReader.IsKeyboardFocused || ManageButton.IsKeyboardFocused ||
+             SeatingButton.IsKeyboardFocused || ShowHomeworkUpdate.IsKeyboardFocused ||
+             Previous.IsKeyboardFocused || Next.IsKeyboardFocused))
+        {
+            e.Handled = true;
+            return;
+        }
         if (!ReaderAcceptsInput) return;
         if (e.Key == Key.Escape)
         {
@@ -369,6 +405,7 @@ public partial class StudySurface
         else if (ReaderModes.IsKeyboardFocusWithin && e.Key is Key.Left or Key.Right)
         {
             e.Handled = true;
+            if (e.IsRepeat) return;
             int direction = e.Key == Key.Right ? 1 : -1;
             int index = (Array.IndexOf(ReaderLayouts, _readingLayout) + ReaderLayouts.Length + direction) % ReaderLayouts.Length;
             ChangeReaderMode(ReaderLayouts[index]);
@@ -379,7 +416,7 @@ public partial class StudySurface
             if (e.Key is Key.Left or Key.Right)
             {
                 e.Handled = true;
-                ChangeReaderPage(e.Key == Key.Right ? 1 : -1);
+                if (!e.IsRepeat) ChangeReaderPage(e.Key == Key.Right ? 1 : -1);
             }
             else if (_readingLayout == HomeworkReadingLayout.EachItem && e.Key is Key.PageUp or Key.PageDown)
             {

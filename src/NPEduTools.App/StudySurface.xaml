@@ -147,7 +147,8 @@
        <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <DockPanel VerticalAlignment="Center">
-          <TextBlock Text="今日作业" FontSize="34" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"/>
+          <TextBlock x:Name="HomeworkHeading" Text="今日作业" FontSize="34" FontFamily="{DynamicResource TeacherHeadingFont}"
+           FontWeight="SemiBold" Focusable="True" KeyboardNavigation.IsTabStop="False"/>
           <TextBlock x:Name="WorkUpdateLabel" AutomationProperties.LiveSetting="Polite" FontSize="21" Foreground="{StaticResource Muted}" Margin="22,0,0,0" VerticalAlignment="Center"/>
           <TextBlock x:Name="BanjianStatus" FontSize="18" Foreground="#E7C289" Margin="20,0,0,0"
            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"
@@ -312,7 +313,23 @@
           Padding="4" HorizontalAlignment="Center" VerticalAlignment="Center">
           <StackPanel x:Name="ReaderModes" Orientation="Horizontal" KeyboardNavigation.TabNavigation="Once">
            <RadioButton x:Name="ReaderOnePage" Content="全部放一页" GroupName="HomeworkReadingLayout" Style="{StaticResource ReaderMode}" Click="ReaderModeClicked" IsTabStop="False"/>
-           <RadioButton x:Name="ReaderFit" Content="自动分页" GroupName="HomeworkReadingLayout" Style="{StaticResource ReaderMode}" Click="ReaderModeClicked" IsChecked="True"/>
+           <RadioButton x:Name="ReaderFit" Content="自动分页" GroupName="HomeworkReadingLayout" Click="ReaderModeClicked" IsChecked="True">
+            <RadioButton.Style>
+             <Style TargetType="RadioButton" BasedOn="{StaticResource ReaderMode}">
+              <Style.Triggers>
+               <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                 <Condition Binding="{Binding Visibility, ElementName=ReaderDensityHint}" Value="Visible"/>
+                 <Condition Binding="{Binding Visibility, ElementName=ReaderAutoPage}" Value="Collapsed"/>
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Foreground" Value="{StaticResource StudyMint}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="AutomationProperties.HelpText" Value="内容较密，建议使用自动分页"/>
+               </MultiDataTrigger>
+              </Style.Triggers>
+             </Style>
+            </RadioButton.Style>
+           </RadioButton>
            <RadioButton x:Name="ReaderEachItem" Content="逐项看" GroupName="HomeworkReadingLayout" Style="{StaticResource ReaderMode}" Click="ReaderModeClicked" IsTabStop="False"/>
           </StackPanel>
          </Border>
@@ -323,6 +340,19 @@
          </StackPanel>
         </Grid>
         <local:HomeworkReaderView x:Name="ReaderBody" Grid.Row="1" Focusable="True" AutomationProperties.Name="作业正文"/>
+        <Border x:Name="ReaderFocusRing" Grid.Row="1" Margin="-5" BorderThickness="3" BorderBrush="#E3F6ED"
+         CornerRadius="16" IsHitTestVisible="False">
+         <Border.Style>
+          <Style TargetType="Border">
+           <Setter Property="Visibility" Value="Collapsed"/>
+           <Style.Triggers>
+            <DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=ReaderBody}" Value="True">
+             <Setter Property="Visibility" Value="Visible"/>
+            </DataTrigger>
+           </Style.Triggers>
+          </Style>
+         </Border.Style>
+        </Border>
         <StackPanel x:Name="ExpiredPreview" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Center"
          HorizontalAlignment="Center" Focusable="True" KeyboardNavigation.IsTabStop="False"
          AutomationProperties.LabeledBy="{Binding ElementName=ExpiredPreviewTitle}">
@@ -343,10 +373,12 @@
         <Grid x:Name="ReaderFooter" Grid.Row="2">
          <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
           <Button x:Name="PickHomework" Content="选择作业" Width="170" Style="{StaticResource ReaderAction}" Click="PickHomeworkClicked"/>
-          <TextBlock x:Name="ReaderStatus" FontSize="23" Foreground="#B8C6BC" Margin="20,0,0,0" VerticalAlignment="Center" MaxWidth="620" TextWrapping="Wrap"
-           AutomationProperties.LiveSetting="Polite"/>
+          <TextBlock x:Name="ReaderDensityHint" FontSize="23" Foreground="{StaticResource StudyMint}" Margin="20,0,0,0"
+           VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
           <Button x:Name="ReaderAutoPage" Content="切换到自动分页" Width="212" Style="{StaticResource ReaderAction}" Margin="16,0,0,0"
            Click="ReaderAutoPageClicked" Visibility="Collapsed"/>
+          <TextBlock x:Name="ReaderStatus" FontSize="23" Foreground="#B8C6BC" Margin="20,0,0,0" VerticalAlignment="Center" MaxWidth="620" TextWrapping="Wrap"
+           AutomationProperties.LiveSetting="Polite"/>
           <local:TargetedActionButton x:Name="ReaderUpdate" Content="预览新版" Style="{StaticResource HomeworkUpdateAction}"
            Click="ReaderUpdateClicked" Visibility="Collapsed" AutomationProperties.HelpText="仅在放大阅读中查看新版，保留总览原页"/>
           <local:TargetedActionButton x:Name="ShowReaderUpdate" Content="展示新版" Style="{StaticResource HomeworkUpdateAction}"

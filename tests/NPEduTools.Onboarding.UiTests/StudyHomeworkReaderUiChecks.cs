@@ -58,6 +58,11 @@ internal static partial class Program
         var picker = Element<Grid>("HomeworkPicker");
         var choices = Element<ListBox>("HomeworkChoices");
         var pick = Element<Button>("PickHomework");
+        var previous = Element<Button>("ReaderPrevious");
+        var next = Element<Button>("ReaderNext");
+        var ring = Element<Border>("ReaderFocusRing");
+        var density = Element<TextBlock>("ReaderDensityHint");
+        var status = Element<TextBlock>("ReaderStatus");
         var badge = Element<Border>("PreviewBadge");
         var expired = Element<StackPanel>("ExpiredPreview");
         var viewLatest = Element<TargetedActionButton>("ReaderLatest");
@@ -84,6 +89,26 @@ internal static partial class Program
             }
         }
         void Target(FrameworkElement control) => AssertStudyReaderTarget(surface, control);
+        void FocusAndPress(UIElement control, Key key)
+        {
+            Assert(control.Focus() && control.IsKeyboardFocused, $"could not focus {control} before {key}");
+            KeyPress(control, key);
+            owner.UpdateLayout();
+        }
+        void RepeatKey(Key key)
+        {
+            var source = PresentationSource.FromVisual(owner)!;
+            KeyEventArgs Send(RoutedEvent route)
+            {
+                var args = new KeyEventArgs(Keyboard.PrimaryDevice, source, Environment.TickCount, key) { RoutedEvent = route };
+                InputManager.Current.ProcessInput(args);
+                return args;
+            }
+            Send(Keyboard.PreviewKeyDownEvent);
+            var repeated = Send(Keyboard.PreviewKeyDownEvent);
+            Send(Keyboard.PreviewKeyUpEvent);
+            Assert(repeated.IsRepeat && repeated.Handled, $"held {key} was not filtered");
+        }
         ListBoxItem Row(int index) => (ListBoxItem)choices.ItemContainerGenerator.ContainerFromIndex(index);
         void CheckChoiceRows()
         {
@@ -259,34 +284,75 @@ internal static partial class Program
             Assert(body.Position?.ItemId == "b", "same-page reopen jumped from the third assignment to the first");
             body.SelectItem("lab");
             Assert(body.Position == middle, "reopening retained only the last assignment's position");
-            body.SelectItem("b");
+            FocusAndPress(next, Key.Enter);
+            Assert(next.IsKeyboardFocused && body.Position?.ItemId == "a" && !ring.IsVisible,
+                "a still-available navigation button lost focus");
+            KeyPress(next, Key.Enter);
+            window.UpdateLayout();
+            Assert(body.IsKeyboardFocused && ring.IsVisible && !next.IsEnabled && body.Position?.ItemId == "b",
+                "last assignment lost focus instead of moving to the reading area");
+            Snapshot(window, $"study-reader-{kind}-last-focus.png");
+            RepeatKey(Key.Left);
+            Assert(body.IsKeyboardFocused && body.Position?.ItemId == "a", "held reverse arrow skipped an assignment");
+            FocusAndPress(previous, Key.Space);
+            Assert(body.IsKeyboardFocused && ring.IsVisible && !previous.IsEnabled && body.Position == middle,
+                "first assignment did not retain its paragraph and body focus");
+            KeyPress(body, Key.Right);
+            Assert(body.Position?.ItemId == "a", "could not go forward immediately from the first item");
+            Assert(next.Focus(), "could not focus next item");
+            RepeatKey(Key.Enter);
+            Assert(body.IsKeyboardFocused && body.Position?.ItemId == "b" && reader.IsVisible,
+                "held Enter escaped the reader or changed another action");
 
             Activate(Element<RadioButton>("ReaderOnePage"));
             Ready();
             Assert(body.PageCount == 1 && body.Position?.ItemId == "b" && !Element<FrameworkElement>("ReaderPageNavigation").IsVisible,
                 "One Page lost the selected item or exposed pagination");
             var autoPage = Element<Button>("ReaderAutoPage");
-            Assert(body.IsDense && autoPage.IsVisible && Equals(fitMode.Content, "自动分页"), "dense one-page view did not offer automatic pagination");
+            Assert(body.IsDense && density.IsVisible && autoPage.IsVisible && Equals(fitMode.Content, "自动分页"),
+                "dense one-page view did not offer automatic pagination");
             if (!manual) Snapshot(window, "study-reader-school-one.png");
-            Activate(autoPage);
+            autoPage.Focus();
+            surface.Apply(state, null, TimeSpan.FromSeconds(2));
+            Assert(density.IsVisible && autoPage.IsKeyboardFocused && status.Text.Contains("上次同步"),
+                "cached status displaced the density shortcut or took its focus");
+            Snapshot(window, $"study-reader-{kind}-dense-cached.png");
+            KeyPress(autoPage, Key.Enter);
             Ready();
-            Assert(fitMode.IsChecked == true && !autoPage.IsVisible && body.Position?.ItemId == "b", "density shortcut lost position or stayed visible");
+            Assert(fitMode.IsChecked == true && fitMode.IsKeyboardFocused && !autoPage.IsVisible &&
+                !density.IsVisible && body.Position?.ItemId == "b" && status.Text.Contains("上次同步"),
+                "offline pagination lost the current item or changed the snapshot");
+            Apply();
             Activate(Element<RadioButton>("ReaderOnePage"));
             Ready();
+            autoPage.Focus();
+            window.Width = 960;
+            window.UpdateLayout();
+            Assert(!autoPage.IsVisible && body.IsKeyboardFocused && density.IsVisible && ring.IsVisible,
+                "narrowing the window dropped shortcut focus");
+            window.Width = 1920;
+            window.UpdateLayout();
+            Assert(autoPage.IsVisible && body.IsKeyboardFocused, "widening the window stole reading focus");
+            autoPage.Focus();
 
             clock.Ms += 61000;
             state = state with { Homework = state.Homework! with { SnapshotId = updatedId } };
             Apply();
             surface.ApplyHomework(updatedId, superseded);
             var newer = Element<Button>("ReaderUpdate");
+            Assert(autoPage.IsKeyboardFocused && density.IsVisible && status.Text == "有新作业",
+                "incoming homework displaced the density shortcut or stole keyboard focus");
+            Snapshot(window, $"study-reader-{kind}-dense-new.png");
             Assert(newer.IsVisible && pager.Page == openedPage && !badge.IsVisible && !expired.IsVisible && body.IsVisible,
                 "incoming updates replaced official homework or interrupted copying");
+            newer.Focus();
             var supersedingId = new string('c', 64);
             state = state with { Homework = state.Homework! with { SnapshotId = supersedingId } };
             Apply();
             surface.ApplyHomework(updatedId, superseded);
-            Assert(!newer.IsVisible && !Element<TextBlock>("WorkUpdateLabel").Text.Contains("有新作业"),
+            Assert(body.IsKeyboardFocused && !newer.IsVisible && !Element<TextBlock>("WorkUpdateLabel").Text.Contains("有新作业"),
                 "the reader offered a superseded revision while the current assignment was downloading");
+            Checks.Add($"Study keyboard ({kind}): item and page boundaries, immediate reverse, held keys, disappearing preview action, cached and updated density shortcuts");
             Activate(newer);
             Activate(pick);
             Assert(choices.Items.Count == 3, "an obsolete update replaced the student's pinned assignments");
@@ -370,6 +436,24 @@ internal static partial class Program
             body.SelectItem("lab");
             Assert(body.Position == middle, "preview or its replacement overwrote the original item bookmarks");
             body.SelectItem("b");
+            FocusAndPress(autoPage, Key.Enter);
+            Ready();
+            Assert(newer.IsVisible && !badge.IsVisible && body.Position?.ItemId == "b" && pager.Page == openedPage,
+                "automatic pagination opened a pending revision");
+            Assert(body.PageCount > 1, "automatic boundary test requires multiple pages");
+            body.ChangePage(body.PageCount - 2 - body.PageIndex);
+            FocusAndPress(next, Key.Enter);
+            Assert(body.IsKeyboardFocused && body.PageIndex == body.PageCount - 1, "last automatic page lost focus");
+            KeyPress(body, Key.Left);
+            Assert(body.PageIndex == body.PageCount - 2, "cannot reverse from last automatic page");
+            body.ChangePage(1 - body.PageIndex);
+            FocusAndPress(previous, Key.Enter);
+            Assert(body.IsKeyboardFocused && body.PageIndex == 0, "first automatic page lost focus");
+            KeyPress(body, Key.Right);
+            Assert(body.PageIndex == 1, "cannot reverse from first automatic page");
+            body.SelectItem("b");
+            Activate(Element<RadioButton>("ReaderOnePage"));
+            Ready();
             Activate(back);
             clock.Ms += 59000;
             Apply();
@@ -470,6 +554,8 @@ internal static partial class Program
             surface.ApplyHomework(new string('5', 64), updated);
             Assert(!reader.IsVisible && !open.IsEnabled && choices.Items.Count == 0 && body.PageCount == 0 &&
                 Pages() is [{ Items.Count: 0 }], "scope revocation or a late read left stale homework in one of the views");
+            var manage = Element<Button>("ManageButton");
+            Assert(manage.IsKeyboardFocused, "revocation from the picker left focus outside the overview");
             Assert(hides == 0 && ends == 0, "reader interaction invoked a Host exit");
 
             window.Width = 1280d / 1.5;
@@ -478,6 +564,7 @@ internal static partial class Program
             Apply();
             surface.ApplyHomework(originalId, original);
             window.UpdateLayout();
+            Assert(manage.IsKeyboardFocused, "restored homework stole focus from a valid overview control");
             Target(open);
             Target(Element<Button>("Previous"));
             var hold = Element<Button>(manual ? "EndButton" : "HoldButton");
@@ -496,6 +583,8 @@ internal static partial class Program
             Target(back);
             Target(pick);
             Target(Element<RadioButton>("ReaderFit"));
+            Assert(body.IsDense && !autoPage.IsVisible && density.IsVisible && density.Text.Contains("自动分页") &&
+                AutomationProperties.GetHelpText(fitMode).Contains("内容较密"), "compact mode omitted its pagination cue");
             Snapshot(window, $"study-reader-{kind}-compact.png");
             Activate(pick);
             CheckChoiceRows();
@@ -538,8 +627,17 @@ internal static partial class Program
             surface.ApplyHomework(originalId, original);
             CheckCurrentPage();
             Checks.Add($"Study resume boundaries ({kind}): compact title, manual paging, rotation and session change");
+            Activate(Element<RadioButton>("ReaderOnePage"));
+            Ready();
             Publish('4', updated);
             Target(newer);
+            Assert(density.IsVisible && status.Text == "有新作业" && !autoPage.IsVisible && fitMode.IsVisible,
+                "compact update hid the density cue or duplicated the shortcut");
+            Snapshot(window, $"study-reader-{kind}-compact-dense-new.png");
+            FocusAndPress(fitMode, Key.Space);
+            Ready();
+            Assert(fitMode.IsChecked == true && !density.IsVisible && newer.IsVisible && !badge.IsVisible &&
+                body.Position?.ItemId == "lab", "compact pagination left the current assignment");
             Activate(newer);
             Ready();
             Target(showPreview);
@@ -571,6 +669,8 @@ internal static partial class Program
             Assert(!reader.IsVisible && !open.IsEnabled && viewLatest.Target is null && body.PageCount == 0 &&
                 resumeTitle.Text == "" && openLabel.Text == "放大作业" && open.ToolTip is null,
                 "withdrawn access left the latest preview reachable");
+            Assert(manage.IsKeyboardFocused, "revocation from the expired preview left focus outside the overview");
+            Checks.Add($"Study reader recovery ({kind}): revoke and re-enable, compact pagination with pending homework, keyboard return");
             surface.Suspend();
             Assert(!reader.IsVisible && body.PageCount == 0, "whole-window suspend retained an interactive reading layer");
             Checks.Add($"Study reader ({kind}): outline continuation, three layouts, same-subject selection, two snapshot positions, input shield, revocation, 44-DIP compact targets and hold progress");
