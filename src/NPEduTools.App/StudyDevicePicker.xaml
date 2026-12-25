@@ -138,7 +138,12 @@
      <ComboBox x:Name="StudyMicrophone" DisplayMemberPath="Name" SelectedValuePath="Id" Style="{DynamicResource SettingsChoice}" MinHeight="{DynamicResource WorkspaceTouchHeight}" SelectionChanged="ChoiceChanged" AutomationProperties.AutomationId="StudyMicrophone" AutomationProperties.Name="自习监测麦克风"/>
      <Button Style="{StaticResource DeviceAction}" x:Name="SaveMicrophone" Grid.Column="1" Content="保存麦克风" Click="SaveMicrophoneClicked" Margin="10,0,0,0" Padding="12,7" AutomationProperties.AutomationId="StudySaveMicrophone" AutomationProperties.Name="保存麦克风"/>
     </Grid>
-    <TextBlock x:Name="PendingMicrophoneStatus" Style="{StaticResource PendingDeviceText}" AutomationProperties.AutomationId="StudyPendingMicrophoneStatus"/>
+    <DockPanel>
+     <Button x:Name="RestoreMicrophone" DockPanel.Dock="Right" Style="{StaticResource TeacherQuiet}"
+             MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="10,6" Margin="8,6,0,0" Visibility="Collapsed"
+             AutomationProperties.AutomationId="StudyRestoreMicrophone" Click="RestoreClicked"/>
+     <TextBlock x:Name="PendingMicrophoneStatus" Style="{StaticResource PendingDeviceText}" AutomationProperties.AutomationId="StudyPendingMicrophoneStatus" VerticalAlignment="Center"/>
+    </DockPanel>
     <StackPanel x:Name="EquipmentLockPanel" Visibility="Collapsed" Margin="0,8,0,0">
      <TextBlock x:Name="SchoolMicrophoneHint" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" AutomationProperties.AutomationId="StudySchoolMicrophoneHint"/>
      <StackPanel x:Name="SchoolMicrophoneForm" Visibility="Collapsed" Margin="0,6,0,0">
@@ -177,7 +182,12 @@
      <ComboBox x:Name="StudyCamera" DisplayMemberPath="Name" SelectedValuePath="Id" Style="{DynamicResource SettingsChoice}" MinHeight="{DynamicResource WorkspaceTouchHeight}" SelectionChanged="ChoiceChanged" AutomationProperties.AutomationId="StudyCamera" AutomationProperties.Name="自习摄像头"/>
      <Button Style="{StaticResource DeviceAction}" x:Name="SaveCamera" Grid.Column="1" Content="保存摄像头" Click="SaveCameraClicked" Margin="10,0,0,0" Padding="12,7" AutomationProperties.AutomationId="StudySaveCamera" AutomationProperties.Name="保存摄像头"/>
     </Grid>
-    <TextBlock x:Name="PendingCameraStatus" Style="{StaticResource PendingDeviceText}" AutomationProperties.AutomationId="StudyPendingCameraStatus"/>
+    <DockPanel>
+     <Button x:Name="RestoreCamera" DockPanel.Dock="Right" Style="{StaticResource TeacherQuiet}"
+             MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="10,6" Margin="8,6,0,0" Visibility="Collapsed"
+             AutomationProperties.AutomationId="StudyRestoreCamera" Click="RestoreClicked"/>
+     <TextBlock x:Name="PendingCameraStatus" Style="{StaticResource PendingDeviceText}" AutomationProperties.AutomationId="StudyPendingCameraStatus" VerticalAlignment="Center"/>
+    </DockPanel>
     <DockPanel Margin="0,6,0,0">
      <Button x:Name="VerifyCamera" DockPanel.Dock="Right" Style="{StaticResource TeacherButton}" AutomationProperties.Name="刷新核对摄像头" Content="刷新核对"
              MinHeight="{DynamicResource WorkspaceTouchHeight}" Padding="12,6" Margin="8,0,0,0" Click="RefreshClicked" Visibility="Collapsed"/>

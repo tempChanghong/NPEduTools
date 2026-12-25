@@ -33,6 +33,7 @@ internal static partial class Program
             RunStudyDeviceProtocolChecks();
             RunDeviceVisibilityChecks();
             RunDeviceSelectionRefreshUiChecks();
+            RunDeviceDraftUiChecks();
             RunDeviceRefreshSnapshotChecks();
             RunDeviceRejectionStateChecks();
             RunSelectedInventoryUiChecks();

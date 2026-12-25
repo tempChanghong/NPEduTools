@@ -30,6 +30,7 @@ public partial class OnboardingWindow : Window
     private int _workspaceVisit;
     internal bool Finished { get; private set; }
     private bool _schoolPresetRead;
+    private string? _checkedDevices;
     private bool _schoolAdvanceBusy, _deviceAdvanceBusy, _deviceReadinessFailed;
 
     internal OnboardingWindow(string endpoint, OnboardingState state, Action<OnboardingState> save, NpepConnectionSession schoolConnection,
@@ -46,7 +47,7 @@ public partial class OnboardingWindow : Window
         StudyDevices.Bind(endpoint);
         _schoolConnection.PropertyChanged += PreparationStatusChanged;
         StudyDevices.StatusChanged += PreparationStatusChanged;
-        StudyDevices.SelectionSaved += (_, _) => { if (_state.Step == "noise" && _deviceReadinessFailed) { ErrorText.Text = ""; _deviceReadinessFailed = false; } };
+        StudyDevices.StatusChanged += ClearDeviceReadinessError;
         UseShortcuts.IsChecked = state.Features.HasFlag(OnboardingFeatures.Shortcuts);
         UseTouch.IsChecked = state.Features.HasFlag(OnboardingFeatures.Touch);
         UseRecording.IsChecked = state.Features.HasFlag(OnboardingFeatures.Recording);
@@ -67,7 +68,7 @@ public partial class OnboardingWindow : Window
         {
             if (!_closing && !Persist(CurrentChoices() with { Deferred = true })) e.Cancel = true;
         };
-        Closed += (_, _) => { _timer.Stop(); _lifetime.Cancel(); _schoolConnection.PropertyChanged -= PreparationStatusChanged; StudyDevices.StatusChanged -= PreparationStatusChanged; StudyDevices.CancelPending(); };
+        Closed += (_, _) => { _timer.Stop(); _lifetime.Cancel(); _schoolConnection.PropertyChanged -= PreparationStatusChanged; StudyDevices.StatusChanged -= PreparationStatusChanged; StudyDevices.StatusChanged -= ClearDeviceReadinessError; StudyDevices.CancelPending(); };
         Render();
         ErrorText.Text = initialError ?? "";
         LeaveWithoutSave.Visibility = initialError is null ? Visibility.Collapsed : Visibility.Visible;
@@ -149,6 +150,13 @@ public partial class OnboardingWindow : Window
         if (OnboardingRoot.IsLoaded && _state.Step == "welcome") RefreshProgress(CurrentChoices());
     }
 
+    private void ClearDeviceReadinessError(object? sender, EventArgs e)
+    {
+        if (_state.Step != "noise" || !_deviceReadinessFailed) return;
+        ErrorText.Text = "";
+        _deviceReadinessFailed = false;
+    }
+
     private string ReviewStatus(string step)
     {
         if (step == "school" && _schoolConnection.HasPendingApplication) return _schoolConnection.Title;
@@ -159,7 +167,8 @@ public partial class OnboardingWindow : Window
             "preferences" => "已查看，使用现有设置",
             "school" => _schoolConnection.Title,
             "classroom" => "已查看准备说明；配置以管理页实时状态为准",
-            "noise" => "上次设备核对：" + StudyDevices.Summary + "；输入电平尚需实测",
+            "noise" => _checkedDevices is null ? "此前已核对，可返回设备页重新确认。" :
+                $"上次核对：{_checkedDevices} · 输入电平待实测",
             "secrandom" => "已保存程序位置；接口和名单请在点名页检查",
             _ => "本次已检查（非持续状态）"
         };
@@ -167,6 +176,8 @@ public partial class OnboardingWindow : Window
 
     private void Render()
     {
+        if (_state.Step == "noise") _checkedDevices = null;
+        _deviceReadinessFailed = false;
         foreach (var (panel, step) in new[] { (WelcomePage, "welcome"), (PreferencesPage, "preferences"),
             (ClassIslandPage, "classisland"), (RecordingPage, "recording"), (ClassroomPage, "classroom"),
             (SchoolPage, "school"), (NoisePage, "noise"), (SecRandomPage, "secrandom"), (ReviewPage, "review") })
@@ -271,7 +282,13 @@ public partial class OnboardingWindow : Window
             try { ready = await StudyDevices.CheckReadyAsync(); }
             finally { _deviceAdvanceBusy = false; NextButton.IsEnabled = BackButton.IsEnabled = SkipButton.IsEnabled = true; }
             if (_lifetime.IsCancellationRequested || !ReferenceEquals(visit, _state)) return;
-            if (!ready) { _deviceReadinessFailed = true; ErrorText.Text = "请核对并保存监测设备，或跳过此项。"; return; }
+            if (!ready)
+            {
+                _deviceReadinessFailed = true;
+                ErrorText.Text = StudyDevices.ReadinessHint;
+                return;
+            }
+            _checkedDevices = StudyDevices.CheckedDeviceNames();
         }
         if (_state.Step == "school")
         {
