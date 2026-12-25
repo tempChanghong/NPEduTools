@@ -6,6 +6,16 @@
   <UserControl.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Resources/RecordingControls.xaml" /></ResourceDictionary.MergedDictionaries>
+      <Style x:Key="ShortcutIssue" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource TeacherErrorBrush}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Margin" Value="0,6,0,0" />
+        <Setter Property="AutomationProperties.LiveSetting" Value="Polite" />
+        <Style.Triggers>
+          <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+        </Style.Triggers>
+      </Style>
     </ResourceDictionary>
   </UserControl.Resources>
   <Grid MaxWidth="720">
@@ -40,7 +50,7 @@
           <Border Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="0,0,0,16" />
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="0.36*" MinWidth="106" MaxWidth="156" /><ColumnDefinition /></Grid.ColumnDefinitions>
-            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <TextBlock x:Name="KindLabel" Text="类型" Style="{DynamicResource SettingsLabel}" Margin="0,0,0,6" />
             <ComboBox x:Name="KindBox" Grid.Row="1" Style="{StaticResource RecordingChoice}" SelectedIndex="0" MinHeight="55" FontSize="15"
                       SelectionChanged="KindChanged" AutomationProperties.AutomationId="ShortcutKind" AutomationProperties.LabeledBy="{Binding ElementName=KindLabel}">
@@ -56,23 +66,36 @@
             </DockPanel>
             <TextBox x:Name="NameBox" Grid.Column="1" Grid.Row="1" Margin="14,0,0,0" Style="{StaticResource TeacherInput}" MinHeight="55"
                      TextChanged="DraftTextChanged" MaxLength="40" AutomationProperties.AutomationId="ShortcutName"
+                     AutomationProperties.HelpText="{Binding Text, ElementName=NameError}"
                      AutomationProperties.Name="快捷启动名称" AutomationProperties.LabeledBy="{Binding ElementName=NameLabel}" />
+            <TextBlock x:Name="NameError" Grid.Column="1" Grid.Row="2" Margin="14,6,0,0"
+                       Style="{StaticResource ShortcutIssue}" AutomationProperties.AutomationId="ShortcutNameError" />
           </Grid>
 
           <TextBlock x:Name="TargetLabel" Text="程序位置" Style="{DynamicResource SettingsLabel}" Margin="0,12,0,6" />
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
             <TextBox x:Name="TargetBox" Style="{StaticResource TeacherInput}" MinHeight="55" TextChanged="DraftTextChanged" MaxLength="2048" AutomationProperties.AutomationId="ShortcutTarget"
+             AutomationProperties.HelpText="{Binding Text, ElementName=TargetError}"
              AutomationProperties.LabeledBy="{Binding ElementName=TargetLabel}" />
             <Button x:Name="BrowseButton" Grid.Column="1" Content="选择…" MinHeight="55" Style="{DynamicResource TeacherButton}"
              Click="BrowseClicked" Margin="8,0,0,0" AutomationProperties.AutomationId="ShortcutBrowse" />
           </Grid>
 
-          <TextBlock x:Name="Hint" Style="{DynamicResource SettingsHint}" Margin="0,6,0,0" />
-          <TextBlock x:Name="ErrorText" Foreground="{DynamicResource TeacherErrorBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,8,0,0"
-           AutomationProperties.AutomationId="ShortcutEditorError" AutomationProperties.LiveSetting="Polite">
-            <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers></Style></TextBlock.Style>
+          <TextBlock x:Name="TargetError" Style="{StaticResource ShortcutIssue}" AutomationProperties.AutomationId="ShortcutTargetError" />
+          <TextBlock x:Name="Hint" Margin="0,6,0,0">
+            <TextBlock.Style>
+              <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsHint}">
+                <Style.Triggers>
+                  <DataTrigger Binding="{Binding Visibility, ElementName=TargetError}" Value="Visible">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                  </DataTrigger>
+                </Style.Triggers>
+              </Style>
+            </TextBlock.Style>
           </TextBlock>
+          <TextBlock x:Name="ErrorText" Style="{StaticResource ShortcutIssue}" Margin="0,8,0,0"
+                     AutomationProperties.AutomationId="ShortcutEditorError" />
         </StackPanel>
       </Border>
     </ScrollViewer>

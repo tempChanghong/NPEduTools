@@ -108,28 +108,49 @@ public sealed class ShortcutCatalog(string path)
         foreach (var item in items) Normalize(item);
     }
 
-    public static ShortcutEntry Normalize(ShortcutEntry entry)
+    public static ShortcutEntry Normalize(ShortcutEntry entry) =>
+        NormalizeDraft(entry, out var nameError, out var targetError) ?? throw new InvalidDataException(nameError ?? targetError);
+
+    internal static ShortcutEntry? NormalizeDraft(ShortcutEntry entry, out string? nameError, out string? targetError)
     {
-        string name = entry.Name?.Trim() ?? "", target = entry.Target?.Trim() ?? "";
-        if (entry.Id == Guid.Empty || name.Length is < 1 or > 40 || name.Any(char.IsControl))
-            throw new InvalidDataException("请填写 1–40 个字符的名称。");
-        if (target.Length is < 1 or > 2048 || target.Any(char.IsControl)) throw new InvalidDataException("请填写有效的路径或网址。");
-        if (entry.Kind == "url")
+        if (entry.Id == Guid.Empty) throw new InvalidDataException("快捷项缺少标识。");
+        if (entry.Kind is not ("app" or "file" or "url")) throw new InvalidDataException("请选择应用、文件或网址。");
+        nameError = NameError(entry.Name);
+        targetError = null;
+        if (nameError is not null) return null;
+        targetError = CheckTarget(entry.Kind, entry.Target, true, out string target);
+        if (targetError is not null) return null;
+        return entry with { Name = entry.Name.Trim(), Target = target };
+    }
+
+    internal static string? NameError(string? value)
+    {
+        string name = value?.Trim() ?? "";
+        return name.Length is < 1 or > 40 || name.Any(char.IsControl) ? "请填写 1–40 个字符的名称。" : null;
+    }
+
+    internal static string? TargetError(string kind, string value) => CheckTarget(kind, value, false, out _);
+
+    private static string? CheckTarget(string kind, string? value, bool normalize, out string target)
+    {
+        target = value?.Trim() ?? "";
+        if (target.Length is < 1 or > 2048 || target.Any(char.IsControl)) return "请填写有效的路径或网址。";
+        if (kind == "url")
         {
             if (!Uri.TryCreate(target, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http") || string.IsNullOrEmpty(uri.Host))
-                throw new InvalidDataException("网址需要以 https:// 或 http:// 开头。");
-            target = uri.AbsoluteUri;
+                return "请输入以 https:// 或 http:// 开头的完整网址。";
+            if (normalize) target = uri.AbsoluteUri;
         }
-        else if (entry.Kind is "app" or "file")
+        else
         {
             if (!Path.IsPathFullyQualified(target) || target.IndexOfAny(['"', '<', '>', '|', '*', '?']) >= 0)
-                throw new InvalidDataException("请选择文件，或填写完整的文件路径。");
-            target = Path.GetFullPath(target);
-            if (entry.Kind == "app" && Path.GetExtension(target).ToLowerInvariant() is not (".exe" or ".lnk"))
-                throw new InvalidDataException("应用请选择 .exe 程序或 .lnk 快捷方式。");
+                return "请选择文件，或填写完整的文件路径。";
+            // Full path expansion can access the file system on Windows. Only do it at commit/load time.
+            if (normalize) target = Path.GetFullPath(target);
+            if (kind == "app" && Path.GetExtension(target).ToLowerInvariant() is not (".exe" or ".lnk"))
+                return "请选择 .exe 或 .lnk 文件，或将类型改为“文件”。";
         }
-        else throw new InvalidDataException("请选择应用、文件或网址。");
-        return entry with { Name = name, Target = target };
+        return null;
     }
 
     public static ProcessStartInfo PrepareLaunch(ShortcutEntry entry)

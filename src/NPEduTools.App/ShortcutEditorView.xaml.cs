@@ -11,6 +11,8 @@ public partial class ShortcutEditorView : UserControl
     public ShortcutEditorView()
     {
         InitializeComponent();
+        // A draft is recreated on every keystroke. Keep its preview free of executable icon lookups.
+        DraftPreview.SetValue(ShortcutIcon.TypeTileOnlyProperty, true);
         IsVisibleChanged += (_, _) => { if (!IsVisible) HideDiscardReview(); };
     }
 
@@ -19,13 +21,13 @@ public partial class ShortcutEditorView : UserControl
 
     internal void Begin(ShortcutEntry? entry)
     {
+        NameError.Text = TargetError.Text = ErrorText.Text = "";
         _initial = entry ?? new(Guid.NewGuid(), "", "app", "");
         Heading.Text = entry is null ? "添加快捷启动" : "编辑快捷启动";
         NameBox.Text = _initial.Name;
         TargetBox.Text = _initial.Target;
         KindBox.SelectedIndex = _initial.Kind switch { "app" => 0, "file" => 1, _ => 2 };
         UpdateKind();
-        ErrorText.Text = "";
         EditorFormScroll.ScrollToTop();
     }
 
@@ -51,7 +53,20 @@ public partial class ShortcutEditorView : UserControl
         if (Hint is not null && KindBox.SelectedItem is ComboBoxItem) UpdateKind();
     }
 
-    private void DraftTextChanged(object sender, TextChangedEventArgs e) => RefreshPreview();
+    private void DraftTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_initial is null) return;
+        RefreshPreview();
+        if (sender == NameBox && NameError.Text.Length != 0)
+            NameError.Text = ShortcutCatalog.NameError(NameBox.Text) ?? "";
+        if (sender == TargetBox) RecheckTarget();
+    }
+
+    private void RecheckTarget()
+    {
+        if (TargetError.Text.Length != 0 && KindBox.SelectedItem is ComboBoxItem)
+            TargetError.Text = ShortcutCatalog.TargetError(Kind, TargetBox.Text) ?? "";
+    }
 
     private void RefreshPreview()
     {
@@ -76,6 +91,7 @@ public partial class ShortcutEditorView : UserControl
             _ => "输入完整网址，例如 https://example.com。"
         };
         RefreshPreview();
+        RecheckTarget();
     }
 
     private void BrowseClicked(object sender, RoutedEventArgs e)
@@ -86,23 +102,49 @@ public partial class ShortcutEditorView : UserControl
             Title = Kind == "app" ? "选择应用" : "选择文件", CheckFileExists = true, Multiselect = false,
             DereferenceLinks = false, Filter = Kind == "app" ? "应用与快捷方式|*.exe;*.lnk" : "所有文件|*.*"
         };
-        if (picker.ShowDialog(owner) != true) return;
-        TargetBox.Text = picker.FileName;
-        string name = Path.GetFileNameWithoutExtension(picker.FileName);
+        if (picker.ShowDialog(owner) == true) ApplyPickedFile(picker.FileName);
+    }
+
+    internal void ApplyPickedFile(string path)
+    {
+        TargetBox.Text = path;
+        string name = Path.GetFileNameWithoutExtension(path);
         if (string.IsNullOrWhiteSpace(NameBox.Text)) NameBox.Text = name[..Math.Min(40, name.Length)];
     }
 
     private void SaveClicked(object sender, RoutedEventArgs e)
     {
         if (_initial is not { } initial || !SaveButton.IsEnabled || DiscardReview.Visibility == Visibility.Visible) return;
-        ShortcutEntry result;
-        try { result = ShortcutCatalog.Normalize(Draft(initial)); }
-        catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or NotSupportedException)
+        ShortcutEntry? result;
+        try
+        {
+            result = ShortcutCatalog.NormalizeDraft(Draft(initial), out var nameError, out var targetError);
+            if (result is null)
+            {
+                if (nameError is not null) ShowFieldError(NameBox, NameError, nameError);
+                else ShowFieldError(TargetBox, TargetError, targetError!);
+                return;
+            }
+        }
+        catch (InvalidDataException error)
         {
             ShowError(error.Message);
             return;
         }
+        catch (Exception error) when (error is IOException or ArgumentException or NotSupportedException)
+        {
+            ShowFieldError(TargetBox, TargetError, error.Message);
+            return;
+        }
         SaveRequested?.Invoke(result);
+    }
+
+    private void ShowFieldError(TextBox field, TextBlock feedback, string message)
+    {
+        feedback.Text = message;
+        field.Focus();
+        EditorFormScroll.UpdateLayout();
+        feedback.BringIntoView();
     }
 
     private void CancelClicked(object sender, RoutedEventArgs e) => Cancel();
@@ -112,7 +154,7 @@ public partial class ShortcutEditorView : UserControl
         if (e.Key == Key.Enter && (NameBox.IsKeyboardFocusWithin || TargetBox.IsKeyboardFocusWithin))
         {
             e.Handled = true;
-            SaveClicked(sender, e);
+            if (!e.IsRepeat) SaveClicked(sender, e);
             return;
         }
         if (e.Key != Key.Escape || KindBox.IsDropDownOpen) return;

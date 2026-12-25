@@ -79,7 +79,8 @@ internal static partial class Program
             _ => "https://example.com/course"
         };
         ((Button)editor.FindName("SaveButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        Assert(!submitted && !string.IsNullOrWhiteSpace(((TextBlock)editor.FindName("ErrorText")).Text),
+        var fieldError = scenario == "empty-name" ? editor.NameError : editor.TargetError;
+        Assert(!submitted && !string.IsNullOrWhiteSpace(fieldError.Text) && editor.ErrorText.Text == "",
             "invalid editor input throws, accepts a result or fails to explain the error");
         Checks.Add(scenario + ": actual editor save handler rejects invalid input with inline feedback; no window display or launch");
     }

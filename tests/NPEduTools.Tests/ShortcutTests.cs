@@ -122,6 +122,25 @@ public sealed class ShortcutTests : IDisposable
         Assert.Throws<InvalidDataException>(() => ShortcutCatalog.Normalize(Link(target: target)));
 
     [Fact]
+    public void DraftValidationReportsOnlyTheFirstIssueAndSharesSaveRules()
+    {
+        var draft = new ShortcutEntry(Guid.NewGuid(), "  ", "app", @" C:\课堂资料\课件.pptx ");
+        Assert.Null(ShortcutCatalog.NormalizeDraft(draft, out var nameError, out var targetError));
+        Assert.NotNull(nameError);
+        Assert.Null(targetError);
+        draft = draft with { Name = "  本周课件 " };
+        Assert.Null(ShortcutCatalog.NormalizeDraft(draft, out nameError, out targetError));
+        Assert.Null(nameError);
+        Assert.NotNull(targetError);
+        Assert.Equal(ShortcutCatalog.TargetError(draft.Kind, draft.Target), targetError);
+        Assert.Equal(targetError, Assert.Throws<InvalidDataException>(() => ShortcutCatalog.Normalize(draft)).Message);
+        Assert.Null(ShortcutCatalog.TargetError("file", draft.Target));
+        Assert.Equal(draft with { Kind = "file", Name = "本周课件", Target = draft.Target.Trim() },
+            ShortcutCatalog.Normalize(draft with { Kind = "file" }));
+        Assert.Throws<InvalidDataException>(() => ShortcutCatalog.Normalize(draft with { Kind = "file", Id = Guid.Empty }));
+    }
+
+    [Fact]
     public void UrlLaunchDoesNotInterpretShellMetacharactersAsArguments()
     {
         const string target = "https://example.com/?q=lesson&next=%22test%22";

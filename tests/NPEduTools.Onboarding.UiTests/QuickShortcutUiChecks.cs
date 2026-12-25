@@ -156,8 +156,18 @@ internal static partial class Program
                 "repair retargeted another same-named item or used another native window");
             string revised = Path.Combine(_output, "已修正练习-B.txt");
             File.WriteAllText(revised, "isolated class handout");
-            target.Text = revised;
+            int requests = 0;
+            editor.SaveRequested += _ => requests++;
+            target.Text = "练习-B.txt";
             Click(main, "ShortcutSave", true);
+            Assert(target.IsKeyboardFocused && editor.TargetError.IsVisible && requests == 0, "repair accepted a relative path");
+            editor.ApplyPickedFile(revised);
+            main.UpdateLayout();
+            Assert(!editor.TargetError.IsVisible && requests == 0, "reselection left stale feedback or saved automatically");
+            Touch(editor.SaveButton);
+            PumpUntil(() => !editor.IsVisible, "touch did not finish the repaired shortcut");
+            Assert(requests == 1, "one touch did not submit exactly once");
+            Checks.Add("Edge repair clears the invalid path after file selection and a single injected touch submits once.");
             var saved = catalog.Read();
             Assert(saved.Length == items.Length && saved[..^1].SequenceEqual(items[..^1]) && saved[^1] == items[^1] with { Target = revised },
                 "repair changed the item ID, its position or the identically named shortcut");
@@ -221,7 +231,9 @@ internal static partial class Program
             void Touch(Button button)
             {
                 var center = ScreenCenter(button);
-                Assert(WindowFromPoint(center) == rail && HasForeground(quick), "the shortcut control was obscured or outside the window");
+                var owner = Window.GetWindow(button)!;
+                Assert(WindowFromPoint(center) == new WindowInteropHelper(owner).Handle && HasForeground(owner),
+                    "the shortcut control was obscured or outside the window");
                 SendTouch(down, center);
                 try { Pause(130); }
                 finally { SendTouch(up, center); }

@@ -90,6 +90,14 @@ internal static partial class Program
                     Reachable(main, error);
                     CheckCaptionHitTargets(main, hwnd);
                     Snapshot(main, $"shortcut-edit-save-failed-{main.ActualWidth}-{height}.png");
+                    string failure = error.Text;
+                    target.Text = "还没填完";
+                    Click(main, "ShortcutSave", true);
+                    Assert(target.IsKeyboardFocused && editor.TargetError.IsVisible && error.Text == failure,
+                        "field feedback replaced the write error or failed to focus the target");
+                    editor.ApplyPickedFile(repaired.Target);
+                    Assert(editor.TargetError.Text == "" && error.Text == failure && name.Text == repaired.Name,
+                        "picking a replacement cleared the write error or changed the custom name");
                 }
 
                 Resize(wide ? 840 : 1040, wide ? 600 : FixtureWideHeight);
@@ -129,8 +137,64 @@ internal static partial class Program
                 Snapshot(main, $"shortcut-edit-saved-{width}-{height}.png");
             }
 
+            var editShortcut = typeof(MainWindow).GetMethod("EditShortcut", flags)!;
+            editShortcut.Invoke(main, [current[0], false]);
+            editShortcut.Invoke(main, [current[1], false]);
+            name.Text += " · 草稿";
+            Assert(error.Text.Contains("另一项") && target.Text == current[0].Target,
+                "typing dismissed the competing edit or switched the draft");
+            var shortcuts = typeof(MainWindow).GetField("_shortcuts", flags)!;
+            shortcuts.SetValue(main, current[1..]);
+            Click(main, "ShortcutSave", true);
+            target.Text = current[1].Target;
+            Assert(error.Text.Contains("已不存在") && catalog.Read().SequenceEqual(current),
+                "editing a removed item hid the conflict or changed the stored list");
+            shortcuts.SetValue(main, current);
+            Click(main, "ShortcutCancel", true);
+            Click(main, "ShortcutDiscard", true);
+            Checks.Add("A competing edit and a removed original keep their own message during edits without changing the catalog.");
+
             Click(main, "AddShortcut", true);
             Assert(editor.IsVisible && Window.GetWindow(editor) == main, "adding a shortcut did not use the same editor");
+            var kind = editor.KindBox;
+            int requests = 0;
+            editor.SaveRequested += _ => requests++;
+            const string lesson = @"C:\课堂资料\本周课件.pptx";
+            target.Text = lesson;
+            Assert(!editor.NameError.IsVisible && !editor.TargetError.IsVisible && !error.IsVisible,
+                "new draft inherited a save error or reported input before save");
+            Click(main, "ShortcutSave", true);
+            Assert(name.IsKeyboardFocused && editor.NameError.IsVisible && !editor.TargetError.IsVisible,
+                "first error did not focus the empty name or exposed an unreported target error");
+            kind.SelectedIndex = 1;
+            target.Text = "本周课件.pptx";
+            Assert(editor.NameError.IsVisible, "changing the target cleared an unresolved name error");
+            kind.SelectedIndex = 0;
+            editor.ApplyPickedFile(@"C:\课堂资料\本周课件.exe");
+            main.UpdateLayout();
+            Assert(name.Text == "本周课件" && !editor.NameError.IsVisible &&
+                (bool)Descendants<ShortcutIcon>(editor.DraftPreview).Single().GetValue(ShortcutIcon.TypeTileOnlyProperty),
+                "file selection did not clear the auto-filled name error or enabled native icon reads");
+            target.Text = lesson;
+            Assert(!editor.TargetError.IsVisible, "target validation fired before an attempted save");
+            Click(main, "ShortcutSave", true);
+            Assert(target.IsKeyboardFocused && editor.TargetError.Text.Contains(".exe") && !editor.Hint.IsVisible,
+                "wrong app extension did not focus the path and replace the hint");
+            Snapshot(main, "shortcut-app-error.png");
+            name.Text += " · 第一节";
+            Assert(editor.TargetError.IsVisible, "renaming cleared an unresolved target error");
+            name.Text = "本周课件";
+            kind.SelectedIndex = 1;
+            main.UpdateLayout();
+            Assert(!editor.TargetError.IsVisible && editor.Hint.IsVisible && requests == 0 &&
+                editor.DraftPreview.Content is ShortcutEntry { IconKind: "PPT" }, "app error outlived the switch to file");
+            Snapshot(main, "shortcut-file-corrected.png");
+            target.Text = "课件.pptx";
+            Assert(!editor.TargetError.IsVisible, "new error appeared after correction without another save");
+            Click(main, "ShortcutSave", true);
+            target.Text = @"C:\课件\?.pptx";
+            Assert(editor.TargetError.IsVisible && target.IsKeyboardFocused, "another malformed path cleared feedback");
+            Checks.Add("Empty name, browsed name, type switch, unrelated edits and malformed paths recheck only reported fields. Draft icon lookups stay disabled.");
             name.Text = "未保存的快捷项";
             Click(main, "ShortcutCancel", true);
             target.Text = "changed target";
@@ -145,11 +209,21 @@ internal static partial class Program
             Assert(!editor.IsVisible && catalog.Read().SequenceEqual(current), "discard unexpectedly changed the saved shortcuts");
             VerifyPublished(current);
             Click(main, "AddShortcut", true);
-            var kind = (ComboBox)editor.FindName("KindBox");
             kind.SelectedIndex = 2;
             name.Text = "新增教学平台";
-            target.Text = "https://example.com/course";
+            target.Text = "example.com";
+            Assert(!editor.TargetError.IsVisible, "discard leaked a target issue into the next draft");
             Click(main, "ShortcutSave", true);
+            Assert(target.IsKeyboardFocused && editor.TargetError.Text.Contains("https://"), "missing URL scheme did not focus the URL");
+            target.Text = "https://";
+            Assert(editor.TargetError.IsVisible, "incomplete URL hid the reported issue");
+            target.Text = "https://example.com/course";
+            Assert(!editor.TargetError.IsVisible && requests == 0, "correcting the URL did not clear the error or submitted early");
+            Snapshot(main, "shortcut-url-corrected.png");
+            target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target)!,
+                Environment.TickCount, Key.Enter) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            Assert(requests == 1, "Enter must submit the corrected URL exactly once");
+            Checks.Add("A corrected URL clears feedback before one Enter submission. File lock feedback survives path correction and cancel still offers discard.");
             var added = catalog.Read();
             Assert(added.Length == 3 && added.Take(2).SequenceEqual(current) && added[2].Name == "新增教学平台", "add did not append a saved entry");
             VerifyPublished(added);

@@ -11,6 +11,8 @@ public partial class ShortcutIcon : UserControl
 {
     // The same catalog entry can appear on three surfaces. Drop its cache when the entry is replaced.
     private static readonly ConditionalWeakTable<ShortcutEntry, Task<BitmapSource?>> Icons = new();
+    internal static readonly DependencyProperty TypeTileOnlyProperty = DependencyProperty.RegisterAttached(
+        "TypeTileOnly", typeof(bool), typeof(ShortcutIcon), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
 
     public ShortcutIcon()
     {
@@ -23,7 +25,7 @@ public partial class ShortcutIcon : UserControl
     {
         NativeIcon.Source = null;
         TypeTile.Visibility = Visibility.Visible;
-        if (!IsLoaded || DataContext is not ShortcutEntry { Kind: "app" } entry ||
+        if (!IsLoaded || (bool)GetValue(TypeTileOnlyProperty) || DataContext is not ShortcutEntry { Kind: "app" } entry ||
             !entry.Target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return;
 
         var icon = await Icons.GetValue(entry, item => Task.Run(() => ReadIcon(item.Target)));
