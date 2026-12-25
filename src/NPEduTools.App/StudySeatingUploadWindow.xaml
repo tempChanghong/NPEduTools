@@ -25,10 +25,11 @@
               </Grid.ColumnDefinitions>
               <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
                 <TextBlock Text="上传目标" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}"/>
-                <TextBlock x:Name="ScopeText" Text="正在核对本班当前版本…" Margin="0,2,0,0" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock x:Name="ScopeText" Text="正在核对班级和版本…" Margin="0,2,0,0" FontSize="15" FontWeight="SemiBold"
+                           TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
               </StackPanel>
               <Button x:Name="RefreshScope" Grid.Column="1" Content="核对当前版本" Click="RefreshClicked" VerticalAlignment="Center"
-                      Style="{DynamicResource TeacherQuiet}"/>
+                      MinHeight="48" Style="{DynamicResource TeacherQuiet}" AutomationProperties.AutomationId="SeatingRefreshScope"/>
             </Grid>
           </Border>
 
@@ -68,7 +69,7 @@
                          AutomationProperties.LiveSetting="Polite"/>
               <TextBlock x:Name="ResultText" Margin="0,4,0,0" FontSize="13" Foreground="{DynamicResource TeacherTextBrush}"
                          TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-              <WrapPanel Margin="0,12,0,0">
+              <WrapPanel x:Name="UploadActions" Margin="0,12,0,0">
                 <Button x:Name="ChooseImage" Content="选择图片" MinHeight="48" Margin="0,0,8,4"
                         Style="{DynamicResource TeacherButton}" Click="ChooseClicked"/>
                 <Button x:Name="SaveImage" Content="确认上传" MinHeight="48" IsEnabled="False" Margin="0,0,8,4"
