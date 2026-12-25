@@ -48,6 +48,7 @@ public partial class AutoRecordingWindow
         RefreshLocator(LocateShare);
         RefreshLocator(LocatePreviousShare);
         RefreshLocator(LocateRecovery);
+        RefreshRecoveryFolder();
         RefreshLocator(LocateRecheck);
     }
 

@@ -184,10 +184,8 @@ public partial class AutoRecordingWindow
         var lesson = new Lesson(selected.SessionId, row.TimeAndSubject);
         void Invalidated()
         {
-            _recoveredVideo = null;
-            OpenRecoveredVideo.Visibility = Visibility.Collapsed;
+            ResetRecoveryResult();
             BindLocator(LocateRecovery, lesson);
-            RecoveryFeedback.ToolTip = null;
             ShowLessonFeedback(RecoveryFeedback, lesson, _realRecording.StateAvailable && _realRecording.State.Active
                 ? "当前录课尚未结束，请保存后恢复片段。" : "录课记录或处理状态已更新，请重新选择要恢复的课程。", "TeacherWarningBrush");
         }
@@ -206,10 +204,8 @@ public partial class AutoRecordingWindow
         deadline.CancelAfter(TimeSpan.FromMinutes(23));
         _recovery = recovery;
         UpdateMediaActionAvailability();
-        _recoveredVideo = null;
-        OpenRecoveredVideo.Visibility = Visibility.Collapsed;
+        ResetRecoveryResult();
         CancelRecovery.Visibility = Visibility.Visible;
-        RecoveryFeedback.ToolTip = null;
         BindLocator(LocateRecovery, lesson);
         System.Windows.Automation.AutomationProperties.SetName(CancelRecovery, "取消片段恢复，" + lesson.Label);
         ShowLessonFeedback(RecoveryFeedback, lesson, "正在检查并恢复片段…", "SettingsSecondaryText");
@@ -218,16 +214,16 @@ public partial class AutoRecordingWindow
         {
             var receipt = await RecoverParts(directory, deadline.Token);
             if (_shutdown) return;
+            deadline.Token.ThrowIfCancellationRequested();
             _recoveredVideo = receipt.OutputFile;
-            string skipped = string.Join("、", receipt.SkippedParts.Take(4));
-            string more = receipt.SkippedParts.Length > 4 ? "等" : "";
+            if (receipt.IsPartial)
+                SetRecoveryDetails(lesson, PartPreview("已跳过", receipt.SkippedParts, receipt.SkippedParts.Length));
             ShowLessonFeedback(RecoveryFeedback, lesson, receipt.IsPartial
-                ? $"已部分恢复，跳过 {receipt.SkippedParts.Length} 段（{skipped}{more}）。"
+                ? $"已部分恢复，跳过 {receipt.SkippedParts.Length} 段。"
                 : "已恢复清单中的全部片段。", receipt.IsPartial ? "TeacherWarningBrush" : "TeacherSuccessBrush");
             System.Windows.Automation.AutomationProperties.SetName(OpenRecoveredVideo,
                 (receipt.IsPartial ? "打开部分恢复的视频，" : "打开恢复视频，") + lesson.Label);
-            RecoveryFeedback.ToolTip = receipt.IsPartial
-                ? string.Join("、", receipt.SkippedParts) : receipt.OutputFile;
+            OpenRecoveredVideo.ToolTip = receipt.OutputFile;
             OpenRecoveredVideo.Visibility = Visibility.Visible;
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested)
@@ -236,7 +232,9 @@ public partial class AutoRecordingWindow
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
             System.ComponentModel.Win32Exception or InvalidOperationException or JsonException or ArgumentException or NotSupportedException)
-        { if (!_shutdown) ShowLessonFeedback(RecoveryFeedback, lesson, "片段恢复失败。" + error.Message, "TeacherErrorBrush"); }
+        {
+            if (!_shutdown) await ShowRecoveryFailureAsync(lesson, directory, error);
+        }
         finally
         {
             _recovery = null;
@@ -277,11 +275,12 @@ public partial class AutoRecordingWindow
             throw;
         }
         string details = (await errors).Trim();
+        string json = await output;
         if (process.ExitCode == RecordingContract.RecorderBusyExitCode)
             throw new IOException("录制组件正忙，请等当前录制或恢复结束后重试。");
         if (process.ExitCode != 0)
-            throw new IOException(string.IsNullOrWhiteSpace(details) ? "恢复失败，请检查保留片段。" : details[..Math.Min(details.Length, 300)]);
-        return ReadRecoveryReceipt(directory, await output);
+            throw ReadRecoveryFailure(json, details);
+        return ReadRecoveryReceipt(directory, json);
     }
     private static PartialRecoveryReceipt ReadRecoveryReceipt(string directory, string json)
     {
@@ -290,7 +289,9 @@ public partial class AutoRecordingWindow
             !string.Equals(Path.GetExtension(receipt.OutputFile), ".mp4", StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(Path.GetDirectoryName(Path.GetFullPath(receipt.OutputFile)),
                 Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)), StringComparison.OrdinalIgnoreCase) ||
-            receipt.SkippedParts is null || receipt.IsPartial != (receipt.SkippedParts.Length > 0))
+            receipt.SkippedParts is null || receipt.IsPartial != (receipt.SkippedParts.Length > 0) ||
+            receipt.SkippedParts.Length > 9999 || !receipt.SkippedParts.All(IsPartName) ||
+            receipt.SkippedParts.Distinct().Count() != receipt.SkippedParts.Length)
             throw new InvalidDataException("恢复组件未返回可确认的视频位置。");
         return receipt;
     }

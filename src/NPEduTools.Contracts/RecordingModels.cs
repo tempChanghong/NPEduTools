@@ -8,6 +8,11 @@ public sealed record RecordingDevice(string Id, string Label,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool IsDefault = false);
 public sealed record RecordingEnvironment(bool Ready, string? Error, RecordingDisplay[] Displays,
     RecordingDevice[] Microphones, RecordingDevice[] Speakers);
+// Optional stdout receipt for --recover-partial on exit 4. Older clients still read stderr.
+public sealed record RecordingRecoveryFailure(int Version, string Code, int Total, string[] Parts)
+{
+    public const int PreviewLimit = 24;
+}
 public sealed record RecordingOptions(string Display, string OutputDirectory, int FramesPerSecond = 8,
     int MaximumHeight = 1080, bool SystemAudio = true, bool Microphone = true,
     string SpeakerId = "default", string MicrophoneId = "default",

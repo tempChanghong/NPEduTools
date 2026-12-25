@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using NPEduTools.App;
@@ -201,6 +202,14 @@ internal static partial class Program
                 Assert(false, "a receipt from another folder could replace this session's recovery result");
             }
             catch (TargetInvocationException error) when (error.InnerException is InvalidDataException) { }
+            try
+            {
+                string duplicate = JsonSerializer.Serialize(new { outputFile = partialVideo, isPartial = true,
+                    skippedParts = new[] { "part-0002.mkv", "part-0002.mkv" } }, RecordingContract.Json);
+                parseReceipt.Invoke(null, [pendingFragments, duplicate]);
+                Assert(false, "duplicate skipped files inflated a partial receipt");
+            }
+            catch (TargetInvocationException error) when (error.InnerException is InvalidDataException) { }
             Checks.Add("Recording history shows unconfirmed results without claiming a saved video, offers partial recovery only for verified fragment directories, and rejects a receipt from another directory.");
 
             Assert(filter.Items.Count == 4 && filter.Items[3] is ComboBoxItem { Content: "老师跳过" },
@@ -231,7 +240,7 @@ internal static partial class Program
                 starts++;
                 Assert(directory == fragments && !token.IsCancellationRequested, "wrong fragment recovery request");
                 return Task.FromResult(new AutoRecordingWindow.PartialRecoveryReceipt(
-                    Path.Combine(directory, "部分恢复-fixture.mp4"), true, ["part-0002.mkv"]));
+                    Path.Combine(directory, "部分恢复-fixture.mp4"), true, Enumerable.Range(1, 45).Select(i => $"part-{i:0000}.mkv").ToArray()));
             };
             void Press(Button button)
             {
@@ -279,6 +288,120 @@ internal static partial class Program
                 "partial recovery displaced a different lesson's recheck or share result");
             Snapshot(main, capture + "-partial-recovery.png");
             Checks.Add("Inline recovery preserves the filter, invalidates on changed sessions, recording or navigation and submits once.");
+
+            var share = plan.OpenShareCopy.ToolTip;
+            var details = plan.RecoveryDetails;
+            var toggle = plan.ToggleRecoveryDetails;
+            var folder = plan.OpenRecoveryParts;
+            var names = Enumerable.Range(1, 45).Select(i => $"part-{i:0000}.mkv").ToArray();
+            string? copied = null;
+            plan.CopyRecoveryText = text => copied = text;
+            void Start(Func<CancellationToken, Task<AutoRecordingWindow.PartialRecoveryReceipt>> recover)
+            {
+                plan.RecoverParts = (_, token) => recover(token);
+                ReviewGeography();
+                Press(confirm);
+            }
+            void Fail(IOException error)
+            {
+                Start(_ => Task.FromException<AutoRecordingWindow.PartialRecoveryReceipt>(error));
+                PumpUntil(() => !plan.CancelRecovery.IsVisible && !review.IsVisible, "failure did not finish");
+                main.UpdateLayout();
+                Assert(!plan.OpenRecoveredVideo.IsVisible && !details.IsVisible && recovered.Text.StartsWith("地理 · 2026-12-04 10:00"),
+                    "failure inherited a video, expanded details or another lesson");
+            }
+            Assert(recovered.Text.Contains("跳过 45 段") && !recovered.Text.Contains("mkv") && !folder.IsVisible,
+                "partial result lost its count or listed files in the summary");
+            Press(toggle);
+            Assert(details.IsVisible && details.IsReadOnly && details.Text.Contains(names[23]) && !details.Text.Contains(names[24]) &&
+                details.Text.Contains("21 段已省略"), "partial list did not omit whole items");
+            Press(plan.CopyRecoveryDetails);
+            Assert(copied == recovered.Text + Environment.NewLine + details.Text, "copy lost the lesson or truncation note");
+            details.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(main)!, Environment.TickCount, Key.Escape)
+                { RoutedEvent = UIElement.PreviewKeyDownEvent });
+            Assert(!details.IsVisible && Equals(toggle.Content, "查看详情"), "Escape did not close recovery details");
+            Checks.Add("Partial recovery offers a keyboard-accessible, selectable preview with 24 whole names, a precise omission count and a copy action.");
+
+            string JsonFailure(string code, int total = 0, string[]? parts = null) => JsonSerializer.Serialize(
+                new RecordingRecoveryFailure(1, code, total, parts ?? []), RecordingContract.Json);
+            string unavailable = JsonFailure("NoUsableParts", 45, names.Take(24).ToArray());
+            ApplyHistory([saved, interrupted with { RecoveryDirectory = Path.Combine(fragments, "missing") }]);
+            Fail(AutoRecordingWindow.ReadRecoveryFailure(unavailable, ""));
+            PumpUntil(() => typeof(AutoRecordingWindow).GetField("_recovery", flags)!.GetValue(plan) is null,
+                "missing folder check did not finish");
+            Assert(!folder.IsVisible && toggle.IsVisible, "offered a missing retained folder");
+            Directory.CreateDirectory(fragments);
+            ApplyHistory(history, new("Failed", "最近一次失败", RecoveryDirectory: pendingFragments));
+            Fail(AutoRecordingWindow.ReadRecoveryFailure(unavailable, "old message"));
+            PumpUntil(() => folder.IsVisible, "no folder action for verified source");
+            main.UpdateLayout();
+            Assert(recovered.Text.Contains("45 个片段") && !recovered.Text.Contains("mkv") && toggle.IsVisible,
+                "recovery failure summary was not bounded");
+            Reachable(main, folder);
+            Reachable(main, toggle);
+            Snapshot(main, capture + "-unusable.png");
+            search.Text = "化学";
+            main.UpdateLayout();
+            Assert(plan.LocateRecovery.IsVisible && list.Items.Count == 1, "filtered recovery lost the original locator");
+            Press(toggle);
+            Reachable(main, details);
+            Reachable(main, plan.CopyRecoveryDetails);
+            Assert(details.Text.Contains("不可恢复 45 段") && details.Text.Contains("21 段已省略") && !details.Text.Contains(names[24]),
+                "incorrect failure preview");
+            Assert(plan.RecoveryResult.ActualHeight == plan.HistoryMessages.MaxHeight &&
+                plan.RecoveryDetails.ActualHeight >= 80, "expanded recovery did not fit the feedback viewport");
+            Snapshot(main, capture + "-details.png");
+            var opened = new List<string>();
+            plan.OpenRecordingPath = opened.Add;
+            Press(folder);
+            PumpUntil(() => opened.Count == 1, "folder action did not open the original source");
+            Assert(opened[0] == fragments, "filter redirected the folder");
+            ApplyHistory(history.Where(entry => entry.SessionId != interrupted.SessionId).ToArray());
+            Assert(!folder.IsVisible, "a different lesson with the same folder inherited the action");
+            ApplyHistory(history);
+            Press(plan.LocateRecovery);
+            Assert(search.Text == "" && list.SelectedItem?.ToString()?.Contains("地理") == true, "locator jumped to the wrong lesson");
+            filter.SelectedIndex = 1;
+            Checks.Add("Changing search or dropping the original session never retargets the retained folder or locator.");
+
+            string legacy = "恢复失败，原始片段已保留：清单中的片段均不可恢复：" + string.Join("、", names);
+            Fail(new IOException(legacy[..300]));
+            PumpUntil(() => folder.IsVisible, "legacy recovery did not finish");
+            Press(toggle);
+            Assert(details.Text.Contains("详情不全") && details.Text.Contains("总数未知") && !recovered.Text.Contains("45") &&
+                details.Text.Split(Environment.NewLine).Skip(1).All(names.Contains), "legacy text invented a count or showed a partial name");
+            Snapshot(main, capture + "-legacy.png");
+            Fail(AutoRecordingWindow.ReadRecoveryFailure(JsonFailure("NoUsableParts", 45, ["part-000"]), "读取清单失败"));
+            Assert(!folder.IsVisible && !recovered.Text.Contains("45"), "invalid worker list was trusted");
+            Fail(AutoRecordingWindow.ReadRecoveryFailure("not-json", ""));
+            Assert(!toggle.IsVisible && recovered.Text.Contains("保存位置"), "empty stderr duplicated the summary as details");
+            Fail(AutoRecordingWindow.ReadRecoveryFailure(JsonFailure("LowSpace"), ""));
+            Assert(recovered.Text.Contains("释放空间") && !toggle.IsVisible, "low space guidance was lost");
+            Fail(AutoRecordingWindow.ReadRecoveryFailure(JsonFailure("MissingTools"), ""));
+            Assert(recovered.Text.Contains("FFmpeg"), "component guidance was lost");
+            Fail(new IOException("录制组件正忙，请等当前录制或恢复结束后重试。"));
+            Assert(recovered.Text.Contains("正忙"), "busy guidance was lost");
+            Start(async token =>
+            {
+                await Task.Delay(Timeout.Infinite, token);
+                throw new InvalidOperationException("cancel fixture completed unexpectedly");
+            });
+            Assert(plan.CancelRecovery.IsVisible, "cancel was unavailable");
+            Press(plan.CancelRecovery);
+            PumpUntil(() => recovered.Text.Contains("恢复已取消"), "cancellation looked like failure");
+            Assert(!toggle.IsVisible && !folder.IsVisible && !plan.OpenRecoveredVideo.IsVisible && share is not null &&
+                Equals(share, plan.OpenShareCopy.ToolTip) && plan.OpenShareCopy.IsVisible, "cancellation inherited actions or lost the previous share");
+            Checks.Add("Legacy truncation has no invented total. Invalid receipts, busy, missing components, storage and cancellation keep distinct outcomes and preserve the previous share.");
+            SizeFixtureWindow(main, new Size(1120, 760));
+            Fail(AutoRecordingWindow.ReadRecoveryFailure(unavailable, ""));
+            PumpUntil(() => folder.IsVisible, "wide recovery did not finish");
+            Press(toggle);
+            Reachable(main, plan.CopyRecoveryDetails);
+            Snapshot(main, "recovery-details-wide.png");
+            Start(_ => Task.FromResult(new AutoRecordingWindow.PartialRecoveryReceipt(Path.Combine(fragments, "恢复.mp4"), false, [])));
+            Assert(recovered.Text.Contains("全部片段") && plan.OpenRecoveredVideo.IsVisible && !toggle.IsVisible &&
+                !details.IsVisible && !folder.IsVisible && Equals(share, plan.OpenShareCopy.ToolTip), "new full result kept previous failure actions");
+            Checks.Add("A complete recovery clears expanded failure details and stale folder actions without replacing the last share.");
         }
         finally
         {

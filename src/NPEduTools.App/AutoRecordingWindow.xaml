@@ -607,7 +607,7 @@
                   </Style>
                 </TextBlock.Style>
               </TextBlock>
-              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+              <ScrollViewer x:Name="HistoryMessages" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                             MaxHeight="184" PanningMode="VerticalOnly" Focusable="False">
                 <StackPanel>
                   <StackPanel.Resources>
@@ -630,12 +630,29 @@
                     <Button x:Name="LocateRecheck" DockPanel.Dock="Right" Content="定位" Click="LocateLessonClicked" Style="{StaticResource ResultAction}"/>
                     <TextBlock x:Name="RecheckFeedback" Style="{StaticResource HistoryStatus}" AutomationProperties.AutomationId="RecheckFeedback"/>
                   </DockPanel>
-                  <DockPanel>
-                    <Button x:Name="LocateRecovery" DockPanel.Dock="Right" Content="定位" Click="LocateLessonClicked" Style="{StaticResource ResultAction}"/>
-                    <Button x:Name="OpenRecoveredVideo" DockPanel.Dock="Right" Content="打开恢复视频" Style="{StaticResource ResultAction}" Click="OpenRecoveredVideoClicked"/>
-                    <Button x:Name="CancelRecovery" DockPanel.Dock="Right" Content="取消恢复" Style="{StaticResource ResultAction}" Click="CancelRecoveryClicked"/>
-                    <TextBlock x:Name="RecoveryFeedback" Style="{StaticResource HistoryStatus}" AutomationProperties.AutomationId="RecoveryFeedback"/>
-                  </DockPanel>
+                  <Grid x:Name="RecoveryResult">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                    <DockPanel>
+                      <Button x:Name="LocateRecovery" DockPanel.Dock="Right" Content="定位" Click="LocateLessonClicked" Style="{StaticResource ResultAction}"/>
+                      <Button x:Name="ToggleRecoveryDetails" DockPanel.Dock="Right" Content="查看详情" Style="{StaticResource ResultAction}"
+                              AutomationProperties.AutomationId="ToggleRecoveryDetails" Click="ToggleRecoveryDetailsClicked"/>
+                      <Button x:Name="OpenRecoveryParts" DockPanel.Dock="Right" Content="打开保留片段" Style="{StaticResource ResultAction}"
+                              AutomationProperties.AutomationId="OpenRecoveryParts" Click="OpenRecoveryPartsClicked"/>
+                      <Button x:Name="OpenRecoveredVideo" DockPanel.Dock="Right" Content="打开恢复视频" Style="{StaticResource ResultAction}" Click="OpenRecoveredVideoClicked"/>
+                      <Button x:Name="CancelRecovery" DockPanel.Dock="Right" Content="取消恢复" Style="{StaticResource ResultAction}" Click="CancelRecoveryClicked"/>
+                      <TextBlock x:Name="RecoveryFeedback" Style="{StaticResource HistoryStatus}" AutomationProperties.AutomationId="RecoveryFeedback"/>
+                    </DockPanel>
+                    <DockPanel x:Name="RecoveryDetailsPanel" Grid.Row="1" Visibility="Collapsed" Margin="0,4,0,4" PreviewKeyDown="RecoveryDetailsKeyDown">
+                      <StackPanel DockPanel.Dock="Right" Margin="8,0,0,0">
+                        <Button x:Name="CopyRecoveryDetails" Content="复制详情" MinHeight="44" Padding="10,6"
+                                Style="{DynamicResource TeacherButton}" Click="CopyRecoveryDetailsClicked"/>
+                        <TextBlock x:Name="RecoveryCopyStatus" Style="{StaticResource HistoryStatus}" MaxWidth="110" HorizontalAlignment="Center"/>
+                      </StackPanel>
+                      <TextBox x:Name="RecoveryDetails" IsReadOnly="True" TextWrapping="Wrap" MinHeight="80" Padding="10,9"
+                               VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" ScrollViewer.PanningMode="VerticalOnly"
+                               AutomationProperties.AutomationId="RecoveryDetails" AutomationProperties.Name="恢复详情"/>
+                    </DockPanel>
+                  </Grid>
                   <Grid x:Name="ShareExportPanel" Margin="0,4,0,0" Visibility="Collapsed">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
