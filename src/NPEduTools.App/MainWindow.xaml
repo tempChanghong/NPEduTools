@@ -1152,8 +1152,13 @@
                 <Border x:Name="NotificationInboxCard" Style="{StaticResource Surface}" Padding="0"
                         Background="{DynamicResource TeacherSurfaceBrush}" BorderBrush="{DynamicResource TeacherLineBrush}"
                         Initialized="NotificationInboxInitialized" Loaded="NotificationInboxLoaded" Unloaded="NotificationInboxUnloaded">
-                  <DockPanel TextElement.FontFamily="{DynamicResource TeacherFont}" TextElement.Foreground="{DynamicResource TeacherTextBrush}">
-                    <StackPanel DockPanel.Dock="Top">
+                  <Grid TextElement.FontFamily="{DynamicResource TeacherFont}" TextElement.Foreground="{DynamicResource TeacherTextBrush}">
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="Auto" />
+                      <RowDefinition Height="*" />
+                      <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <StackPanel>
                       <DockPanel Margin="18,16,18,0">
                         <TextBlock Text="通知列表" FontSize="18" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" />
                         <TextBlock x:Name="NotificationUnopened" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" TextAlignment="Right"
@@ -1164,7 +1169,7 @@
                                  Foreground="{DynamicResource TeacherMutedBrush}" Margin="18,6,18,10" FontSize="13" Focusable="True" KeyboardNavigation.IsTabStop="False"
                                  AutomationProperties.AutomationId="NotificationInboxMessage" AutomationProperties.LiveSetting="Polite" />
                     </StackPanel>
-                    <ScrollViewer x:Name="NotificationListScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                    <ScrollViewer x:Name="NotificationListScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                   PanningMode="VerticalOnly" Padding="12,0,12,12">
                       <StackPanel>
                         <ItemsControl x:Name="NotificationInboxItems">
@@ -1224,21 +1229,6 @@
                             </DataTemplate>
                           </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock x:Name="NotificationPageRange" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}"
-                                   AutomationProperties.AutomationId="NotificationPageRange">
-                          <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                              <Setter Property="Margin" Value="0,12,0,0" />
-                              <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
-                            </Style>
-                          </TextBlock.Style>
-                        </TextBlock>
-                        <WrapPanel x:Name="NotificationPager" Margin="0,10,0,0" Visibility="Collapsed">
-                          <Button x:Name="NotificationPrevious" Content="上一页" MinHeight="44" Click="NotificationPreviousClicked" Style="{DynamicResource TeacherButton}"
-                                  IsEnabled="False" Margin="0,0,8,4" AutomationProperties.AutomationId="NotificationPrevious" />
-                          <Button x:Name="NotificationNext" Content="下一页" MinHeight="44" Click="NotificationNextClicked" Style="{DynamicResource TeacherButton}"
-                                  IsEnabled="False" Margin="0,0,0,4" AutomationProperties.AutomationId="NotificationNext" />
-                        </WrapPanel>
                         <Border Margin="0,12,0,0" Padding="0,10,0,0" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0">
                           <Expander x:Name="NotificationPreviewExpander" Header="通知样式预览" Expanded="NotificationPreviewExpanded" Style="{DynamicResource TeacherExpander}" IsExpanded="False"
                                     AutomationProperties.Name="通知样式预览" AutomationProperties.AutomationId="NotificationPreviewExpander">
@@ -1298,7 +1288,28 @@
                         </Border>
                       </StackPanel>
                     </ScrollViewer>
-                  </DockPanel>
+                    <Grid Grid.Row="2" Margin="14,0" SizeChanged="NotificationFooterSizeChanged">
+                      <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                      <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                      <TextBlock x:Name="NotificationPageRange" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
+                                 Margin="4,6,4,10" TextWrapping="Wrap" VerticalAlignment="Center"
+                                 AutomationProperties.AutomationId="NotificationPageRange" AutomationProperties.LiveSetting="Polite">
+                        <TextBlock.Style>
+                          <Style TargetType="TextBlock">
+                            <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers>
+                          </Style>
+                        </TextBlock.Style>
+                      </TextBlock>
+                      <UniformGrid x:Name="NotificationPager" Grid.Column="1" Rows="1" Columns="2" Margin="0,0,0,10" Visibility="Collapsed">
+                        <Button x:Name="NotificationPrevious" Content="上一页" MinHeight="44" MinWidth="86" Padding="10,5"
+                                Click="NotificationPreviousClicked" Style="{DynamicResource TeacherButton}" IsEnabled="False" Margin="0,0,4,0"
+                                AutomationProperties.AutomationId="NotificationPrevious" />
+                        <Button x:Name="NotificationNext" Content="下一页" MinHeight="44" MinWidth="86" Padding="10,5"
+                                Click="NotificationNextClicked" Style="{DynamicResource TeacherButton}" IsEnabled="False" Margin="4,0,0,0"
+                                AutomationProperties.AutomationId="NotificationNext" />
+                      </UniformGrid>
+                    </Grid>
+                  </Grid>
                 </Border>
               </Grid>
               <Grid x:Name="NotificationReaderPane" Grid.Column="1" Visibility="Collapsed">

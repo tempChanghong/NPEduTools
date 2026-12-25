@@ -11,7 +11,8 @@ namespace NPEduTools.App;
 public partial class MainWindow
 {
     private const double CompactNotificationWidth = 680;
-    private Button? _notificationPagerFocus;
+    private sealed record NotificationPageRequest(string? School, int Offset, Button? Direction);
+    private NotificationPageRequest? _pendingNotificationPage;
 
     // Local to this window, never a Host read receipt. Page changes temporarily have no scope.
     private string? _viewedSchool;
@@ -101,7 +102,9 @@ public partial class MainWindow
 
         if (_inboxOffset > 0 && _inboxOffset >= inbox.Total)
         {
-            SetNotificationInboxPage(scope, 0, null, null, online && !empty ? "正在加载通知第一页…" : status, "");
+            // A shrinking inbox first returns an out-of-range snapshot, then the actual first page.
+            SetNotificationInboxPage(scope, 0, null, null, online && !empty ? "正在加载通知第一页…" : status, "",
+                awaitingSelectedPage: !empty);
             return;
         }
 
@@ -129,13 +132,19 @@ public partial class MainWindow
         IReadOnlyList<NpepNoticeSummary>? rows, string status, string range, bool awaitingSelectedPage = false)
     {
         var focused = Keyboard.FocusedElement;
-        var previousPagerFocus = _notificationPagerFocus;
-        _notificationPagerFocus = awaitingSelectedPage && (focused == NotificationPrevious || focused == NotificationNext)
-            ? (Button)focused : null;
+        var pending = _pendingNotificationPage;
+        bool fromPager = focused == NotificationPrevious || focused == NotificationNext;
+        bool receivedPage = !awaitingSelectedPage && pending?.Offset == offset && rows is not null;
+        var school = _inboxScope ?? pending?.School;
+        var direction = fromPager ? focused as Button : null;
+        if (focused == NotificationInboxMessage) direction = pending?.Direction;
+        if (scope is not null && scope != school) direction = null;
+        _pendingNotificationPage = awaitingSelectedPage ? new(school, offset, direction) : null;
         var focusedRow = (focused as Button)?.Tag as NpepNoticeSummary;
         int focusedIndex = focusedRow is null ? -1 : NotificationInboxItems.Items.IndexOf(focusedRow);
         bool sameScope = scope == _inboxScope;
-        if (!sameScope || offset != _inboxOffset)
+        bool samePage = sameScope && offset == _inboxOffset;
+        if (!samePage)
         {
             _inboxNavigationVersion++;
             if (_notificationReaderTarget is not null && (scope is null || offset != _inboxOffset))
@@ -147,6 +156,8 @@ public partial class MainWindow
             else InvalidateNotificationReader("通知列表已更新，请重新选择。");
         }
         bool replaceRows = !sameScope || !NotificationInboxItems.Items.Cast<NpepNoticeSummary>().SequenceEqual(rows ?? []);
+        var position = replaceRows && rows is not null
+            ? CaptureNotificationPosition(samePage && !receivedPage ? rows : null) : null;
         _inboxScope = scope;
         _inboxNext = next;
         _inboxOffset = offset;
@@ -169,37 +180,74 @@ public partial class MainWindow
         NotificationNext.IsEnabled = next is not null;
         NotificationPager.Visibility = offset > 0 || next is not null ? Visibility.Visible : Visibility.Collapsed;
 
-        if (_notificationPagerFocus is not null)
+        if (IsActive && awaitingSelectedPage && fromPager)
         {
             NotificationInboxMessage.Focus();
         }
-        else if (IsActive && focused == NotificationInboxMessage && previousPagerFocus is not null)
+        else if (IsActive && receivedPage && focused == NotificationInboxMessage && direction is not null)
         {
-            FocusNotificationPager(previousPagerFocus);
+            FocusNotificationPager(direction);
         }
-        else if (focusedIndex >= 0 && replaceRows)
+        else if (IsActive && focusedIndex >= 0 && replaceRows)
         {
-            if (rows is { Count: > 0 })
-            {
-                int index = Math.Min(focusedIndex, rows.Count - 1);
-                if (sameScope)
-                {
-                    for (int i = 0; i < rows.Count; i++)
-                    {
-                        if (rows[i].PublicationId != focusedRow!.PublicationId || rows[i].Revision != focusedRow.Revision) continue;
-                        index = i;
-                        break;
-                    }
-                }
-                if (FocusNotificationRow(index)) return;
-            }
-            NotificationInboxMessage.Focus();
+            // Never transfer a pending keyboard action to the new occupant of the same slot.
+            if (!samePage || !FocusNotificationRow(focusedRow!.PublicationId, focusedRow.Revision))
+                NotificationInboxMessage.Focus();
         }
-        else if ((focused == NotificationPrevious && !NotificationPrevious.IsEnabled) ||
-                 (focused == NotificationNext && !NotificationNext.IsEnabled))
+        else if (IsActive && ((focused == NotificationPrevious && !NotificationPrevious.IsEnabled) ||
+                 (focused == NotificationNext && !NotificationNext.IsEnabled)))
         {
             FocusNotificationPager();
         }
+
+        if (position is { } anchor)
+        {
+            NotificationListScroll.UpdateLayout();
+            FrameworkElement? element = anchor.Row is int index ? NotificationRowAt(index) : NotificationPreviewExpander;
+            if (element is null || !element.IsVisible) return;
+            double shift = element.TranslatePoint(new Point(), NotificationListScroll).Y - anchor.Top;
+            if (Math.Abs(shift) > 0.5)
+                NotificationListScroll.ScrollToVerticalOffset(NotificationListScroll.VerticalOffset + shift);
+        }
+        else if (receivedPage) NotificationListScroll.ScrollToTop();
+    }
+
+    // A focused preview can survive a page turn. Rows only carry over within the same school and page.
+    private (int? Row, double Top)? CaptureNotificationPosition(IReadOnlyList<NpepNoticeSummary>? incoming)
+    {
+        var scroll = NotificationListScroll;
+        if (!scroll.IsVisible) return null;
+        if (NotificationPreviewExpander.IsKeyboardFocusWithin)
+        {
+            double top = NotificationPreviewExpander.TranslatePoint(new Point(), scroll).Y;
+            if (top < scroll.ViewportHeight && top + NotificationPreviewExpander.ActualHeight > 0)
+                return (null, top);
+        }
+        if (incoming is null || scroll.VerticalOffset <= 0.5) return null;
+        (int? Row, double Top)? first = null;
+        for (int i = 0; i < NotificationInboxItems.Items.Count; i++)
+        {
+            if (NotificationRowAt(i) is not { Tag: NpepNoticeSummary old } row) continue;
+            double top = row.TranslatePoint(new Point(), scroll).Y;
+            if (top >= scroll.ViewportHeight || top + row.ActualHeight <= 0) continue;
+            for (int j = 0; j < incoming.Count; j++)
+            {
+                if (incoming[j].PublicationId != old.PublicationId || incoming[j].Revision != old.Revision) continue;
+                if (row.IsKeyboardFocusWithin) return (j, top);
+                first ??= (j, top);
+                break;
+            }
+        }
+        return first;
+    }
+
+    private void NotificationFooterSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        bool stack = e.NewSize.Width < 390;
+        Grid.SetColumn(NotificationPager, stack ? 0 : 1);
+        Grid.SetRow(NotificationPager, stack ? 1 : 0);
+        Grid.SetColumnSpan(NotificationPager, stack ? 2 : 1);
+        NotificationPageRange.TextAlignment = stack ? TextAlignment.Center : TextAlignment.Left;
     }
 
     private void FocusNotificationPager(Button? preferred = null)

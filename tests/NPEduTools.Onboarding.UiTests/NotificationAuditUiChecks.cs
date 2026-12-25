@@ -9,7 +9,7 @@ internal static partial class Program
     private static void RunNotificationAuditChecks()
     {
         var failures = new List<Exception>();
-        foreach (Action check in new Action[] { RunNotificationKeyboardPaging, RunSmallNotificationPreview })
+        foreach (Action check in new Action[] { RunNotificationKeyboardPaging, RunNotificationListPositionChecks, RunSmallNotificationPreview })
         {
             try { check(); }
             catch (Exception error) { failures.Add(error); }
@@ -34,6 +34,7 @@ internal static partial class Program
             {
                 try
                 {
+                    SizeFixtureWindow(main, new Size(1040, 600));
                     ShowNotificationSettings(main);
                     var next = Button(main, "NotificationNext");
                     var previous = Button(main, "NotificationPrevious");
@@ -51,6 +52,7 @@ internal static partial class Program
                     secondPage.Expect(new("poll", Offset: 10));
                     secondPage.Reply(Page(10));
                     PumpUntil(() => range.Text == "第 11–20 条，共 30 条", "second page did not render");
+                    CheckNotificationPageStart(main);
                     Assert(next.IsKeyboardFocused,
                         $"keyboard paging moved focus away from Next to {Keyboard.FocusedElement}");
 
@@ -61,6 +63,10 @@ internal static partial class Program
                     thirdPage.Reply(Page(20));
                     PumpUntil(() => range.Text == "第 21–30 条，共 30 条", "third page did not render");
                     Assert(selector.IsKeyboardFocused, "arriving page stole focus after the user left the pager");
+                    main.UpdateLayout();
+                    var selectorBounds = RelativeBounds(selector, main.NotificationListScroll);
+                    Assert(selectorBounds.Top >= -1 && selectorBounds.Bottom <= main.NotificationListScroll.ViewportHeight + 1,
+                        $"focused preview selector left the viewport: {selectorBounds}");
 
                     using var backPage = Listen();
                     Assert(previous.Focus(), "Previous could not take focus on the last page");
@@ -68,6 +74,7 @@ internal static partial class Program
                     backPage.Expect(new("poll", Offset: 10));
                     backPage.Reply(Page(10));
                     PumpUntil(() => range.Text == "第 11–20 条，共 30 条", "previous page did not render");
+                    CheckNotificationPageStart(main);
                     Assert(previous.IsKeyboardFocused, "reverse keyboard paging did not retain Previous");
                     Checks.Add("Real inbox over the fake management pipe: Enter keeps the current paging direction, while a late page leaves focus on the preview selector if the user moved away");
                 }

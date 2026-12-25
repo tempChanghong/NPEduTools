@@ -62,6 +62,7 @@ internal static partial class Program
                     PumpUntil(() => read.IsCompleted, "initial page did not arrive");
                     var request = read.GetAwaiter().GetResult(); Assert(request.Notification!.Offset == 10, "unexpected initial page");
                     Reply(request, Page(35, 10));
+                    Assert(window.NotificationNext.Focus(), "could not start paging with keyboard focus");
                     Click(owner, "NotificationNext"); Assert(Offset() == 20, "next-page event did not navigate");
                     server.Disconnect(); read = Read();
                     PumpUntil(() => read.IsCompleted, "next-page query did not arrive"); request = read.GetAwaiter().GetResult();
@@ -81,6 +82,13 @@ internal static partial class Program
                         Button(owner, "NotificationPrevious").IsEnabled == (expectedOffset > 0) &&
                         Button(owner, "NotificationNext").IsEnabled == (expectedOffset + 10 < total),
                         "fresh page did not restore the correct rows and navigation");
+                    if (total > 0) CheckNotificationPageStart(window);
+                    Assert(total switch
+                    {
+                        25 => window.NotificationPrevious.IsKeyboardFocused,
+                        20 => window.NotificationNext.IsKeyboardFocused,
+                        _ => window.NotificationInboxMessage.IsKeyboardFocused
+                    }, $"page fallback lost the active control for total {total}");
                     if (total == 20) Snapshot(owner, "notification-first-page-recovered.png");
                     Assert(requests.Count == 3 && requests.Select(r => r.RequestId).Distinct().Count() == 3,
                         "pagination repeated a request or sent a receipt");
