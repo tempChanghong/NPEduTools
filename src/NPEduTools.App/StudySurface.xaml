@@ -163,9 +163,13 @@
            Visibility="Collapsed" Click="ShowHomeworkUpdateClicked" AutomationProperties.HelpText="立即在自习总览展示新版作业"/>
           <Button x:Name="OpenHomeworkReader" Width="202" Style="{StaticResource StudyAction}" Margin="16,0,0,0"
            IsEnabled="False" Click="OpenHomeworkReaderClicked" AutomationProperties.Name="放大作业">
-           <StackPanel Orientation="Horizontal">
-            <Path Width="22" Height="22" Stretch="Uniform" Stroke="#F0F6F2" StrokeThickness="2" Data="M7,1 H1 V7 M15,1 H21 V7 M21,15 V21 H15 M7,21 H1 V15" Margin="0,0,12,0"/>
-            <TextBlock Text="放大作业" FontSize="24"/>
+           <StackPanel MaxWidth="178">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+             <Path Width="22" Height="22" Stretch="Uniform" Stroke="#F0F6F2" StrokeThickness="2" Data="M7,1 H1 V7 M15,1 H21 V7 M21,15 V21 H15 M7,21 H1 V15" Margin="0,0,12,0"/>
+             <TextBlock x:Name="OpenHomeworkLabel" Text="放大作业" FontSize="24"/>
+            </StackPanel>
+            <TextBlock x:Name="ResumeHomeworkTitle" FontSize="20" Foreground="{StaticResource StudyMint}"
+             TextAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
            </StackPanel>
           </Button>
           <Button x:Name="OpenBanjianButton" MinWidth="202" Padding="18,0" Style="{StaticResource StudyAction}"

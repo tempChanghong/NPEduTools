@@ -49,8 +49,8 @@ public partial class StudySurface
         UpdateOverviewInput();
         HomeworkReader.Visibility = Visibility.Visible;
         SelectReaderMode(_readingLayout);
-        ReaderBody.Show(snapshot, _readingLayout, _readerBookmark ?? new HomeworkReadingPosition(first.Item.Id, first.StartOffset));
-        _readerBookmark = null;
+        ReaderBody.Show(snapshot, _readingLayout, new(first.Item.Id, first.StartOffset), _readerBookmark);
+        SetReaderBookmark(null);
         UpdateReaderControls();
         ReturnFromReader.Focus();
     }
@@ -58,6 +58,7 @@ public partial class StudySurface
     private void ReturnFromReaderClicked(object sender, RoutedEventArgs e)
     {
         if (!ReaderAcceptsInput || PickerOpen) return;
+        if (!PreviewingHomework) SetReaderBookmark(ReaderBody.CaptureBookmark());
         CloseReader(true);
         Render();
     }
@@ -160,7 +161,7 @@ public partial class StudySurface
             sender is not TargetedActionButton button || button != (_previewExpired ? ReaderLatest : ReaderUpdate) ||
             !Equals(button.Target, ready.Id)) return;
 
-        if (!PreviewingHomework) _readerBookmark = ReaderBody.Position;
+        if (!PreviewingHomework) SetReaderBookmark(ReaderBody.CaptureBookmark());
         _previewExpired = false;
         _readingSnapshot = snapshot;
         ReaderBody.Show(snapshot, _readingLayout);

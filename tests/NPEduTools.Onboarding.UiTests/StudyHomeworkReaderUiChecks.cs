@@ -52,6 +52,8 @@ internal static partial class Program
         var overview = Element<Canvas>("StudyOverview");
         var reader = Element<Border>("HomeworkReader");
         var open = Element<Button>("OpenHomeworkReader");
+        var openLabel = Element<TextBlock>("OpenHomeworkLabel");
+        var resumeTitle = Element<TextBlock>("ResumeHomeworkTitle");
         var back = Element<Button>("ReturnFromReader");
         var picker = Element<Grid>("HomeworkPicker");
         var choices = Element<ListBox>("HomeworkChoices");
@@ -128,6 +130,7 @@ internal static partial class Program
             int openedPage = pager.Page;
             var first = Pages()[openedPage].Items[0];
             Assert(first.StartOffset > 0, "fixture did not reach an overview continuation");
+            Assert(openLabel.Text == "放大作业" && !resumeTitle.IsVisible, "first open offered an old bookmark");
             Snapshot(window, $"study-reader-{kind}-overview.png");
 
             Activate(open);
@@ -171,8 +174,37 @@ internal static partial class Program
             Press(body, Key.PageDown);
             PumpUntil(() => body.Position is { ItemId: "lab" } moved && moved.Offset > beforeScroll,
                 "Page Down did not scroll the long assignment in place");
+            var middle = body.Position;
+            HomeworkReadingScroll CurrentScroll() => Descendants<HomeworkReadingScroll>(body).Single();
+            var initialScroll = CurrentScroll();
+            double y = initialScroll.VerticalOffset;
+            Assert(y > 0, "long assignment did not move");
+            Activate(pick);
+            Press(choices, Key.Enter);
+            Assert(!picker.IsVisible && body.Position == middle && ReferenceEquals(initialScroll, CurrentScroll()) &&
+                initialScroll.VerticalOffset == y, "reselecting the current assignment reset or rebuilt its scroll view");
+            body.Focus();
             Press(body, Key.Right);
-            Assert(body.Position?.ItemId == "a", "Right in the reading area did not advance one assignment");
+            Assert(body.Position is { ItemId: "a", Offset: 0 }, "first visit did not start at the beginning");
+            initialScroll.SetVerticalOffset(0);
+            Assert(body.Position is { ItemId: "a", Offset: 0 }, "a detached scroll view moved the current assignment");
+            Press(body, Key.Left);
+            Ready();
+            Assert(body.Position == middle && CurrentScroll().FirstVisibleOffset == middle?.Offset,
+                "returning to the previous assignment lost the visible paragraph");
+            Activate(back);
+            window.UpdateLayout();
+            Assert(openLabel.Text == "继续阅读" && resumeTitle.IsVisible && resumeTitle.Text == "实验记录" &&
+                AutomationProperties.GetName(open).Contains("实验记录") && pager.Page == openedPage,
+                "the same overview page did not identify the assignment to resume");
+            Snapshot(window, $"study-reader-{kind}-resume.png");
+            Activate(open);
+            Ready();
+            Assert(body.Position == middle && CurrentScroll().FirstVisibleOffset == middle?.Offset,
+                "reopening the same overview page did not restore the paragraph");
+            Snapshot(window, $"study-reader-{kind}-restored.png");
+            body.Focus();
+            Press(body, Key.Right);
 
             Activate(pick);
             Assert(picker.IsVisible && !Element<Grid>("ReadingControls").IsEnabled && choices.Items.Count == 3,
@@ -208,7 +240,7 @@ internal static partial class Program
             Assert(picker.IsVisible, "lost capture did not cancel selection");
             Pointer(firstRow, UIElement.PreviewMouseDownEvent);
             Pointer(firstRow, UIElement.PreviewMouseUpEvent);
-            Assert(!picker.IsVisible && body.Position?.ItemId == "lab", "same-row click did not select an assignment");
+            Assert(!picker.IsVisible && body.Position == middle, "clicking the previous assignment lost its paragraph");
             Activate(pick);
             var excerpt = Descendants<TextBlock>(Row(1)).Single(t => t.Text == work[1].Content);
             Pointer(excerpt, UIElement.PreviewMouseDownEvent);
@@ -219,6 +251,15 @@ internal static partial class Program
             choices.Focus();
             Press(choices, Key.Enter);
             Assert(!picker.IsVisible && body.Position?.ItemId == "b", "keyboard picker failed to distinguish the second same-subject assignment");
+            Activate(back);
+            Assert(resumeTitle.Text.Contains("第3项") && resumeTitle.Text.Contains("课后练习") &&
+                AutomationProperties.GetName(open).Contains("物理"), "reopening did not distinguish the last selected work");
+            Activate(open);
+            Ready();
+            Assert(body.Position?.ItemId == "b", "same-page reopen jumped from the third assignment to the first");
+            body.SelectItem("lab");
+            Assert(body.Position == middle, "reopening retained only the last assignment's position");
+            body.SelectItem("b");
 
             Activate(Element<RadioButton>("ReaderOnePage"));
             Ready();
@@ -326,6 +367,9 @@ internal static partial class Program
             Activate(open);
             Ready();
             Assert(body.Position?.ItemId == "b" && newer.IsVisible, "returning from preview lost the original reading position");
+            body.SelectItem("lab");
+            Assert(body.Position == middle, "preview or its replacement overwrote the original item bookmarks");
+            body.SelectItem("b");
             Activate(back);
             clock.Ms += 59000;
             Apply();
@@ -333,6 +377,8 @@ internal static partial class Program
             clock.Ms += 1000;
             Apply();
             Assert(Pages() is [{ Items: [{ Item.Revision: 4 }] }], "overview did not adopt the pending snapshot at the boundary");
+            Assert(openLabel.Text == "放大作业" && resumeTitle.Text == "", "a new revision reused an old bookmark");
+            Checks.Add($"Study resume ({kind}): same-item selection, visible paragraph, per-item return, stale scrolling, same-page re-entry and preview isolation");
 
             void Publish(char id, StudyHomeworkSnapshot revision)
             {
@@ -456,6 +502,42 @@ internal static partial class Program
             Snapshot(window, $"study-reader-{kind}-compact-picker.png");
             Press(choices, Key.Escape);
             Checks.Add($"Study picker ({kind}): visible and accessible excerpts, compact targets, pointer, keyboard and recycled rows");
+            body.SelectItem("b");
+            Activate(back);
+            window.UpdateLayout();
+            Target(open);
+            Assert(resumeTitle.IsVisible && resumeTitle.ActualWidth > 0 && resumeTitle.ActualWidth <= open.ActualWidth &&
+                resumeTitle.TranslatePoint(new Point(0, resumeTitle.ActualHeight), open).Y <= open.ActualHeight,
+                "compact resume title overflowed its touch target");
+            Snapshot(window, $"study-reader-{kind}-compact-resume.png");
+            void CheckCurrentPage()
+            {
+                var part = Pages()[pager.Page].Items[0];
+                Assert(openLabel.Text == "放大作业" && resumeTitle.Text == "" && open.ToolTip is null,
+                    "a previous page's resume title was retained");
+                Activate(open);
+                Ready();
+                Assert(body.Position == new HomeworkReadingPosition(part.Item.Id, part.StartOffset),
+                    "a stale bookmark overrode the assignment on the overview page");
+            }
+            Activate(Element<Button>("Next"));
+            CheckCurrentPage();
+            body.SelectItem("b");
+            Activate(back);
+            int pageBeforeRotation = pager.Page;
+            clock.Ms += 61000;
+            Apply();
+            Assert(pager.Page != pageBeforeRotation, "overview rotation fixture did not advance");
+            CheckCurrentPage();
+            body.SelectItem("b");
+            Activate(back);
+            state = manual ? state with { Manual = state.Manual! with { SessionId = Guid.NewGuid() } }
+                : state with { Display = state.Display! with { InstanceId = Guid.NewGuid() } };
+            Apply();
+            Assert(!open.IsEnabled && resumeTitle.Text == "", "a new session retained the old work title");
+            surface.ApplyHomework(originalId, original);
+            CheckCurrentPage();
+            Checks.Add($"Study resume boundaries ({kind}): compact title, manual paging, rotation and session change");
             Publish('4', updated);
             Target(newer);
             Activate(newer);
@@ -486,7 +568,8 @@ internal static partial class Program
             state = state with { Homework = manual ? null : state.Homework! with { State = "DISABLED", SnapshotId = null } };
             Apply();
             surface.ApplyHomework(new string('0', 64), updated);
-            Assert(!reader.IsVisible && !open.IsEnabled && viewLatest.Target is null && body.PageCount == 0,
+            Assert(!reader.IsVisible && !open.IsEnabled && viewLatest.Target is null && body.PageCount == 0 &&
+                resumeTitle.Text == "" && openLabel.Text == "放大作业" && open.ToolTip is null,
                 "withdrawn access left the latest preview reachable");
             surface.Suspend();
             Assert(!reader.IsVisible && body.PageCount == 0, "whole-window suspend retained an interactive reading layer");

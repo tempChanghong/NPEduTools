@@ -114,6 +114,20 @@ internal static partial class Program
         view.Show(snapshot, HomeworkReadingLayout.Fit);
         PumpUntil(() => !view.IsLayingOut && view.PageCount > 0, "fit did not restore the scrolled paragraph");
         Assert(view.Position == moved && view.PageIndex > 0, "switching modes returned to the first line");
+        int continuedPage = view.PageIndex;
+        view.ChangePage(-1);
+        Assert(view.PageIndex == continuedPage - 1 && view.Position != moved, "automatic pages jumped back to the stored item");
+        view.ChangePage(1);
+        Assert(view.PageIndex == continuedPage, "automatic pagination skipped a continuation");
+        view.Show(snapshot, HomeworkReadingLayout.EachItem, moved);
+        PumpUntil(() => !view.IsLayingOut && view.PageCount > 0, "item did not reopen");
+        view.UpdateLayout();
+        Assert(Descendants<HomeworkReadingScroll>(view).Single().FirstVisibleOffset == moved?.Offset,
+            "text anchor did not return to the visible paragraph after a layout change");
+        var revision = snapshot with { Items = [longItem with { Revision = longItem.Revision + 1 }] };
+        view.Show(revision, HomeworkReadingLayout.EachItem);
+        PumpUntil(() => !view.IsLayingOut && view.PageCount > 0, "new revision did not load");
+        Assert(view.Position == new HomeworkReadingPosition(longItem.Id, 0), "a different revision resumed the old offset");
         view.Clear();
         Checks.Add("native ScrollViewer restores a continuation, PageDown and mode switch retain its new original-text offset");
     }

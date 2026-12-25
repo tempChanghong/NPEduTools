@@ -21,7 +21,7 @@ public partial class StudySurface
     private (Guid? Display, Guid? ManualSession, string? Version, string? SourceVersion, DateTime? Date) _homeworkScope;
     private string? _homeworkStatus;
     private int _drawnPage = -1;
-    private HomeworkReadingPosition? _readerBookmark;
+    private HomeworkReaderView.Bookmark? _readerBookmark;
     private bool UsingCachedHomework => !_timeline.Fresh || _timeline.State?.Reason == "OFFLINE_CONTINUING";
     private PreparedHomework? ReadyHomework =>
         !_paused && !UsingCachedHomework && _pendingHomework is { } pending &&
@@ -35,10 +35,38 @@ public partial class StudySurface
         Next.Click += (_, _) => ChangeHomework(1);
         ReaderBody.ReadingChanged += (_, _) => UpdateReaderControls();
     }
+
+    // Valid only while the same overview page and snapshot are on screen. Preview navigation never writes here.
+    private void SetReaderBookmark(HomeworkReaderView.Bookmark? bookmark)
+    {
+        if (_readerBookmark is null && bookmark is null) return;
+        var items = bookmark is not null && _overviewHomework is { } snapshot
+            ? snapshot.Items.Where(StudyHomeworkPages.IsDisplayable).ToArray() : [];
+        int index = bookmark is null ? -1 : Array.FindIndex(items, i => i.Id == bookmark.Position.ItemId);
+        var item = index < 0 ? null : items[index];
+        _readerBookmark = item is null ? null : bookmark;
+        string title = "";
+        string description = "";
+        if (item is not null)
+        {
+            string name = item.Title.Trim().ReplaceLineEndings(" ");
+            bool duplicate = items.Any(other => other.Id != item.Id && other.Title.Trim() == item.Title.Trim());
+            string label = name.Length == 0 ? item.Subject : name;
+            title = duplicate ? $"第{index + 1}项 · {label}" : label;
+            description = name.Length == 0 ? title : $"{item.Subject} · {title}";
+        }
+        OpenHomeworkLabel.Text = item is null ? "放大作业" : "继续阅读";
+        ResumeHomeworkTitle.Text = title;
+        ResumeHomeworkTitle.Visibility = item is null ? Visibility.Collapsed : Visibility.Visible;
+        OpenHomeworkReader.ToolTip = item is null ? null : description;
+        System.Windows.Automation.AutomationProperties.SetName(OpenHomeworkReader,
+            item is null ? "放大作业" : $"继续阅读，{description}");
+    }
+
     private void ChangeHomework(int delta)
     {
         if (_paused || ReaderOpen || ReaderCovered) return;
-        _readerBookmark = null;
+        SetReaderBookmark(null);
         _pager.Change(delta);
         _drawnPage = -1;
         Render();
@@ -122,7 +150,7 @@ public partial class StudySurface
     private void CommitHomework(PreparedHomework update, HomeworkReadingPosition? anchor = null)
     {
         _pages = update.Pages;
-        _readerBookmark = null;
+        SetReaderBookmark(null);
         _pendingHomework = null;
         _overviewHomework = update.Snapshot;
         _loadedHomework = update.Id; _pager.Reset(_pages.Length); _drawnPage = -1;
@@ -175,7 +203,7 @@ public partial class StudySurface
             CloseReader(false);
             DiscardPendingHomework();
             _homeworkScope = scope; _loadedHomework = _latestHomework = null;
-            _overviewHomework = null; _readerBookmark = null;
+            _overviewHomework = null; SetReaderBookmark(null);
             _pages = [new(false, [])]; _pager.Reset(1); _drawnPage = -1;
         }
         else if (_latestHomework != _loadedHomework && _latestHomework != state.Homework?.SnapshotId)
@@ -198,7 +226,7 @@ public partial class StudySurface
                 CommitHomework(ready);
                 ready = null;
             }
-            _readerBookmark = null;
+            SetReaderBookmark(null);
             _drawnPage = -1;
         }
         WorkUpdateLabel.Text = UsingCachedHomework && _loadedHomework is not null ? "正在显示上次同步的作业" :

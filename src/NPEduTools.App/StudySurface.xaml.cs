@@ -122,6 +122,7 @@ public partial class StudySurface : UserControl
         _clockTimer.Stop();
         _displayClock.Reset();
         CloseReader(false);
+        SetReaderBookmark(null);
         if (_overviewPreparation is not null) DiscardPendingHomework();
         _pager.Advance(false);
         CancelHold();
