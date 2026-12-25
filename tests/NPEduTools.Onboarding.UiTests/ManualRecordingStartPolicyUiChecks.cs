@@ -85,7 +85,8 @@ internal static partial class Program
                 Volatile.Write(ref mode, "deny"); Start(); PumpUntil(() => Label("RecordingError").Contains("学校已禁止"), "school denial missing");
                 Assert(writes.IsEmpty, "unknown policy or denial sent a mutation");
                 Checks.Add("Source summary resolves Windows default endpoints by name. Unknown and denied policies emit zero mutations.");
-                Click(window, "EditSettings"); Check(window, "MicrophoneSound").IsChecked = false; Click(window, "ReturnRecordingSettings");
+                Click(window, "EditSettings"); Check(window, "MicrophoneSound").IsChecked = false; Click(window, "SaveSettings");
+                Assert(RecordingWindow.ReadSavedOptions(pipe) is { Microphone: false }, "authorization fixture did not save the microphone selection");
                 window.MinHeight = 0; window.Width = 840; window.Height = 480;
                 Volatile.Write(ref mode, "both");
                 var verification = window.StartVerification;

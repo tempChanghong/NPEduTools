@@ -9,7 +9,9 @@ public partial class RecordingWindow
 {
     // Park the editor separately. The idle summary and one-click start always
     // share the same controls, restored to saved options when the editor closes.
-    private RecordingOptions? _draft, _defaultOptions;
+    private RecordingOptions? _draft;
+    private RecordingOptions Baseline => _saved ?? _defaultOptions;
+    private string? _validationError;
     private bool _settingForm;
     private bool _editingBudget;
 
@@ -17,11 +19,20 @@ public partial class RecordingWindow
         SystemSound.IsChecked == true, MicrophoneSound.IsChecked == true, SpeakerChoice.SelectedValue as string ?? "default",
         MicrophoneChoice.SelectedValue as string ?? "default", MaximumMegabytesPerHour);
 
-    private bool HasDraft => _editing && (_saved ?? _defaultOptions) is { } baseline && FormOptions() != baseline;
+    private bool HasDraft => _editing && FormOptions() != Baseline;
+
+    private void ClearValidationError()
+    {
+        if (_validationError is not null && RecordingError.Text == _validationError)
+            RecordingError.Text = _stateError ?? _probeError ?? _deviceSelectionError ?? "";
+        _validationError = null;
+    }
 
     private void FormChanged()
     {
         if (!_viewReady || _settingForm || _probing) return;
+        if (_validationError is not null && RecordingContract.Validate(TrimmedOptions()) != _validationError)
+            ClearValidationError();
         RecordingPreferenceFeedback.Text = "";
         ShowDirectoryEnd();
         UpdateSummary();
@@ -62,7 +73,7 @@ public partial class RecordingWindow
         _draft = _editingBudget && _draft is { } parked
             ? parked with { MaximumMegabytesPerHour = MaximumMegabytesPerHour }
             : FormOptions();
-        SetForm(_saved ?? _defaultOptions);
+        SetForm(Baseline);
     }
 
     private void ResumeDraft()
@@ -104,8 +115,7 @@ public partial class RecordingWindow
     {
         if (!CanCheckPreferences || !_editing) return;
         _draft = null;
-        SetForm(_saved ?? _defaultOptions);
-        RecordingError.Text = "";
+        SetForm(Baseline);
         RecordingPreferenceFeedback.Text = "";
         Apply(_client.State);
         DisplayChoice.Focus();

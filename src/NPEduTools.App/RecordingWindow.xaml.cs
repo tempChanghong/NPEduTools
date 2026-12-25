@@ -28,8 +28,11 @@ public partial class RecordingWindow : Window
     private string? _stateError;
     private string? _lastVisiblePhase;
     private string? _deviceSelectionError;
+    private string? _probeError;
     private RecordingEnvironment? _environment;
     private RecordingOptions? _saved;
+    // An editable form is never the source of defaults, even before the first successful probe.
+    private RecordingOptions _defaultOptions = new("", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "NPEduTools"));
     private RecordingPreferencesStore.Snapshot? _preferences;
     private string? _preferenceProblem;
     private bool _confirmPreferenceRecovery;
@@ -84,24 +87,36 @@ public partial class RecordingWindow : Window
         {
             _environment = await _probe();
             // Settings may have been closed or reopened during the probe.
-            PopulateDevices(_environment, DisplayChoice.SelectedValue as string ?? _saved?.Display,
-                SpeakerChoice.SelectedValue as string ?? _saved?.SpeakerId ?? "default",
-                MicrophoneChoice.SelectedValue as string ?? _saved?.MicrophoneId ?? "default");
-            if (_saved is null && _environment.Ready && DisplayChoice.SelectedValue is string) _defaultOptions ??= FormOptions();
-            if (_environment.Error is not null) RecordingError.Text = _environment.Error;
-            else RecordingError.Text = "";
+            PopulateDevices(_environment, DisplayChoice.SelectedValue as string ?? Baseline.Display,
+                SpeakerChoice.SelectedValue as string ?? Baseline.SpeakerId,
+                MicrophoneChoice.SelectedValue as string ?? Baseline.MicrophoneId);
+            SetProbeError(_environment.Error);
             UpdateSummary(); UpdateSound(); UpdateReadySummary();
         }
-        catch (Exception error) when (error is not OutOfMemoryException) { RecordingError.Text = error.Message; _environment = null; }
+        catch (Exception error) when (error is not OutOfMemoryException) { SetProbeError(error.Message); _environment = null; }
         finally { _probing = false; Apply(_client.State); }
     }
-    private void PopulateDevices(RecordingEnvironment environment, string? display, string speaker, string microphone)
+    private void SetProbeError(string? error)
     {
+        if (error is not null) RecordingError.Text = error;
+        else if (_probeError is not null && RecordingError.Text == _probeError)
+            RecordingError.Text = _stateError ?? _deviceSelectionError ?? _validationError ?? "";
+        _probeError = error;
+    }
+    private void PopulateDevices(RecordingEnvironment environment, string display, string speaker, string microphone)
+    {
+        // A failed probe may list a temporary primary screen. Resolve the default only once the catalog is ready.
+        if (environment.Ready && _saved is null && _defaultOptions.Display.Length == 0 &&
+            environment.Displays.FirstOrDefault(d => d.Primary) is { } primary)
+            _defaultOptions = _defaultOptions with { Display = primary.Id };
+        if (display.Length == 0) display = Baseline.Display;
         var displays = environment.Displays.ToList();
-        if (display is not null && !displays.Any(d => d.Id == display))
+        if (display.Length == 0 && !environment.Ready)
+            displays.Insert(0, new("", "检测后自动选择主屏幕", 0, 0, 0, 0, false));
+        else if (display.Length > 0 && !displays.Any(d => d.Id == display))
             displays.Add(new(display, "上次选择的屏幕 · 当前不可用", 0, 0, 0, 0, false));
         DisplayChoice.ItemsSource = displays;
-        DisplayChoice.SelectedValue = display ?? environment.Displays.FirstOrDefault(d => d.Primary)?.Id;
+        DisplayChoice.SelectedValue = display;
         RecordingDevice[] AudioChoices(RecordingDevice[] devices, string selected, string defaultLabel, string unavailableLabel)
         {
             var choices = new List<RecordingDevice> { new("default", defaultLabel) };
@@ -216,12 +231,13 @@ public partial class RecordingWindow : Window
         }
         if (syncOptions && !_shutdown) await SyncSettingsAsync(options);
     }
+    private RecordingOptions TrimmedOptions() => FormOptions() with { OutputDirectory = OutputDirectory.Text.Trim() };
     private RecordingOptions? OptionsFromForm()
     {
         if (!_client.StateAvailable || _client.State.Active || _probing || _environment?.Ready != true) return null;
         if (DeviceSelectionError() is { } unavailable) { _deviceSelectionError = RecordingError.Text = unavailable; return null; }
-        var options = FormOptions() with { OutputDirectory = OutputDirectory.Text.Trim() };
-        if (RecordingContract.Validate(options) is { } error) { RecordingError.Text = error; return null; }
+        var options = TrimmedOptions();
+        if (RecordingContract.Validate(options) is { } error) { _validationError = RecordingError.Text = error; return null; }
         return options;
     }
     private string? DeviceSelectionError()
@@ -256,33 +272,31 @@ public partial class RecordingWindow : Window
     {
         _saved = options;
         _draft = null;
-        _defaultOptions = null;
-        SetForm(options);
+        SetForm(Baseline);
     }
-    private void SetForm(RecordingOptions? options)
+    private void SetForm(RecordingOptions options)
     {
+        ClearValidationError();
         _settingForm = true;
         try
         {
             FillForm(options);
-            if (_environment is { } environment)
-                PopulateDevices(environment, options?.Display, options?.SpeakerId ?? "default", options?.MicrophoneId ?? "default");
+            // Keep explicit IDs through an unavailable catalog, without authorizing capture.
+            PopulateDevices(_environment ?? new(false, null, [], [], []), options.Display, options.SpeakerId, options.MicrophoneId);
         }
         finally { _settingForm = false; }
         UpdateSummary();
         UpdateSound();
         ShowDirectoryEnd();
     }
-    private void FillForm(RecordingOptions? options)
+    private void FillForm(RecordingOptions options)
     {
-        OutputDirectory.Text = options?.OutputDirectory ??
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "NPEduTools");
-        SystemSound.IsChecked = options?.SystemAudio ?? true;
-        MicrophoneSound.IsChecked = options?.Microphone ?? true;
-        FpsChoice.SelectedIndex = options?.FramesPerSecond == 15 ? 1 : 0;
-        QualityChoice.SelectedIndex = options?.MaximumHeight == 720 ? 1 : 0;
-        BudgetChoice.SelectedValue = (options?.MaximumMegabytesPerHour ?? RecordingContract.DefaultMaximumMegabytesPerHour)
-            .ToString(CultureInfo.InvariantCulture);
+        OutputDirectory.Text = options.OutputDirectory;
+        SystemSound.IsChecked = options.SystemAudio;
+        MicrophoneSound.IsChecked = options.Microphone;
+        FpsChoice.SelectedIndex = options.FramesPerSecond == 15 ? 1 : 0;
+        QualityChoice.SelectedIndex = options.MaximumHeight == 720 ? 1 : 0;
+        BudgetChoice.SelectedValue = options.MaximumMegabytesPerHour.ToString(CultureInfo.InvariantCulture);
         BudgetHint.Text = $"45 分钟约 {MaximumMegabytesPerHour * 3 / 4:N0} MB";
         DisplayChoice.SelectedIndex = SpeakerChoice.SelectedIndex = MicrophoneChoice.SelectedIndex = -1;
     }

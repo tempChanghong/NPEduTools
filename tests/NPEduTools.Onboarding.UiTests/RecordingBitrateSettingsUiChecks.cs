@@ -118,6 +118,7 @@ internal static partial class Program
 
     private static void RunRecordingBitrateSettingsChecks()
     {
+        RunRecordingDraftRecoveryChecks();
         RunNextRecordingOptionsChecks();
         string pipe = "NPEduTools.Test.recording-budget." + Guid.NewGuid().ToString("N");
         string path = StartupPreferencesStore.PathFor(pipe).Replace(".startup.json", ".recording.json", StringComparison.Ordinal);
