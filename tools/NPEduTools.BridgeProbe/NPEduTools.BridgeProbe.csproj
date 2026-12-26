@@ -3,5 +3,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/NPEduTools.ClassIsland.Bridge.Contracts/NPEduTools.ClassIsland.Bridge.Contracts.csproj" />
     <PackageReference Include="ClassIsland.Shared.IPC" Version="2.1.0.1" />
+    <PackageReference Include="YamlDotNet" Version="$(YamlDotNetVersion)" />
   </ItemGroup>
 </Project>

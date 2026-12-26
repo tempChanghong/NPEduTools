@@ -7,6 +7,7 @@
 | .NET SDK | 10.0.400 | 编译、运行和测试 |
 | ClassIsland.Shared.IPC | 2.1.0.1 | 官方远程课程服务契约及客户端 |
 | ClassIsland.PluginSdk | 2.1.0.1 | P0 桥接插件编译与打包，目标 net8.0；LGPL-3.0-only |
+| YamlDotNet | 18.1.2 | 在 ClassIsland 相关项目中覆盖 CsesSharp 的传递依赖。桥接插件沿用宿主运行库，升级 NPEduTools 不会替换 ClassIsland 自带的版本。 |
 | dotnetCampus.Ipc | 2.0.0-alpha410 | 与 ClassIsland 保持一致的通信库及代理生成器 |
 | Microsoft.NET.Test.Sdk | 17.14.1 | 测试运行器 |
 | xunit | 2.9.3 | 测试框架 |
@@ -27,5 +28,6 @@ ClassIsland.Shared.IPC 的 NuGet 包元数据声明 `LGPL-3.0-only`，并依赖�
 
 - [ClassIsland 2.1.0.1 发布](https://github.com/ClassIsland/ClassIsland/releases/tag/2.1.0.1)
 - [ClassIsland.Shared.IPC 2.1.0.1](https://www.nuget.org/packages/ClassIsland.Shared.IPC/2.1.0.1)
+- [YamlDotNet 18.1.2](https://www.nuget.org/packages/YamlDotNet/18.1.2)，修复 [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h)。
 - [dotnetCampus.Ipc 2.0.0-alpha410](https://www.nuget.org/packages/dotnetCampus.Ipc/2.0.0-alpha410)
 - [微软 .NET 10 发布元数据](https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json)
