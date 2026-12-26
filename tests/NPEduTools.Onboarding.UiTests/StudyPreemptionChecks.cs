@@ -4,6 +4,9 @@ using NPEduTools.Contracts;
 
 internal static partial class Program
 {
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll", EntryPoint = "DwmSetWindowAttribute")]
+    private static extern int CloakTestDesktop(nint window, int attribute, ref int value, int size);
+
     private static void RunBanjianExitChecks()
     {
         foreach (string scenario in new[] { "normal", "empty", "write-failed", "timeout", "early" })
@@ -38,6 +41,22 @@ internal static partial class Program
         try
         {
             var handle = new System.Windows.Interop.WindowInteropHelper(desktop).EnsureHandle();
+            int cloak = 1;
+            Assert(CloakTestDesktop(handle, 13, ref cloak, sizeof(int)) == 0, "Cloak the private borrowing fixture");
+            desktop.Show();
+            using var owner = System.Diagnostics.Process.GetCurrentProcess();
+            foreach (string title in new[] { "班笺 · 离线预览", "班笺 · 独立配置", "班笺 · 自习", "打开文件" })
+            {
+                desktop.Title = title;
+                Assert(StudyWindow.FindBorrowedBanjianWindow(owner, Environment.ProcessPath!) == 0, $"Cannot borrow {title}");
+            }
+            desktop.Title = "班笺";
+            Assert(StudyWindow.FindBorrowedBanjianWindow(owner, "another-installation.exe") == 0,
+                "A matching title cannot cross installations");
+            Assert(StudyWindow.FindBorrowedBanjianWindow(owner, Environment.ProcessPath!) == handle &&
+                StudyWindow.OwnsBanjianWindow(owner, handle) && !StudyWindow.OwnsBanjianWindow(null, handle),
+                "Only the matching desktop process owns the borrowed window");
+            Checks.Add("Preview, alternate profile, controlled and picker windows are excluded from borrowing");
             bool closed = false;
             desktop.Closed += (_, _) => closed = true;
             typeof(StudyWindow).GetField("_borrowedBanjianWindow", flags)!.SetValue(study, handle);

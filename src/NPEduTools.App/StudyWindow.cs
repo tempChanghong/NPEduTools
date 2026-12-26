@@ -58,8 +58,10 @@ public sealed partial class StudyWindow : Window
         if (FindBanjianCompanion() is { } companion) _surface.SetBanjianEditMode(companion.SupportsEdit);
         _surface.StageNotice.IsVisibleChanged += (_, _) =>
         {
-            if (_surface.StageNotice.IsVisible && CloseBanjian())
-                _surface.SetBanjianStatus("已返回自习。");
+            if (!_surface.StageNotice.IsVisible) return;
+            bool hadWindow = _banjianProcess is not null || _borrowedBanjianWindow != 0;
+            if (CloseBanjian()) _surface.SetBanjianStatus("已返回自习。");
+            if (hadWindow) RestoreStudyWindow();
         };
         _surface.RefreshCompleted += () =>
         {
@@ -75,14 +77,15 @@ public sealed partial class StudyWindow : Window
         {
             if (_shutdown || _banjianProcess is null && _borrowedBanjianWindow == 0) return;
             if (OwnedWindows.OfType<NoiseManagementDialog>().Any(dialog => dialog.IsVisible)) return;
+            if (CurrentBanjianTarget() is not { } target || !CanRestoreBanjian(target)) return;
             if (_borrowedBanjianWindow != 0)
             {
-                if (BorrowedBanjianAvailable()) BringBorrowedBanjianToFront();
+                if (BorrowedBanjianAvailable()) BringBanjianToFront(_borrowedBanjianWindow);
             }
             else if (_banjianProcess is { } process)
             {
                 nint handle = BanjianWindow(process);
-                if (handle != 0) SetBanjianForeground(handle);
+                if (handle != 0) BringBanjianToFront(handle);
             }
         };
         Closing += (_, e) => { if (!_shutdown) { e.Cancel = true; _surface.ReturnError("请长按“临时使用电脑”收起展示。"); } };
