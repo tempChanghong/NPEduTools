@@ -21,6 +21,7 @@ public partial class NoiseWindow : Window
     private ManualStudyCommand? _pendingManualCommand;
     private string? _timeValidationMessage;
     private bool _adjustingTime;
+    private readonly DatePickerInput _startDate, _endDate;
     private long _uiOperation;
     private readonly NoiseCalibrationRead _calibrationRead = new();
     internal Action? OpenWorkspaceDevices { get; init; }
@@ -32,6 +33,8 @@ public partial class NoiseWindow : Window
         InitializeComponent();
         ManualPageScroll.SizeChanged += (_, args) => ArrangeManualPage(args.NewSize.Width);
         ManualStartDate.SelectedDate = ManualEndDate.SelectedDate = DateTime.Today;
+        _startDate = new(ManualStartDate, ManualDraftChanged, () => DateEdited(true));
+        _endDate = new(ManualEndDate, ManualDraftChanged, () => DateEdited(false));
         ReadManualLead();
         DesktopDialogSizing.Attach(this, pipe);
         Closing += (_, args) => { if (!_closing) { args.Cancel = true; Hide(); } };
@@ -44,8 +47,6 @@ public partial class NoiseWindow : Window
         ManualStartTime.TextChanged += (_, _) => TimeEdited(ManualStartTime);
         ManualEndTime.TextChanged += (_, _) => TimeEdited(ManualEndTime);
         ManualHideMinutes.TextChanged += (_, _) => ManualDraftChanged();
-        ManualStartDate.SelectedDateChanged += (_, _) => DateEdited(true);
-        ManualEndDate.SelectedDateChanged += (_, _) => DateEdited(false);
         ManualStartDate.IsKeyboardFocusWithinChanged += (_, _) => UpdateButtons();
         ManualEndDate.IsKeyboardFocusWithinChanged += (_, _) => UpdateButtons();
         MessageText.IsVisibleChanged += (_, _) => UpdateDraftVisibility();
@@ -180,7 +181,8 @@ public partial class NoiseWindow : Window
         ReservationDays.IsEnabled = !_busy && !_manualResultUnconfirmed && _pickingTime is null;
         if (planning && !_busy) RefreshReservationDate(ReservationNow().LocalDateTime.Date);
         if (live) HideTimePicker();
-        StartEarlier.IsEnabled = StartLater.IsEnabled = EndEarlier.IsEnabled = EndLater.IsEnabled = !_manualResultUnconfirmed;
+        StartEarlier.IsEnabled = StartLater.IsEnabled = !_manualResultUnconfirmed && _startDate.ConfirmedDate.HasValue;
+        EndEarlier.IsEnabled = EndLater.IsEnabled = !_manualResultUnconfirmed && _endDate.ConfirmedDate.HasValue;
         StartButton.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
         StartButton.Content = UseStart.IsChecked == true ? "保存预约" : "开始自习";
         bool ready = _connected && !_busy && planning && !captureBusy && !needsDevice;
@@ -381,9 +383,10 @@ public partial class NoiseWindow : Window
     private void AdjustTimeClicked(object sender, RoutedEventArgs e)
     {
         if (_busy || _manualResultUnconfirmed) return;
-        HideTimePicker();
         bool start = sender == StartEarlier || sender == StartLater;
-        var picker = start ? ManualStartDate : ManualEndDate;
+        var picker = start ? _startDate : _endDate;
+        if ((start ? UseStart : UseEnd).IsChecked != true || picker.ConfirmedDate is null) return;
+        HideTimePicker();
         var field = start ? ManualStartTime : ManualEndTime;
         try
         {
@@ -392,7 +395,7 @@ public partial class NoiseWindow : Window
             _adjustingTime = true;
             try
             {
-                picker.SelectedDate = adjusted.Date;
+                picker.Load(adjusted.Date);
                 field.Text = adjusted.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
             }
             finally { _adjustingTime = false; }
@@ -405,14 +408,14 @@ public partial class NoiseWindow : Window
         }
     }
 
-    private static DateTime DraftTime(DatePicker picker, string text)
+    private static DateTime DraftTime(DatePickerInput picker, string text)
     {
-        if (picker.SelectedDate is not { } date || !TimeSpan.TryParseExact(text.Trim(), @"hh\:mm", System.Globalization.CultureInfo.InvariantCulture, out var time))
+        if (picker.ConfirmedDate is not { } date || !TimeSpan.TryParseExact(text.Trim(), @"hh\:mm", System.Globalization.CultureInfo.InvariantCulture, out var time))
             throw new FormatException();
         return DateTime.SpecifyKind(date.Date + time, DateTimeKind.Local);
     }
 
-    private static DateTimeOffset ReadLocalTime(DatePicker picker, string text) =>
+    private static DateTimeOffset ReadLocalTime(DatePickerInput picker, string text) =>
         new DateTimeOffset(DraftTime(picker, text)).ToUniversalTime();
     private async void StopClicked(object sender, RoutedEventArgs e)
     {

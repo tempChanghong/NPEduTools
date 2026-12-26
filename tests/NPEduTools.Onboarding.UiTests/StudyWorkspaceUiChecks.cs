@@ -39,12 +39,14 @@ internal static partial class Program
         var server = Task.Run(() => new PipeServer(hostPipe, new DeviceReader(), _ => { }, noise: noise,
             studyDevices: devices, soundMeter: meter, manualStudy: manual).RunAsync(stop.Token));
         int dropReservationReply = 0, offline = 0, offlineReads = 0, startRequests = 0;
-        int verifyReservation = 0, grantRequests = 0;
+        int verifyReservation = 0, accessChecks = 0, grantRequests = 0;
         var grantReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var verificationState = new NoiseProtectionState(false, true, snapshot.InstanceId, null, ManagementSource: "School",
             ClassroomPolicy: new(new string('a', 64), "deny", "deny", StartManualStudy: "both"));
         var transport = Task.Run(() => WorkspaceProxy(pipe, async request =>
         {
+            if (request.Capability == ClassroomActionAccess.ManualStudyStatusCapability)
+                Interlocked.Increment(ref accessChecks);
             if (Volatile.Read(ref verifyReservation) != 0)
             {
                 if (request.Capability == ClassroomActionAccess.ManualStudyStatusCapability)
@@ -122,6 +124,11 @@ internal static partial class Program
                 Snapshot(owner, "workspace-manual-immediate.png");
                 var preview = (TextBlock)panel.FindName("ManualDraftSummary");
                 Assert(!preview.IsVisible, "immediate start displayed a scheduled duration");
+                var accessBefore = Volatile.Read(ref accessChecks);
+                CheckManualDateEntry(panel, main);
+                Assert(Volatile.Read(ref accessChecks) == accessBefore && grantRequests == 0 && startRequests == 0 &&
+                    !panel.ManualVerification.IsVisible && formalCapture == 0, "invalid date reached verification or scheduling");
+                Checks.Add("Manual date entry: rejected drafts send no verification, grant or reservation requests");
                 SelectManualTimeOptions(panel, reserve: true, timedEnd: true);
                 Assert(((FrameworkElement)panel.FindName("StartFields")).IsVisible && ((Button)panel.FindName("StartButton")).Content.ToString() == "保存预约", "future start did not unfold or change primary action");
                 var future = DateTime.Now.AddDays(1);
@@ -203,13 +210,16 @@ internal static partial class Program
                 }
 
                 int previousStarts = Volatile.Read(ref startRequests);
+                CheckCorrectedOvernightDates(panel, main, future.Date);
+                Assert(Volatile.Read(ref accessChecks) == accessBefore && startRequests == previousStarts,
+                    "correcting dates submitted a reservation before save");
                 Volatile.Write(ref verifyReservation, 1);
                 var verify = panel.ManualVerification;
                 Click(panel, "StartButton");
                 PumpUntil(() => verify.IsVisible, "manual verification did not appear in the main workspace");
                 main.UpdateLayout();
                 Assert(Window.GetWindow(verify) == main && !panel.IsVisible && !scroll.IsVisible && !panel.StartButton.IsVisible &&
-                    verify.ManagementTarget.Text.Contains("23:45") && verify.ManagementTarget.Text.Contains("次日 00:15") &&
+                    verify.ManagementTarget.Text.Contains($"{future:yyyy-MM-dd} 23:45") && verify.ManagementTarget.Text.Contains("次日 00:15") &&
                     verify.ManagementTarget.Text.Contains("30 分钟") && verify.TargetDetail.IsVisible &&
                     verify.TargetDetail.Text.Contains("隔离模拟麦克风"), "verification lost the embedded overnight reservation");
                 Reachable(main, verify.SubmitManagement);
@@ -257,6 +267,9 @@ internal static partial class Program
                 Assert(!preview.IsVisible && uncertain.Contains("待确认") && manual.Status().State == "Waiting",
                     "a failed status poll erased the unconfirmed original reservation result");
                 var original = manual.Status();
+                Assert(original.StartUtc?.LocalDateTime == future.Date.AddHours(23).AddMinutes(45) &&
+                    original.EndUtc?.LocalDateTime == future.Date.AddDays(1).AddMinutes(15),
+                    "Host accepted dates different from the corrected preview or verification");
                 Snapshot(owner, "manual-reservation-unconfirmed-840-600.png");
                 Invoke("ShowStudyWorkspace", "School");
                 Invoke("ShowStudyWorkspace", "Manual");

@@ -54,8 +54,8 @@ public partial class NoiseWindow
         _adjustingTime = true;
         try
         {
-            if (!_startEdited && ManualStartDate.SelectedDate == _defaultDay) ManualStartDate.SelectedDate = today;
-            if (!_endEdited && ManualEndDate.SelectedDate == _defaultDay) ManualEndDate.SelectedDate = today;
+            if (!_startEdited && _startDate.ConfirmedDate == _defaultDay) _startDate.Load(today);
+            if (!_endEdited && _endDate.ConfirmedDate == _defaultDay) _endDate.Load(today);
             _defaultDay = today;
         }
         finally { _adjustingTime = false; }
@@ -71,6 +71,8 @@ public partial class NoiseWindow
         var date = ReservationNow().LocalDateTime.Date.AddDays(sender == ChooseTomorrow ? 1 : 0);
         // Shift the whole interval on a date shortcut. A manual calendar edit still
         // affects only its endpoint, as does crossing midnight with a five-minute step.
+        // Use the last selection only to preserve an overnight interval while correcting
+        // rejected text. Both new dates come from the shortcut, never from that selection.
         var span = ManualEndDate.SelectedDate - ManualStartDate.SelectedDate;
         // Midnight can also separate a stale edited start from an untouched end that rolled forward.
         bool overnight = booking && span == TimeSpan.FromDays(1) &&
@@ -78,10 +80,10 @@ public partial class NoiseWindow
         _adjustingTime = true;
         try
         {
-            if (booking) { ManualStartDate.SelectedDate = date; _startEdited = true; }
-            if (UseEnd.IsChecked == true || !_endEdited)
+            if (booking) { _startDate.Load(date); _startEdited = true; }
+            if (UseEnd.IsChecked == true || (!_endEdited && _endDate.ConfirmedDate.HasValue))
             {
-                ManualEndDate.SelectedDate = overnight ? date.AddDays(1) : date;
+                _endDate.Load(overnight ? date.AddDays(1) : date);
                 _endEdited = true;
             }
         }
@@ -99,9 +101,9 @@ public partial class NoiseWindow
         string field = "开始";
         try
         {
-            if (UseStart.IsChecked == true) start = ReadLocalTime(ManualStartDate, ManualStartTime.Text);
+            if (UseStart.IsChecked == true) start = ReadLocalTime(_startDate, ManualStartTime.Text);
             field = "结束";
-            if (UseEnd.IsChecked == true) end = ReadLocalTime(ManualEndDate, ManualEndTime.Text);
+            if (UseEnd.IsChecked == true) end = ReadLocalTime(_endDate, ManualEndTime.Text);
         }
         catch (Exception error) when (error is FormatException or ArgumentException)
         { return new(Error: $"请检查{field}日期和时间，时间格式为 HH:mm。"); }
@@ -120,9 +122,16 @@ public partial class NoiseWindow
     {
         var now = ReservationNow();
         var today = now.LocalDateTime.Date;
-        var selected = UseStart.IsChecked == true ? ManualStartDate.SelectedDate : ManualEndDate.SelectedDate;
+        var selected = UseStart.IsChecked == true ? _startDate.ConfirmedDate : _endDate.ConfirmedDate;
         ChooseToday.IsChecked = selected == today;
         ChooseTomorrow.IsChecked = selected == today.AddDays(1);
+        StartDateProblem.Text = UseStart.IsChecked == true ? _startDate.DateError("开始日期", required: true) : "";
+        EndDateProblem.Text = UseEnd.IsChecked == true ? _endDate.DateError("结束日期", required: true) : "";
+        if (StartDateProblem.Text.Length > 0 || EndDateProblem.Text.Length > 0)
+        {
+            ManualTimeHint.Text = ManualDraftSummary.Text = ManualDraftProblem.Text = "";
+            return false;
+        }
         var draft = ReadDraft(now);
         bool editingDate = UseStart.IsChecked == true && ManualStartDate.IsKeyboardFocusWithin ||
             UseEnd.IsChecked == true && ManualEndDate.IsKeyboardFocusWithin;

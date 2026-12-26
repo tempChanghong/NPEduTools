@@ -9,7 +9,7 @@ namespace NPEduTools.App;
 
 // A DatePicker replaces invalid text with its previous selection before the save button
 // receives Click. Keep the rejected draft separate from the value used by the calendar.
-internal sealed class RecordingDateInput
+internal sealed class DatePickerInput
 {
     private readonly DatePicker _picker;
     private readonly Action _edited;
@@ -19,7 +19,7 @@ internal sealed class RecordingDateInput
     private DatePickerTextBox? Input => _picker.Template?.FindName("PART_TextBox", _picker) as DatePickerTextBox;
     public string? Rejected { get; private set; }
 
-    public RecordingDateInput(DatePicker picker, Action edited, Action selected)
+    public DatePickerInput(DatePicker picker, Action edited, Action selected)
     {
         _picker = picker;
         _edited = edited;
@@ -84,7 +84,7 @@ internal sealed class RecordingDateInput
         if (text.Length == 0) { input.Text = ""; return; }
         // WPF infers the first day or the local year for two-part numeric dates.
         // Let it commit the previous selection instead, then restore the incomplete draft.
-        if (!Regex.IsMatch(text, @"^\d{1,4}\s*[-./年月]\s*\d{1,4}月?$")) return;
+        if (!IsPartial(text)) return;
         string raw = input.Text;
         Load(_picker.SelectedDate);
         Reject(raw);
@@ -128,6 +128,8 @@ internal sealed class RecordingDateInput
         finally { _loading = false; }
     }
 
+    private static bool IsPartial(string text) => Regex.IsMatch(text, @"^\d{1,4}\s*[-./年月]\s*\d{1,4}\s*[-./月日]?$");
+
     public bool Pending
     {
         get
@@ -135,9 +137,27 @@ internal sealed class RecordingDateInput
             if (Rejected is not null) return true;
             if (Input is not { } input) return false;
             if (string.IsNullOrWhiteSpace(input.Text)) return _picker.SelectedDate.HasValue;
-            return !DateTime.TryParse(input.Text, CultureInfo.CurrentCulture, out var date) ||
-                date.Date != _picker.SelectedDate;
+            return IsPartial(input.Text.Trim()) || !DateTime.TryParse(input.Text, CultureInfo.CurrentCulture, out var date) ||
+                date.Date != _picker.SelectedDate?.Date;
         }
+    }
+
+    public DateTime? ConfirmedDate => Pending ? null : _picker.SelectedDate;
+
+    public string DateError(string field, bool required = false)
+    {
+        if (Rejected is null && (!required || ConfirmedDate.HasValue)) return "";
+        string text = (Rejected ?? Input?.Text ?? "").Trim();
+        if (text.Length == 0) return $"请选择{field}。";
+        if (IsPartial(text)) return $"请填写完整的{field}（年、月、日）。";
+        if (text.TrimEnd('日').Split(['/', '-', '.', '年', '月']) is [var y, var m, var d] &&
+            int.TryParse(y, out int year) && year is >= 1 and <= 9999 &&
+            int.TryParse(m, out int month) && month is >= 1 and <= 12 &&
+            int.TryParse(d, out int day) && day > DateTime.DaysInMonth(year, month))
+            return $"{month} 月没有 {day} 日，请重新选择{field}。";
+        if (Rejected is null && DateTime.TryParse(text, CultureInfo.CurrentCulture, out _))
+            return $"请按回车确认{field}，或用日历选择。";
+        return $"{field}无效，请重新输入或用日历选择。";
     }
 
     public void Focus(FrameworkElement? message = null)

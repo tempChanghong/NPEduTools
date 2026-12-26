@@ -2,7 +2,7 @@ namespace NPEduTools.App;
 
 public partial class AutoRecordingWindow
 {
-    private RecordingDateInput _fromInput = null!, _untilInput = null!, _pauseInput = null!, _dayInput = null!;
+    private DatePickerInput _fromInput = null!, _untilInput = null!, _pauseInput = null!, _dayInput = null!;
 
     private void InitializePlanDates()
     {
@@ -21,19 +21,8 @@ public partial class AutoRecordingWindow
 
     private void ShowRuleDateErrors()
     {
-        DayFeedback(RuleFromError, DateError(_fromInput, "生效日期"), true);
-        DayFeedback(RuleUntilError, DateError(_untilInput, "结束日期"), true);
-    }
-
-    private static string DateError(RecordingDateInput input, string field)
-    {
-        if (input.Rejected is not { } text) return "";
-        if (text.Split(['/', '-', '.']) is [var y, var m, var d] &&
-            int.TryParse(y, out int year) && year is >= 1 and <= 9999 &&
-            int.TryParse(m, out int month) && month is >= 1 and <= 12 &&
-            int.TryParse(d, out int day) && day > DateTime.DaysInMonth(year, month))
-            return $"{month} 月没有 {day} 日，请重新选择{field}。";
-        return $"{field}无效，请重新输入或用日历选择。";
+        DayFeedback(RuleFromError, _fromInput.DateError("生效日期"), true);
+        DayFeedback(RuleUntilError, _untilInput.DateError("结束日期"), true);
     }
 
     private bool CheckRuleDates()
@@ -63,7 +52,7 @@ public partial class AutoRecordingWindow
         {
             DayFeedback(PlanDateError, _today is { } today
                 ? $"请选择 {today:yyyy-MM-dd} 至 {today.AddDays(30):yyyy-MM-dd} 之间的有效日期。"
-                : DateError(_dayInput, "课程日期"), true);
+                : _dayInput.DateError("课程日期"), true);
             Dispatcher.InvokeAsync(() =>
             {
                 if (PlanDateError.IsVisible && _dayInput.Rejected is not null &&
