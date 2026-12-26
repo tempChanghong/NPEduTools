@@ -79,17 +79,27 @@ public partial class StudySurface
     private void RenderSeating()
     {
         bool allowed = !_paused && _timeline.Fresh && _timeline.State is { Manual: null, PolicyState: "APPLIED", Phase: "Preparing" or "Active" } && StageNotice.Visibility != Visibility.Visible;
-        SeatingButton.IsEnabled = SeatingMore.IsEnabled = UploadSeating.IsEnabled = FirstSeating.IsEnabled = ShowNewSeating.IsEnabled = allowed;
         bool hasImage = _seatingImage is not null;
+        bool failed = _download?.Failed == true;
+        bool canSwitch = _pendingSeating is not null;
+        // Move focus before removing its owner, leaving other readers and the editor alone.
+        if (SeatingOpen && !_editingSeating && !_paused && StageNotice.Visibility != Visibility.Visible &&
+            (ShowNewSeating.IsKeyboardFocusWithin && (!canSwitch || !allowed) ||
+             RetrySeating.IsKeyboardFocusWithin && (!failed || !allowed) ||
+             FirstSeating.IsKeyboardFocusWithin && (hasImage || !allowed) ||
+             (SeatingMore.IsKeyboardFocusWithin || SeatingMenu.IsKeyboardFocusWithin) && (!hasImage || !allowed)))
+            CloseSeating.Focus();
+        SeatingButton.IsEnabled = SeatingMore.IsEnabled = UploadSeating.IsEnabled = FirstSeating.IsEnabled = allowed;
         SeatingEmpty.Visibility = hasImage ? Visibility.Collapsed : Visibility.Visible;
         if (!allowed || !hasImage) CloseSeatingMenu(false);
         SeatingViewer.Visibility = SeatingMore.Visibility = hasImage ? Visibility.Visible : Visibility.Collapsed;
-        bool failed = _download?.Failed == true;
         RetrySeating.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
         RetrySeating.IsEnabled = failed && allowed;
         RetrySeating.SetTarget(failed ? _download?.Key : null);
-        ShowNewSeating.Visibility = _pendingSeating is not null && !failed ? Visibility.Visible : Visibility.Collapsed;
-        ShowNewSeating.SetTarget(_pendingSeating is null || failed ? null : (_pendingSeatingHash, _pendingSeatingRevision));
+        // The verified image and the outstanding request have independent lifetimes.
+        ShowNewSeating.Visibility = canSwitch ? Visibility.Visible : Visibility.Collapsed;
+        ShowNewSeating.IsEnabled = canSwitch && allowed;
+        ShowNewSeating.SetTarget(canSwitch ? (_pendingSeatingHash, _pendingSeatingRevision) : null);
         SeatingVersion.Text = hasImage ? $"当前版本 {_seatingRevision}" : "";
         string progress = _download is not { } read ? "" :
             failed ? $"版本 {read.Revision} 获取失败" : $"正在获取版本 {read.Revision}";
@@ -102,7 +112,7 @@ public partial class StudySurface
             SeatingEmptyHint.Text = _download is null ? "可上传本班座位表，选择图片后还能放大核对。" :
                 failed ? "稍后会自动重试，也可以点上方的“重试”。" : "获取完成后会在这里显示。";
         }
-        if (failed) System.Windows.Automation.AutomationProperties.SetName(RetrySeating, $"重新获取座位表版本 {_download!.Revision}");
+        System.Windows.Automation.AutomationProperties.SetName(RetrySeating, failed ? $"重新获取座位表版本 {_download!.Revision}" : "");
         UpdateVersionAction();
         UpdateSeatingEditor();
         SeatingStatus.Text = _download is not null ? progress : !hasImage ? (allowed ? "可上传" : "暂不可用") :
@@ -179,22 +189,22 @@ public partial class StudySurface
         _compactSeating = e.NewSize.Width < 800;
         SeatingConnection.FontSize = _compactSeating ? 15 : 16;
         SeatingProgress.FontSize = _compactSeating ? 15 : 16;
-        SeatingTitle.FontSize = _compactSeating ? 19 : 25;
+        SeatingTitle.FontSize = _compactSeating ? 19 : 23;
         SeatingClock.FontSize = _compactSeating ? 24 : 34;
         CloseSeating.Width = _compactSeating ? 92 : 114;
-        ((Grid)sender).ColumnDefinitions[2].Width = _compactSeating ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        var header = (Grid)sender;
+        header.ColumnDefinitions[2].Width = _compactSeating ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        // Allow a second line for offline status without shifting the map on reconnect.
+        header.RowDefinitions[0].MinHeight = e.NewSize.Width < 540 ? 66 : 50;
         UpdateVersionAction();
     }
 
     private void UpdateVersionAction()
     {
         SeatingUpdate.Text = _pendingSeating is null ? "" : _compactSeating ? $"切换到 {_pendingSeatingRevision}" : $"切换到版本 {_pendingSeatingRevision}";
-        if (_pendingSeating is not null)
-        {
-            string label = $"{SeatingProgress.Text}。切换到版本 {_pendingSeatingRevision}。";
-            ShowNewSeating.ToolTip = label;
-            System.Windows.Automation.AutomationProperties.SetName(ShowNewSeating, label);
-        }
+        string label = _pendingSeating is null ? "" : $"切换到版本 {_pendingSeatingRevision}。{SeatingProgress.Text}";
+        ShowNewSeating.ToolTip = _pendingSeating is null ? null : label;
+        System.Windows.Automation.AutomationProperties.SetName(ShowNewSeating, label);
     }
 
     private void SeatingMoreClicked(object sender, RoutedEventArgs e)
@@ -232,10 +242,10 @@ public partial class StudySurface
     {
         if (!SeatingOpen || !ShowNewSeating.IsEnabled || !ShowNewSeating.IsVisible || _pendingSeating is null) return;
         CloseSeatingMenu(false);
+        CloseSeating.Focus();
         PromotePendingSeating();
         SeatingViewer.ShowImage(_seatingImage);
         RenderSeating();
-        CloseSeating.Focus();
     }
 
     private void UploadSeatingClicked(object sender, RoutedEventArgs e)

@@ -32,7 +32,7 @@ internal static partial class Program
                 Assert(Element<TextBlock>("ProgressPercent").Text == progress && Element<TextBlock>("PhaseText").Text == "自习进行中", "connection label changed study progression");
                 Snapshot(w, "study-sync-reconnecting.png");
                 Element<Button>("SeatingButton").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); w.UpdateLayout();
-                var seatingLabel = Element<StackPanel>("SeatingSync").Children.OfType<TextBlock>().Single();
+                var seatingLabel = Element<TextBlock>("SeatingConnection");
                 PumpUntil(() => seatingLabel.Text == Element<TextBlock>("SyncText").Text, "seating label did not mirror connection");
                 Assert(seatingLabel.FontSize >= 15 && seatingLabel.Foreground is SolidColorBrush { Color.R: >= 190 } &&
                     seatingLabel.TranslatePoint(new Point(seatingLabel.ActualWidth, 0), w).X <

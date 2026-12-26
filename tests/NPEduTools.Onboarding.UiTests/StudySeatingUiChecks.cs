@@ -111,7 +111,8 @@ internal static partial class Program
         }
         finally { surface.Stop(); window.Close(); }
     }
-    private static void CheckSeatingRevisions()
+    private enum SeatSwitch { BeforeFailure, DuringRetry, DuringReplacement }
+    private static void CheckSeatingRevisions(SeatSwitch scenario)
     {
         string pipe = "NPEduTools.Test.seating-revisions." + Guid.NewGuid().ToString("N");
         var clock = new StudyUiClock();
@@ -123,6 +124,8 @@ internal static partial class Program
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var fail = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retryEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishRetry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var server = Task.Run(async () =>
         {
             foreach (var attempt in new[] { 1, 2, 3, 4 })
@@ -143,6 +146,11 @@ internal static partial class Program
                         await Protocol.WriteAsync(stream, new HostResponse(1, request.RequestId, "Failed", null, "fixture"), timeout.Token);
                         break;
                     }
+                    if (attempt == 4 && i == 0)
+                    {
+                        retryEntered.SetResult();
+                        await finishRetry.Task.WaitAsync(timeout.Token);
+                    }
                     var bytes = images[seat.Revision - 1];
                     var data = Convert.ToBase64String(bytes, i * 16384, Math.Min(16384, bytes.Length - i * 16384));
                     await Protocol.WriteAsync(stream, new HostResponse(1, request.RequestId, "Succeeded", null, "fixture",
@@ -153,6 +161,8 @@ internal static partial class Program
         var window = new StudyWindow(pipe, () => { }, true, clock) { Width = 540, Height = 700, Topmost = false };
         var surface = (StudySurface)window.Content;
         void Apply(int revision) => window.Apply(state with { Seating = seats[revision - 1] }, null);
+        void Enter(RoutedEvent route) => InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(window)!, Environment.TickCount, Key.Enter) { RoutedEvent = route });
         void Press(Button button)
         {
             Assert(button.IsVisible && button.IsEnabled, "missing seat action " + button.Name);
@@ -179,27 +189,91 @@ internal static partial class Program
                 Press(surface.CloseSeating);
                 Assert(surface.SeatingRevision == 1, "closing promoted an intermediate version during download");
                 Press(surface.SeatingButton);
-                Press(surface.ShowNewSeating);
-                Assert(surface.SeatingRevision == 2 && surface.SeatingProgress.Text.Contains("正在获取版本 3"),
-                    "selecting the verified fallback hid the download");
+                if (scenario == SeatSwitch.BeforeFailure)
+                {
+                    Press(surface.ShowNewSeating);
+                    Assert(surface.SeatingRevision == 2 && surface.SeatingProgress.Text.Contains("正在获取版本 3"),
+                        "selecting the verified fallback hid the download");
+                }
+                else Assert(surface.ShowNewSeating.Focus(), "could not focus the downloaded revision");
                 var original = surface.SeatingViewer.Map.Source;
+                double viewport = surface.SeatingViewer.Scroll.ActualHeight;
                 fail.SetResult();
                 PumpUntil(() => surface.RetrySeating.IsVisible, "retry missing");
                 Apply(3);
-                Assert(surface.SeatingProgress.Text.Contains("版本 3 获取失败") && surface.SeatingProgress.Text.Contains("当前版本 2") &&
-                    ReferenceEquals(surface.SeatingViewer.Map.Source, original), "failure displaced the visible chart");
-                Snapshot(window, "seating-retry.png");
-                Press(surface.RetrySeating);
-                PumpUntil(() => surface.ShowNewSeating.IsVisible && server.IsCompleted, "manual retry did not finish");
+                window.UpdateLayout();
+                int current = scenario == SeatSwitch.BeforeFailure ? 2 : 1;
+                Assert(surface.SeatingProgress.Text.Contains("版本 3 获取失败") && surface.SeatingProgress.Text.Contains($"当前版本 {current}") &&
+                    ReferenceEquals(surface.SeatingViewer.Map.Source, original) && surface.SeatingViewer.Scroll.ActualHeight == viewport,
+                    "failure displaced the visible chart");
+                if (current == 1)
+                {
+                    Assert(surface.ShowNewSeating.IsKeyboardFocused && surface.SeatingUpdate.Text == "切换到 2" &&
+                        System.Windows.Automation.AutomationProperties.GetName(surface.RetrySeating).Contains("版本 3"),
+                        "failure removed or retargeted the verified fallback");
+                    CheckButtonCenters(window, surface.ShowNewSeating, surface.RetrySeating, surface.CloseSeating);
+                    Snapshot(window, "seating-retry-and-switch.png");
+                    KeyPress(surface.ShowNewSeating, Key.Add);
+                    Assert(surface.SeatingViewer.ScaleLabel.Text == "150%", "lost keyboard zoom after failure");
+                    KeyPress(surface.ShowNewSeating, Key.Escape);
+                    Assert(!surface.SeatingOverlay.IsVisible, "lost Esc after failure");
+                    Press(surface.SeatingButton);
+                    Assert(surface.ShowNewSeating.IsVisible && surface.RetrySeating.IsVisible && surface.SeatingRevision == 1,
+                        "reopening after failure promoted or discarded a pending version");
+                }
+                else Snapshot(window, "seating-retry.png");
+
+                if (scenario == SeatSwitch.DuringReplacement)
+                {
+                    Assert(surface.RetrySeating.Focus(), "retry not focusable");
+                    Enter(Keyboard.PreviewKeyDownEvent);
+                    Assert(surface.RetrySeating.IsPressed, "retry did not receive the initial press");
+                    // Expire only the retry cooldown while the teacher is still holding Enter.
+                    typeof(StudyWindow).GetField("_seatingRetryAt", WorkspaceFlags)!.SetValue(window,
+                        System.Diagnostics.Stopwatch.GetTimestamp() - 6 * System.Diagnostics.Stopwatch.Frequency);
+                    Apply(3);
+                    Enter(Keyboard.PreviewKeyDownEvent);
+                    Enter(Keyboard.PreviewKeyUpEvent);
+                    Assert(surface.CloseSeating.IsKeyboardFocused && surface.SeatingOverlay.IsVisible,
+                        "automatic retry lost focus or reactivated Return");
+                }
+                else Press(surface.RetrySeating);
+                PumpUntil(() => retryEntered.Task.IsCompleted, "retry was not requested");
+                Apply(3);
+                if (scenario == SeatSwitch.DuringRetry)
+                {
+                    Press(surface.ShowNewSeating);
+                    Assert(surface.SeatingRevision == 2 && surface.SeatingProgress.Text.Contains("正在获取版本 3"),
+                        "switching during retry lost the outstanding download");
+                }
+                if (scenario == SeatSwitch.DuringReplacement)
+                {
+                    Assert(surface.ShowNewSeating.Focus(), "could not focus version 2");
+                    Enter(Keyboard.PreviewKeyDownEvent);
+                    Assert(surface.ShowNewSeating.IsPressed, "missing pending switch press");
+                }
+                finishRetry.SetResult();
+                PumpUntil(() => surface.SeatingUpdate.Text == "切换到 3" && server.IsCompleted, "retry did not finish");
                 server.GetAwaiter().GetResult();
-                Assert(surface.SeatingRevision == 2 && surface.SeatingUpdate.Text.Contains("3") && !surface.RetrySeating.IsVisible,
+                if (scenario == SeatSwitch.DuringReplacement) Enter(Keyboard.PreviewKeyUpEvent);
+                Assert(surface.SeatingRevision == (scenario == SeatSwitch.DuringReplacement ? 1 : 2) && !surface.RetrySeating.IsVisible,
                     "download replaced the visible chart before selection");
-                Press(surface.ShowNewSeating);
-                Assert(surface.SeatingRevision == 3 && surface.SeatingProgress.Text == "当前版本 3", "failed to switch to version 3");
+                if (scenario == SeatSwitch.DuringReplacement)
+                {
+                    Apply(1);
+                    Assert(surface.CloseSeating.IsKeyboardFocused && !surface.ShowNewSeating.IsVisible &&
+                        surface.ShowNewSeating.Target is null && surface.ShowNewSeating.ToolTip is null &&
+                        surface.SeatingProgress.Text == "当前版本 1", "rollback retained a stale action or lost focus");
+                }
+                else
+                {
+                    Press(surface.ShowNewSeating);
+                    Assert(surface.SeatingRevision == 3 && surface.SeatingProgress.Text == "当前版本 3", "failed to switch to version 3");
+                }
                 window.InvalidateSeating();
                 Assert(surface.SeatingHash is null && surface.SeatingProgress.Text == "" && !surface.RetrySeating.IsVisible,
                     "withdrawal left a stale chart or action");
-                Checks.Add("Seating revisions: delayed third revision, explicit fallback, failure, private pipe retry, switch and withdrawal.");
+                Checks.Add($"Seating revisions/{scenario}: verified fallback, failure, private pipe retry, selection and withdrawal.");
                 window.Shutdown();
             });
         }
@@ -208,7 +282,6 @@ internal static partial class Program
 
     private static void RunSeatingPipeChecks()
     {
-        CheckSeatingRevisions();
         string pipe="NPEduTools.Test.seating."+Guid.NewGuid().ToString("N");var fixturePng=Environment.GetEnvironmentVariable("NPEP_SEATING_FIXTURE_PNG");
         var bytes=fixturePng is null?SeatImage(Colors.White):File.ReadAllBytes(fixturePng);var hash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
         int count=(bytes.Length+16383)/16384;var state=StudyFixture() with {Seating=new("READY",new string('a',64),1,hash,count,bytes.Length,800,480)};

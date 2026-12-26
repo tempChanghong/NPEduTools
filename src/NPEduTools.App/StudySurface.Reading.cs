@@ -373,6 +373,12 @@ public partial class StudySurface
         }
         if (SeatingOpen && !_paused && StageNotice.Visibility != Visibility.Visible)
             SeatingViewer.HandleKey(e);
+        // An update can retire a pressed action and move focus here before key-up.
+        if (CloseSeating.IsKeyboardFocused && e.IsRepeat && e.Key is Key.Enter or Key.Space)
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape && !_paused && SeatingOpen && StageNotice.Visibility != Visibility.Visible)
         {
             e.Handled = true;

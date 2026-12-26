@@ -16,6 +16,9 @@ internal static partial class Program
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Application.Current.Dispatcher));
         try
         {
+            CheckSeatingRevisions(SeatSwitch.BeforeFailure);
+            CheckSeatingRevisions(SeatSwitch.DuringRetry);
+            CheckSeatingRevisions(SeatSwitch.DuringReplacement);
             foreach (var (transition, busy) in new[] { ("Review", false), ("Stage", false), ("StageRevision", false), ("StageBinding", false), ("LateDraft", false), ("Hide", false), ("Hide", true),
                 ("Ended", false), ("Policy", true), ("Shutdown", true), ("Clock", false) })
                 RunSeatingLifecycleCheck(transition, busy);
@@ -193,6 +196,28 @@ internal static partial class Program
                         "seating action failed to identify the revision it will switch to");
                     CheckButtonCenters(owner, surface.ShowNewSeating, surface.SeatingMore, surface.CloseSeating);
                     Snapshot(owner, "seating-compact-update.png");
+                    SizeFixtureWindow(owner, new Size(480, 600));
+                    double narrowHeight = viewer.Scroll.ActualHeight;
+                    surface.Apply(state with { Reason = "OFFLINE_CONTINUING" }, null, connection:
+                        new NpepState(1, "ACTIVE", "OFFLINE", "fixture", LastReceivedAt: "2026-10-14T12:00:00.000Z"));
+                    surface.ApplySeating("twelve", 12, SeatFrame(SeatImage(Colors.White)));
+                    surface.SetSeatingDownload("thirteen", 13, failed: true);
+                    owner.UpdateLayout();
+                    Assert(viewer.Scroll.ActualHeight == narrowHeight && surface.SeatingConnection.Text.Contains("本次继续") &&
+                        surface.SeatingConnection.TranslatePoint(new Point(surface.SeatingConnection.ActualWidth, 0), owner).X <=
+                            surface.SeatingClock.TranslatePoint(new Point(), owner).X, "offline status moved the map or covered the clock");
+                    Assert(surface.SeatingUpdate.Text == "切换到 12" && surface.SeatingProgress.Text.Contains("版本 13 获取失败") &&
+                        surface.SeatingUpdate.ActualWidth + 20 <= surface.ShowNewSeating.ActualWidth &&
+                        surface.SeatingProgress.TranslatePoint(new Point(surface.SeatingProgress.ActualWidth, 0), owner).X <=
+                            surface.RetrySeating.TranslatePoint(new Point(), owner).X &&
+                        surface.SeatingClock.TranslatePoint(new Point(surface.SeatingClock.ActualWidth, 0), owner).X <=
+                            surface.SeatingMore.TranslatePoint(new Point(), owner).X, "compact version actions overlap or clip the target");
+                    CheckButtonCenters(owner, surface.ShowNewSeating, surface.RetrySeating, surface.SeatingMore, surface.CloseSeating);
+                    Assert(surface.RetrySeating.Focus() && surface.RetrySeating.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
+                        surface.ShowNewSeating.IsKeyboardFocused, "Tab did not follow Retry to the verified version");
+                    Snapshot(owner, "seating-retry-480.png");
+                    surface.Apply(state, null);
+                    surface.ApplySeating("two", 2, SeatFrame(SeatImage(Colors.White)));
                     SizeFixtureWindow(owner, new Size(840, 600));
                     Press(surface.ShowNewSeating);
                     Assert(surface.SeatingRevision == 2 && viewer.ScaleLabel.Text == "100%" && !surface.ShowNewSeating.IsVisible,
