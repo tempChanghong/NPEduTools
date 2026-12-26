@@ -21,6 +21,7 @@ internal static partial class Program
         {
             RunNotificationAuditChecks();
             RunNotificationPresentationChecks();
+            RunNotificationHandoff();
             RunNotificationReaderChecks();
             RunNotificationRecoveryChecks();
             RunNotificationReadingPositionChecks();
@@ -160,14 +161,26 @@ internal static partial class Program
                     "cached rows were presented as a verified total");
                 Snapshot(main, "inbox-cached.png");
                 ApplyNoticePage(main, state with { Connection = "DISABLED" });
-                Assert(list.Items.Count == 0 && range.Text.Length == 0 && status.Text.Contains("已停用") &&
+                Assert(list.Items.Count == 0 && range.Text.Length == 0 && status.Text.Contains("暂时无法接收") &&
                     !Button(main, "NotificationPrevious").IsEnabled && !Button(main, "NotificationNext").IsEnabled &&
                     status.IsKeyboardFocused, "disabling the inbox left actionable old rows, a range or no local focus");
                 Snapshot(main, "inbox-disabled.png");
+                var connection = NoticeField<Button>(main, "_notificationConnectionEntry")!;
+                Assert(connection.IsVisible && connection.ActualHeight >= 44 && !status.Text.Contains("启用"),
+                    "unknown status incorrectly suggests enabling the connection");
+                foreach (var (reason, text) in new[] { ("BUSY", "请稍候"), ("PAUSED", "恢复互联"),
+                    ("UNPAIRED", "尚未配对"), ("SUSPENDED", "联系学校管理员") })
+                {
+                    ApplyNoticePage(main, state with { Connection = reason, Message = text });
+                    main.UpdateLayout();
+                    Assert(status.Text == text && connection.IsVisible == (reason != "BUSY") && list.Items.Count == 0,
+                        $"connection guidance or row visibility was wrong for {reason}");
+                }
+                Checks.Add("Busy, paused, unpaired, suspended and unknown states clear old rows and offer only relevant navigation");
                 ApplyNoticePage(main, state with { Scope = null, Connection = "OFFLINE", Message = "通知尚未同步。" });
                 Assert(list.Items.Count == 0 && range.Text.Length == 0 && status.Text.Contains("尚未同步"), "unscoped result exposed old rows");
                 ApplyNoticePage(main, state with { Total = 0, Items = [] });
-                Assert(status.Text == "当前没有有效通知。" && range.Text.Length == 0, "verified empty state lost its own copy");
+                Assert(status.Text == "当前没有有效通知。" && range.Text.Length == 0 && !connection.IsVisible, "verified empty state lost its own copy");
                 Snapshot(main, "inbox-empty.png");
                 Checks.Add("Real inbox controls: trusted ranges, unchanged and reordered focus, cache without trusted total, disabled/unscoped/verified empty states, two viewport layouts and 44-DIP controls");
 
@@ -233,6 +246,10 @@ internal static partial class Program
                         PumpUntil(() => previewButton.IsKeyboardFocused, $"{priority} preview did not restore its trigger's focus");
                     Checks.Add($"Real selector and Preview button: {priority}, local preview only, native mask count, initial focus and forced system-color branch");
                 }
+                ApplyNoticePage(main, state with { Connection = "DISABLED" });
+                connection.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Assert(!((FrameworkElement)main.FindName("NotificationWorkspace")).IsVisible &&
+                    ((FrameworkElement)main.FindName("NpepSettingsPanel")).IsVisible, "connection action did not return to school settings");
                 main.Close();
             });
         }
@@ -286,10 +303,20 @@ internal static partial class Program
                 AutomationProperties.GetName(close) == "重试关闭" && retry.IsVisible && retry.Text.Contains("关闭记录"),
                 "close failure did not keep a visible retry action with a matching accessible name");
             Snapshot(window, "detail-compact-retry.png");
+            window.PauseVerification();
+            window.UpdateLayout();
+            Assert(!fullSource.IsVisible && fullSource.Text.Length == 0 && !footer.Text.Contains(window.TimeLabel) &&
+                !retry.IsVisible && !progress.IsVisible && article.Children.Count == 1 && !article.Text.Contains(body) &&
+                window.Title.StartsWith("暂时无法核对通知"), "temporary failure exposed the article or implied withdrawal");
+            Snapshot(window, "detail-compact-paused.png");
+            window.ResumeVerifiedNotice();
+            window.UpdateLayout();
+            Assert(article.Text == body && fullSource.IsVisible && fullSource.Text.EndsWith(source) &&
+                Equals(close.Content, "关闭通知"), "recovery did not restore long content and metadata");
             window.InvalidateNotice("学校已撤回这条通知。");
             window.UpdateLayout();
             Assert(!fullSource.IsVisible && fullSource.Text.Length == 0 && !footer.Text.Contains(window.TimeLabel) && !retry.IsVisible &&
-                ((TextBlock)window.FindName("NotificationTitle")).Text == "此通知已失效" &&
+                ((TextBlock)window.FindName("NotificationTitle")).Text == "此版本已失效" &&
                 ((NotificationText)window.FindName("NotificationBody")).Text == "学校已撤回这条通知。" &&
                 Equals(close.Content, "关闭窗口") && AutomationProperties.GetName(close) == "关闭窗口",
                 "invalidated detail exposed replaced metadata or retained the old action");

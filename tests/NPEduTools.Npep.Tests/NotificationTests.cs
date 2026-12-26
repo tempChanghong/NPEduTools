@@ -282,8 +282,10 @@ public sealed class NotificationTests
         finally { release.TrySetResult(); }
     }
 
-    [Fact]
-    public async Task Late_receipt_ack_after_pause_keeps_its_event_until_a_current_ack_is_read()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Late_receipt_ack_cannot_complete_after_pause_or_cross_a_rebind(bool rebind)
     {
         using var directory = new TestDirectory();
         var server = new FakeServer();
@@ -307,14 +309,32 @@ public sealed class NotificationTests
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(4));
-            using var pauseTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            await device.SetReportingPausedAsync(true, pauseTimeout.Token);
-            await device.SetReportingPausedAsync(false, pauseTimeout.Token);
+            if (rebind)
+            {
+                Assert.Equal("REVOKED", await device.UnpairAsync());
+                server = new FakeServer();
+                await device.BeginAsync("https://other.test", server.Info, "另一所学校", "test");
+                await device.PollApprovalAsync();
+                await device.ConfirmAsync(server.Approval.Text("approvalId"));
+                Assert.NotEqual(scope, device.NotificationScope());
+            }
+            else
+            {
+                using var pauseTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                await device.SetReportingPausedAsync(true, pauseTimeout.Token);
+                await device.SetReportingPausedAsync(false, pauseTimeout.Token);
+            }
             release.TrySetResult();
             Assert.Equal("SESSION_SUPERSEDED", (await Assert.ThrowsAsync<NpepException>(() => late)).Code);
             var pending = inbox.Pending()!;
             Assert.True(JsonNode.DeepEquals(sent["events"], pending["events"]));
-            inbox.Complete(pending, await device.SendNotificationReceiptsAsync(pending, default, scope));
+            if (rebind)
+            {
+                Assert.Equal("SESSION_SUPERSEDED", (await Assert.ThrowsAsync<NpepException>(
+                    () => device.SendNotificationReceiptsAsync(pending, default, scope))).Code);
+                inbox.Prepare(device.NotificationScope());
+            }
+            else inbox.Complete(pending, await device.SendNotificationReceiptsAsync(pending, default, scope));
             Assert.Null(inbox.Pending());
         }
         finally { release.TrySetResult(); if (!late.IsCompleted) try { await late; } catch (NpepException) { } }

@@ -222,7 +222,7 @@ internal static partial class Program
                     ApplyNoticePage(main, inbox with { Connection = "DISABLED" });
                     main.UpdateLayout();
                     Assert(listPane.IsVisible && !readerPane.IsVisible && !progress.IsVisible && unopened.Text.Length == 0 &&
-                        ((TextBlock)main.FindName("NotificationInboxMessage")).Text.Contains("已停用"),
+                        ((TextBlock)main.FindName("NotificationInboxMessage")).Text.Contains("暂时无法接收"),
                         "disabling school connection left the compact reader in front of the inbox status");
                 }
                 Checks.Add("Reader invalidation cancels obsolete reads, clears title, metadata and body after withdrawal or school change, and leaves the classroom display visible");

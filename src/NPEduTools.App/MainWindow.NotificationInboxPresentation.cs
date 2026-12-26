@@ -80,11 +80,19 @@ public partial class MainWindow
         NotificationUnopened.Text = unopened > 0 ? $"本页 {unopened} 条未查看" : "";
     }
 
+    private readonly Button _notificationConnectionEntry = new()
+    {
+        Content = "查看学校互联", HorizontalAlignment = HorizontalAlignment.Left,
+        Margin = new Thickness(12, 0, 12, 8), MinHeight = 44, Visibility = Visibility.Collapsed
+    };
+
     private void ApplyNotificationInbox(NpepInboxState inbox)
     {
-        if (inbox.Connection == "DISABLED")
+        if (inbox.Connection is "BUSY" or "PAUSED" or "SUSPENDED" or "UNPAIRED" or "DISABLED" or "STOPPED")
         {
-            ClearNotificationInbox(0, "学校互联已停用。启用学校互联后可接收通知。");
+            // Older hosts used DISABLED for several unrelated reasons.
+            string message = inbox.Connection is "DISABLED" or "STOPPED" ? "暂时无法接收学校通知。" : inbox.Message;
+            SetNotificationInboxPage(null, 0, null, null, message, "", showConnection: inbox.Connection != "BUSY");
             return;
         }
 
@@ -129,8 +137,10 @@ public partial class MainWindow
     }
 
     private void SetNotificationInboxPage(string? scope, int offset, int? next,
-        IReadOnlyList<NpepNoticeSummary>? rows, string status, string range, bool awaitingSelectedPage = false)
+        IReadOnlyList<NpepNoticeSummary>? rows, string status, string range, bool awaitingSelectedPage = false, bool showConnection = false)
     {
+        if (!showConnection && _notificationConnectionEntry.IsKeyboardFocused) NotificationInboxMessage.Focus();
+        _notificationConnectionEntry.Visibility = showConnection ? Visibility.Visible : Visibility.Collapsed;
         var focused = Keyboard.FocusedElement;
         var pending = _pendingNotificationPage;
         bool fromPager = focused == NotificationPrevious || focused == NotificationNext;

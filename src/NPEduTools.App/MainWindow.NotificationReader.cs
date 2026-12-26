@@ -25,6 +25,16 @@ public partial class MainWindow
 
     private void InitializeNotificationWorkspace()
     {
+        _notificationConnectionEntry.SetResourceReference(StyleProperty, "TeacherQuiet");
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_notificationConnectionEntry, "NotificationConnectionEntry");
+        _notificationConnectionEntry.Click += (_, _) =>
+        {
+            _notificationHomeOffset = null;
+            LeaveNotificationWorkspace();
+            SettingsScroll.ScrollToTop();
+            SettingsHeading.Focus();
+        };
+        ((StackPanel)NotificationInboxMessage.Parent).Children.Add(_notificationConnectionEntry);
         NotificationWorkspace.IsVisibleChanged += (_, e) =>
         {
             if ((bool)e.NewValue) return;

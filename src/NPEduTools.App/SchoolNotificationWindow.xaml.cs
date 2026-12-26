@@ -34,6 +34,8 @@ public partial class SchoolNotificationWindow : Window
     public Func<Task<bool>>? BeforeDismissAsync { get; set; }
     private bool _dismissBusy, _closingAllowed, _invalidated;
     public bool Invalidated => _invalidated;
+    internal bool AwaitingVerification { get; private set; }
+    internal long VerificationGeneration { get; private set; }
 
     public SchoolNotificationWindow(SchoolNotification notification)
     {
@@ -195,10 +197,20 @@ public partial class SchoolNotificationWindow : Window
         }
     }
 
-    public void InvalidateNotice(string message)
+    public void InvalidateNotice(string message) => HideNotice("此版本已失效", message, false);
+
+    internal void PauseVerification(string message = "正文和来源已隐藏。连接恢复后会自动重试。")
     {
+        if (!_invalidated || AwaitingVerification) HideNotice("暂时无法核对通知", message, true);
+    }
+
+    private void HideNotice(string title, string message, bool temporary)
+    {
+        if (_invalidated && AwaitingVerification == temporary && NotificationBody.Text == message) return;
+        VerificationGeneration++;
+        AwaitingVerification = temporary;
         _invalidated = true;
-        NotificationTitle.Text = "此通知已失效";
+        NotificationTitle.Text = title;
         NotificationBody.Text = message;
         NotificationText.UpdateProgress(MessageScroll, MessageProgress, false);
         NotificationSource.Text = "NPEduTools · 通知状态";
@@ -209,7 +221,19 @@ public partial class SchoolNotificationWindow : Window
         NotificationCloseStatus.Visibility = Visibility.Collapsed;
         SetDismissCaption("关闭窗口");
         MessageScroll.ScrollToTop();
-        Title = "通知已失效 · NPEduTools";
+        Title = $"{title} · NPEduTools";
+    }
+
+    internal void ResumeVerifiedNotice()
+    {
+        if (!AwaitingVerification || _dismissBusy || _closingAllowed) return;
+        AwaitingVerification = _invalidated = false;
+        NotificationTitle.Text = Notification.Title;
+        NotificationBody.Text = Notification.Body;
+        NotificationHeader.Text = HeaderLabel;
+        Title = $"{Appearance.Label} · {Notification.Title} · NPEduTools";
+        SetDismissCaption("关闭通知");
+        AdaptLayout();
     }
 
     private void SetDismissCaption(string caption)

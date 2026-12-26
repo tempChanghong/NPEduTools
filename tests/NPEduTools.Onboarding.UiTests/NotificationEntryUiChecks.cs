@@ -138,6 +138,74 @@ internal static partial class Program
         }
     }
 
+    private static void RunNotificationHandoff()
+    {
+        string pipe = "NPEduTools.Test.notice-handoff." + Guid.NewGuid().ToString("N");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var main = IsolatedMainWindow(pipe);
+        var original = new NpepNotice("first", 1, "自动测试 · 普通通知", "无需操作", "NORMAL", DateTimeOffset.Now, null, "测试学校", true);
+        var urgent = original with { PublicationId = "urgent", Title = "自动测试 · 紧急通知", Priority = "URGENT" };
+        var inbox = new NpepInboxState(NoticeScope, "ONLINE", "已同步", 1, [], Current: original, CanPresent: true);
+        var next = inbox with { Current = urgent };
+        var absent = inbox with { Current = null, Total = 0 };
+        SchoolNotificationWindow? Delivery() => NoticeField<SchoolNotificationWindow>(main, "_schoolNotification");
+        NpepNotificationCommand For(string action, NpepNotice n) => new(action, NoticeScope, n.PublicationId, n.Revision);
+
+        void Refresh(NpepInboxState page, params (NpepNotificationCommand Command, NpepInboxState Response)[] steps)
+        {
+            var exchanges = steps.Select(_ => new NoticeExchange(pipe, timeout.Token)).ToArray();
+            try
+            {
+                var refresh = main.RefreshSchoolNotificationAsync(page);
+                for (int i = 0; i < steps.Length; i++)
+                {
+                    exchanges[i].Expect(steps[i].Command);
+                    exchanges[i].Reply(steps[i].Response);
+                }
+                PumpUntil(() => refresh.IsCompleted, "school notification verification did not settle");
+                refresh.GetAwaiter().GetResult();
+            }
+            finally { foreach (var exchange in exchanges) exchange.Dispose(); }
+        }
+
+        Exercise(main, _ =>
+        {
+            try
+            {
+                var getA = For("get", original);
+                var getB = For("get", urgent);
+                Refresh(inbox, (getA, inbox), (For("displayed", original), inbox));
+                var first = Delivery()!;
+                Refresh(next, (getA, inbox));
+                Assert(Delivery() == first && first.IsVisible && !first.Invalidated, "urgent candidate preempted a valid notice");
+                Refresh(next, (getA, inbox with { Connection = "OFFLINE", CanPresent = false }));
+                Assert(Delivery() == first && first.AwaitingVerification && first.IsVisible, "offline notice was replaced");
+                Refresh(next, (getA, inbox with { Current = original with { Revision = 2 } }));
+                Assert(first.AwaitingVerification && !((NotificationText)first.FindName("NotificationBody")).Text.Contains(original.Content),
+                    "another revision restored the previous body");
+                Refresh(next, (getA, inbox));
+                Assert(Delivery() == first && !first.Invalidated, "exact recovery did not restore original notice");
+
+                Refresh(next, (getA, absent), (getB, next with { Scope = new string('b', 64) }));
+                Assert(Delivery() == first && first.Invalidated && !first.AwaitingVerification && first.IsVisible,
+                    "another school took over a verified display slot");
+                Refresh(next, (getB, absent));
+                Assert(Delivery() == first && first.IsVisible, "stale urgent candidate released the old window");
+                Refresh(next, (getB, next), (For("displayed", urgent), next));
+                var second = Delivery()!;
+                Assert(!first.IsVisible && !first.DismissedByUser && first.Backdrops.Count == 0 &&
+                    second.IsVisible && second.Backdrops.Count == DesktopScreenCount() && VisibleNotices() == 1 &&
+                    second.Notification.Title == urgent.Title, "handoff retained old masks, dismissed the old notice or lost the new window");
+                var other = absent with { Scope = new string('c', 64) };
+                Refresh(other, (getB, other));
+                Assert(Delivery() is null && !second.IsVisible && !second.DismissedByUser && second.Backdrops.Count == 0,
+                    "a confirmed binding change retained the old school's presentation");
+                Checks.Add("Real notice handoff: valid/offline hold, exact recovery, invalidation, stale/cross-school reply rejected, urgent display without dismissal, rebind releases masks");
+            }
+            finally { Delivery()?.Shutdown(); main.Close(); }
+        });
+    }
+
     private sealed class NoticeExchange : IDisposable
     {
         private readonly NamedPipeServerStream _server;
