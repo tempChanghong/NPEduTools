@@ -139,7 +139,7 @@ public partial class AutoRecordingWindow
     }
     private void NewRuleClicked(object sender, RoutedEventArgs e)
     {
-        var rule = new RecurringRecordingRule(Guid.NewGuid(), "新规则", false, new(), ViewSource?.ProfileId);
+        var rule = new RecurringRecordingRule(Guid.NewGuid(), NextRuleName(), false, new(), ViewSource?.ProfileId);
         CancelRuleDeletion();
         if (!ChangeBook(b => b with { Recurring = b.Recurring.Append(rule).ToArray() }, "已新建规则。勾选「使用这条每周安排」并保存后启用。")) return;
         RefreshRuleList(rule.Id);

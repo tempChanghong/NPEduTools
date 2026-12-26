@@ -380,13 +380,23 @@
             <Grid Margin="0,0,0,8">
               <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <TextBlock x:Name="RuleEmpty" Text="暂无每周安排" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <ComboBox x:Name="RuleList" SelectionChanged="RuleSelected" DisplayMemberPath="Label" AutomationProperties.Name="每周安排" AutomationProperties.AutomationId="AutoRuleList" />
+              <ComboBox x:Name="RuleList" SelectionChanged="RuleSelected" TextSearch.TextPath="Label" HorizontalContentAlignment="Stretch"
+                        AutomationProperties.Name="每周安排" AutomationProperties.AutomationId="AutoRuleList">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate>
+                    <DockPanel AutomationProperties.Name="{Binding Label}">
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" Foreground="{DynamicResource TeacherMutedBrush}" Margin="12,0,0,0"/>
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                    </DockPanel>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
               <Button x:Name="NewRule" Grid.Column="1" Content="新建规则" Style="{DynamicResource TeacherButton}" Click="NewRuleClicked" Margin="8,0,0,0" AutomationProperties.AutomationId="AutoNewRule" />
             </Grid>
             <WrapPanel x:Name="RuleActions">
               <Button x:Name="ApplyRules" Content="保存每周安排" Style="{DynamicResource TeacherPrimary}" Click="ApplyClicked" Margin="0,0,8,4" AutomationProperties.AutomationId="AutoApplyRules" />
               <Button x:Name="RestoreRule" Content="还原修改" Style="{DynamicResource TeacherButton}" Click="RestoreRuleClicked" Margin="0,0,8,4" AutomationProperties.AutomationId="AutoRestoreRule" />
-              <Button x:Name="DeleteRule" Content="删除规则" Style="{DynamicResource TeacherQuiet}" Click="DeleteRuleClicked" Margin="0,0,0,4" AutomationProperties.AutomationId="AutoDeleteRule" />
+              <local:TargetedActionButton x:Name="DeleteRule" Content="删除规则" Style="{DynamicResource TeacherQuiet}" Click="DeleteRuleClicked" Margin="0,0,0,4" AutomationProperties.AutomationId="AutoDeleteRule" />
             </WrapPanel>
           </StackPanel>
           <ScrollViewer x:Name="RuleScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
@@ -394,10 +404,10 @@
               <Border x:Name="RuleDeletePanel" Visibility="Collapsed" Style="{DynamicResource SettingsGroupSurface}" Padding="12" Margin="0,6,0,0">
                 <StackPanel>
                   <TextBlock x:Name="RuleDeleteTitle" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-                  <TextBlock x:Name="RuleDeleteDetail" TextWrapping="Wrap" Margin="0,4,0,8" Foreground="{DynamicResource TeacherMutedBrush}"/>
+                  <TextBlock x:Name="RuleDeleteDetail" TextWrapping="Wrap" Margin="0,4,0,8" Foreground="{DynamicResource TeacherMutedBrush}" AutomationProperties.LiveSetting="Polite"/>
                   <WrapPanel>
                     <Button x:Name="CancelRuleDelete" Content="取消" Style="{DynamicResource TeacherButton}" Click="CancelRuleDeleteClicked" Margin="0,0,8,0" AutomationProperties.AutomationId="AutoCancelRuleDelete"/>
-                    <Button x:Name="ConfirmRuleDelete" Content="确认删除" Style="{DynamicResource TeacherDanger}" Click="ConfirmRuleDeleteClicked" AutomationProperties.AutomationId="AutoConfirmRuleDelete"/>
+                    <local:TargetedActionButton x:Name="ConfirmRuleDelete" Content="确认删除" Style="{DynamicResource TeacherDanger}" Click="ConfirmRuleDeleteClicked" AutomationProperties.AutomationId="AutoConfirmRuleDelete"/>
                   </WrapPanel>
                 </StackPanel>
               </Border>

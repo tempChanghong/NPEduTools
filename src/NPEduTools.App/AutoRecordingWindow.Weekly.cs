@@ -24,23 +24,30 @@ public partial class AutoRecordingWindow
             Subjects.Ids.ToHashSet().SetEquals(saved.Subjects.Ids);
     }
 
-    private sealed class RuleChoice(RecurringRecordingRule rule, bool dirty) : INotifyPropertyChanged
+    private sealed class RuleChoice(RecurringRecordingRule rule, int position) : INotifyPropertyChanged
     {
         public RecurringRecordingRule Rule => rule;
-        public string Label => dirty ? $"未保存 · {rule.Name}" :
-            $"{rule.Name} · {(rule.IsFixed ? "固定时段" : "跟随课表")} · {(rule.Enabled ? "已启用" : "已停用")}";
+        public string Name { get; private set; } = "";
+        public string Detail { get; private set; } = "";
+        public string Label => $"{Name} · {Detail}";
+        public bool Ambiguous { get; private set; }
+        public string SavedTarget => Ambiguous ? $"第 {position} 条规则「{rule.Name.Trim()}」" : $"规则「{rule.Name.Trim()}」";
         public event PropertyChangedEventHandler? PropertyChanged;
-        public void MarkDraft(bool value)
+        public void Update(string name, bool dirty, bool duplicate)
         {
-            if (dirty == value) return;
-            dirty = value;
-            PropertyChanged?.Invoke(this, new(nameof(Label)));
+            string status = dirty ? "未保存" :
+                $"{(rule.IsFixed ? "固定时段" : "跟随课表")} · {(rule.Enabled ? "已启用" : "已停用")}";
+            string detail = duplicate ? $"第 {position} 条 · {status}" : status;
+            if (Name == name && Detail == detail) return;
+            Ambiguous = duplicate;
+            Name = name;
+            Detail = detail;
+            PropertyChanged?.Invoke(this, new(null));
         }
     }
 
     private readonly Dictionary<Guid, RuleDraft> _ruleDrafts = [];
     private RecurringRecordingRule? SelectedRule => (RuleList.SelectedItem as RuleChoice)?.Rule;
-    private Guid? _deleteRuleId;
     private int SelectedWeekdays => Weekdays.Children.Cast<CheckBox>().Where(c => c.IsChecked == true)
         .Sum(c => 1 << int.Parse((string)c.Tag));
 
@@ -72,8 +79,48 @@ public partial class AutoRecordingWindow
         bool dirty = !draft.Matches(RuleDraft.FromRule(choice.Rule));
         if (dirty) _ruleDrafts[choice.Rule.Id] = draft;
         else _ruleDrafts.Remove(choice.Rule.Id);
-        choice.MarkDraft(dirty);
+        UpdateRuleLabels();
         RestoreRule.Visibility = dirty ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private string RuleDisplayName(RecurringRecordingRule rule)
+    {
+        string name = (_ruleDrafts.GetValueOrDefault(rule.Id)?.Name ?? rule.Name).Trim();
+        return name.Length == 0 ? "未命名规则" : name;
+    }
+
+    private string NextRuleName()
+    {
+        var used = _book.Recurring.Select(r => r.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        used.UnionWith(_book.Recurring.Select(RuleDisplayName));
+        for (int number = 1; ; number++)
+        {
+            string name = $"新规则 {number}";
+            if (!used.Contains(name)) return name;
+        }
+    }
+
+    private void UpdateRuleLabels()
+    {
+        // A rename can resolve a collision on another row. Keep the item instances
+        // and selection intact while the teacher is typing in the editor.
+        if (RuleList.ItemsSource is not RuleChoice[] choices) return;
+        // Both the displayed draft and the saved name in a deletion prompt identify this row.
+        var owners = new Dictionary<string, RuleChoice>(StringComparer.OrdinalIgnoreCase);
+        var ambiguous = new HashSet<RuleChoice>();
+        void Register(RuleChoice choice, string name)
+        {
+            if (owners.TryAdd(name, choice) || owners[name] == choice) return;
+            ambiguous.Add(owners[name]);
+            ambiguous.Add(choice);
+        }
+        foreach (var choice in choices)
+        {
+            Register(choice, choice.Rule.Name.Trim());
+            Register(choice, RuleDisplayName(choice.Rule));
+        }
+        foreach (var choice in choices)
+            choice.Update(RuleDisplayName(choice.Rule), _ruleDrafts.ContainsKey(choice.Rule.Id), ambiguous.Contains(choice));
     }
 
     private void RefreshRuleList(Guid? selected = null)
@@ -81,8 +128,9 @@ public partial class AutoRecordingWindow
         _setting = true;
         try
         {
-            var choices = _book.Recurring.Select(r => new RuleChoice(r, _ruleDrafts.ContainsKey(r.Id))).ToArray();
+            var choices = _book.Recurring.Select((rule, index) => new RuleChoice(rule, index + 1)).ToArray();
             RuleList.ItemsSource = choices;
+            UpdateRuleLabels();
             RuleList.SelectedItem = choices.FirstOrDefault(c => c.Rule.Id == selected) ?? choices.FirstOrDefault();
         }
         finally { _setting = false; }
@@ -137,7 +185,8 @@ public partial class AutoRecordingWindow
     {
         bool available = _writable && SelectedRule is not null;
         bool fixedTime = RuleKind.SelectedIndex == 1;
-        if (!_writable && _deleteRuleId is not null) CancelRuleDeletion();
+        DeleteRule.SetTarget(available ? SelectedRule!.Id : null);
+        if (!available && ConfirmRuleDelete.Target is not null) CancelRuleDeletion();
         NewRule.IsEnabled = _writable;
         RuleEditor.IsEnabled = RuleActions.IsEnabled = available;
         FixedRuleFields.Visibility = fixedTime ? Visibility.Visible : Visibility.Collapsed;
@@ -161,7 +210,7 @@ public partial class AutoRecordingWindow
 
     private void CancelRuleDeletion()
     {
-        _deleteRuleId = null;
+        ConfirmRuleDelete.SetTarget(null);
         RuleDeletePanel.Visibility = Visibility.Collapsed;
     }
 
@@ -173,14 +222,18 @@ public partial class AutoRecordingWindow
 
     private void DeleteRuleClicked(object sender, RoutedEventArgs e)
     {
-        if (!_writable || SelectedRule is not { } rule) return;
-        bool dirty = _ruleDrafts.ContainsKey(rule.Id);
-        if (!rule.Enabled && !dirty) { DeleteWeeklyRule(rule); return; }
+        if (!_writable || RuleList.SelectedItem is not RuleChoice choice || !Equals(DeleteRule.Target, choice.Rule.Id)) return;
+        var rule = choice.Rule;
+        var draft = _ruleDrafts.GetValueOrDefault(rule.Id);
+        if (!rule.Enabled && draft is null && !choice.Ambiguous) { DeleteWeeklyRule(choice); return; }
         ClearPlanFeedback();
-        _deleteRuleId = rule.Id;
-        RuleDeleteTitle.Text = $"删除「{rule.Name}」？";
-        RuleDeleteDetail.Text = (rule.Enabled ? "此规则将不再安排录课。单日安排不变。" : "这条规则已停用。") +
-            (dirty ? "未保存的修改也会丢失。" : "");
+        ConfirmRuleDelete.SetTarget(rule.Id);
+        bool renamed = draft is not null && draft.Name.Trim() != rule.Name.Trim();
+        RuleDeleteTitle.Text = renamed ? $"删除已保存的{choice.SavedTarget}？" : $"删除{choice.SavedTarget}？";
+        string effect = rule.Enabled ? "此规则将不再安排录课。单日安排不变。" : "这条规则已停用。";
+        string loss = draft is null ? "" : renamed
+            ? $"未保存的草稿「{choice.Name}」也会丢失。" : "未保存的修改也会丢失。";
+        RuleDeleteDetail.Text = effect + loss;
         RuleDeletePanel.Visibility = Visibility.Visible;
         RuleScroll.ScrollToTop();
         CancelRuleDelete.Focus();
@@ -189,14 +242,15 @@ public partial class AutoRecordingWindow
 
     private void ConfirmRuleDeleteClicked(object sender, RoutedEventArgs e)
     {
-        if (_writable && _deleteRuleId is { } id && SelectedRule is { } rule && id == rule.Id) DeleteWeeklyRule(rule);
+        if (_writable && ConfirmRuleDelete.Target is Guid id && RuleList.SelectedItem is RuleChoice choice && id == choice.Rule.Id)
+            DeleteWeeklyRule(choice);
     }
 
-    private void DeleteWeeklyRule(RecurringRecordingRule rule)
+    private void DeleteWeeklyRule(RuleChoice choice)
     {
-        if (!ChangeBook(b => b with { Recurring = b.Recurring.Where(r => r.Id != rule.Id).ToArray() },
-            $"已删除「{rule.Name}」。")) return;
-        _ruleDrafts.Remove(rule.Id);
+        if (!ChangeBook(b => b with { Recurring = b.Recurring.Where(r => r.Id != choice.Rule.Id).ToArray() },
+            $"已删除{choice.SavedTarget}。")) return;
+        _ruleDrafts.Remove(choice.Rule.Id);
         RefreshRuleList();
         if (SelectedRule is null) NewRule.Focus();
         else RuleList.Focus();

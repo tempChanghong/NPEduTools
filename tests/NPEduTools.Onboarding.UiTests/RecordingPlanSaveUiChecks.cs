@@ -20,6 +20,7 @@ internal static partial class Program
         RunRecordingDayPlanChecks();
         RunRecordingDayPlanChecks(PlanEditor.Weekly);
         RunRecordingDayPlanChecks(PlanEditor.Validation);
+        RunRecordingDayPlanChecks(PlanEditor.Identity);
         RunRecordingDayPlanChecks(PlanEditor.Policies);
         RunRecordingDayPlanChecks(PlanEditor.Dates);
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
