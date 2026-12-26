@@ -83,8 +83,12 @@ internal sealed class DatePickerInput
         string text = input.Text.Trim();
         if (text.Length == 0) { input.Text = ""; return; }
         // WPF infers the first day or the local year for two-part numeric dates.
-        // Let it commit the previous selection instead, then restore the incomplete draft.
-        if (!IsPartial(text)) return;
+        // It also reformats out-of-range dates before reporting them. Keep the original
+        // draft and let WPF commit the previous selection in both cases.
+        bool outsideRange = (_picker.DisplayDateStart.HasValue || _picker.DisplayDateEnd.HasValue) &&
+            DateTime.TryParse(text, CultureInfo.CurrentCulture, DateTimeStyles.None, out var date) &&
+            (date.Date < _picker.DisplayDateStart?.Date || date.Date > _picker.DisplayDateEnd?.Date);
+        if (!IsPartial(text) && !outsideRange) return;
         string raw = input.Text;
         Load(_picker.SelectedDate);
         Reject(raw);

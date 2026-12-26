@@ -20,7 +20,11 @@ internal static partial class Program
         int hides = 0, ends = 0;
         var surface = new StudySurface(() => { hides++; return Task.CompletedTask; }, () => { }, true, clock,
             end: manual ? () => { ends++; return Task.CompletedTask; } : null);
-        var owner = new Window { Content = surface, Width = 1920, Height = 1080, WindowStyle = WindowStyle.None };
+        // Windows can cap a top-level window to the monitor. Exercise the intended viewport even on small runners.
+        surface.Width = 1920;
+        surface.Height = 1080;
+        var viewport = new Canvas { Children = { surface } };
+        var owner = new Window { Content = viewport, Width = surface.Width, Height = surface.Height, WindowStyle = WindowStyle.None };
         var state = StudyFixture(seconds: 50);
         var originalId = new string('a', 64);
         var updatedId = new string('b', 64);
@@ -347,7 +351,8 @@ internal static partial class Program
                 "One Page lost the selected item or exposed pagination");
             var autoPage = Element<Button>("ReaderAutoPage");
             Assert(body.IsDense && density.IsVisible && autoPage.IsVisible && Equals(fitMode.Content, "自动分页"),
-                "dense one-page view did not offer automatic pagination");
+                $"dense one-page view did not offer automatic pagination: dense={body.IsDense}, hint={density.IsVisible}, " +
+                $"autoPage={autoPage.IsVisible}, mode={fitMode.Content}, target={surface.ActionTarget}, surface={surface.RenderSize}");
             if (!manual) Snapshot(window, "study-reader-school-one.png");
             autoPage.Focus();
             surface.Apply(state, null, TimeSpan.FromSeconds(2));
@@ -363,11 +368,11 @@ internal static partial class Program
             Activate(Element<RadioButton>("ReaderOnePage"));
             Ready();
             autoPage.Focus();
-            window.Width = 960;
+            window.Width = surface.Width = 960;
             window.UpdateLayout();
             Assert(!autoPage.IsVisible && body.IsKeyboardFocused && density.IsVisible && ring.IsVisible,
                 "narrowing the window dropped shortcut focus");
-            window.Width = 1920;
+            window.Width = surface.Width = 1920;
             window.UpdateLayout();
             Assert(autoPage.IsVisible && body.IsKeyboardFocused, "widening the window stole reading focus");
             autoPage.Focus();
@@ -595,8 +600,8 @@ internal static partial class Program
             Assert(manage.IsKeyboardFocused, "revocation from the picker left focus outside the overview");
             Assert(hides == 0 && ends == 0, "reader interaction invoked a Host exit");
 
-            window.Width = 1280d / 1.5;
-            window.Height = 720d / 1.5;
+            window.Width = surface.Width = 1280d / 1.5;
+            window.Height = surface.Height = 720d / 1.5;
             state = state with { Homework = new("READY", originalId, 1, "2026-10-12", state.Version) };
             Apply();
             surface.ApplyHomework(originalId, original);
@@ -758,9 +763,6 @@ internal static partial class Program
 
     private static void CaptureClassroomHomeworkScreens(Window window, StudySurface surface, StudyHostState state)
     {
-        // Arrange the exact logical viewport even when the test monitor would cap the HWND size.
-        window.Content = null;
-        window.Content = new Canvas { Children = { surface } };
         var formClass = new StudyHomeworkSource("form-class", "高二（3）班");
         var physicsClass = new StudyHomeworkSource("physics-class", "物理走班 A");
         var chemistryClass = new StudyHomeworkSource("chemistry-class", "化学走班 B");

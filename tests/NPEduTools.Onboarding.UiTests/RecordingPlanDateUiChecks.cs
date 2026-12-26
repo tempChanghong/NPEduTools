@@ -159,11 +159,18 @@ internal static partial class Program
         Drain();
         Assert(window.PlanDateError.IsVisible && !window.OnlyExplicit.IsEnabled && !window.DayExclude.IsEnabled &&
             !window.NewDated.IsEnabled && Input(picker).Text == "2031/6/1" && picker.SelectedDate == start &&
-            picker.DisplayDateEnd == start.AddDays(30), "out-of-range date moved the date target or left old controls active");
+            picker.DisplayDateEnd == start.AddDays(30),
+            $"out-of-range date moved the date target or left old controls active: text={Input(picker).Text}, " +
+            $"selection={picker.SelectedDate}, end={picker.DisplayDateEnd}, error={window.PlanDateError.IsVisible}");
         window.OnlyExplicit.IsChecked = true;
         window.OnlyExplicit.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Assert(original.SequenceEqual(Original()), "queued click changed the old day's policy");
         Snapshot(window, "day-invalid-date.png");
+        Type(picker, "2031-04-06");
+        window.Plans.Focus();
+        Drain();
+        Assert(Input(picker).Text == "2031-04-06" && picker.SelectedDate == start && picker.DisplayDateStart == start &&
+            window.PlanDateError.IsVisible && !window.NewDated.IsEnabled, "past date was reformatted or made writable");
         Type(picker, "2031/4/7");
         window.Plans.Focus();
         Drain();
