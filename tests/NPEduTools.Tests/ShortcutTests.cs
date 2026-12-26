@@ -8,6 +8,35 @@ public sealed class ShortcutTests : IDisposable
     private static ShortcutEntry Link(string name = "教学平台", string target = "https://example.com/course") => new(Guid.NewGuid(), name, "url", target);
 
     [Fact]
+    public void CompactDescriptionKeepsTheFilenameSuffixAndFullTooltip()
+    {
+        var entry = new ShortcutEntry(Guid.NewGuid(), "课件", "file", @"C:\课件\第十二单元复习与📚拓展教学资料课堂讲评及课后练习-02.pptx");
+        Assert.StartsWith("第十二单元复习与…", entry.CompactTarget);
+        Assert.EndsWith("-02.pptx · 课件", entry.CompactTarget);
+        Assert.Contains(entry.Target, entry.Tip);
+    }
+
+    [Theory]
+    [InlineData("PPTX", "PPT")]
+    [InlineData("pdf", "PDF")]
+    [InlineData("xlsx", "XLS")]
+    [InlineData("docx", "DOC")]
+    [InlineData("mp4", "video")]
+    [InlineData("mp3", "audio")]
+    [InlineData("dat", "file")]
+    public void FileLabelsKeepTheOriginalAndAvoidRepeatingTheTitle(string extension, string icon)
+    {
+        string file = $"复习课.{extension}";
+        var entry = new ShortcutEntry(Guid.NewGuid(), file, "file", Path.Combine(_directory, file));
+        Assert.Equal(icon, entry.IconKind);
+        Assert.Equal("复习课", entry.DisplayName);
+        Assert.StartsWith(extension.ToUpperInvariant() + " · ", entry.Caption);
+        Assert.DoesNotContain("复习课", entry.Caption);
+        Assert.Equal(file, entry.Name);
+        Assert.Contains(file, (entry with { Name = "课后练习" }).Caption);
+    }
+
+    [Fact]
     public void RoundTripPreservesIdsNamesAndOrderIncludingMissingFiles()
     {
         var catalog = new ShortcutCatalog(Path.Combine(_directory, "items.json"));
@@ -91,6 +120,25 @@ public sealed class ShortcutTests : IDisposable
     [InlineData("example.com")]
     public void WebsiteItemsAcceptOnlyExplicitHttpUrls(string target) =>
         Assert.Throws<InvalidDataException>(() => ShortcutCatalog.Normalize(Link(target: target)));
+
+    [Fact]
+    public void DraftValidationReportsOnlyTheFirstIssueAndSharesSaveRules()
+    {
+        var draft = new ShortcutEntry(Guid.NewGuid(), "  ", "app", @" C:\课堂资料\课件.pptx ");
+        Assert.Null(ShortcutCatalog.NormalizeDraft(draft, out var nameError, out var targetError));
+        Assert.NotNull(nameError);
+        Assert.Null(targetError);
+        draft = draft with { Name = "  本周课件 " };
+        Assert.Null(ShortcutCatalog.NormalizeDraft(draft, out nameError, out targetError));
+        Assert.Null(nameError);
+        Assert.NotNull(targetError);
+        Assert.Equal(ShortcutCatalog.TargetError(draft.Kind, draft.Target), targetError);
+        Assert.Equal(targetError, Assert.Throws<InvalidDataException>(() => ShortcutCatalog.Normalize(draft)).Message);
+        Assert.Null(ShortcutCatalog.TargetError("file", draft.Target));
+        Assert.Equal(draft with { Kind = "file", Name = "本周课件", Target = draft.Target.Trim() },
+            ShortcutCatalog.Normalize(draft with { Kind = "file" }));
+        Assert.Throws<InvalidDataException>(() => ShortcutCatalog.Normalize(draft with { Kind = "file", Id = Guid.Empty }));
+    }
 
     [Fact]
     public void UrlLaunchDoesNotInterpretShellMetacharactersAsArguments()

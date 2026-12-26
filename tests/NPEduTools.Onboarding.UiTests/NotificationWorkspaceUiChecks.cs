@@ -21,7 +21,11 @@ internal static partial class Program
         {
             RunNotificationAuditChecks();
             RunNotificationPresentationChecks();
+            RunNotificationHandoff();
             RunNotificationReaderChecks();
+            RunNotificationRecoveryChecks();
+            RunNotificationReadingPositionChecks();
+            RunWorkspaceNavigationPositionChecks();
             RunLongNotificationChecks();
             RunNotificationEntryOrdering(previewFirst: false, stale: false);
             RunNotificationEntryOrdering(previewFirst: false, stale: true);
@@ -82,7 +86,7 @@ internal static partial class Program
             {
                 ShowNotificationSettings(main);
                 main.Width = 1040;
-                main.Height = 760;
+                main.Height = FixtureWideHeight;
                 var rows = new NpepNoticeSummary[]
                 {
                     new("a", 1, "周五社团活动改到教学楼二层", "URGENT", true, false),
@@ -114,6 +118,9 @@ internal static partial class Program
                 scroll.ScrollToTop();
                 main.UpdateLayout();
                 Assert(reader.IsVisible && Grid.GetColumn(reader) == 1, "standard window did not expose its same-window reading column");
+                Assert(AutomationProperties.GetItemStatus(NoticeRow(main, 0)) == "待处理" &&
+                    AutomationProperties.GetItemStatus(NoticeRow(main, 2)) == "已关闭" &&
+                    AutomationProperties.GetItemStatus(NoticeRow(main, 3)) == "未查看", "priority rows lost delivery states after reordering");
                 Snapshot(main, "inbox-standard.png");
                 previewButton.BringIntoView(); main.UpdateLayout();
                 Snapshot(main, "inbox-standard-preview.png");
@@ -122,7 +129,26 @@ internal static partial class Program
                 main.Width = 760; main.Height = 520;
                 previewButton.BringIntoView();
                 main.UpdateLayout();
-                Assert(!reader.IsVisible && Grid.GetColumn(reader) == 0 && (string?)list.Tag == "compact" && Grid.GetRow(previewButton) == 1,
+                // A compact app density can leave room for a side-by-side action at 760 DIP.
+                var actions = (Grid)main.FindName("NotificationPreviewActions");
+                var hintBlock = (TextBlock)main.FindName("NotificationPreviewHint");
+                Assert(!RelativeBounds(hintBlock, main).IntersectsWith(RelativeBounds(previewButton, main)) &&
+                    RelativeBounds(previewButton, main).Right <= main.ActualWidth + 1, "preview action overlaps the hint or leaves the window");
+                if (actions.ActualWidth >= 680 || list.ActualWidth >= 680)
+                {
+                    Snapshot(main, "inbox-preview-760.png");
+                    main.Width -= Math.Ceiling(Math.Max(actions.ActualWidth, list.ActualWidth) - 660);
+                    main.UpdateLayout();
+                    previewButton.BringIntoView();
+                    main.UpdateLayout();
+                }
+                var firstRow = NoticeRow(main, 0);
+                var presenter = (ContentPresenter)list.ItemContainerGenerator.ContainerFromIndex(0)!;
+                var rowTitle = (TextBlock)list.ItemTemplate.FindName("NoticeRowTitle", presenter);
+                var rowAction = (TextBlock)list.ItemTemplate.FindName("NoticeRowAction", presenter);
+                Assert(!reader.IsVisible && Grid.GetColumn(reader) == 0 && Grid.GetRow(previewButton) == 1 &&
+                    rowAction.Text == "弹窗处理 ›" && RelativeBounds(rowAction, firstRow).Right <= firstRow.ActualWidth + 1 &&
+                    RelativeBounds(rowTitle, firstRow).Top >= RelativeBounds(rowAction, firstRow).Bottom,
                     $"narrow notification card did not reflow (window {main.ActualWidth}, list {list.ActualWidth}, preview row {Grid.GetRow(previewButton)})");
                 Assert(combo.ActualHeight >= 44 && previewButton.ActualHeight >= 44 && NoticeRow(main, 0).ActualHeight >= 44,
                     "narrow controls are smaller than the intended touch targets");
@@ -135,14 +161,26 @@ internal static partial class Program
                     "cached rows were presented as a verified total");
                 Snapshot(main, "inbox-cached.png");
                 ApplyNoticePage(main, state with { Connection = "DISABLED" });
-                Assert(list.Items.Count == 0 && range.Text.Length == 0 && status.Text.Contains("已停用") &&
+                Assert(list.Items.Count == 0 && range.Text.Length == 0 && status.Text.Contains("暂时无法接收") &&
                     !Button(main, "NotificationPrevious").IsEnabled && !Button(main, "NotificationNext").IsEnabled &&
                     status.IsKeyboardFocused, "disabling the inbox left actionable old rows, a range or no local focus");
                 Snapshot(main, "inbox-disabled.png");
+                var connection = NoticeField<Button>(main, "_notificationConnectionEntry")!;
+                Assert(connection.IsVisible && connection.ActualHeight >= 44 && !status.Text.Contains("启用"),
+                    "unknown status incorrectly suggests enabling the connection");
+                foreach (var (reason, text) in new[] { ("BUSY", "请稍候"), ("PAUSED", "恢复互联"),
+                    ("UNPAIRED", "尚未配对"), ("SUSPENDED", "联系学校管理员") })
+                {
+                    ApplyNoticePage(main, state with { Connection = reason, Message = text });
+                    main.UpdateLayout();
+                    Assert(status.Text == text && connection.IsVisible == (reason != "BUSY") && list.Items.Count == 0,
+                        $"connection guidance or row visibility was wrong for {reason}");
+                }
+                Checks.Add("Busy, paused, unpaired, suspended and unknown states clear old rows and offer only relevant navigation");
                 ApplyNoticePage(main, state with { Scope = null, Connection = "OFFLINE", Message = "通知尚未同步。" });
                 Assert(list.Items.Count == 0 && range.Text.Length == 0 && status.Text.Contains("尚未同步"), "unscoped result exposed old rows");
                 ApplyNoticePage(main, state with { Total = 0, Items = [] });
-                Assert(status.Text == "当前没有有效通知。" && range.Text.Length == 0, "verified empty state lost its own copy");
+                Assert(status.Text == "当前没有有效通知。" && range.Text.Length == 0 && !connection.IsVisible, "verified empty state lost its own copy");
                 Snapshot(main, "inbox-empty.png");
                 Checks.Add("Real inbox controls: trusted ranges, unchanged and reordered focus, cache without trusted total, disabled/unscoped/verified empty states, two viewport layouts and 44-DIP controls");
 
@@ -154,9 +192,21 @@ internal static partial class Program
                 foreach (var priority in Enum.GetValues<SchoolNotificationPriority>())
                 {
                     combo.SelectedIndex = (int)priority;
+                    var hint = ((TextBlock)main.FindName("NotificationPreviewHint")).Text;
+                    bool cover = priority >= SchoolNotificationPriority.Normal;
+                    Assert(hint.Contains("自习展示") && hint.Contains("所有屏幕") == cover &&
+                        Equals(previewButton.Content, cover ? "在所有屏幕演示" : "演示通知窗口"), "preview impact did not follow priority");
+                    var example = (Border)main.FindName("NotificationSample");
+                    example.BringIntoView();
+                    main.UpdateLayout();
+                    Assert(example.IsVisible && Equals(example.DataContext, SchoolNotificationStyle.For(priority)) &&
+                        ((TextBlock)main.FindName("NotificationSampleBody")).Text.Contains("无需行动") &&
+                        VisibleNotices() == 0 && NoticeField<SchoolNotificationWindow>(main, "_notificationPreview") is null,
+                        "changing the inline example opened a real presentation or left a stale sample");
+                    if (priority == SchoolNotificationPriority.Normal) Snapshot(main, "inline-notification.png");
                     Click(main, "NotificationPreviewButton");
                     var notice = NoticeField<SchoolNotificationWindow>(main, "_notificationPreview")!;
-                    Assert(notice.IsVisible && notice.Notification is { IsPreview: true } && notice.Notification.Priority == priority &&
+                    Assert(notice.IsVisible && notice.Notification is { IsPreview: true } && notice.Notification.Priority == priority && notice.Notification.Body.Contains("无需行动") &&
                         notice.Backdrops.Count == (notice.RequiresResponse ? DesktopScreenCount() : 0) && VisibleNotices() == 1,
                         $"actual preview action did not show one {priority} window with the correct backdrops");
                     var body = (ScrollViewer)notice.FindName("MessageScroll");
@@ -196,6 +246,10 @@ internal static partial class Program
                         PumpUntil(() => previewButton.IsKeyboardFocused, $"{priority} preview did not restore its trigger's focus");
                     Checks.Add($"Real selector and Preview button: {priority}, local preview only, native mask count, initial focus and forced system-color branch");
                 }
+                ApplyNoticePage(main, state with { Connection = "DISABLED" });
+                connection.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Assert(!((FrameworkElement)main.FindName("NotificationWorkspace")).IsVisible &&
+                    ((FrameworkElement)main.FindName("NpepSettingsPanel")).IsVisible, "connection action did not return to school settings");
                 main.Close();
             });
         }
@@ -219,10 +273,15 @@ internal static partial class Program
             var fullSource = (TextBlock)window.FindName("FullNotificationSource");
             var footer = (TextBlock)window.FindName("NotificationSource");
             Assert(((TextBlock)window.FindName("NotificationTitle")).Text.Length == 160 &&
-                ((TextBlock)window.FindName("NotificationBody")).Text == body && body.Length == 8000 && source.Length == 120 &&
+                ((NotificationText)window.FindName("NotificationBody")).Text == body && body.Length == 8000 && source.Length == 120 &&
                 fullSource.IsVisible && fullSource.Text.EndsWith(source) && footer.Text == window.TimeLabel && scroll.ScrollableHeight > 0,
                 "compact notification did not retain the full title, body, scrollable source and timestamp");
             PumpUntil(() => scroll.IsKeyboardFocused, "compact notification initial focus was not on the reading area");
+            var progress = (TextBlock)window.FindName("MessageProgress");
+            var article = (NotificationText)window.FindName("NotificationBody");
+            Assert(progress.IsVisible && progress.Text.EndsWith(" 0%") && article.Children.Count <= 129 &&
+                string.Join("\n", article.Children.OfType<TextBlock>().Select(line => line.Text)) == body,
+                "long classroom notice dropped a paragraph or progress indicator");
             Snapshot(window, "detail-compact-long-start.png");
             SendNoticeKey(scroll, Key.PageDown);
             PumpUntil(() => scroll.VerticalOffset > 0, "Page Down did not scroll the long body");
@@ -234,22 +293,34 @@ internal static partial class Program
             var target = close.TranslatePoint(new Point(close.ActualWidth / 2, close.ActualHeight / 2), window);
             Assert(window.InputHitTest(target) is DependencyObject hit && (close == hit || close.IsAncestorOf(hit)),
                 "close button centre cannot be hit at the bottom of the long notification");
+            Assert(progress.Text.EndsWith("100%"), "projection progress did not reach the end");
             Snapshot(window, "detail-compact-long-end.png");
 
             window.BeforeDismissAsync = () => Task.FromResult(false);
             Click(window, "DismissButton");
             var retry = (TextBlock)window.FindName("NotificationCloseStatus");
             Assert(window.IsVisible && close.IsEnabled && Equals(close.Content, "重试关闭") &&
-                AutomationProperties.GetName(close) == "重试关闭" && retry.IsVisible && retry.Text.Contains("关闭回执"),
+                AutomationProperties.GetName(close) == "重试关闭" && retry.IsVisible && retry.Text.Contains("关闭记录"),
                 "close failure did not keep a visible retry action with a matching accessible name");
             Snapshot(window, "detail-compact-retry.png");
+            window.PauseVerification();
+            window.UpdateLayout();
+            Assert(!fullSource.IsVisible && fullSource.Text.Length == 0 && !footer.Text.Contains(window.TimeLabel) &&
+                !retry.IsVisible && !progress.IsVisible && article.Children.Count == 1 && !article.Text.Contains(body) &&
+                window.Title.StartsWith("暂时无法核对通知"), "temporary failure exposed the article or implied withdrawal");
+            Snapshot(window, "detail-compact-paused.png");
+            window.ResumeVerifiedNotice();
+            window.UpdateLayout();
+            Assert(article.Text == body && fullSource.IsVisible && fullSource.Text.EndsWith(source) &&
+                Equals(close.Content, "关闭通知"), "recovery did not restore long content and metadata");
             window.InvalidateNotice("学校已撤回这条通知。");
             window.UpdateLayout();
             Assert(!fullSource.IsVisible && fullSource.Text.Length == 0 && !footer.Text.Contains(window.TimeLabel) && !retry.IsVisible &&
-                ((TextBlock)window.FindName("NotificationTitle")).Text == "此通知已失效" &&
-                ((TextBlock)window.FindName("NotificationBody")).Text == "学校已撤回这条通知。" &&
+                ((TextBlock)window.FindName("NotificationTitle")).Text == "此版本已失效" &&
+                ((NotificationText)window.FindName("NotificationBody")).Text == "学校已撤回这条通知。" &&
                 Equals(close.Content, "关闭窗口") && AutomationProperties.GetName(close) == "关闭窗口",
                 "invalidated detail exposed replaced metadata or retained the old action");
+            Assert(!progress.IsVisible && article.Children.Count == 1, "withdrawal left old paragraphs or progress visible");
             Snapshot(window, "detail-compact-invalidated.png");
             Click(window, "DismissButton");
             PumpUntil(() => !window.IsVisible && !window.DismissedByUser && window.Backdrops.Count == 0, "invalidated detail did not close and release its masks");

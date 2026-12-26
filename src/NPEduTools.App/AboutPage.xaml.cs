@@ -17,9 +17,8 @@ public partial class AboutPage : UserControl
         string fullVersion = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             ?? assembly.GetName().Version?.ToString() ?? "未知版本";
         string[] parts = fullVersion.Split('+', 2);
-        VersionBadge.Text = parts[0];
-        ReleaseStatus.Text = "当前构建版本 · 发布与下载状态请查看发布页；本地源码与安装包可能处于不同进度";
-        BuildInformation.Text = $"NPEduTools {parts[0]}\n程序集：{assembly.GetName().Version}\n运行时：{RuntimeInformation.FrameworkDescription}\n进程架构：{RuntimeInformation.ProcessArchitecture}\n构建基准：{(parts.Length > 1 ? parts[1] : "未附带源码提交信息")}\n本地 Debug 构建可能包含未提交改动。";
+        VersionBadge.Text = "当前版本 " + parts[0];
+        BuildInformation.Text = $"NPEduTools {parts[0]}\n程序集：{assembly.GetName().Version}\n运行时：{RuntimeInformation.FrameworkDescription}\n进程架构：{RuntimeInformation.ProcessArchitecture}\n构建基准：{(parts.Length > 1 ? parts[1] : "未附带源码提交信息")}";
         Acknowledgements.ItemsSource = new Acknowledgement[]
         {
             new("ClassIsland", "课表、学校时间与课堂信息桥接", "https://github.com/ClassIsland/ClassIsland"),
@@ -51,6 +50,6 @@ public partial class AboutPage : UserControl
     private void AgreementsClicked(object sender, RoutedEventArgs e)
     {
         if (Window.GetWindow(this) is not MainWindow owner) return;
-        new AgreementsWindow(owner.PipeName, false) { Owner = owner }.ShowDialog();
+        owner.ShowAgreementReader(sender as FrameworkElement);
     }
 }

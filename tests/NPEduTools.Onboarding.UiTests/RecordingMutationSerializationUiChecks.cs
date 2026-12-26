@@ -42,7 +42,7 @@ internal static partial class Program
                 [new HostResponse(1, Guid.NewGuid(), "Succeeded", null, "隔离初始状态", Recording: active, Automatic: enabled)]);
             using var firstServer = Server(); var firstRead = Read(firstServer);
             first = manualFirst ? (Task)type.GetMethod("SendAsync")!.Invoke(client, ["pause", null])!
-                : ((RecordingClient)client).SetAutomaticAsync("skip-day");
+                : ((RecordingClient)client).SetAutomaticAsync("skip-day", expectedDate: new(2031, 4, 7));
             PumpUntil(() => firstRead.IsCompleted, "first command did not arrive");
             var firstRequest = firstRead.GetAwaiter().GetResult();
             Assert(manualFirst ? firstRequest.Recording?.Action == "pause" : firstRequest.Automatic?.Action == "skip-day", "unexpected first command");

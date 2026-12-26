@@ -12,6 +12,89 @@ public sealed partial class RecordingHandoffLifecycleTests
     private static readonly DateOnly Date = new(2031, 4, 7);
     private static readonly DateTimeOffset Now = new(Date.ToDateTime(new(12, 15)), TimeSpan.Zero);
 
+    [Fact]
+    public async Task Archive_is_date_bound_and_visible_only_to_clients_requesting_plan_status()
+    {
+        await using var f = await Fixture.Open();
+        var client = Guid.NewGuid();
+        var old = Date.AddDays(-1);
+        var rows = Enumerable.Range(0, 25).Select(i => new DatedRecording(Guid.NewGuid(), "历史", old, new(10, 0), new(10, 40)));
+        var plans = CalendarRecordingPlanner.Build(RecordingPlanBook.Create() with { Recurring = [], Dated = rows.ToArray() }, old, null);
+        foreach (var plan in plans) f.Ledger.Add(Guid.Empty, old, plan, "Missed", "已结束");
+        f.Fresh(Now);
+        var status = new HostRequest(Protocol.Version, Guid.NewGuid(), "recording.status",
+            Automatic: new(RecordingContract.ReadPlanStatus, client));
+        var report = (await f.Service.HandleAsync(status)).Automatic!.Ledger!;
+        Assert.Equal(5, report.Archivable);
+        var command = status with { Capability = "recording.automatic",
+            Automatic = new(RecordingContract.ArchiveHistory, client, ExpectedDate: old) };
+        Assert.Null(Protocol.Validate(command));
+        Assert.Equal("SchoolDateChanged", (await f.Service.HandleAsync(command)).ErrorCode);
+        Assert.Equal(25, f.Ledger.Document.Entries.Length);
+        var result = await f.Service.HandleAsync(command with { Automatic = command.Automatic! with { ExpectedDate = Date } });
+        Assert.Equal("Succeeded", result.Outcome);
+        Assert.Contains("5 条", result.Message);
+        Assert.Equal(20, f.Ledger.Document.Entries.Length);
+        Assert.Null((await f.Service.HandleAsync(status with { Automatic = new(RecordingContract.ReadRestoreOptions, client) })).Automatic!.Ledger);
+    }
+
+    [Fact]
+    public async Task Skip_day_queued_at_midnight_cannot_mark_tomorrow()
+    {
+        await using var f = await Fixture.Open();
+        var client = Guid.NewGuid();
+        var gate = f.Field<SemaphoreSlim>("_gate");
+        f.Fresh(new DateTimeOffset(Date.ToDateTime(new(23, 59, 58)), TimeSpan.Zero));
+        var request = new HostRequest(Protocol.Version, Guid.NewGuid(), "recording.automatic",
+            Automatic: new("skip-day", client, SessionId: Guid.Empty, ExpectedDate: Date));
+        var status = request with { Capability = "recording.status", Automatic = new(RecordingContract.ReadPlanStatus, client) };
+        Assert.Null(Protocol.Validate(status));
+        Assert.Equal(Date, (await f.Service.HandleAsync(status)).Automatic!.Ledger!.SchoolDate);
+        Assert.Null((await f.Service.HandleAsync(status with { Automatic = null })).Automatic!.Ledger);
+        await gate.WaitAsync();
+        Task<HostResponse> pending;
+        try
+        {
+            pending = f.Service.HandleAsync(request);
+            Assert.False(pending.IsCompleted);
+            f.AdvanceOneSecond();
+        }
+        finally { gate.Release(); }
+        Assert.Equal("SchoolDateChanged", (await pending).ErrorCode);
+        Assert.Null(f.Ledger.Document.SkipDate);
+        Assert.Equal("Succeeded", (await f.Service.HandleAsync(request with { RequestId = Guid.NewGuid(),
+            Automatic = request.Automatic! with { ExpectedDate = Date.AddDays(1) } })).Outcome);
+        Assert.Equal(Date.AddDays(1), f.Ledger.Document.SkipDate);
+    }
+
+    [Theory]
+    [InlineData("skip-day")]
+    [InlineData("disable")]
+    public async Task StaleReviewCannotStopANewAutomaticRecordingOrChangeItsSchedule(string action)
+    {
+        await using var f = await Fixture.Open();
+        var client = Guid.NewGuid();
+        f.Enable();
+        f.Set("_client", client);
+        var live = new RecorderControl("Automatic", Guid.NewGuid(), "next", 0, 0);
+        var idle = f.Service.State;
+        try
+        {
+            f.Set("_last", new RecordingState("Recording", "fixture", Control: live));
+            foreach (var reviewed in new[] { Guid.Empty, Guid.NewGuid() })
+            {
+                var request = new HostRequest(Protocol.Version, Guid.NewGuid(), "recording.automatic",
+                    Automatic: new(action, client, SessionId: reviewed, ExpectedDate: action == "skip-day" ? Date : null));
+                Assert.Null(Protocol.Validate(request));
+                var response = await f.Service.HandleAsync(request);
+                Assert.Equal("RecordingChanged", response.ErrorCode);
+                Assert.True(f.Service.Automatic.Enabled);
+                Assert.Null(f.Ledger.Document.SkipDate);
+            }
+        }
+        finally { f.Set("_last", idle); }
+    }
+
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public async Task WorkerCleanupTimeoutKeepsTheSchedulerEnabledAndTheNextCourseUnclaimed(bool failed)
@@ -256,6 +339,8 @@ public sealed partial class RecordingHandoffLifecycleTests
         }
         public async Task ReleaseWorker()
         { File.WriteAllText(ReleasePath, "done"); await Wait(() => Worker?.Alive != true); }
+        public void AdvanceOneSecond() => _frame = _frame with
+        { SchoolNow = _frame.SchoolNow!.Value.AddSeconds(1), Sequence = _frame.Sequence + 1 };
         public void Fresh(DateTimeOffset now, DaySchedule? source = null)
         {
             _advancingClock = null;

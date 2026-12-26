@@ -187,7 +187,7 @@ public partial class NoiseCalibrationWindow : Window
             "采集占用或运行保护生效 · 暂不可校准" : state.Profile is null ? "未校准 · 尚未确认本机阈值" : invalidProfile ?
             "校准已失效 · 麦克风或学校配置已变化，请重新校准" : state.Applied ?
             "已快速校准 · 本机阈值适用" :
-            "已快速校准 · 结果已保存；当前设备、学校配置或采集设置尚未匹配，暂不应用";
+            "校准结果已保存，尚未应用。请核对设备、学校配置和采集设置。";
         SamplingProgress.Value = state.ProgressSeconds;
         SamplingStatus.Text = state.State == "Sampling" ? $"采样中 · {state.ProgressSeconds:F1} / 15 秒。返回后仍可核对本段。" :
             state.State == "Busy" ? "当前采集占用或运行保护生效（准备／自习／考试、暂停或状态未确认），暂不可校准。已有样本和阈值保留。" :
@@ -240,10 +240,11 @@ public partial class NoiseCalibrationWindow : Window
             HasGoodSample(_state.Samples, "Acceptable") && HasGoodSample(_state.Samples, "Discipline");
         ClearThresholds.IsEnabled = draft && _state!.Profile is not null;
         UseSuggestion.IsEnabled = draft && _state!.Suggestion.Ready;
+        CalibrationReview.Revalidate();
         if (!_connected)
         {
             ProfileStatus.Text = "校准状态待确认 · 旧信息不能证明当前已应用";
-            SamplingStatus.Text = "采样状态待确认，请刷新核对；未宣称后台采样已停止。";
+            SamplingStatus.Text = "暂时无法确认采样是否停止。请刷新状态。";
             AppliedValues.Text = "待核对";
             SuggestedValues.Text = "连接恢复后核对";
         }
@@ -333,23 +334,34 @@ public partial class NoiseCalibrationWindow : Window
     {
         if (_busy || _verifying || _lifetime.IsCancellationRequested) return;
         _busy = true; _order.Advance(); UpdateButtons();
-        try { await NoiseManagementDialog.ConfigureAsync(WorkspacePanel.DialogOwner(this), _pipe); }
+        try { if (await ManagementEditor.EditAsync(_pipe, CalibrationScroll, ConfigureManagement)) ManagementSecret.Clear(); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or TimeoutException or System.Text.Json.JsonException)
         { _connected = false; OperationMessage.Text = "无法读取后台管理设置，请检查后台连接后重试；未修改口令。"; return; }
         finally { _busy = false; UpdateButtons(); }
+        if (_lifetime.IsCancellationRequested || !WorkspacePanel.Visible(this)) return;
         await ReadCoreAsync(true); UpdateButtons();
     }
-    private async Task BeginDraftAsync(Func<bool> confirm)
+    private void ReviewCalibration(Button source, NoiseCalibrationState snapshot, WorkspaceReview.Copy copy, string action)
     {
-        if (_busy || _verifying || _state is null || _lifetime.IsCancellationRequested) return;
-        // Status polls continue inside a modal dialog; consent belongs to this snapshot.
-        var confirmedState = _state;
-        if (confirmedState.Samples.Count > 0 && !confirm()) return;
-        await SendAsync("begin", confirmedState: confirmedState);
+        var authority = CalibrationAccess.Identity(_access);
+        bool Current() => source.IsEnabled && _connected && !_verifying && !_lifetime.IsCancellationRequested &&
+            authority == CalibrationAccess.Identity(_access) && _state is { } current &&
+            current.InstanceId == snapshot.InstanceId && current.Revision == snapshot.Revision &&
+            current.DraftId == snapshot.DraftId && current.DeviceId == snapshot.DeviceId && current.Context == snapshot.Context;
+        CalibrationReview.Open(source, CalibrationScroll, copy, Current,
+            () => OperationMessage.Text = "校准状态已变化，本次操作未提交，请重新确认。",
+            () => SendAsync(action, confirmedState: snapshot));
     }
-    private async void BeginClicked(object sender, RoutedEventArgs e) =>
-        await BeginDraftAsync(() => MessageBox.Show(WorkspacePanel.DialogOwner(this), "新草稿会替换已有采样草稿，已确认阈值保留。继续吗？",
-            "新建校准草稿", MessageBoxButton.OKCancel) == MessageBoxResult.OK);
+
+    private async void BeginClicked(object sender, RoutedEventArgs e)
+    {
+        if (!BeginDraft.IsEnabled || _state is not { } state) return;
+        if (state.Samples.Count == 0) { await SendAsync("begin", confirmedState: state); return; }
+        ReviewCalibration(BeginDraft, state, new("新建校准草稿", $"原草稿 · {state.Samples.Count} 段采样",
+            $"新草稿使用的麦克风　{state.DeviceName ?? "当前监测麦克风"}",
+            "原草稿的采样记录和标记会被替换。已确认的本机阈值保留。", "替换草稿"), "begin");
+    }
+
     private async void StartClicked(object sender, RoutedEventArgs e) => await SendAsync("start", SceneChoice.SelectedValue as string, LabelChoice.SelectedValue as string);
     private async void CancelClicked(object sender, RoutedEventArgs e) => await SendAsync("cancel");
     private async void RemoveClicked(object sender, RoutedEventArgs e) => await SendAsync("remove", sample: (SampleList.SelectedItem as SampleRow)?.Id);
@@ -365,16 +377,15 @@ public partial class NoiseCalibrationWindow : Window
     {
         if (!double.TryParse(MediumThreshold.Text, out double medium) || !double.TryParse(HighThreshold.Text, out double high) ||
             !NoiseCalibrationContract.Thresholds(medium, high))
-        { OperationMessage.Text = "请输入 -120 至 0 的有限值；第一阈值须高于第二阈值至少 1 dB。"; return; }
+        { OperationMessage.Text = "请输入 −120 至 0 dBFS 的数值。纪律提醒阈值须比视觉提醒阈值至少高 1 dB。"; return; }
         await SendAsync("confirm", medium: medium, high: high);
     }
-    private async void ClearClicked(object sender, RoutedEventArgs e)
+    private void ClearClicked(object sender, RoutedEventArgs e)
     {
-        var expected = _state;
-        if (WorkspacePanel.Embedded(this) &&
-            MessageBox.Show(WorkspacePanel.DialogOwner(this), "恢复后，本机将使用学校配置的提醒阈值。当前采样草稿保留。",
-                "恢复学校阈值", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
-        await SendAsync("clear", confirmedState: expected);
+        if (_state is not { Profile: { } profile } state) return;
+        ReviewCalibration(ClearThresholds, state, new("恢复学校阈值", "将清除已保存的本机阈值",
+            FormatThresholds(profile.MediumDbfs, profile.HighDbfs),
+            $"恢复后使用学校配置的提醒阈值。当前草稿和其中的 {state.Samples.Count} 段采样会保留。", "恢复学校阈值"), "clear");
     }
 
     private void RequestCredential()

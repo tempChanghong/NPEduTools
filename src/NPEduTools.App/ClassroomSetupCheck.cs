@@ -23,6 +23,8 @@ public sealed class ClassroomSetupCheck(
     Func<string, Task<AdminResult>> inspectTask,
     Func<string, bool> fileExists)
 {
+    private readonly ExecutableProbe _probe = ExecutableProbe.For(fileExists);
+
     public async Task<ClassroomSetupReport> RunAsync(CancellationToken token)
     {
         // Each branch reports its own failure, so a missing ClassIsland task does not hide ExamAware issues.
@@ -42,17 +44,18 @@ public sealed class ClassroomSetupCheck(
                 return [Unknown("ClassIsland 程序", ReadFailure("无法读取已保存的位置，请打开程序设置检查配置。", response)),
                     Unknown("管理员自启动任务", "需要先核实 ClassIsland 程序位置。")];
             path = data.Settings.ExecutablePath;
-            program = Program("ClassIsland 程序", path);
+            program = await ProgramAsync("ClassIsland 程序", path, token);
         }
         catch (Exception error) when (error is not OutOfMemoryException && !token.IsCancellationRequested)
         { return [Unknown("ClassIsland 程序", "后台未连接或配置读取失败，请重试。"), Unknown("管理员自启动任务", "尚未取得程序位置。")]; }
 
         if (program.BlocksSwitch)
-            return [program, Unknown("管理员自启动任务", "请先保存有效的 ClassIsland 程序位置，再重新检查。")];
+            return [program, Unknown("管理员自启动任务", "核实 ClassIsland 程序位置后，再检查自启动任务。")];
         ClassroomSetupItem task;
         try
         {
-            var result = await inspectTask(path!);
+            // The read-only administrator client also checks its helper executable before its first await.
+            var result = await Task.Run(() => inspectTask(path!), token);
             token.ThrowIfCancellationRequested();
             task = result.Outcome != "Succeeded" || result.Status is not { } status
                 ? Unknown("管理员自启动任务", "只读检查未完成，请在管理员自启动设置中核实。 " + result.Message)
@@ -77,7 +80,7 @@ public sealed class ClassroomSetupCheck(
             var response = await read("examaware.status", token);
             if (response.Outcome != "Succeeded" || response.ExamAware is not { } state)
                 return [Unknown("ExamAware2 程序", ReadFailure("无法读取配置，请打开考试看板设置检查。", response)), Unknown("考试看板桥接", "连接服务尚未就绪，请在考试看板页面查看原因。")];
-            var program = Program("ExamAware2 程序", state.ExecutablePath);
+            var program = await ProgramAsync("ExamAware2 程序", state.ExecutablePath, token);
             ClassroomSetupItem bridge = state.BridgeState switch
             {
                 "Connected" when state.Packaged != true => new("考试看板桥接", "待处理", "请使用正式打包版本完成配对。", true),
@@ -96,10 +99,19 @@ public sealed class ClassroomSetupCheck(
         { return [Unknown("ExamAware2 程序", "后台未连接或配置读取失败，请重试。"), Unknown("考试看板桥接", "尚未取得连接状态。")]; }
     }
 
-    private ClassroomSetupItem Program(string title, string? path) => string.IsNullOrWhiteSpace(path)
-        ? new(title, "待配置", "尚未保存程序位置。", true)
-        : fileExists(path) ? new(title, "已就绪", "已保存的位置可访问：" + path)
-        : new(title, "待处理", "已保存的程序不存在或不可访问，请重新选择位置：" + path, true);
+    private async Task<ClassroomSetupItem> ProgramAsync(string title, string? path, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return new(title, "待配置", "尚未保存程序位置。", true);
+        // A switch always checks the current file, even if a prior read succeeded.
+        var result = await _probe.CheckAsync(path, token);
+        token.ThrowIfCancellationRequested();
+        return result switch
+        {
+            true => new(title, "已就绪", "已保存的位置可访问：" + path),
+            false => new(title, "待处理", "已保存的程序不存在或不可访问，请重新选择位置：" + path, true),
+            null => Unknown(title, "暂时无法确认程序位置，请稍后重新检查。" + path)
+        };
+    }
     private static ClassroomSetupItem Unknown(string title, string detail) => new(title, "待核实", detail, true);
     private static string ReadFailure(string advice, HostResponse response) => advice +
         (string.IsNullOrWhiteSpace(response.Message) ? "" : " 后台说明：" + response.Message) +

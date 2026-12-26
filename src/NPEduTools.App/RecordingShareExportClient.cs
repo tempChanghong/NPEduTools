@@ -49,7 +49,7 @@ internal static class RecordingShareExportClient
         if (process.ExitCode != 0 || result?.Phase != "Saved")
         {
             string? detail = result is { Phase: "Failed" } ? result.Error : null;
-            throw new IOException(string.IsNullOrWhiteSpace(detail) ? "分享副本未能导出，请检查原片和保存位置。" : detail[..Math.Min(detail.Length, 300)]);
+            throw new IOException(string.IsNullOrWhiteSpace(detail) ? "分享副本未能导出，请检查原视频和保存位置。" : detail[..Math.Min(detail.Length, 300)]);
         }
         var receipt = ValidateReceipt(source, result.OutputFile, result.Bytes);
         await VerifyReceiptFileAsync(receipt).ConfigureAwait(false);
@@ -95,7 +95,7 @@ internal static class RecordingShareExportClient
         });
         try { await check.WaitAsync(TimeSpan.FromSeconds(6)).ConfigureAwait(false); }
         catch (TimeoutException error)
-        { throw new IOException("分享副本核对超时，请查看原片所在的文件夹。", error); }
+        { throw new IOException("分享副本核对超时，请查看原视频所在的文件夹。", error); }
     }
 
     private static async Task CancelWorkerAsync(Process process, Task completion)

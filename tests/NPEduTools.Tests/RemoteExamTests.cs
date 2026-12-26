@@ -72,6 +72,30 @@ public sealed class RemoteExamTests
         private sealed class Release(Action release) : IDisposable { public void Dispose() => release(); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EnvironmentInspectionDoesNotChangeTheDailyModeRequirement(bool switchMode)
+    {
+        using var f = new Fixture();
+        var intent = f.Intent() with { SwitchMode = switchMode };
+        await f.Run(intent);
+        f.Actions.Observation = f.Actions.Observation with { ClassroomMode = "Exam" };
+        var before = f.Store.State;
+        await f.Executor.InspectLocallyAsync();
+        Assert.Equal(before, f.Store.State);
+        if (switchMode)
+        {
+            var error = await Assert.ThrowsAsync<RemoteExamException>(() =>
+                f.Executor.EndLocallyAsync(intent.OperationId, before.Revision));
+            Assert.Equal("DAILY_MODE_REQUIRED", error.Code);
+            Assert.True(f.Store.State.AutomaticPaused);
+            f.Actions.Observation = f.Actions.Observation with { ClassroomMode = "Daily" };
+        }
+        await f.Executor.EndLocallyAsync(intent.OperationId, before.Revision);
+        Assert.False(f.Store.State.AutomaticPaused);
+    }
+
     private sealed class Fixture : IDisposable
     {
         public string DirectoryPath = Path.Combine(Path.GetTempPath(), "NPEduTools-N3-" + Guid.NewGuid());

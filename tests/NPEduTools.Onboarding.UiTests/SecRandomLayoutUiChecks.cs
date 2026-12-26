@@ -20,6 +20,8 @@ internal static partial class Program
         const string savedExecutable = "SecRandomLauncher.exe";
         var savedPath = new TaskCompletionSource<HostRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
         var firstCheck = new TaskCompletionSource<HostRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var laterSave = new TaskCompletionSource<HostRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSave = new TaskCompletionSource<HostResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         var ready = new SecRandomState(savedExecutable, 7, "Ready", DateTimeOffset.Now, null);
         SecRandomState current = new(null, 6, "Unchecked", null, null);
         bool readStatus = true;
@@ -31,7 +33,12 @@ internal static partial class Program
                     "Succeeded", null, "隔离状态", SecRandom: Volatile.Read(ref readStatus) ? Volatile.Read(ref current) : null));
             if (request.Capability == "secrandom.config.set")
             {
-                Assert(request.ExecutablePath == savedExecutable && request.ExpectedRevision == 6, "first configuration saved the wrong path or revision");
+                if (request.ExpectedRevision == 8)
+                {
+                    laterSave.TrySetResult(request);
+                    return releaseSave.Task.WaitAsync(stop.Token);
+                }
+                Assert(request.ExecutablePath == @".\SecRandomLauncher.exe" && request.ExpectedRevision == 6, "first configuration saved the wrong path or revision");
                 Volatile.Write(ref current, ready with { Connection = "Unchecked", CheckedAt = null });
                 savedPath.TrySetResult(request);
                 return Task.FromResult(new HostResponse(Protocol.Version, request.RequestId, "Succeeded", null,
@@ -104,10 +111,12 @@ internal static partial class Program
                 VerifyInViewport(save);
                 CaptureWindow($"secrandom-first-setup-{width}-{height}.png");
             }
-            path.Text = savedExecutable;
+            var draft = (TextBlock)window.FindName("DraftNotice");
+            path.Text = @".\SecRandomLauncher.exe";
+            Assert(draft.IsVisible && draft.Text.Contains("保存"), "first setup does not explain that the path needs saving");
             Click(window, "SaveProgramButton");
             PumpUntil(() => savedPath.Task.IsCompleted && check.IsEnabled && !editor.IsVisible, "saving the path did not expose the check as the next step");
-            Assert(program.Text.Contains(savedExecutable) && !draw.IsEnabled &&
+            Assert(path.Text == savedExecutable && !save.IsEnabled && !draft.IsVisible && program.Text.Contains(savedExecutable) && !draw.IsEnabled &&
                 ReferenceEquals(check.Style, window.FindResource("TeacherPrimary")),
                 "saved path is missing from the configuration card or enabled drawing before an interface check");
             Assert((open.IsVisible && open.IsEnabled) || ((TextBlock)window.FindName("NextActionText")).Text.Contains("启动") ||
@@ -115,9 +124,26 @@ internal static partial class Program
             Resize(520, 440);
             VerifyInViewport(check);
             CaptureWindow("secrandom-awaiting-check-520-440.png");
+            var checkBounds = RelativeBounds(check, window);
+            var openBounds = RelativeBounds(open, window);
+            Snapshot(window, "check-before.png");
             Click(window, "CheckButton");
             PumpUntil(() => firstCheck.Task.IsCompleted && draw.IsEnabled, "the explicit interface check did not enable the tool");
             Assert(open.IsVisible && open.IsEnabled, "the checked program cannot be opened from its configuration section");
+            window.UpdateLayout();
+            Snapshot(window, "check-after.png");
+            var configure = Button(window, "ConfigureButton");
+            Assert(RelativeBounds(check, window) == checkBounds && RelativeBounds(open, window) == openBounds &&
+                checkBounds.Right <= openBounds.Left && check.TabIndex < open.TabIndex && open.TabIndex < configure.TabIndex &&
+                Equals(check.Content, "重新检查") && commands.IsEmpty, "checking a connection moved the actions or launched a command");
+            Volatile.Write(ref current, ready with { Connection = "Unavailable" });
+            PumpUntil(() => !draw.IsEnabled && Equals(check.Content, "检查连接"), "lost connection kept ready actions");
+            window.UpdateLayout();
+            Assert(RelativeBounds(check, window) == checkBounds && RelativeBounds(open, window) == openBounds &&
+                check.TabIndex < open.TabIndex && commands.IsEmpty, "connection loss moved the check and open targets");
+            Volatile.Write(ref current, ready);
+            PumpUntil(() => draw.IsEnabled, "a fresh ready state failed to restore drawing");
+            Checks.Add("SecRandom check, open and configure keep their tap targets and keyboard order after connection and loss.");
 
             Click(window, "DrawButton");
             PumpUntil(() => commands.Count == 1, "draw did not reach the isolated backend");
@@ -181,6 +207,8 @@ internal static partial class Program
             Assert(!editor.IsVisible && path.Text == "unsaved-second-program.exe", "the path editor obscured recovery or discarded the draft");
             CaptureSizes("uncertain", acknowledge);
 
+            Click(window, "AcknowledgeButton");
+            Assert(Button(window, "CancelReceipt").IsVisible, "the inline confirmation did not open");
             Click(window, "DrawButton"); // Even a queued click must not dispatch a second draw.
             Click(window, "CheckButton");
             PumpUntil(() => commands.Count >= 7 && !acknowledge.IsEnabled, "checking the interface did not start");
@@ -198,15 +226,17 @@ internal static partial class Program
             Volatile.Write(ref readStatus, true);
             PumpUntil(() => acknowledge.IsEnabled, "the original recovery action did not return with trustworthy data");
 
-            nint hwnd = new WindowInteropHelper(window).Handle;
-            using var dialogDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var decline = Task.Run(() => RespondToDrawAcknowledgement(hwnd, accept: false, dialogDeadline.Token));
+            Click(window, "ConfirmReceipt");
+            Assert(commands.Count == 7 && acknowledge.IsVisible, "a stale confirmation survived a status change");
             Click(window, "AcknowledgeButton");
-            Assert(decline.GetAwaiter().GetResult() && commands.Count == 7 && acknowledge.IsVisible && !draw.IsEnabled,
+            window.UpdateLayout();
+            VerifyInViewport(Button(window, "CancelReceipt"));
+            VerifyInViewport(Button(window, "ConfirmReceipt"));
+            Click(window, "CancelReceipt");
+            Assert(commands.Count == 7 && acknowledge.IsVisible && !draw.IsEnabled,
                 "cancel cleared the pending draw or sent a command");
-            var confirm = Task.Run(() => RespondToDrawAcknowledgement(hwnd, accept: true, dialogDeadline.Token));
             Click(window, "AcknowledgeButton");
-            Assert(confirm.GetAwaiter().GetResult(), "native acknowledgement did not have a safe default");
+            Click(window, "ConfirmReceipt");
             PumpUntil(() => draw.IsEnabled && !acknowledge.IsVisible, "confirming the original request did not restore the draw action");
             Assert(editor.IsVisible && path.Text == "unsaved-second-program.exe" && program.Text.Contains(savedExecutable),
                 "recovery failed to restore the path draft or changed the saved summary");
@@ -214,10 +244,38 @@ internal static partial class Program
                 commands.Count(x => x.SecRandom?.Action == "quick-draw") == 2, "acknowledgement replayed a draw or used another request");
 
             Checks.Add("Point-name Windows wide and 520x440 minimum: the winner/uncertain status follows the draw, with the acknowledgement fully visible before scrolling");
-            Checks.Add("Timeout, interface check and transport loss retain the original draw; native cancel and acknowledge do not repeat it; show/hide float send distinct actions");
+            Checks.Add("Timeout, interface check and transport loss retain the original draw; inline cancel and acknowledge do not repeat it; show/hide float send distinct actions");
             Checks.Add("First run exposes the path controls; saving moves to explicit interface check, and draw reconciliation preserves an open path draft");
             Checks.Add("Verified setup offers a direct program shortcut; float controls remain separate and expand on demand in compact layout");
             Checks.Add("Late open failures and rejected floating-window commands report in their own section and preserve the confirmed winner");
+
+            var changed = ready with { Revision = 8, ExecutablePath = "other/SecRandomLauncher.exe" };
+            Volatile.Write(ref current, changed);
+            var keep = Button(window, "KeepDraftButton");
+            PumpUntil(() => keep.IsVisible && draft.Text.Contains("后台已更新"), "conflicting draft lost its origin");
+            Click(window, "SaveProgramButton");
+            Assert(!save.IsEnabled && path.Text == "unsaved-second-program.exe" && !laterSave.Task.IsCompleted,
+                "conflict used the latest revision without review");
+            keep.BringIntoView(); window.UpdateLayout();
+            Snapshot(window, "secrandom-path-conflict.png");
+            Click(window, "KeepDraftButton");
+            Assert(save.IsEnabled && path.Text == "unsaved-second-program.exe", "explicitly keeping the draft lost input");
+            Click(window, "SaveProgramButton");
+            PumpUntil(() => laterSave.Task.IsCompleted, "reviewed path was not submitted");
+            var submitted = laterSave.Task.Result;
+            Assert(submitted.ExecutablePath == path.Text && submitted.ExpectedRevision == 8, "reviewed path saved against another base");
+            path.Text = "third/SecRandomLauncher.exe";
+            var normalized = changed with { ExecutablePath = "second/SecRandomLauncher.exe", Revision = 9 };
+            Volatile.Write(ref current, normalized);
+            releaseSave.SetResult(new(Protocol.Version, submitted.RequestId, "Succeeded", null, "已保存", SecRandom: normalized));
+            PumpUntil(() => save.IsEnabled && program.ToolTip as string == normalized.ExecutablePath, "later edit was blocked by its own save");
+            Assert(path.Text == "third/SecRandomLauncher.exe" && editor.IsVisible && draft.IsVisible && !keep.IsVisible &&
+                !configurationFeedback.Text.Contains("已保存"), "saving an earlier edit overwrote or falsely confirmed a newer draft");
+            Volatile.Write(ref current, changed with { Revision = 10 });
+            PumpUntil(() => keep.IsVisible, "second conflict did not return");
+            Click(window, "UseSavedPathButton");
+            Assert(path.Text == changed.ExecutablePath && !save.IsEnabled && !draft.IsVisible, "could not discard the conflicted draft");
+            Checks.Add("Canonical path follows the save response, later input survives, external changes require explicit conflict resolution.");
 
             void CaptureWindow(string file)
             {
@@ -244,6 +302,7 @@ internal static partial class Program
                     VerifyInViewport(draw);
                     VerifyInViewport(operationText);
                     VerifyInViewport(resultAction);
+                    if (acknowledge.IsVisible) VerifyInViewport(Button(window, "CheckSidebarDrawButton"));
                     CaptureWindow($"secrandom-{phase}-{width}-{height}.png");
                 }
             }
@@ -272,23 +331,5 @@ internal static partial class Program
             stop.Cancel();
             try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
         }
-    }
-
-    private static async Task<bool> RespondToDrawAcknowledgement(nint owner, bool accept, CancellationToken token)
-    {
-        int buttonId = accept ? 1 : 2;
-        while (!token.IsCancellationRequested)
-        {
-            nint dialog = GetLastActivePopup(owner);
-            nint button = dialog == 0 || dialog == owner ? 0 : GetDlgItem(dialog, buttonId);
-            if (button != 0)
-            {
-                bool defaultsToCancel = ((long)SendCaptionMessage(dialog, 0x0400, 0, 0) & 0xffff) == 2;
-                return PostDialogCommand(dialog, 0x0111, buttonId, button) && defaultsToCancel;
-            }
-            try { await Task.Delay(20, token); }
-            catch (OperationCanceledException) { break; }
-        }
-        return false;
     }
 }

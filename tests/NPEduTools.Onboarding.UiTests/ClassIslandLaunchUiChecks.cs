@@ -20,7 +20,7 @@ internal static partial class Program
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Application.Current.Dispatcher));
         try
         {
-            foreach (string scenario in new[] { "stopped", "stopped-success", "unknown", "exception", "elevation-unknown", "cancelled-restart", "verification-lost" })
+            foreach (string scenario in new[] { "edited-before-elevation", "stopped", "stopped-success", "unknown", "exception", "elevation-unknown", "cancelled-restart", "verification-lost" })
                 RunClassIslandLaunchCheck(scenario);
         }
         finally { SynchronizationContext.SetSynchronizationContext(previous); }
@@ -71,7 +71,12 @@ internal static partial class Program
                     using var verifyServer = scenario == "verification-lost" ? Server() : null;
                     var verifyRead = verifyServer is null ? null : Read(verifyServer, "classisland.verify");
                     var operation = ClassIslandLaunch(window, Run);
-                    if (scenario is "stopped" or "stopped-success")
+                    if (scenario == "edited-before-elevation")
+                    {
+                        ((TextBox)window.FindName("ExecutablePathBox")).Text = "another.exe";
+                        helper.SetResult(new("NeedsElevation", "隔离需要授权", status));
+                    }
+                    else if (scenario is "stopped" or "stopped-success")
                     {
                         lifetime.Cancel();
                         helper.SetResult(new(scenario == "stopped" ? "NeedsElevation" : "Succeeded", "隔离后台停止后的迟到回执", status));
@@ -92,7 +97,9 @@ internal static partial class Program
                     }
                     PumpUntil(() => operation.IsCompleted, "synthetic launch did not finish"); operation.GetAwaiter().GetResult();
                     Assert(calls == (scenario == "elevation-unknown" ? 2 : 1), "unexpected retry or elevation after the lifetime stopped");
-                    if (scenario is "unknown" or "exception" or "elevation-unknown")
+                    if (scenario == "edited-before-elevation")
+                        Assert(((string?)LaunchField(window, "_launchMessage"))!.Contains("位置已更改"), "edited path dispatched an elevation");
+                    else if (scenario is "unknown" or "exception" or "elevation-unknown")
                     {
                         AssertAdminUnknown(window);
                         Assert(LaunchField(window, "_pendingStartId") is null && LaunchField(window, "_unifiedVerification") is null,

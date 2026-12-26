@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media;
 using NPEduTools.App;
 using NPEduTools.Contracts;
 
@@ -49,7 +50,14 @@ internal static partial class Program
                 new WindowInteropHelper(controller).Handle == 0 && new WindowInteropHelper(main).Handle == hwnd,
                 "the point-name page or file dialogs do not belong to the original native main window");
 
+            var winner = (TextBlock)controller.FindName("WinnerText");
+            var heading = (TextBlock)controller.FindName("ResultHeading");
+            var dot = (System.Windows.Shapes.Ellipse)controller.FindName("ConnectionDot");
+            var connection = (TextBlock)controller.FindName("Connection");
+            var draft = (TextBlock)controller.FindName("DraftNotice");
             Resize(1040, 760);
+            Assert(winner.IsVisible && winner.FontSize >= 28 && heading.IsVisible && heading.Text.Contains("闪抽") &&
+                dot.Fill is not null && dot.Fill == connection.Foreground, "embedded draw or connection indicator lost its presentation");
             Assert(floating.IsExpanded, "wide workspace did not show both floating-window actions");
             CheckCaptionHitTargets(main, hwnd);
             Snapshot(main, "secrandom-main-ready-1040-760.png");
@@ -57,6 +65,21 @@ internal static partial class Program
             Assert(!floating.IsExpanded, $"compact main workspace did not fold floating-window actions (window {main.ActualWidth}, content {scroll.ActualWidth})");
             CheckCaptionHitTargets(main, hwnd);
             Snapshot(main, "secrandom-main-ready-840-600.png");
+            var root = (FrameworkElement)main.Content;
+            var scale = root.LayoutTransform;
+            root.LayoutTransform = new ScaleTransform(.8, .8);
+            main.UpdateLayout();
+            foreach (string name in new[] { "BackButton", "OpenButton", "CheckButton", "ConfigureButton", "DrawButton" })
+            {
+                var button = Button(controller, name);
+                var bounds = button.TransformToAncestor(main).TransformBounds(new Rect(button.RenderSize));
+                var hit = main.InputHitTest(new Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2));
+                Assert(button.IsVisible && bounds.Width >= 43.99 && bounds.Height >= 43.99 &&
+                    hit is DependencyObject visual && (visual == button || button.IsAncestorOf(visual)),
+                    $"{name} no longer has a reachable 44-DIP target at compact density");
+            }
+            root.LayoutTransform = scale;
+            main.UpdateLayout();
             floating.IsExpanded = true;
             Resize(1040, 760);
             Resize(840, 600);
@@ -65,6 +88,10 @@ internal static partial class Program
 
             Click(main, "SecRandomConfigure", true);
             program.Text = "unsaved-program.exe";
+            main.UpdateLayout();
+            Assert(draft.IsVisible && draft.Text.Contains("尚未保存") && draft.Text.Contains("SecRandomLauncher.exe"),
+                "unsaved editor input was presented as the active executable");
+            Snapshot(main, "secrandom-main-draft-840-600.png");
             Click(main, "SecRandomBack", true);
             PumpUntil(() => !panel.IsVisible && homeEntry.IsKeyboardFocused, "Back did not return keyboard focus to the original home entry");
             Click(main, "SettingsTab", true);
@@ -89,6 +116,8 @@ internal static partial class Program
             Resize(840, 600);
             Volatile.Write(ref state, pending);
             PumpUntil(() => acknowledge.IsVisible && acknowledge.IsEnabled, "the original draw could not be reconciled from the main window");
+            Assert(!draft.IsVisible && !heading.IsVisible && winner.FontSize <= 16 && winner.Text.StartsWith("上次回执") &&
+                dot.Fill == connection.Foreground, "pending receipt still emphasized an old winner or exposed the draft");
             Assert(!draw.IsEnabled && Volatile.Read(ref draws) == 0, "receiving an uncertain result reissued a draw");
             var result = (TextBlock)controller.FindName("OperationText");
             Assert(scroll.VerticalOffset == 0 && result.Text.Contains("待核实"), "pending reconciliation was not displayed at the top");
@@ -98,10 +127,17 @@ internal static partial class Program
                 Assert(bounds.Top >= 0 && bounds.Bottom <= scroll.ViewportHeight + 1, "pending reconciliation is clipped in the compact main window");
             }
             Snapshot(main, "secrandom-main-uncertain-840-600.png");
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var confirm = Task.Run(() => RespondToDrawAcknowledgement(hwnd, accept: true, deadline.Token));
             Click(main, "SecRandomAcknowledge", true);
-            Assert(confirm.GetAwaiter().GetResult(), "the main HWND did not own the reconciliation dialog");
+            main.UpdateLayout();
+            var cancel = Button(controller, "CancelReceipt");
+            Assert(cancel.IsVisible && cancel.IsKeyboardFocused && new WindowInteropHelper(controller).Handle == 0 &&
+                new WindowInteropHelper(main).Handle == hwnd, "the inline confirmation needs a safe default in the original window");
+            Click(main, "SecRandomCancelReceipt", true);
+            Assert(acknowledge.IsVisible && !draw.IsEnabled && Volatile.Read(ref state) == pending,
+                "cancel did not preserve the original pending draw");
+            Click(main, "SecRandomAcknowledge", true);
+            Snapshot(main, "secrandom-main-confirm-840-600.png");
+            Click(main, "SecRandomConfirmReceipt", true);
             PumpUntil(() => draw.IsEnabled && !acknowledge.IsVisible, "the original draw did not clear after explicit reconciliation");
 
             Click(main, "HomeTab", true);
@@ -118,8 +154,9 @@ internal static partial class Program
             main.Closed += (_, _) => closed = true;
             Click(main, "CloseWindow", true);
             PumpUntil(() => closed, "close did not use the original main window command");
+            Checks.Add("Classroom roll call at 80% density keeps the entry actions reachable, distinguishes a draft path and de-emphasizes previous winners during verification");
             Checks.Add("Classroom roll call stays inside the same main HWND from home, settings, sidebar and quick-draw guidance; shared caption controls and original draft remain usable");
-            Checks.Add("Main-window wide and compact layout retains the three sections; compact reconciliation is fully visible and uses the main HWND, original draw ID and no replay");
+            Checks.Add("Main-window wide and compact layout retains the three sections; compact inline reconciliation defaults to cancel and uses the main HWND, original draw ID and no replay");
 
             void Resize(double width, double height)
             {

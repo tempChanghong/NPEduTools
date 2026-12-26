@@ -42,7 +42,7 @@ internal static partial class Program
                     DateOnly date = new(2026, 10, 9);
                     type.GetField("_today", flags)!.SetValue(window, date);
                     type.GetMethod("SetViewDate", flags)!.Invoke(window, [date, true]);
-                    ((Expander)Find(owner, "AutoDatedEditor")).IsExpanded = true;
+                    Click(owner, "NewDated");
                     owner.UpdateLayout();
                     ((TextBox)owner.FindName("DatedName")).Text = "隔离单次录课";
                     Click(owner, "AutoSaveDated", true);
@@ -52,11 +52,17 @@ internal static partial class Program
                     rows.SelectedItem = rows.Items.Cast<object>().Single(row =>
                         (string)row.GetType().GetProperty("Key")!.GetValue(row)! == $"fixed/{original.Id:N}/{date:yyyy-MM-dd}");
                     Assert((Guid?)Field("_editingDated") == original.Id, "selecting a fixed plan did not bind its editor");
+                    void Delete()
+                    {
+                        Click(owner, "AutoDeleteDated", true);
+                        Assert(Button(owner, "ConfirmDatedDelete").IsVisible && Book().Dated.Length == 1, "delete bypassed review");
+                        Click(owner, "ConfirmDatedDelete");
+                    }
                     byte[] before = File.ReadAllBytes(planPath);
                     using (var locked = new FileStream(planPath, FileMode.Open, FileAccess.Read, FileShare.Read))
                     {
-                        Click(owner, "AutoDeleteDated", true);
-                        Assert(((TextBlock)owner.FindName("ErrorText")).Text.StartsWith("未应用修改："), "failed delete did not show its failure");
+                        Delete();
+                        Assert(((TextBlock)owner.FindName("DatedFeedback")).Text.StartsWith("未应用修改："), "failed delete did not show its failure");
                         Assert(File.ReadAllBytes(planPath).SequenceEqual(before) && Book().Dated.Single() == original,
                             "failed delete changed the saved or in-memory plan");
                     }
@@ -68,12 +74,12 @@ internal static partial class Program
                             Book().Dated[0].Name == "原时段修改后的名称", "saving after failed delete added a duplicate instead of updating the same entry");
                         Assert(new RecordingPlanBookStore(planPath).Read().Dated.SequenceEqual(Book().Dated), "updated entry did not persist");
                         // The successful update must remain editable and deletable by the same ID.
-                        Click(owner, "AutoDeleteDated", true);
+                        Delete();
                     }
-                    else Click(owner, "AutoDeleteDated", true);
+                    else Delete();
                     Assert(Book().Dated.Length == 0 && new RecordingPlanBookStore(planPath).Read().Dated.Length == 0,
                         "delete retry after releasing the file lock did not remove the original entry");
-                    Assert(Field("_editingDated") is null && ((TextBlock)owner.FindName("ErrorText")).Text == "单日固定时段已删除。",
+                    Assert(Field("_editingDated") is null && ((TextBlock)owner.FindName("DatedFeedback")).Text == "单日固定时段已删除。",
                         "successful delete retained its edit identity or failure feedback");
                     Assert(!((RecordingPreview)Field("_preview")!).Enabled, "failed deletion or retry started a trial");
                     Checks.Add("dated delete: locked file preserves entry; " + (saveInstead ? "save updates the original ID without duplication, then deletes normally" : "explicit delete retry removes the original entry") + "; trial stays stopped");

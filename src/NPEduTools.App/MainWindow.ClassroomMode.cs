@@ -16,11 +16,13 @@ public partial class MainWindow
     private void OpenClassroomModeClicked(object sender, RoutedEventArgs e) => ShowClassroomModeFrom(sender as FrameworkElement);
     private void ShowClassroomMode() => ShowClassroomModeFrom();
 
-    private void ShowClassroomModeFrom(FrameworkElement? anchor = null, Action? returnTo = null, Action? origin = null, string? check = null)
+    private void ShowClassroomModeFrom(FrameworkElement? anchor = null, Action? returnTo = null, Action? origin = null, string? check = null) =>
+        NavigateFromCalibration("课堂模式", anchor, () => EnterClassroomModeWorkspace(anchor, returnTo, origin, check));
+
+    private void EnterClassroomModeWorkspace(FrameworkElement? anchor, Action? returnTo, Action? origin, string? check)
     {
         if (_lifetime.IsCancellationRequested) return;
         if (ClassroomModeWorkspaceHost.Visibility == Visibility.Visible) { RestoreWindow(); return; }
-        if (!ConfirmLeaveWorkspaceCalibration("课堂模式")) return;
         bool keepCalibration = WorkspaceCalibration.Visibility == Visibility.Visible ||
             ExamAwareWorkspaceHost.Visibility == Visibility.Visible || SecRandomWorkspaceHost.Visibility == Visibility.Visible;
         if (anchor is null && WorkspaceCalibration.IsKeyboardFocusWithin) anchor = Keyboard.FocusedElement as FrameworkElement;
@@ -33,7 +35,13 @@ public partial class MainWindow
             _classroomModeWindow = new ClassroomModeWindow(_pipe,
                 () => OpenClassroomSettings(ShowClassIslandPathSettings, "SetupClassIslandButton"),
                 () => OpenClassroomSettings(() => AdminPanelClicked(this, new RoutedEventArgs()), "SetupAdminButton"),
-                OpenClassroomExamAware);
+                OpenClassroomExamAware)
+            {
+                ReadRecording = () => _recording is { StateAvailable: true } ? _recording.State : null,
+                ReadExecution = id => _recording is { AutomaticAvailable: true }
+                    ? _recording.Automatic.Recent.FirstOrDefault(item => item.SessionId == id) : null,
+                OpenRecordingRecords = () => ShowRecordingWorkspace("Records")
+            };
             _classroomModeWindow.SetWorkspaceReturn(ReturnFromClassroomMode);
             ClassroomModeWorkspaceHost.Content = new WorkspacePanel(_classroomModeWindow, this, _classroomModeWindow.WorkspaceVisibilityChanged);
             Closed += (_, _) => _classroomModeWindow.Shutdown();

@@ -1,79 +1,85 @@
 <Window x:Class="NPEduTools.App.StudySeatingUploadWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:NPEduTools.App"
         Title="自习座位表 · NPEduTools" Width="820" Height="730" MinWidth="640" MinHeight="580"
         WindowStartupLocation="CenterOwner" Icon="/Assets/npedutools.ico" UseLayoutRounding="True"
         Background="{DynamicResource TeacherPageBrush}" Foreground="{DynamicResource TeacherTextBrush}"
         FontFamily="{DynamicResource TeacherFont}">
+  <Grid PreviewKeyDown="SeatingPageKeys">
   <ScrollViewer x:Name="SeatingScroll" SizeChanged="SeatingLayoutChanged" VerticalScrollBarVisibility="Auto"
                 HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
-    <StackPanel Margin="16,12" KeyboardNavigation.TabNavigation="Cycle">
+    <StackPanel Margin="16,12">
       <Grid x:Name="SeatingLayout">
-        <Grid.RowDefinitions>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-          <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*"/>
           <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
 
-        <Border x:Name="SeatingScopePane" Grid.Row="0" Grid.Column="0" Style="{DynamicResource SettingsGroupSurface}" Padding="14,10" Margin="0,0,0,10" VerticalAlignment="Top">
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
-              <TextBlock Text="上传目标" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}"/>
-              <TextBlock x:Name="ScopeText" Text="正在核对本班当前版本…" Margin="0,2,0,0" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <StackPanel x:Name="SeatingForm">
+          <Border x:Name="SeatingScopePane" Style="{DynamicResource SettingsGroupSurface}" Padding="14,10" Margin="0,0,0,10" VerticalAlignment="Top">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+              </Grid.ColumnDefinitions>
+              <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                <TextBlock Text="上传目标" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}"/>
+                <TextBlock x:Name="ScopeText" Text="正在核对班级和版本…" Margin="0,2,0,0" FontSize="15" FontWeight="SemiBold"
+                           TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+              </StackPanel>
+              <Button x:Name="RefreshScope" Grid.Column="1" Content="核对当前版本" Click="RefreshClicked" VerticalAlignment="Center"
+                      MinHeight="48" Style="{DynamicResource TeacherQuiet}" AutomationProperties.AutomationId="SeatingRefreshScope"/>
+            </Grid>
+          </Border>
+
+          <Border x:Name="SeatingPreviewPane" Style="{DynamicResource SettingsGroupSurface}" Padding="12,10" Margin="0,0,0,10" VerticalAlignment="Top">
+            <StackPanel>
+              <Border x:Name="PreviewFrame" Background="{DynamicResource TeacherPageBrush}" CornerRadius="6" Padding="8" Height="152">
+                <Grid>
+                  <Image x:Name="Preview" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                         AutomationProperties.Name="所选座位表预览"/>
+                  <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock x:Name="EmptyGlyph" FontFamily="Segoe MDL2 Assets" FontSize="32" Text="&#xE8B9;"
+                               HorizontalAlignment="Center" Foreground="{DynamicResource TeacherAccentBrush}" Margin="0,0,0,10"/>
+                    <Border x:Name="SavedMark" Width="44" Height="44" Margin="0,0,0,10" CornerRadius="22"
+                            BorderBrush="{DynamicResource TeacherSuccessBrush}" BorderThickness="2"
+                            Visibility="Collapsed">
+                      <Path Data="M 2,10 L 8,16 L 21,3" StrokeThickness="2.5" StrokeLineJoin="Round"
+                            StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stroke="{DynamicResource TeacherSuccessBrush}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock x:Name="EmptyDraft" Text="尚未选择座位表图片" Foreground="{DynamicResource TeacherMutedBrush}"
+                               TextAlignment="Center" TextWrapping="Wrap" FontSize="15"/>
+                  </StackPanel>
+                </Grid>
+              </Border>
+              <DockPanel x:Name="DraftRow" Margin="0,8,0,0" Visibility="Collapsed">
+                <Button x:Name="InspectDraft" DockPanel.Dock="Right" Content="放大核对" Click="InspectDraftClicked"
+                        Style="{DynamicResource TeacherButton}" MinHeight="48" Margin="10,0,0,0"/>
+                <TextBlock x:Name="DraftInfo" VerticalAlignment="Center" FontSize="13" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                           TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TeacherMutedBrush}"/>
+              </DockPanel>
             </StackPanel>
-            <Button x:Name="RefreshScope" Grid.Column="1" Content="核对当前版本" Click="RefreshClicked" VerticalAlignment="Center"
-                    Style="{DynamicResource TeacherQuiet}"/>
-          </Grid>
-        </Border>
+          </Border>
 
-        <Border x:Name="SeatingPreviewPane" Grid.Row="1" Grid.Column="0" Style="{DynamicResource SettingsGroupSurface}" Padding="12,10" Margin="0,0,0,10" VerticalAlignment="Top">
-          <StackPanel>
-            <Border x:Name="PreviewFrame" Background="{DynamicResource TeacherPageBrush}" CornerRadius="6" Padding="8" Height="152">
-              <Grid>
-                <Image x:Name="Preview" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
-                       AutomationProperties.Name="所选座位表预览"/>
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                  <Border x:Name="SavedMark" Width="44" Height="44" Margin="0,0,0,10" CornerRadius="22"
-                          BorderBrush="{DynamicResource TeacherSuccessBrush}" BorderThickness="2"
-                          Visibility="Collapsed">
-                    <Path Data="M 2,10 L 8,16 L 21,3" StrokeThickness="2.5" StrokeLineJoin="Round"
-                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stroke="{DynamicResource TeacherSuccessBrush}"
-                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                  </Border>
-                  <TextBlock x:Name="EmptyDraft" Text="尚未选择座位表图片" Foreground="{DynamicResource TeacherMutedBrush}"
-                             TextAlignment="Center" TextWrapping="Wrap" FontSize="15"/>
-                </StackPanel>
-              </Grid>
-            </Border>
-            <TextBlock x:Name="DraftInfo" Margin="0,8,0,0" Visibility="Collapsed" FontSize="13"
-                       TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TeacherMutedBrush}"/>
-          </StackPanel>
-        </Border>
-
-        <Border x:Name="SeatingActionsPane" Grid.Row="2" Grid.Column="0" Style="{DynamicResource SettingsGroupSurface}" Padding="14,12" Margin="0,0,0,10" VerticalAlignment="Top">
-          <StackPanel>
-            <TextBlock x:Name="ResultHeading" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
-                       AutomationProperties.LiveSetting="Polite"/>
-            <TextBlock x:Name="ResultText" Margin="0,4,0,0" FontSize="13" Foreground="{DynamicResource TeacherTextBrush}"
-                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-            <WrapPanel Margin="0,12,0,0">
-              <Button x:Name="ChooseImage" Content="选择图片" Margin="0,0,8,4"
-                      Style="{DynamicResource TeacherButton}" Click="ChooseClicked"/>
-              <Button x:Name="SaveImage" Content="确认上传" IsEnabled="False" Margin="0,0,8,4"
-                      Style="{DynamicResource TeacherPrimary}" Click="SaveClicked"/>
-              <Button x:Name="FinishButton" Content="完成" Visibility="Collapsed" Margin="0,0,0,4"
-                      Style="{DynamicResource TeacherPrimary}" Click="FinishClicked"/>
-            </WrapPanel>
-          </StackPanel>
-        </Border>
+          <Border x:Name="SeatingActionsPane" Style="{DynamicResource SettingsGroupSurface}" Padding="14,12" Margin="0,0,0,10" VerticalAlignment="Top">
+            <StackPanel>
+              <TextBlock x:Name="ResultHeading" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                         AutomationProperties.LiveSetting="Polite"/>
+              <TextBlock x:Name="ResultText" Margin="0,4,0,0" FontSize="13" Foreground="{DynamicResource TeacherTextBrush}"
+                         TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+              <WrapPanel x:Name="UploadActions" Margin="0,12,0,0">
+                <Button x:Name="ChooseImage" Content="选择图片" MinHeight="48" Margin="0,0,8,4"
+                        Style="{DynamicResource TeacherButton}" Click="ChooseClicked"/>
+                <Button x:Name="SaveImage" Content="确认上传" MinHeight="48" IsEnabled="False" Margin="0,0,8,4"
+                        Style="{DynamicResource TeacherPrimary}" Click="SaveClicked"/>
+                <Button x:Name="FinishButton" Content="完成" Visibility="Collapsed" Margin="0,0,0,4"
+                        Style="{DynamicResource TeacherPrimary}" Click="FinishClicked"/>
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
       </Grid>
 
       <Expander Header="展示时机与文件说明" Style="{DynamicResource TeacherExpander}" IsExpanded="False" Margin="0,2,0,0"
@@ -83,4 +89,20 @@
       </Expander>
     </StackPanel>
   </ScrollViewer>
+  <Border x:Name="Inspection" Background="#101614" CornerRadius="14" Padding="16" Visibility="Collapsed"
+          KeyboardNavigation.TabNavigation="Cycle">
+    <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <DockPanel Margin="0,0,0,12">
+        <Button DockPanel.Dock="Right" x:Name="CloseInspectionButton" Content="返回上传页" Style="{DynamicResource TeacherButton}"
+                MinHeight="48" Click="CloseInspectionClicked" Margin="12,0,0,0"/>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="核对座位表" FontSize="20" Foreground="White" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"/>
+          <TextBlock Foreground="#BCD1C5" FontSize="14" Text="{Binding Text, ElementName=ScopeText}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+        </StackPanel>
+      </DockPanel>
+      <local:SeatingViewer Grid.Row="1" x:Name="DraftViewer"/>
+    </Grid>
+  </Border>
+  </Grid>
 </Window>

@@ -102,7 +102,7 @@ public sealed class NpepDiagnosticComparisonTests
         desktop["localCache"]!["mode"] = "Exam"; desktop["localCache"]!["recordingPhase"] = "Recording";
         var result = NpepDiagnosticComparison.Compare(desktop, School(), At);
         foreach (var code in new[] { "LOCAL_REPORTING_PAUSED", "TLS_VALIDATION_FAILED", "LOCAL_TRANSPORT_UNAVAILABLE", "MODE_OBSERVATIONS_DIFFER", "RECORDING_OBSERVATIONS_DIFFER" }) Assert.True(Has(result, code));
-        Assert.Contains("不能据此判定切换失败", result.DisplayText);
+        Assert.Contains("请核实当前模式并重新导出", result.DisplayText);
     }
 
     [Fact]

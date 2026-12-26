@@ -9,8 +9,117 @@ using NPEduTools.Contracts;
 
 internal static partial class Program
 {
+    private static void RunNextRecordingOptionsChecks()
+    {
+        string pipe = "NPEduTools.Test.next-options." + Guid.NewGuid().ToString("N");
+        string path = StartupPreferencesStore.PathFor(pipe).Replace(".startup.json", ".recording.json", StringComparison.Ordinal);
+        var original = new RecordingOptions("fixture", Path.Combine(_output, "A"));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        RecordingPreferencesStore.Save(path, original, replaceExisting: false);
+        var expected = original with { Microphone = false, OutputDirectory = Path.Combine(_output, "B") };
+        var current = original;
+        int writes = 0, reads = 0;
+        using var lifetime = new CancellationTokenSource();
+        var dispatcher = Application.Current.Dispatcher;
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+        var client = new RecordingClient(dispatcher, pipe);
+        var id = (Guid)typeof(RecordingClient).GetField("_client", WorkspaceFlags)!.GetValue(client)!;
+        var server = Task.Run(() => WorkspaceProxy(pipe, request =>
+        {
+            Assert(Protocol.Validate(request) is null && request.Recording is null, "sync mutated the running recorder");
+            var response = new HostResponse(Protocol.Version, request.RequestId, "Succeeded", null, "已确认",
+                Recording: new("Idle", "准备录制"), Automatic: new(true, id, "自动录课已开启", null, []));
+            if (request.Capability == "recording.automatic" && request.Automatic is { Action: not "lease" } cmd)
+            {
+                Assert(cmd.ClientId == id && cmd.Options is not null, "settings toggled scheduling or sent a partial update");
+                if (cmd.Action == RecordingContract.CheckNextOptions)
+                {
+                    Interlocked.Increment(ref reads);
+                    Assert(cmd.Options == current, "read-only reconciliation checked the wrong settings");
+                }
+                else
+                {
+                    Assert(cmd.Action == RecordingContract.UpdateNextOptions, "unexpected settings mutation");
+                    switch (Interlocked.Increment(ref writes))
+                    {
+                        case 1:
+                            Assert(cmd.Options == expected, "first save omitted microphone or folder");
+                            current = cmd.Options!;
+                            break;
+                        case 2:
+                            current = cmd.Options!;
+                            throw new IOException("lost settings receipt");
+                        default:
+                            response = response with { Outcome = "Rejected", ErrorCode = "InvalidAutomaticCommand" };
+                            break;
+                    }
+                }
+            }
+            return Task.FromResult(response);
+        }, lifetime.Token));
+        var window = new RecordingWindow(client, pipe, () => Task.FromResult(new RecordingEnvironment(true, null,
+            [new("fixture", "隔离大屏", 0, 0, 1920, 1080, true)], [new("mic", "隔离麦克风", true)], [new("speaker", "隔离扬声器", true)])));
+        try
+        {
+            Exercise(window, owner =>
+            {
+                PumpUntil(() => window.RecordStart.IsEnabled && client.AutomaticAvailable, "automatic fixture did not load");
+                window.ShowSettingsPanel(() => { });
+                window.OutputDirectory.Text = expected.OutputDirectory;
+                window.MicrophoneSound.IsChecked = false;
+                window.OutputDirectory.BringIntoView();
+                Snapshot(window, "next-options-draft.png");
+                Click(window, "SaveSettings");
+                PumpUntil(() => window.RecordingPreferenceFeedback.Text.Contains("下一场自动录课"), "missing full settings confirmation");
+                Assert(current == expected && RecordingWindow.ReadSavedOptions(pipe) == expected && !window.EchoHint.IsVisible,
+                    "local file, next settings or echo hint disagrees");
+                window.OutputDirectory.BringIntoView();
+                Snapshot(window, "next-options-accepted.png");
+                window.FpsChoice.SelectedIndex = 1;
+                Click(window, "SaveSettings");
+                PumpUntil(() => window.CheckSettings.IsVisible && window.CheckSettings.IsEnabled, "lost receipt did not offer a check");
+                Assert(window.DraftStatus.Text.Contains("尚未确认") && writes == 2, "lost reply triggered a retry or success");
+                Snapshot(window, "next-options-unconfirmed.png");
+                Click(window, "CheckSettings");
+                PumpUntil(() => !window.CheckSettings.IsVisible && window.RecordingPreferenceFeedback.Text.Contains("下一场自动录课"),
+                    "checking did not reconcile the receipt");
+                Assert(reads == 1 && writes == 2, "checking replayed the settings update");
+                window.OutputDirectory.Text = original.OutputDirectory;
+                Click(window, "SaveSettings");
+                PumpUntil(() => window.DraftStatus.Text.Contains("不支持同步"), "old Host incorrectly acknowledged the new options");
+                Assert(writes == 3 && current.OutputDirectory == expected.OutputDirectory && client.Automatic.Enabled &&
+                    RecordingWindow.ReadSavedOptions(pipe)!.OutputDirectory == original.OutputDirectory, "fallback changed the running configuration");
+                Checks.Add("Full next-session folder and mic update matched disk and pipe without toggling the schedule");
+                Checks.Add("A lost reply offers a read-only check without replaying the write");
+                Checks.Add("Legacy automatic Host rejection retains local settings and explains the difference");
+                window.Shutdown();
+            });
+        }
+        finally
+        {
+            window.Shutdown();
+            client.Detach();
+            lifetime.Cancel();
+            var dispose = client.DisposeAsync().AsTask();
+            try
+            {
+                PumpUntil(() => server.IsCompleted && dispose.IsCompleted, "next options fixture did not stop");
+                if (server.IsFaulted) throw server.Exception!.GetBaseException();
+                dispose.GetAwaiter().GetResult();
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+                File.Delete(path);
+            }
+        }
+    }
+
     private static void RunRecordingBitrateSettingsChecks()
     {
+        RunRecordingDraftRecoveryChecks();
+        RunNextRecordingOptionsChecks();
         string pipe = "NPEduTools.Test.recording-budget." + Guid.NewGuid().ToString("N");
         string path = StartupPreferencesStore.PathFor(pipe).Replace(".startup.json", ".recording.json", StringComparison.Ordinal);
         var original = new RecordingOptions("fixture", Path.GetTempPath(), FramesPerSecond: 15, SystemAudio: false, Microphone: false);
@@ -105,6 +214,16 @@ internal static partial class Program
                     SessionActive() && save.IsEnabled && Button(owner, "RecordStop").IsEnabled,
                     "an unknown reply lost the local settings, the retry, or the current session");
                 Snapshot(owner, "recording-bitrate-settings-unconfirmed.png");
+                choice.SelectedValue = "1500";
+                Click(owner, "ReturnRecordingSettings");
+                Click(owner, "EditActiveBudget");
+                Assert(directory.Text == original.OutputDirectory, "active editor restored an unrelated device draft");
+                Volatile.Write(ref state, new RecordingState("Saved", "本场已保存"));
+                PumpUntil(() => window.RecordStart.IsVisible && directory.IsEnabled, "capture controls did not return");
+                Assert(directory.Text == Path.Combine(_output, "unsaved-device-draft") && Equals(choice.SelectedValue, "1500") &&
+                    RecordingWindow.ReadSavedOptions(pipe) == original with { MaximumMegabytesPerHour = 500 },
+                    "budget editor lost the parked folder, revived an old budget or wrote an unsaved draft");
+                Checks.Add("Leaving the budget editor preserves a separate parked folder through the end of recording");
                 Checks.Add("Legacy defaults to 1 GB; active editor persists only the next session budget and preserves pause/stop. Named-pipe confirmation and lost receipt remain distinct.");
                 window.Shutdown();
             });

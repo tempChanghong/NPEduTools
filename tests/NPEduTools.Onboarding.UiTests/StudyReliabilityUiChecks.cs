@@ -12,6 +12,7 @@ internal static partial class Program
         SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(Application.Current.Dispatcher));
         try
         {
+            StudyDisplayClockCheck();
             var errors = new List<Exception>();
             foreach (string scenario in new[] { "manual-status-error", "school-report-error", "school-status-error", "withdrawn-with-error", "projection-with-error", "notification-with-error", "clock-with-error", "policy-with-error", "hidden-status-error", "expired-status-error",
                 "sync-offline", "sync-clock", "sync-timeout", "sync-revoked", "sync-hidden", "sync-paused-cache", "sync-suspended-cache", "sync-offline-active", "sync-transport-stopped" })
@@ -102,7 +103,7 @@ internal static partial class Program
                     var surface = (StudySurface)display.Content;
                     Assert(display.PresentationPulse() is null && ((TextBlock)surface.FindName("Remaining")).Text == "—" &&
                         ((TextBlock)surface.FindName("PhaseText")).Text == (scenario == "sync-clock" ? "学校时间待同步" : "自习安排待同步") &&
-                        ((TextBlock)surface.FindName("SyncText")).Text == (scenario == "sync-clock" ? "学校互联正常" : "学校正在重连") &&
+                        ((TextBlock)surface.FindName("SyncText")).Text == (scenario == "sync-clock" ? "学校已收到设备状态" : "学校正在重连") &&
                         !((Button)surface.FindName("HoldButton")).IsEnabled && !((Button)surface.FindName("SeatingButton")).IsEnabled,
                         "the waiting window still advertised a confirmed class or enabled classroom actions");
                     if (scenario == "sync-timeout")
@@ -149,7 +150,7 @@ internal static partial class Program
                 Assert(pages.Length == 2 && pages.All(page => page.Items.Count == 3 && page.Items.All(item => item.Parts == 1)), "six medium subjects were fragmented or wasted pages");
                 var grid = (Grid)surface.FindName("HomeworkGrid");
                 Assert(grid.Children.OfType<StackPanel>().All(child => Grid.GetRowSpan(child) == 2), "medium homework did not use the full available height");
-                foreach (var child in grid.Children.OfType<StackPanel>()) { child.Measure(new Size(592, 302)); Assert(child.DesiredSize.Height <= 302, "medium homework overflows"); }
+                CheckHomeworkCardHeight(grid);
                 Snapshot(shown, "study-six-medium-subjects.png");
                 clock.Ms += 2000; typeof(StudySurface).GetMethod("Render", WorkspaceFlags | System.Reflection.BindingFlags.DeclaredOnly)!.Invoke(surface, null);
                 Assert(grid.Children.Count == 3, "temporary local status staleness discarded previously loaded homework");

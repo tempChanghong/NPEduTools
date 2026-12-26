@@ -105,6 +105,8 @@ FAST／SLOW 在每个采样时刻对平方后的能量作指数平滑，时间�
 
 ## 联机校准 (Beta)：DLY-2202 同期参考，待实物验证
 
+当前 USB 默认使用[教室现场校准](../USB-FIELD-CALIBRATION.md)。两段各 30 秒，教室声场波动不再阻止续采。新配置 Classroom v3 使用两段修正值的平均值，复核提示使用两段修正值的完整差值。手动参考、USB 严格校准及旧版 Field 记录保留各自的原规则。下文记录最初的实现和协议依据。
+
 2026-10-10：按用户决定，以客服提供的 DLY-2202 说明书为规格依据。依据用户安装的 SoundLab2 协议 DLL、XML 文档和主程序静态实现，已实现独立的只读 HID 适配器和模拟验证。2026-10-11 用户已下单、当天仍无实物；已接入手动参考和单次 USB 诊断，并新增 USB 同期参考：顺序连续读取、与麦克风按同一 Host 单调时钟取窗、自动生成同期读数和固定偏移、第二电平复核、显式保存。完成软件隔离验证不代表实物通信或精度通过，保留 Beta。
 
 代码分为 Core 的 `Dly2202Protocol` / `NoiseUsbReference`、Host 的 `Dly2202Reader` / `SoundMeterService` / `NoiseService.UsbReference` 和 Windows 后端 `WindowsSoundMeterHid`，App 经本机 Named Pipe 请求。无新 NuGet 依赖，不调用厂商 DLL，不启动 SoundLab；Host 启动、OOBE和页面加载均不实例化后端或连接仪表。管理员显式刷新并选择精确路径，最多列出八台，不自动选择。单次诊断依旧一次读取、释放、三秒撤下；USB 同期草稿仅在明确开始时取得共享独占租约，与麦克风一起运行，结束／失败／取消后释放。只发送 `0xB3`，不写仪表配置或内部校正，不自动保存候选参考。详细时效和覆盖门槛见 [sound-meter-acceptance.md](sound-meter-acceptance.md)。

@@ -97,6 +97,8 @@ internal static partial class Program
                 Assert(Element<TextBlock>("ProgressPercent").Text == "66%", "time progress is not actual window progress");
                 Assert(Element<TextBlock>("NoiseStatus").Text == "正在监测" && Element<Canvas>("TrendCanvas").Visibility == Visibility.Visible, "matching fresh execution did not show trend");
                 Assert(Element<TextBlock>("Clock").Text == "20:40:00", "clock is using local time");
+                var remaining = Element<TextBlock>("Remaining");
+                Assert(remaining.Text == "00:50:00" && remaining.FontSize >= 64, "scheduled countdown is wrong or too small");
                 var typeface = new Typeface(Element<TextBlock>("Clock").FontFamily, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
                 Assert(typeface.TryGetGlyphTypeface(out var glyph) && glyph.FamilyNames.Values.Contains("TCloudNumber"), "reference number font did not resolve");
                 Snapshot(window, "study-active.png");
@@ -119,6 +121,7 @@ internal static partial class Program
                 clock.Ms += 1500;
                 PumpUntil(() => Element<TextBlock>("NoiseStatus").Text == "监测状态待确认", "disconnected observations stayed live");
                 Assert(!Element<Button>("HoldButton").IsEnabled && Element<Border>("StageNotice").Visibility == Visibility.Collapsed, "stale display retains controls or notice");
+                Assert(remaining.Text == "—", "stale scheduled countdown stayed live");
                 Assert(Element<TextBlock>("Clock").Text == "20:40:00", "freshness watchdog advanced school time");
                 state = state with { Phase = "Ended", SchoolNow = state.Window!.End }; surface.Apply(state, noise);
                 Assert(Element<TextBlock>("NoticeTitle").Text == "自习结束" && ((SolidColorBrush)Element<Border>("StageNotice").Background).Color.G == 204, "end is not green");

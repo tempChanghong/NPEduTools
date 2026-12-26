@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 
 namespace NPEduTools.App;
@@ -14,7 +15,7 @@ public partial class MainWindow
     private ShortcutEntry[] _shortcuts = [];
     private (ShortcutEntry[] Items, Guid RemovedId)? _beforeShortcutDelete;
     private sealed record ShortcutEdit(ShortcutEntry? Original, Guid? Selection);
-    private sealed record ShortcutFeedback(string Message, ShortcutEntry? Repair = null, bool Error = false);
+    private sealed record ShortcutFeedback(string Message, ShortcutEntry? Repair = null, bool Error = false, bool CanRetry = false);
     private sealed class ShortcutSurface
     {
         public ShortcutFeedback Feedback { get; set; } = new("");
@@ -43,6 +44,13 @@ public partial class MainWindow
         _shortcutStore = new(ShortcutCatalog.PathFor(_pipe));
         ShortcutEditor.SaveRequested += SaveShortcutDraft;
         ShortcutEditor.CancelRequested += CancelShortcutDraft;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.F || Keyboard.Modifiers != ModifierKeys.Control || !ShortcutSearch.IsVisible) return;
+            e.Handled = true;
+            ShortcutSearch.Focus();
+            ShortcutSearch.SelectAll();
+        };
         ReloadShortcuts();
     }
 
@@ -65,16 +73,60 @@ public partial class MainWindow
     private void PopulateShortcuts(Guid? selection = null)
     {
         HomeShortcutItems.ItemsSource = _shortcuts.Take(6).ToArray();
-        ShortcutList.ItemsSource = _shortcuts;
-        ShortcutList.SelectedItem = _shortcuts.FirstOrDefault(item => item.Id == selection);
-        ShortcutEmpty.Visibility = _shortcutsReadable && _shortcuts.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        HomeShortcutEmpty.Visibility = ShortcutEmpty.Visibility;
+        HomeShortcutEmpty.Visibility = _shortcutsReadable && _shortcuts.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         HomeShortcutCount.Text = !_shortcutsReadable ? "暂不可用"
             : _shortcuts.Length > 6 ? $"{_shortcuts.Length} 项 · 显示前 6 项" : $"{_shortcuts.Length} 项";
-        ShortcutCount.Text = _shortcutsReadable ? $"{_shortcuts.Length} / {ShortcutCatalog.MaximumItems} 项" : "快捷项暂不可用";
-        ShortcutSelectionText.Visibility = _shortcuts.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         _quick?.SetShortcuts(_shortcuts);
+        RefreshShortcutList(selection);
+    }
+
+    private bool SearchingShortcuts => !string.IsNullOrWhiteSpace(ShortcutSearch.Text);
+
+    private void RefreshShortcutList(Guid? selection)
+    {
+        // Filter only the manager. The home page, rail and persisted order always use the full catalog.
+        string query = ShortcutSearch.Text.Trim();
+        bool Matches(string text) => text.Contains(query, StringComparison.OrdinalIgnoreCase);
+        var visible = query.Length == 0 ? _shortcuts : _shortcuts.Where(item =>
+            Matches(item.Name) || Matches(item.KindLabel) || Matches(item.Target)).ToArray();
+        ShortcutList.ItemsSource = visible;
+        ShortcutList.SelectedItem = visible.FirstOrDefault(item => item.Id == selection);
+        ShortcutCount.Text = !_shortcutsReadable ? "暂不可用" : query.Length > 0
+            ? $"找到 {visible.Length} 项" : $"{_shortcuts.Length} / {ShortcutCatalog.MaximumItems} 项";
+        ShortcutSearchHint.Visibility = ShortcutSearch.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearShortcutSearch.Visibility = ShortcutSearch.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutEmpty.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutEmptyGlyph.SetResourceReference(System.Windows.Shapes.Path.DataProperty,
+            !_shortcutsReadable ? "SymbolWarning" : SearchingShortcuts ? "SymbolSearch" : "SymbolShortcut");
+        ShortcutEmptyGlyph.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,
+            _shortcutsReadable ? "TeacherAccentBrush" : "TeacherWarningBrush");
+        ShortcutEmptyTitle.Text = !_shortcutsReadable ? "无法读取快捷项" : SearchingShortcuts ? "没有匹配的快捷项" : "还没有快捷项";
+        ShortcutEmptyHint.Text = !_shortcutsReadable ? "修复配置后，点「重新读取」。"
+            : SearchingShortcuts ? "换个关键词，或清除搜索查看全部。" : "添加应用、文件或网址，主页和屏边都能打开。";
         RefreshShortcutControls();
+    }
+
+    private void ShortcutSearchChanged(object sender, TextChangedEventArgs e) =>
+        RefreshShortcutList((ShortcutList.SelectedItem as ShortcutEntry)?.Id);
+
+    private void ClearShortcutSearchClicked(object sender, RoutedEventArgs e)
+    {
+        ShortcutSearch.Clear();
+        ShortcutSearch.Focus();
+    }
+
+    private void ShortcutSearchKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && ShortcutSearch.Text.Length > 0)
+        {
+            e.Handled = true;
+            ShortcutSearch.Clear();
+        }
+        else if (e.Key == Key.Down && ShortcutList.Items.Count > 0)
+        {
+            e.Handled = true;
+            FocusShortcut(((ShortcutEntry)ShortcutList.Items[0]).Id);
+        }
     }
 
     private void RefreshShortcutControls()
@@ -83,17 +135,30 @@ public partial class MainWindow
         int index = ShortcutList.SelectedIndex;
         AddShortcutButton.IsEnabled = editable && _shortcuts.Length < ShortcutCatalog.MaximumItems;
         EditShortcutButton.IsEnabled = RemoveShortcutButton.IsEnabled = editable && index >= 0;
-        MoveShortcutUp.IsEnabled = editable && index > 0;
-        MoveShortcutDown.IsEnabled = editable && index >= 0 && index < _shortcuts.Length - 1;
+        bool browsing = _shortcutEdit is null;
+        ShortcutSearchBox.Visibility = browsing && _shortcutsReadable && (_shortcuts.Length > 0 || SearchingShortcuts)
+            ? Visibility.Visible : Visibility.Collapsed;
+        AddShortcutButton.Visibility = ShortcutToolbar.Visibility = browsing ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutActions.Visibility = index >= 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutSelectionText.Text = ShortcutList.SelectedItem is ShortcutEntry selected ? selected.Name :
+            SearchingShortcuts ? "清除搜索后可排序" : "选择一项即可编辑或调整顺序";
+        ShortcutSelectionText.Visibility = ShortcutList.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        MoveShortcutUp.Visibility = MoveShortcutDown.Visibility = SearchingShortcuts ? Visibility.Collapsed : Visibility.Visible;
+        MoveShortcutUp.IsEnabled = editable && !SearchingShortcuts && index > 0;
+        MoveShortcutDown.IsEnabled = editable && !SearchingShortcuts && index >= 0 && index < _shortcuts.Length - 1;
         UndoShortcutDelete.IsEnabled = editable && _beforeShortcutDelete is not null;
-        UndoShortcutDelete.Visibility = _beforeShortcutDelete is null ? Visibility.Collapsed : Visibility.Visible;
+        UndoShortcutDelete.Visibility = !browsing || _beforeShortcutDelete is null ? Visibility.Collapsed : Visibility.Visible;
         ReloadShortcutsButton.IsEnabled = _shortcutEdit is null;
         ShortcutEditor?.SetSaveEnabled(_shortcutsReadable);
-        SetShortcutRepairButton(HomeRepairShortcutButton, _homeShortcuts, editable);
-        SetShortcutRepairButton(RepairShortcutButton, _managerShortcuts, editable);
+        SetShortcutActions(HomeRepairShortcutButton, HomeRetryShortcutButton, _homeShortcuts, editable);
+        SetShortcutActions(RepairShortcutButton, RetryShortcutButton, _managerShortcuts, editable);
         ApplyShortcutFeedback(HomeShortcutMessage, _homeShortcuts);
         ApplyShortcutFeedback(ShortcutMessage, _managerShortcuts);
-        _quick?.SetShortcutStatus(ShortcutFeedbackText(_railShortcuts), true, ShortcutRepairFor(_railShortcuts) is not null);
+        var railEntry = ShortcutRepairFor(_railShortcuts);
+        _quick?.SetShortcutStatus(ShortcutFeedbackText(_railShortcuts), _shortcutsReadable,
+            railEntry, _railShortcuts.Feedback.Error, editable,
+            railEntry is not null && _railShortcuts.Feedback.CanRetry ? () => RetryShortcut(_railShortcuts, railEntry) : null,
+            waiting: _openingShortcuts.Values.Any(launch => launch.Surface == _railShortcuts));
     }
 
     private void SetShortcutMessage(string message, bool error = false)
@@ -142,12 +207,15 @@ public partial class MainWindow
     private ShortcutEntry? ShortcutRepairFor(ShortcutSurface surface) =>
         surface.Feedback.Repair is { } repair ? _shortcuts.FirstOrDefault(item => item == repair) : null;
 
-    private void SetShortcutRepairButton(Button button, ShortcutSurface surface, bool editable)
+    private void SetShortcutActions(Button repair, Button retry, ShortcutSurface surface, bool editable)
     {
-        var repair = ShortcutRepairFor(surface);
-        button.DataContext = repair;
-        button.Visibility = repair is null ? Visibility.Collapsed : Visibility.Visible;
-        button.IsEnabled = editable;
+        var entry = ShortcutRepairFor(surface);
+        bool visible = entry is not null && (surface != _managerShortcuts || _shortcutEdit is null);
+        repair.DataContext = retry.DataContext = entry;
+        repair.Content = surface.Feedback.CanRetry ? "重新选择文件" : "编辑此项";
+        repair.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        retry.Visibility = visible && surface.Feedback.CanRetry ? Visibility.Visible : Visibility.Collapsed;
+        repair.IsEnabled = retry.IsEnabled = editable;
     }
 
     private void ShortcutNavClicked(object sender, RoutedEventArgs e) => ShowShortcutManager();
@@ -163,7 +231,7 @@ public partial class MainWindow
 
     private void AddShortcutClicked(object sender, RoutedEventArgs e) => EditShortcut(null);
     private void EditShortcutClicked(object sender, RoutedEventArgs e) { if (ShortcutList.SelectedItem is ShortcutEntry entry) EditShortcut(entry); }
-    private void EditShortcut(ShortcutEntry? entry)
+    private void EditShortcut(ShortcutEntry? entry, bool focusTarget = false)
     {
         if (_shortcutEdit is { } open)
         {
@@ -173,12 +241,14 @@ public partial class MainWindow
         }
         if (!_shortcutsReadable || (entry is null && _shortcuts.Length >= ShortcutCatalog.MaximumItems)) return;
         Guid? previous = entry?.Id ?? (ShortcutList.SelectedItem as ShortcutEntry)?.Id;
-        _shortcutEdit = new(entry, previous);
+        if (entry is not null && !ShortcutList.Items.Contains(entry)) ShortcutSearch.Clear();
         ShowShortcutManager();
+        _shortcutEdit = new(entry, previous);
         ShortcutList.SelectedItem = _shortcuts.FirstOrDefault(item => item.Id == previous);
         ShortcutEditor.Begin(entry);
         UpdateShortcutLayout();
         RefreshShortcutControls();
+        FocusShortcutDraft(focusTarget);
     }
 
     private void ShortcutLayoutChanged(object sender, SizeChangedEventArgs e) => UpdateShortcutLayout();
@@ -188,6 +258,12 @@ public partial class MainWindow
         if (ShortcutEditor is null) return;
         bool editing = _shortcutEdit is not null;
         bool split = editing && ShortcutPage.ActualWidth >= 840;
+        bool stack = ShortcutPage.ActualWidth < 600;
+        Grid.SetRow(ShortcutSearchBox, stack ? 1 : 0);
+        Grid.SetColumn(ShortcutSearchBox, stack ? 0 : 1);
+        Grid.SetColumnSpan(ShortcutSearchBox, stack ? 3 : 1);
+        ShortcutSearchBox.Margin = stack ? new Thickness(0, 8, 0, 0) : new Thickness(12, 0, 0, 0);
+        ShortcutSearchBox.MaxWidth = stack ? double.PositiveInfinity : 320;
         ShortcutListPane.Visibility = editing && !split ? Visibility.Collapsed : Visibility.Visible;
         ShortcutEditorColumn.Width = split ? new GridLength(0.95, GridUnitType.Star) : new GridLength(0);
         Grid.SetColumn(ShortcutEditor, split ? 1 : 0);
@@ -195,10 +271,16 @@ public partial class MainWindow
         ShortcutEditor.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void FocusShortcutDraft() => Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+    private void FocusShortcutDraft(bool target = false)
     {
-        if (ShortcutEditor.IsVisible && _shortcutEdit is not null && IsActive) ShortcutEditor.FocusName();
-    });
+        var edit = _shortcutEdit;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (!ShortcutEditor.IsVisible || !ReferenceEquals(edit, _shortcutEdit) || !IsActive) return;
+            if (target) ShortcutEditor.FocusTarget();
+            else ShortcutEditor.FocusName();
+        });
+    }
 
     private void SaveShortcutDraft(ShortcutEntry result)
     {
@@ -214,7 +296,12 @@ public partial class MainWindow
         _shortcutEdit = null;
         UpdateShortcutLayout();
         ApplySavedShortcuts(next, result.Id);
-        SetShortcutMessage("已保存，首页与贴边面板已同步。");
+        SetShortcutMessage("已保存，首页与屏边面板已同步。");
+        if (edit.Original is { Kind: "file" } file && result.Kind == "file" && file.Target != result.Target)
+        {
+            SetShortcutFeedback(_managerShortcuts, new($"已更新“{result.Name}”的位置。点该项右侧的「打开」查看文件。"));
+            RefreshShortcutControls();
+        }
         FocusShortcut(result.Id);
     }
 
@@ -263,7 +350,8 @@ public partial class MainWindow
         var before = _shortcuts;
         int index = ShortcutList.SelectedIndex;
         var next = _shortcuts.Where(item => item.Id != entry.Id).ToArray();
-        Guid? neighbour = next.Length == 0 ? null : next[Math.Min(index, next.Length - 1)].Id;
+        var rows = ShortcutList.Items;
+        Guid? neighbour = rows.Count <= 1 ? null : ((ShortcutEntry)rows[index + 1 < rows.Count ? index + 1 : index - 1]).Id;
         if (!SaveShortcuts(next, neighbour)) return;
         _beforeShortcutDelete = (before, entry.Id);
         SetShortcutMessage($"已移除“{entry.Name}”。原应用或文件仍保留，可撤销本次移除。");
@@ -280,6 +368,7 @@ public partial class MainWindow
     private void MoveShortcutClicked(object sender, RoutedEventArgs e)
     {
         if (_shortcutEdit is not null || ShortcutList.SelectedItem is not ShortcutEntry entry) return;
+        if (SearchingShortcuts) return;
         int current = ShortcutList.SelectedIndex, nextIndex = current + (ReferenceEquals(sender, MoveShortcutUp) ? -1 : 1);
         if (nextIndex < 0 || nextIndex >= _shortcuts.Length) return;
         var next = _shortcuts.ToArray(); (next[current], next[nextIndex]) = (next[nextIndex], next[current]);
@@ -293,12 +382,15 @@ public partial class MainWindow
         if (!ShortcutPage.IsVisible) return;
         if (id is not null && _shortcuts.FirstOrDefault(item => item.Id == id) is { } entry)
         {
+            // A rename, add or undo can put the focused item outside the current search.
+            if (!ShortcutList.Items.Contains(entry)) ShortcutSearch.Clear();
             ShortcutList.SelectedItem = entry;
             ShortcutList.ScrollIntoView(entry);
             ShortcutList.UpdateLayout();
             if (ShortcutList.ItemContainerGenerator.ContainerFromItem(entry) is ListBoxItem row && row.Focus()) return;
             if (ShortcutList.Focus()) return;
         }
+        if (SearchingShortcuts && ShortcutSearch.Focus()) return;
         if (!AddShortcutButton.Focus()) ReloadShortcutsButton.Focus();
     }
 
@@ -311,33 +403,59 @@ public partial class MainWindow
     private void ReloadShortcutsClicked(object sender, RoutedEventArgs e) => ReloadShortcuts();
     private void RepairShortcutClicked(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: ShortcutEntry entry } && _shortcuts.Contains(entry))
-            EditShortcut(entry);
+        var surface = sender == HomeRepairShortcutButton ? _homeShortcuts : _managerShortcuts;
+        if (sender is Button { DataContext: ShortcutEntry entry } && ShortcutRepairFor(surface) == entry)
+            EditShortcut(entry, surface.Feedback.CanRetry);
     }
+
     private void RepairShortcut()
     {
-        if (ShortcutRepairFor(_railShortcuts) is { } entry) EditShortcut(entry);
+        if (ShortcutRepairFor(_railShortcuts) is { } entry) EditShortcut(entry, _railShortcuts.Feedback.CanRetry);
+    }
+
+    private void RetryShortcutClicked(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: ShortcutEntry entry })
+            RetryShortcut(sender == HomeRetryShortcutButton ? _homeShortcuts : _managerShortcuts, entry);
+    }
+
+    private void RetryShortcut(ShortcutSurface surface, ShortcutEntry entry)
+    {
+        if (_shortcutEdit is not null || !surface.Feedback.CanRetry || ShortcutRepairFor(surface) != entry) return;
+        if (surface == _railShortcuts) LaunchRailShortcut(entry, retry: true);
+        else _ = OpenShortcutAsync(entry, surface, retry: true);
     }
 
     private void OpenShortcutClicked(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: ShortcutEntry entry })
-            _ = OpenShortcutAsync(entry, HomePage.Visibility == Visibility.Visible ? _homeShortcuts : _managerShortcuts);
+        if (sender is not FrameworkElement { DataContext: ShortcutEntry entry }) return;
+        var surface = HomePage.Visibility == Visibility.Visible ? _homeShortcuts : _managerShortcuts;
+        // Align the selection with the pressed row now, never when a delayed reply arrives.
+        if (surface == _managerShortcuts && _shortcutEdit is null && ShortcutList.Items.Contains(entry))
+            ShortcutList.SelectedItem = entry;
+        _ = OpenShortcutAsync(entry, surface);
     }
 
-    private void OpenShortcutFromRail(ShortcutEntry entry)
+    private void OpenShortcutFromRail(ShortcutEntry entry) => LaunchRailShortcut(entry, retry: false);
+
+    private void LaunchRailShortcut(ShortcutEntry entry, bool retry)
     {
         if (_quick is not { } rail) return;
         long view = rail.ShortcutViewRevision;
-        _ = OpenShortcutAsync(entry, _railShortcuts, () => rail.CompleteShortcutHandoff(view));
+        _ = OpenShortcutAsync(entry, _railShortcuts, () => rail.CompleteShortcutHandoff(view), retry);
     }
 
-    private async Task OpenShortcutAsync(ShortcutEntry entry, ShortcutSurface surface, Action? onHandoff = null)
+    private static (string Kind, string Target) ShortcutLaunchKey(ShortcutEntry entry)
     {
-        if (_exitBusy || _exiting || !_shortcuts.Contains(entry)) return;
         // The same normalization used for Shell launch is lexical and does not probe a network path.
         var normalized = ShortcutCatalog.Normalize(entry);
-        var key = (normalized.Kind, normalized.Target);
+        return (normalized.Kind, normalized.Target);
+    }
+
+    private async Task OpenShortcutAsync(ShortcutEntry entry, ShortcutSurface surface, Action? onHandoff = null, bool retry = false)
+    {
+        if (_exitBusy || _exiting || !_shortcuts.Contains(entry)) return;
+        var key = ShortcutLaunchKey(entry);
         var existing = _openingShortcuts.Values.FirstOrDefault(launch => launch.Entry.Id == entry.Id || launch.Key == key);
         if (existing is not null)
         {
@@ -352,12 +470,20 @@ public partial class MainWindow
         long now = Environment.TickCount64;
         foreach (var expired in _shortcutDebounceUntil.Where(pair => pair.Value <= now).ToArray())
             _shortcutDebounceUntil.Remove(expired.Key);
-        if (_shortcutDebounceUntil.ContainsKey(key)) return;
+        // A deliberate retry skips only the double-tap delay, never an in-flight launch.
+        if (!retry && _shortcutDebounceUntil.ContainsKey(key)) return;
         if (_openingShortcuts.Count >= MaximumShortcutLaunches)
         {
             SetShortcutFeedback(surface, new($"Windows 正在处理 {_openingShortcuts.Count} 个快捷项。“{entry.Name}”尚未打开，请稍后再点。"));
             RefreshShortcutControls();
             return;
+        }
+
+        foreach (var other in new[] { _homeShortcuts, _managerShortcuts, _railShortcuts })
+        {
+            if (other != surface && other.Feedback.Repair is { } failed &&
+                (failed.Id == entry.Id || ShortcutLaunchKey(failed) == key))
+                SetShortcutFeedback(other, new(""));
         }
 
         var launch = new ShortcutLaunch(entry, surface, key);
@@ -383,15 +509,23 @@ public partial class MainWindow
         }
         catch (Exception error) when (IsShortcutError(error))
         {
-            string message = error switch
-            {
-                FileNotFoundException => "文件缺失或不可读，请编辑此项并重新选择位置。",
-                Win32Exception { NativeErrorCode: 1223 } => "已取消打开。",
-                Win32Exception { NativeErrorCode: 1155 } => "未设置默认应用，请在 Windows 中设置文件关联。",
-                _ => "Windows 未能打开此项，请检查路径、访问权限或默认应用。"
-            };
             if (StillOwnsShortcutFeedback(launch))
-                surface.Feedback = new($"{entry.Name}：{message}", entry, Error: true);
+            {
+                // Lead with the next step so a long filename cannot hide it on the rail.
+                surface.Feedback = error switch
+                {
+                    Win32Exception { NativeErrorCode: 1223 } => new($"已取消打开 · {entry.Name}"),
+                    Win32Exception { NativeErrorCode: 1155 } => new(entry.Kind == "url"
+                        ? $"请先设置默认浏览器 · {entry.Name}" : $"请先为这类文件设置默认应用 · {entry.Name}", Error: true),
+                    IOException or UnauthorizedAccessException or
+                        Win32Exception { NativeErrorCode: 2 or 3 or 5 or 15 or 21 or 32 or 53 or 67 or 1167 }
+                        when entry.Kind == "file" => new(surface == _railShortcuts
+                            ? "暂时无法读取文件"
+                            : $"暂时无法读取文件 · {entry.Name}", entry, Error: true, CanRetry: true),
+                    FileNotFoundException when entry.Kind == "app" => new($"请检查程序位置 · {entry.Name}", entry, Error: true),
+                    _ => new($"Windows 未能打开“{entry.Name}”，请检查路径、访问权限或默认应用。", entry, Error: true)
+                };
+            }
         }
         finally
         {

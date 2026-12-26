@@ -45,12 +45,23 @@ public partial class MainWindow
         e.Handled = true;
     }
 
+    private void SettingsHeaderSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        bool stacked = e.NewSize.Width < 626;
+        System.Windows.Controls.Grid.SetRow(SettingsCategoryTabs, stacked ? 1 : 0);
+        System.Windows.Controls.Grid.SetColumn(SettingsCategoryTabs, stacked ? 0 : 1);
+        System.Windows.Controls.Grid.SetColumnSpan(SettingsCategoryTabs, stacked ? 2 : 1);
+        SettingsCategoryTabs.Margin = new Thickness(0, stacked ? 10 : 0, 0, 0);
+    }
+
     private void GeneralSettingsClicked(object sender, RoutedEventArgs e) => SelectSettingsCategory("General");
     private void TeachingSettingsClicked(object sender, RoutedEventArgs e) => SelectSettingsCategory("Teaching");
     private void ConnectionsSettingsClicked(object sender, RoutedEventArgs e) => ShowConnectionSettings();
     private void NpepSettingsClicked(object sender, RoutedEventArgs e) => ShowSettingsCategory("Npep");
 
-    private void SelectSettingsCategory(string category)
+    private void SelectSettingsCategory(string category) => SetSettingsCategory(category, refresh: true);
+
+    private void SetSettingsCategory(string category, bool refresh)
     {
         HideNotificationWorkspace();
         GeneralSettingsPanel.Visibility = category == "General" ? Visibility.Visible : Visibility.Collapsed;
@@ -64,7 +75,7 @@ public partial class MainWindow
         SettingsScroll.ScrollToTop();
         if (category == "Teaching") ReadManualStudyPreferences();
         if (category == "Connections") { _ = RefreshAdminAsync(); _ = RefreshClassIslandBridgeAsync(); }
-        if (category == "Npep") _ = RefreshNpepAsync();
+        if (refresh && category == "Npep") _ = RefreshNpepAsync();
     }
 
     private void ShowSettingsCategory(string category)

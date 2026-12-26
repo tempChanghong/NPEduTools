@@ -237,9 +237,10 @@ internal sealed class RecordingSession(Action<RecordingState> publish, string? f
             throw new IOException("剩余空间不足以合成 MP4，片段已保留，可释放空间后恢复。");
         string list = Path.Combine(_directory!, "parts.txt"), temporary = Path.Combine(_directory!, "final.partial.mp4");
         await File.WriteAllLinesAsync(list, _parts.Select(p => $"file '{p}'"));
-        await MediaTools.RunAsync("ffmpeg", ["-hide_banner", "-loglevel", "warning", "-n", "-f", "concat", "-safe", "1", "-i", list,
+        await MediaTools.RunAsync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-xerror", "-n", "-f", "concat", "-safe", "1", "-i", list,
             "-map", "0", "-c", "copy", "-movflags", "+faststart", temporary], _directory!, TimeSpan.FromMinutes(2));
-        _completedSeconds = await MediaTools.VerifyAsync(temporary, _options!.SystemAudio || _options.Microphone, _width, _height);
+        _completedSeconds = await MediaTools.VerifyMergedAsync(temporary, _options!.SystemAudio || _options.Microphone,
+            _width, _height, _completedSeconds, _options.FramesPerSecond, _parts.Count);
         File.Move(temporary, _output!);
         // Keep the original pieces until the verified result can be read back
         // after losing the Host connection.

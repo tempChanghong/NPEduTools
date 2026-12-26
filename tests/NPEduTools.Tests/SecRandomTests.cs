@@ -199,13 +199,26 @@ public sealed class SecRandomTests
         Assert.Equal("Succeeded", f.Service.Handle(f.Command("acknowledge", draw.RequestId)).Outcome);
         f.Uncertain = false; f.Service.Handle(f.Command("quick-draw")); await f.Wait(); Assert.Equal(2, f.Draws);
     }
-    [Fact] public async Task RunningIntentBecomesUnknownAfterRestart()
+    [Theory]
+    [InlineData("check")]
+    [InlineData("open")]
+    [InlineData("show-float")]
+    [InlineData("hide-float")]
+    [InlineData("quick-draw")]
+    public async Task RunningIntentBecomesUnknownAfterRestart(string action)
     {
         var pending = new TaskCompletionSource<SecRandomReply>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var f = new Fixture((_, _, token) => pending.Task.WaitAsync(token)); f.Configure();
-        f.Service.Handle(f.Command("quick-draw"));
+        var original = f.Command(action);
+        Assert.Equal("Accepted", f.Service.Handle(original).Outcome);
         await using var recovered = f.CreateService();
-        Assert.Equal("Unknown", recovered.Snapshot().Operation!.State);
+        var receipt = recovered.Snapshot().Operation!;
+        Assert.Equal("Unknown", receipt.State);
+        Assert.Equal(original.RequestId, receipt.RequestId);
+        Assert.Equal(action, receipt.Action);
+        var blocked = recovered.Handle(f.Command("quick-draw"));
+        Assert.Equal("ResultUncertain", blocked.ErrorCode);
+        Assert.DoesNotContain("历史", blocked.Message);
         pending.SetResult(new(true, "success", "done")); await f.Wait();
     }
     [Fact] public async Task CorruptConfigIsPreservedAndStatusIsReadable()

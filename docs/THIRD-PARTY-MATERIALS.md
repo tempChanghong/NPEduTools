@@ -46,3 +46,11 @@ ExamAware SDK：解开 plugin-sdk 对应完整仓库，按根 package.json 的 p
 [本版本发布页](https://github.com/tempChanghong/NPEduTools/releases/tag/v1.0.0) 提供项目源码和第三方源码附件，公开时必须和二进制同时提供。程序 ZIP 也直接携带这两类材料。维护者可运行 `scripts/collect-third-party-sources.ps1 -OutputDirectory <目录>` 重新收集并核验；不得以 GitHub 自动生成的本项目 Source code ZIP 替代第三方源码。
 
 升级依赖后须重新核对 actual deps、bundle inputs、许可证和源码锁定信息。历史缺少 Gyan 完整对应材料的候选仍不应重新分发；本次专用构建与其是不同制品，不能只把旧 Gyan EXE 塞进新包来替代。
+
+## 后续开发版的界面字体（2026-12-20）
+
+以下仅适用于包含字体重构的开发版。上面的 v1.0.0 清单保持原样。
+
+- [Inter 4.1](../src/NPEduTools.App/Assets/Fonts/Inter/SOURCE.md) 的 Regular、Medium、SemiBold 和 Bold 静态字体内嵌于应用。发布目录 `Assets/Fonts/Inter/` 包含来源记录和 [SIL Open Font License 1.1 原文](../src/NPEduTools.App/Assets/Fonts/Inter/LICENSE.txt)。
+- 大号计时和自习报告主读数沿用 [TCloudNumber Bold](../src/NPEduTools.App/Assets/Study/Fonts/SOURCE.md)。Microsoft YaHei UI 和 Windows 图标字体由系统提供。
+- [MiSans 4.009](../src/NPEduTools.App/Assets/Fonts/MiSans/SOURCE.md) 的 Regular、Semibold 两个原版字重内嵌于应用。小米的[许可协议](../src/NPEduTools.App/Assets/Fonts/MiSans/LICENSE.pdf)和版权声明位于发布目录 `Assets/Fonts/MiSans/`。源码仓库只提供构建规则、协议和来源记录。

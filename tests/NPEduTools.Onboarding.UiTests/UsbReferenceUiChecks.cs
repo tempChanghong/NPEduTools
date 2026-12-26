@@ -9,7 +9,7 @@ using NPEduTools.Host;
 
 internal static partial class Program
 {
-    private sealed class UsbUiCapture(double digital) : IReferenceNoiseCapture
+    private sealed class UsbUiCapture(double digital, bool transient = false, bool varying = false) : IReferenceNoiseCapture
     {
         public string DeviceName => "隔离模拟参考麦克风";
         public string Signature => ReferenceNoiseMeter.AlgorithmVersion + "|48000|1|32|gain=.7|mute=False";
@@ -22,7 +22,10 @@ internal static partial class Program
         public void Start() => _timer = new(_ =>
         {
             if (Disposed) return;
-            int n = Interlocked.Increment(ref _frames); double e = Math.Pow(10, digital / 10);
+            int n = Interlocked.Increment(ref _frames);
+            double db = varying ? digital + 3.5 * Math.Sin(n / 13d) + Math.Sin(n / 4d) :
+                transient && n == 90 ? digital - 28 : digital;
+            double e = Math.Pow(10, db / 10);
             ReferenceFrame?.Invoke(new(.1, e, e, e, .1, 0, false, n > 50));
         }, null, 100, 100);
         public void Dispose() { Interlocked.Exchange(ref _disposed, 1); _timer?.Dispose(); }
@@ -56,7 +59,9 @@ internal static partial class Program
                 Assert(owner.Title.Contains("(Beta)"), "USB reference lost Beta title");
                 Assert(backend.Opens == 0 && backend.Enumerations == 0 && capture is null, "load touched devices");
                 Assert(((WrapPanel)owner.FindName("ManualReferenceInputs")).Visibility == Visibility.Collapsed, "USB page allows manual override");
+                Assert(Equals(Button(owner, "RefreshStatus").Content, "刷新状态"), "empty secret offered verification");
                 ((PasswordBox)owner.FindName("ManagementSecret")).Password = "wrong-password";
+                Assert(Equals(Button(owner, "RefreshStatus").Content, "验证口令并刷新"), "entered secret did not offer verification");
                 Click(owner, "RefreshStatus");
                 PumpUntil(() => ((TextBlock)owner.FindName("OperationMessage")).Text.Contains("验证未通过"), "refresh did not reject wrong password");
                 Assert(backend.Opens == 0 && capture is null, "refresh verification touched sensors");
@@ -76,10 +81,13 @@ internal static partial class Program
                 uiType.GetMethod("UpdateButtons", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(owner, null);
                 Assert(Button(owner,"RefreshStatus").IsVisible && Button(owner,"SetupStep").IsEnabled && !Button(owner,"ConfirmProfile").IsEnabled,
                     "lost connection traps sampling view or permits stale save");
+                Assert(Equals(Button(owner, "RefreshStatus").Content, "刷新状态"), "disconnect exposed hidden credentials");
                 Click(owner,"SetupStep");
+                Assert(Equals(Button(owner, "RefreshStatus").Content, "验证口令并刷新"), "reconnect action lost verification");
                 Assert(((PasswordBox)owner.FindName("ManagementSecret")).IsVisible,"lost connection cannot reach credentials");
                 Click(owner,"RefreshStatus");
                 PumpUntil(()=>((FrameworkElement)owner.FindName("SamplePanel")).IsVisible && Button(owner,"CancelSample").IsEnabled,"refresh could not return to the active sampling step");
+                Assert(Equals(Button(owner, "RefreshStatus").Content, "刷新状态"), "reconnected sampling still offered verification");
                 Assert(backend.Opens==1,"workflow recovery started an extra USB capture");
                 var observer = new NoiseReferenceWindow(pipe, "synthetic-meter") { Owner = owner };
                 observer.Show(); PumpUntil(() => Button(observer, "CancelSample").IsEnabled, "observer did not see current capture");
@@ -126,7 +134,7 @@ internal static partial class Program
         var meter=new SoundMeterService(()=>backend,value=>value==secret?null:"MANAGEMENT_SECRET_INVALID");
         int creates=0;UsbUiCapture? capture=null;
         var noise=new NoiseService(_=>throw new Exception("No real/formal microphone"),()=>[new("synthetic-mic","Synthetic")],directory:folder,management:management,
-            referenceCreate:_=>capture=new(backend.Value-90+(++creates==2?4:0)),referenceMeterOpen:meter.OpenReferenceAsync);
+            referenceCreate:_=>capture=new(backend.Value-90+(++creates==2?8:0), transient: creates==1),referenceMeterOpen:meter.OpenReferenceAsync);
         var initial=noise.Snapshot();noise.Handle(new(1,Guid.NewGuid(),"noise.command",Noise:new("select",initial.InstanceId,initial.Revision,"synthetic-mic")));
         string pipe="NPEduTools.Test.field-reference."+Guid.NewGuid().ToString("N");using var stop=new CancellationTokenSource();
         var serving=Task.Run(()=>new PipeServer(pipe,new DeviceReader(),_=>{},noise:noise,soundMeter:meter).RunAsync(stop.Token));
@@ -134,21 +142,24 @@ internal static partial class Program
         try {
             Exercise(window,owner=> {
                 PumpUntil(()=>Button(owner,"BeginDraft").IsEnabled,"field Host not connected");
-                Assert(((ComboBox)owner.FindName("WorkflowChoice")).SelectedValue as string=="Field","USB did not default to field mode");
-                Assert(((TextBox)owner.FindName("Stability")).Text=="20" && ((TextBox)owner.FindName("CheckTolerance")).Text=="3","field engineering defaults missing");
-                Assert(!((Expander)owner.FindName("AdvancedSettings")).IsExpanded,"field wizard exposed engineering parameters by default");
+                Assert(((ComboBox)owner.FindName("WorkflowChoice")).SelectedValue as string=="Classroom","USB did not default to classroom mode");
+                Assert(!((FrameworkElement)owner.FindName("AdvancedSettings")).IsVisible &&
+                    ((FrameworkElement)owner.FindName("ClassroomGuide")).IsVisible, "classroom setup exposed limit fields");
                 Assert(backend.Opens==0 && capture is null,"field page opened sensors on load");
                 ((PasswordBox)owner.FindName("ManagementSecret")).Password=secret;Click(owner,"BeginDraft");
-                PumpUntil(()=>Button(owner,"StartSample").IsEnabled,"field draft unavailable");Click(owner,"StartSample");
+                PumpUntil(()=>Button(owner,"CancelSample").IsEnabled,"one-click classroom capture did not start");
                 PumpUntil(()=>creates==2,"field first stage did not automatically start its owned check",48);
                 PumpUntil(()=>noise.ReferenceHandle(new(1,Guid.NewGuid(),"noise.reference.status")).NoiseReference?.Evaluation.Assessment?.WarningRequired==true,"field check warning missing",48);
                 PumpUntil(()=>((CheckBox)owner.FindName("AcceptReferenceWarning")).Visibility==Visibility.Visible,"warning confirmation checkbox missing");
                 Assert(((FrameworkElement)owner.FindName("ResultPanel")).IsVisible && Button(owner,"ConfirmProfile").IsVisible,"field completion did not advance to visible results");
                 Assert(!Button(owner,"ConfirmProfile").IsEnabled,"warning bypassed without deliberate acknowledgement");
                 Assert(backend.Opens==2 && backend.Disposals==2 && capture!.Disposed,"automatic pair retained sensor handles");
-                Assert(((TextBlock)owner.FindName("EvaluationStatus")).Text.Contains("未验证全量程"),"same-level field result claimed a broad validation range");
+                Assert(((TextBlock)owner.FindName("EvaluationStatus")).Text.Contains("两段修正值相差") &&
+                    ((TextBlock)owner.FindName("ClassroomOffset")).IsVisible, "missing classroom correction or difference");
                 var observed=noise.ReferenceHandle(new(1,Guid.NewGuid(),"noise.reference.status")).NoiseReference!;
                 var first=observed.Draft!.Samples.Single(x=>x.Role=="Primary");
+                Assert(first.MaximumDbfs-first.MinimumDbfs > 20 && observed.Evaluation.CheckErrorDb > 7.9 &&
+                    observed.Evaluation.OffsetDb is > 85.9 and < 86.1, "transient or 8dB disagreement lost the two-window mean");
                 var continuation=observed with {Revision=101,Draft=observed.Draft with {Samples=[first]}};
                 var continuationCheck=typeof(NoiseReferenceWindow).GetMethod("OwnsFieldContinuation",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!;
                 bool Owns(NoiseReferenceState candidate)=>(bool)continuationCheck.Invoke(null,[candidate,continuation.Draft.Id,100L,first.Id])!;
@@ -158,15 +169,15 @@ internal static partial class Program
                 ((ScrollViewer)owner.FindName("ReferencePageScroll")).ScrollToBottom();owner.UpdateLayout();
                 Snapshot(owner,"field-reference-warning.png");
                 ((CheckBox)owner.FindName("AcceptReferenceWarning")).IsChecked=true;Assert(Button(owner,"ConfirmProfile").IsEnabled,"acknowledgement did not enable save");
-                Click(owner,"ConfirmProfile");PumpUntil(()=>noise.ReferenceHandle(new(1,Guid.NewGuid(),"noise.reference.status")).NoiseReference?.Profile is {Workflow:"Field",WarningAcknowledged:true},"field acknowledgement/profile not saved");
-                PumpUntil(()=>Button(owner,"StartSample").IsEnabled && ((TextBlock)owner.FindName("ProfileStatus")).Text.Contains("已明确接受"),"field save response did not settle in WPF");
+                Click(owner,"ConfirmProfile");PumpUntil(()=>noise.ReferenceHandle(new(1,Guid.NewGuid(),"noise.reference.status")).NoiseReference?.Profile is {Workflow:"Classroom",Version:3,WarningAcknowledged:true},"field acknowledgement/profile not saved");
+                PumpUntil(()=>Button(owner,"StartSample").IsEnabled && ((TextBlock)owner.FindName("ProfileStatus")).Text.Contains("已确认估算可能有偏差"),"field save response did not settle in WPF");
                 Snapshot(owner,"field-reference-confirmed.png");
                 Click(owner,"ReviewSamples");
                 Assert(Button(owner,"StartSample").IsVisible,"return-to-sampling did not expose retry action");
                 Click(owner,"StartSample");PumpUntil(()=>creates==3 && Button(owner,"CancelSample").IsEnabled,"field retry did not start");
                 owner.Close();PumpUntil(()=>!owner.IsVisible && backend.Disposals==3 && capture!.Disposed,"field owner close failed to cancel/release");
                 Assert(creates==3,"closed field owner resumed a fourth capture");
-                Checks.Add("Field WPF/private Host pipe + synthetic HID/microphone: USB defaults 20/3, one-click two 30s stages, same-level validation scope, 4dB warning requires checkbox, save records acknowledgement, close cancels; no real sensors");
+                Checks.Add("Field WPF/private Host pipe + synthetic HID/microphone: one click starts two 30s stages, 28dB swing continues, 8dB difference requires checkbox, save records acknowledgement, close cancels; no real sensors");
             });
         } finally {
             window.Close();stop.Cancel();try{serving.GetAwaiter().GetResult();}catch(OperationCanceledException){}

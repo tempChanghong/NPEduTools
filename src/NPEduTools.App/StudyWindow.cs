@@ -14,7 +14,6 @@ public sealed partial class StudyWindow : Window
     private readonly StudyDisplayContinuation _continuation;
     public bool CanKeepAfterReadFailure => !_shutdown && IsVisible && _continuation.CanKeep;
     private StudyHostState? _state;
-    private StudySeatingUploadWindow? _seatingUpload;
     private bool _shutdown;
     private Guid? _hideRequest;
     private readonly Guid _appInstance = Guid.NewGuid();
@@ -53,7 +52,8 @@ public sealed partial class StudyWindow : Window
         ShowInTaskbar = false; Topmost = true; Title = manual?"NPEduTools · 手动自习":"NPEduTools · 学校自习";
         // A pending management hide can settle after shutdown. Do not navigate
         // back into the owning MainWindow once its presentation has been closed.
-        _surface = new(HideAsync, () => { if (_shutdown) return; HideDisplay(); manage(); }, muted, time, AuthorizeReminderAsync,manual?EndAsync:null); Content = _surface;
+        _surface = new(HideAsync, () => { if (!_shutdown) manage(); }, muted, time, AuthorizeReminderAsync, manual ? EndAsync : null);
+        Content = _surface;
         _surface.OpenBanjian = OpenBanjianAsync;
         if (FindBanjianCompanion() is { } companion) _surface.SetBanjianEditMode(companion.SupportsEdit);
         _surface.StageNotice.IsVisibleChanged += (_, _) =>
@@ -66,7 +66,11 @@ public sealed partial class StudyWindow : Window
             if (IsVisible && !_continuation.CanKeep) HideDisplay();
             else CheckBanjian();
         };
-        if (!manual) _surface.SeatingUploadRequested += OpenSeatingUpload;
+        if (!manual)
+        {
+            _surface.SeatingUploadRequested += OpenSeatingUpload;
+            _surface.SeatingRetryRequested += RetrySeating;
+        }
         Activated += (_, _) =>
         {
             if (_shutdown || _banjianProcess is null && _borrowedBanjianWindow == 0) return;
@@ -107,8 +111,9 @@ public sealed partial class StudyWindow : Window
     private void ApplyState(StudyHostState state, NoiseState? noise, TimeSpan transportAge, StudyPhotoState? photos,
         NpepState? connection, NoiseCalibrationStatus? calibration)
     {
-        if (_state?.Display?.InstanceId != state.Display?.InstanceId || _state?.Window != state.Window || _state?.Version != state.Version)
-        { DismissSeatingUpload(); _hideRequest = null; _surface.ReturnError(null); _surface.SetBanjianStatus(null); }
+        if (_state?.Display?.InstanceId != state.Display?.InstanceId || _state?.Window != state.Window ||
+            _state?.Version != state.Version || _state?.Mode != state.Mode || _state?.Manual?.SessionId != state.Manual?.SessionId)
+        { DismissSeatingUpload(); ResetSeating(scopeChanged: true); _hideRequest = null; _surface.ReturnError(null); _surface.SetBanjianStatus(null); }
         if (!state.ClockReady || state.PolicyState != "APPLIED" || state.Phase is not ("Preparing" or "Active")) DismissSeatingUpload();
         _state = state; _surface.Apply(state, noise, transportAge, connection, calibration);
         _surface.ApplyPhotos(photos);
@@ -118,13 +123,10 @@ public sealed partial class StudyWindow : Window
     private void OpenSeatingUpload()
     {
         if (_shutdown || _manual || !IsVisible) return;
-        if (_seatingUpload is { } existing) { existing.Activate(); return; }
-        var dialog=new StudySeatingUploadWindow(_pipe) { Owner=this, Topmost=true }; _seatingUpload=dialog;
-        try { dialog.ShowDialog(); }
-        finally { if (ReferenceEquals(_seatingUpload,dialog)) _seatingUpload=null; dialog.Dismiss(); }
+        _surface.OpenSeatingEditor(_pipe, this);
     }
-    private void DismissSeatingUpload() { var dialog=_seatingUpload; _seatingUpload=null; dialog?.Dismiss(); }
-    public void HideDisplay() { CloseBanjian(); DismissSeatingUpload(); Hide(); _surface.Suspend(); _homeworkRead?.Cancel(); _seatingRead?.Cancel(); }
+    private void DismissSeatingUpload() => _surface.DismissSeatingEditor();
+    public void HideDisplay() { CloseBanjian(); DismissSeatingUpload(); Hide(); _surface.Suspend(); _homeworkRead?.Cancel(); CancelSeatingRead(); }
     public void ShowDisplay()
     {
         if (_shutdown) return;
@@ -142,7 +144,7 @@ public sealed partial class StudyWindow : Window
             Show();
         }
     }
-    public void Shutdown() { _shutdown = true; CloseBanjian(); DismissSeatingUpload(); _homeworkRead?.Cancel(); _seatingRead?.Cancel(); _seatingKey = null; _surface.ClearSeating(); _surface.Stop(); Close(); }
+    public void Shutdown() { _shutdown = true; CloseBanjian(); DismissSeatingUpload(); _homeworkRead?.Cancel(); CancelSeatingRead(); _seatingKey = null; _surface.ClearSeating(); _surface.Stop(); Close(); }
     private void UpdateHomework(StudyHostState state)
     {
         if (state.Homework is not { State: "READY", SnapshotId: { } id, Chunks: > 0 and <= 128 } homework)
@@ -208,28 +210,31 @@ public sealed partial class StudyWindow : Window
         catch(Exception e)when(e is IOException or OperationCanceledException or InvalidDataException or JsonException or UnauthorizedAccessException or TimeoutException)
         { if(Current())_surface.ReturnError("结束请求待确认，请核对后台状态；未停止其他会话。"); }
     }
-    private async Task HideAsync()
+    private async Task<bool> HideAsync()
     {
-        if (_state is not { Display: { } display, Window: { } window, Version: { } version }) return;
+        if (_state is not { Display: { } display, Window: { } window, Version: { } version }) return false;
         var id = _hideRequest ??= Guid.NewGuid();
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             var reply = await HostClient.RequestAsync(_pipe, new HostRequest(1, id, _manual?"manual.study.hide":"study.hide", StudyHide: new(display.InstanceId, version, window)), timeout.Token);
-            if (_shutdown || _hideRequest != id || _state?.Display?.InstanceId != display.InstanceId || _state.Window != window || _state.Version != version) return;
-            if (reply.Outcome == "Succeeded" && reply.Study is { Display: { Available: false } confirmation } confirmed &&
+            if (_shutdown || !IsVisible || _hideRequest != id || _state?.Display?.InstanceId != display.InstanceId || _state.Window != window || _state.Version != version) return false;
+            _hideRequest = null;
+            if (reply.Outcome == "Succeeded" && reply.Study is { PolicyState: "APPLIED", ClockReady: true,
+                ProjectionPriority: false, Display: { Selected: true, Available: false } confirmation } confirmed &&
+                StudyPresentationTiming.CanHideDisplay(confirmed) &&
                 confirmation.InstanceId == display.InstanceId && confirmed.Version == version && confirmed.Window == window &&
                 double.IsFinite(confirmation.HiddenRemainingSeconds) && confirmation.HiddenRemainingSeconds>0 &&
                 confirmation.HiddenRemainingSeconds<=(_manual?10801:StudyIdleReturn.DefaultSeconds))
-            { _surface.ReturnError(null); HideDisplay(); }
-            else _surface.ReturnError("后台尚未确认收起期限，请重试；没有停止监测。");
-            if (_hideRequest == id) _hideRequest = null;
+            { _surface.ReturnError(null); HideDisplay(); return true; }
+            _surface.ReturnError("后台尚未确认收起期限，请重试。");
         }
         catch (Exception e) when (e is IOException or InvalidDataException or TimeoutException or OperationCanceledException or JsonException or UnauthorizedAccessException)
         {
             // Retain request id: uncertain transport must not create a renewed hide lease.
             if (!_shutdown && _hideRequest == id && _state?.Display?.InstanceId == display.InstanceId && _state.Window == window && _state.Version == version)
-                _surface.ReturnError("后台连接待恢复，请重试；没有停止监测。");
+                _surface.ReturnError("后台连接待恢复，请重试。");
         }
+        return false;
     }
 }

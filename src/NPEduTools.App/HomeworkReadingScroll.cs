@@ -18,6 +18,7 @@ internal sealed class HomeworkReadingScroll : FrameworkElement, IScrollInfo
     {
         _lines = lines; _family = family; _dpi = dpi; _scrolled = scrolled;
         _requested = _lines.LineAt(anchor) * _lines.LineHeight;
+        SetResourceReference(HomeworkReadingPaper.ContrastInkProperty, "StudyPaperContrastInk");
         ClipToBounds = true;
         AutomationProperties.SetName(this, "作业正文");
     }
@@ -31,6 +32,9 @@ internal sealed class HomeworkReadingScroll : FrameworkElement, IScrollInfo
     public double ViewportHeight { get; private set; }
     public double HorizontalOffset => 0;
     public double VerticalOffset { get; private set; }
+    private int FirstVisibleLine => (int)Math.Floor(VerticalOffset / _lines.LineHeight);
+    internal int FirstVisibleOffset => _lines.Starts.Length == 0 ? 0 :
+        _lines.Starts[Math.Min(_lines.Starts.Length - 1, FirstVisibleLine)];
     protected override Size MeasureOverride(Size available) => new(
         double.IsFinite(available.Width) ? available.Width : _lines.Width,
         double.IsFinite(available.Height) ? Math.Min(available.Height, ExtentHeight) : ExtentHeight);
@@ -47,10 +51,10 @@ internal sealed class HomeworkReadingScroll : FrameworkElement, IScrollInfo
     protected override void OnRender(DrawingContext dc)
     {
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
-        int first = (int)Math.Floor(VerticalOffset / _lines.LineHeight);
+        int first = FirstVisibleLine;
         int last = (int)Math.Ceiling((VerticalOffset + ViewportHeight) / _lines.LineHeight);
         using var text = new HomeworkReadingText(_family, _dpi);
-        text.Draw(dc, _lines, new(0, -VerticalOffset), HomeworkReadingText.BodyBrush, first, last);
+        text.Draw(dc, _lines, new(0, -VerticalOffset), (Brush?)GetValue(HomeworkReadingPaper.ContrastInkProperty) ?? HomeworkReadingText.BodyBrush, first, last);
     }
     public void SetVerticalOffset(double offset)
     {
@@ -59,11 +63,7 @@ internal sealed class HomeworkReadingScroll : FrameworkElement, IScrollInfo
         if (value == VerticalOffset) return;
         VerticalOffset = _requested = value;
         ScrollOwner?.InvalidateScrollInfo(); InvalidateVisual();
-        if (_lines.Starts.Length > 0)
-        {
-            int line = Math.Min(_lines.Starts.Length - 1, (int)(value / _lines.LineHeight));
-            _scrolled(_lines.Starts[line]);
-        }
+        if (_lines.Starts.Length > 0) _scrolled(FirstVisibleOffset);
     }
     public void LineUp() => SetVerticalOffset(VerticalOffset - _lines.LineHeight);
     public void LineDown() => SetVerticalOffset(VerticalOffset + _lines.LineHeight);

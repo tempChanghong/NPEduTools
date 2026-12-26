@@ -18,7 +18,7 @@ public sealed partial class PipeServer
     private async Task<HostResponse> RemoteExamLocalAsync(HostRequest request, CancellationToken token)
     {
         HostResponse Reply(string outcome, string? code, string message) => new(Protocol.Version,
-            request.RequestId, outcome, code, message, RemoteExam: RemoteExamSnapshot());
+            request.RequestId, outcome, code, message, ClassroomMode: classroom?.Snapshot, RemoteExam: RemoteExamSnapshot());
         if (remoteExam is null || npep is null) return Reply("Rejected", "RemoteExamUnavailable", "请重启新版后台以使用本地远程考试管理。");
         try
         {

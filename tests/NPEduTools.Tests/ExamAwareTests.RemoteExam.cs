@@ -22,7 +22,7 @@ public sealed partial class ExamAwareTests
         public Task<ClassroomStartupSnapshot> ObserveAsync(bool connect) => throw new InvalidOperationException("Legacy mode invoked");
         public Task SetClassIslandAsync(ClassroomStartupSnapshot expected, bool enabled) => throw new InvalidOperationException("Startup changed");
         public Task SetExamAwareAsync(ClassroomStartupSnapshot expected, bool enabled) => throw new InvalidOperationException("Startup changed");
-        public Task PauseRecordingAsync() => throw new InvalidOperationException("Old pause invoked");
+        public Task PauseRecordingAsync(Guid? expectedSession, Action commitPause) => throw new InvalidOperationException("Old pause invoked");
     }
     private sealed class RemotePlatform : IRemoteExamPlatform
     {

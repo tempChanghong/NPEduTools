@@ -217,7 +217,7 @@ try {
     Click-Quick $app 'QuickTouchPower'
     if ((Find-Quick $app 'QuickTouchPower').Current.Name -ne '停止辅助') { throw 'Quick enable did not reach Host.' }
     Click-Quick $app 'QuickTouchPause'
-    if ((Find-Quick $app 'QuickTouchPause').Current.Name -ne '继续') { throw 'Quick pause failed.' }
+    if ((Find-Quick $app 'QuickTouchPause').Current.Name -ne '继续辅助') { throw 'Quick pause failed.' }
     Click-Quick $app 'QuickTouchPower'
     $quickHwnd = [IntPtr](Find-Quick $app '').Current.NativeWindowHandle
     $null = [SmokeWindowCapture]::PostMessage($quickHwnd,0x10,[IntPtr]::Zero,[IntPtr]::Zero)
@@ -228,7 +228,7 @@ try {
     Save-Quick $app 'quick-empty.png'
     Click-Quick $app 'RailTools'
     if (-not (Find-Quick $app 'QuickTouchPower')) { throw 'Rail navigation did not switch back to classroom tools.' }
-    Click-Quick $app 'QuickOpenSettings'
+    Click-Quick $app 'RailSettings'
     if (-not (Find-Control $app 'GeneralSettingsTab')) { throw 'Quick settings did not open the main window.' }
     (Find-Control $app 'DockLeft').GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Click-Control $app 'OpenQuick'
@@ -243,7 +243,7 @@ try {
     Click-Control $app 'OpenQuick'
     Start-Sleep -Milliseconds 300
     if ((Find-Quick $app 'QuickTouchPower').Current.BoundingRectangle.Right -ge (Find-Quick $app 'EdgeHandle').Current.BoundingRectangle.Left) { throw 'Right-side panel did not expand inward from its rail.' }
-    Click-Quick $app 'QuickOpenSettings'
+    Click-Quick $app 'RailSettings'
     $checks.Add('Persistent rail switches tools/shortcuts, opens settings, and expands inward on either screen edge')
     Select-Page $app 'HomeTab'
     $checks.Add('Edge handle opens controls without tray; quick enable/pause/stop and settings work')

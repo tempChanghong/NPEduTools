@@ -15,6 +15,7 @@ internal static partial class Program
         string version = new('a', 64), mode = "unavailable";
         var writes = new ConcurrentQueue<HostRequest>();
         int policyReads = 0;
+        string deviceList = "available";
         var manual = new ManualStudyState(Guid.NewGuid(), 1, null, "Idle", null, null, null, false, null);
         var device = new NoiseDevice("synthetic-classroom", "教室麦克风");
         NoiseState Signal(ManualStudyState m) => new(instance, 1, m.State is "Starting" or "Active" ? m.State : "Idle",
@@ -36,7 +37,9 @@ internal static partial class Program
                 case "manual.study.status":
                     reply = Success(); break;
                 case "noise.devices":
-                    reply = Success() with { NoiseDevices = [device] }; break;
+                    var list = Volatile.Read(ref deviceList);
+                    if (list == "disconnected") throw new System.IO.IOException("Device list interrupted");
+                    reply = Success() with { NoiseDevices = list == "empty" ? [] : [device] }; break;
                 case ClassroomActionAccess.ManualStudyStatusCapability:
                     Interlocked.Increment(ref policyReads);
                     reply = rule switch {
@@ -66,7 +69,6 @@ internal static partial class Program
         }, stop.Token));
         // The controller starts polling in its constructor. Create it in the same UI context as the running shell.
         var window = Dispatcher.CurrentDispatcher.Invoke(() => new NoiseWindow(pipe), DispatcherPriority.Normal);
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
         try
         {
             Exercise(window, _ =>
@@ -97,53 +99,75 @@ internal static partial class Program
                 ((RadioButton)window.FindName("UseStart")).IsChecked = true;
                 ((DatePicker)window.FindName("ManualStartDate")).SelectedDate = DateTime.Today.AddDays(1);
                 ((TextBox)window.FindName("ManualStartTime")).Text = "09:15";
+                Assert(window.MessageText.IsVisible && Label("MessageText").Contains("学校已禁止"),
+                    "editing the draft erased a school denial");
+                window.ManualDeviceSettings.IsExpanded = true;
+                Volatile.Write(ref deviceList, "empty");
+                Click(window, "RefreshButton");
+                PumpUntil(() => window.RefreshButton.IsEnabled && window.ManualDeviceFeedback.Text.Contains("没有可用麦克风"),
+                    "no device feedback for an empty list");
+                Assert(!start.IsEnabled && window.ManualActionHint.Text.Contains("麦克风") && !window.ManualDraftSummary.IsVisible &&
+                    Label("MessageText").Contains("学校已禁止"), "empty device list lost its blocking hint or replaced the denial");
+                Volatile.Write(ref deviceList, "available");
+                Click(window, "RefreshButton");
+                ExpectEnded();
+                Assert(Label("MessageText").Contains("学校已禁止") && window.ManualDeviceFeedback.Text.Contains("已更新") &&
+                    writes.IsEmpty, "device recovery erased denial or issued a command");
+                Volatile.Write(ref deviceList, "disconnected");
+                Click(window, "RefreshButton");
+                PumpUntil(() => window.ManualDeviceFeedback.IsVisible && window.ManualDeviceFeedback.Text.Contains("无法刷新"),
+                    "interrupted device request left a stale success or no feedback");
+                Volatile.Write(ref deviceList, "available");
+                Click(window, "RefreshButton");
+                PumpUntil(() => window.ManualDeviceFeedback.Text.Contains("已更新") && start.IsEnabled,
+                    "retry did not restore the device list");
+                window.ManualDeviceSettings.IsExpanded = false;
+                Checks.Add("Editing and refreshing preserve policy denial. Missing microphones disable submission until restored");
                 Volatile.Write(ref mode, "both");
-                var wait = new Stopwatch();
-                Exception? modalFailure = null;
-                bool cancel = true;
-                timer.Tick += (_, _) =>
+                var verification = window.ManualVerification;
+                void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                void OpenVerification()
                 {
-                    var dialog = Application.Current.Windows.OfType<NoiseManagementDialog>().FirstOrDefault(d => d.IsVisible);
-                    if (dialog is null) return;
-                    try
-                    {
-                        if (cancel) { dialog.Close(); return; }
-                        if (!wait.IsRunning)
-                        {
-                            wait.Start();
-                            var text = ExitVisuals(dialog).OfType<TextBlock>().ToArray();
-                            Assert(dialog.Title.Contains("预约手动自习") &&
-                                text.Any(t => t.Text.Contains("09:15") && t.Text.Contains("同时验证")) &&
-                                text.Any(t => t.Text.Contains("预约受理后即可拔出")),
-                                "reservation dialog lost the time and school-required factors");
-                            var scroll = (ScrollViewer)dialog.Content;
-                            Assert(scroll.ComputedVerticalScrollBarVisibility != Visibility.Visible && scroll.ScrollableHeight == 0,
-                                $"reservation fits but shows a scrollbar: {scroll.ExtentHeight:F1} / {scroll.ViewportHeight:F1}");
-                            Snapshot(dialog, "02-narrow-reservation-verification.png");
-                            double originalLimit = dialog.MaxHeight;
-                            dialog.MaxHeight = dialog.ActualHeight - 72;
-                            dialog.UpdateLayout();
-                            PumpUntil(() => scroll.ScrollableHeight > 0 && scroll.ComputedVerticalScrollBarVisibility == Visibility.Visible,
-                                "a genuinely short reservation did not allow scrolling");
-                            scroll.ScrollToEnd();
-                            PumpUntil(() => scroll.VerticalOffset >= scroll.ScrollableHeight - 1, "short reservation cannot reach the actions");
-                            dialog.MaxHeight = originalLimit;
-                            dialog.UpdateLayout();
-                        }
-                        if (wait.Elapsed.TotalSeconds < 5.3) return;
-                        timer.Stop();
-                        ExitVisuals(dialog).OfType<PasswordBox>().Single(b => b.IsVisible).Password = "isolated-classroom-pass";
-                        var submit = ExitVisuals(dialog).OfType<Button>().Single(b => b.IsDefault);
-                        submit.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-                    }
-                    catch (Exception ex) { modalFailure = ex; timer.Stop(); dialog.Close(); }
-                };
-                timer.Start(); Submit();
-                PumpUntil(() => start.IsEnabled && Label("MessageText").Contains("预约未提交"), "credential dialog cancel did not keep original reservation");
-                Assert(writes.IsEmpty, "cancelling sent a grant or reservation");
-                cancel = false; Submit();
-                PumpUntil(() => modalFailure is not null || Label("ManualHeading").Contains("已预约"), "reservation did not survive verification beyond five seconds", 10);
-                if (modalFailure is not null) throw modalFailure;
+                    Submit();
+                    PumpUntil(() => verification.IsVisible, "manual start did not present inline verification");
+                    window.UpdateLayout();
+                    Assert(Window.GetWindow(verification) == window && !start.IsVisible && !window.ManualPageScroll.IsVisible &&
+                        !Application.Current.Windows.OfType<NoiseManagementDialog>().Any(d => d.IsVisible),
+                        "manual start opened another window or left its draft actions accessible");
+                }
+                OpenVerification();
+                verification.ManagementPassword.Password = "discard-on-cancel";
+                Press(verification.CancelManagement);
+                PumpUntil(() => start.IsEnabled && Label("MessageText").Contains("预约未提交"), "verification cancel lost original reservation");
+                Assert(writes.IsEmpty && verification.ManagementPassword.Password.Length == 0 &&
+                    window.ManualStartTime.Text == "09:15" && System.Windows.Input.FocusManager.GetFocusedElement(window) == start,
+                    "cancel retained credentials, submitted a request or lost the draft or focus");
+                OpenVerification();
+                var wait = Stopwatch.StartNew();
+                Assert(verification.ManagementHeading.Text.Contains("预约手动自习") &&
+                    verification.ManagementTarget.Text.Contains("09:15") && verification.TargetDetail.Text.Contains(device.Name) &&
+                    verification.PolicyHint.Text.Contains("同时验证") && verification.UsbInstructions.Text.Contains("预约受理后即可拔出") &&
+                    verification.UsbHint.IsVisible && verification.ManagementPassword.IsVisible &&
+                    Equals(verification.SubmitManagement.Content, "验证并保存预约"), "reservation lost its time, device or factors");
+                var scroll = verification.VerificationScroll;
+                Assert(scroll.ComputedVerticalScrollBarVisibility != Visibility.Visible && scroll.ScrollableHeight == 0,
+                    $"reservation fits but shows a scrollbar: {scroll.ExtentHeight:F1} / {scroll.ViewportHeight:F1}");
+                Snapshot(window, "02-narrow-reservation-verification.png");
+                window.Height = 300;
+                PumpUntil(() => scroll.ScrollableHeight > 0 && scroll.ComputedVerticalScrollBarVisibility == Visibility.Visible,
+                    "a genuinely short reservation did not allow scrolling");
+                scroll.ScrollToEnd();
+                PumpUntil(() => scroll.VerticalOffset >= scroll.ScrollableHeight - 1, "short reservation cannot reach the actions");
+                Reachable(window, verification.SubmitManagement);
+                window.Height = 480;
+                verification.ManagementPassword.Password = "short";
+                Press(verification.SubmitManagement);
+                Assert(verification.ManagementError.Text.Contains("8–128 个字符") && writes.IsEmpty, "short password reached Host");
+                PumpUntil(() => wait.Elapsed.TotalSeconds >= 5.3, "verification wait did not elapse", 8);
+                verification.ManagementPassword.Password = "isolated-classroom-pass";
+                Press(verification.SubmitManagement);
+                Press(verification.SubmitManagement);
+                PumpUntil(() => Label("ManualHeading").Contains("已预约"), "reservation did not survive verification beyond five seconds");
                 var issued = writes.ToArray();
                 Assert(issued is [{ NoiseManagement: { Purpose: "start-manual-study" } grant }, { ManualStudy: { Action: "start" } command }] &&
                     grant.ClassroomPolicyVersion == version && grant.TargetRequestId == issued[1].RequestId && grant.ManualStudyTarget == command &&
@@ -161,6 +185,33 @@ internal static partial class Program
                 Checks.Add("A later deny still allows cancellation of the original reservation without a policy read or ticket.");
 
                 ((RadioButton)Find(window, "ManualStartNow")).IsChecked = true;
+                Volatile.Write(ref mode, "either");
+                int writesBeforeImmediate = writes.Count;
+                OpenVerification();
+                Assert(verification.ManagementHeading.Text.Contains("开始手动自习") &&
+                    verification.ManagementTarget.Text.Contains("立即开始") && Equals(verification.SubmitManagement.Content, "验证并开始自习") &&
+                    !verification.UsbInstructions.Text.Contains("预约"), "immediate start retained the reservation context");
+                verification.ManagementPassword.Password = "discard-on-switch";
+                verification.UsbChoice.IsChecked = true;
+                Assert(verification.ManagementPassword.Password.Length == 0 && verification.UsbHint.IsVisible &&
+                    !verification.ManagementPassword.IsVisible, "switching to USB retained a password");
+                Press(verification.CancelManagement);
+                ExpectEnded();
+                Assert(writes.Count == writesBeforeImmediate, "cancelled immediate start requested a ticket");
+                Checks.Add("Immediate start clears reservation details and discards the password on switch to USB.");
+                Volatile.Write(ref mode, "usb");
+                OpenVerification();
+                Assert(!verification.ManagementPassword.IsVisible && !verification.FactorChoices.IsVisible &&
+                    verification.UsbHint.IsVisible, "USB-only start requested a password");
+                Press(verification.SubmitManagement);
+                PumpUntil(() => Label("ManualHeading").Contains("正在启动"), "USB grant did not start the immediate session");
+                var usbPair = writes.Skip(writesBeforeImmediate).ToArray();
+                Assert(usbPair is [{ NoiseManagement: { Secret: null, Purpose: "start-manual-study" } usb },
+                    { ManualStudy: { Action: "start", StartUtc: null } immediate }] &&
+                    usb.ManualStudyTarget == immediate && usb.TargetRequestId == usbPair[1].RequestId &&
+                    usbPair[1].NoiseAuthorization == ticket, "USB start lost the original command or submitted a password");
+                Click(window, "StopButton"); ExpectEnded();
+                Checks.Add("USB-only immediate start issues one grant for the original request without a password.");
                 Volatile.Write(ref mode, "allow");
                 Submit();
                 PumpUntil(() => Label("ManualHeading").Contains("正在启动"), "immediate initiation did not distinguish startup from sampling");
@@ -191,7 +242,7 @@ internal static partial class Program
         }
         finally
         {
-            timer.Stop(); window.Shutdown(); stop.Cancel();
+            window.Shutdown(); stop.Cancel();
             try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
         }
     }

@@ -3,12 +3,13 @@
  <Grid>
   <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
-  <StackPanel Margin="20,14">
-   <DockPanel Margin="0,0,0,12">
-    <Button Style="{StaticResource TeacherButton}" DockPanel.Dock="Right" Content="刷新状态" Click="RefreshClicked" Padding="14,7" VerticalAlignment="Center" AutomationProperties.AutomationId="RefreshSchoolStudyOverview"/>
-    <TextBlock Text="自习监测" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1"/>
+  <StackPanel Margin="20,8">
+   <DockPanel Margin="0,0,0,8">
+    <Button Style="{StaticResource TeacherButton}" DockPanel.Dock="Right" Content="刷新状态" MinHeight="55" Click="RefreshClicked" Padding="14,7" VerticalAlignment="Center" AutomationProperties.AutomationId="RefreshSchoolStudyOverview"/>
+    <TextBlock x:Name="StudyPhase" Text="正在读取学校安排…" FontSize="22" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"
+               VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1" AutomationProperties.LiveSetting="Polite"/>
    </DockPanel>
-   <Grid Margin="0,0,0,12">
+   <Grid Margin="0,0,0,8">
     <Grid.ColumnDefinitions>
      <ColumnDefinition Width="1.15*"/>
      <ColumnDefinition x:Name="OverviewGapColumn" Width="0"/>
@@ -19,42 +20,57 @@
      <RowDefinition Height="Auto"/>
      <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
-    <Border x:Name="StudyScheduleCard" Grid.Row="0" Grid.Column="0" Style="{StaticResource SettingsGroupSurface}" Padding="16,12" Margin="0,0,0,8">
+    <Border x:Name="StudyScheduleCard" Grid.Row="0" Grid.Column="0" Style="{StaticResource SettingsGroupSurface}" Padding="16,8" CornerRadius="{DynamicResource WorkspaceCardRadius}" Margin="0,0,0,8">
      <StackPanel>
-      <TextBlock x:Name="StudyPhase" Text="正在读取学校安排…" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"
-                 AutomationProperties.HeadingLevel="Level2" AutomationProperties.LiveSetting="Polite"/>
-      <TextBlock x:Name="StudySchedule" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,5,0,0"/>
+      <StackPanel x:Name="StudyTimeline" Visibility="Collapsed" Margin="0,2,0,8">
+       <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+         <TextBlock Text="本场剩余" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+         <TextBlock x:Name="StudyRemaining" FontSize="22" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" Foreground="{DynamicResource TeacherAccentBrush}"
+                    AutomationProperties.AutomationId="StudyRemaining"/>
+        </StackPanel>
+        <TextBlock x:Name="StudyPeriod" Typography.NumeralAlignment="Tabular" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+       </DockPanel>
+       <ProgressBar x:Name="StudyProgress" Margin="0,8,0,0" Minimum="0" Maximum="100" Height="6"
+                    Foreground="{DynamicResource TeacherAccentBrush}" AutomationProperties.Name="本场自习时间进度" />
+      </StackPanel>
+      <TextBlock x:Name="StudySchedule" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="14" Typography.NumeralAlignment="Tabular" TextWrapping="Wrap"/>
       <TextBlock x:Name="StopRule" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed"/>
       <TextBlock x:Name="StopNotice" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
      </StackPanel>
     </Border>
-    <Border x:Name="StudyRuntimeCard" Grid.Row="1" Grid.Column="0" Style="{StaticResource SettingsGroupSurface}" Padding="16,12" Margin="0,0,0,8">
+    <Border x:Name="StudyRuntimeCard" Grid.Row="1" Grid.Column="0" Style="{StaticResource SettingsGroupSurface}" Padding="16,12" CornerRadius="{DynamicResource WorkspaceCardRadius}" Margin="0,0,0,8">
      <StackPanel>
-      <TextBlock Text="本机执行" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,10"/>
-      <WrapPanel>
-       <StackPanel Width="180" Margin="0,0,16,8">
+      <Grid>
+       <Grid.ColumnDefinitions><ColumnDefinition Width="0.8*"/><ColumnDefinition Width="24"/><ColumnDefinition Width="1.2*"/></Grid.ColumnDefinitions>
+       <StackPanel>
         <TextBlock Text="噪音采集" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13"/>
-        <TextBlock x:Name="StudyCapture" Text="采集状态待确认" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.AutomationId="StudyCaptureStatus"/>
+        <TextBlock x:Name="StudyCapture" Text="采集状态待确认" FontSize="16" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.AutomationId="StudyCaptureStatus"/>
        </StackPanel>
-       <StackPanel Width="180" Margin="0,0,0,8">
+       <Border Grid.Column="1" Width="1" Background="{DynamicResource TeacherLineBrush}" Margin="0,3"/>
+       <StackPanel Grid.Column="2">
         <TextBlock Text="全屏展示" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13"/>
-        <TextBlock x:Name="StudyPresentation" Text="展示状态待确认" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        <TextBlock x:Name="StudyPresentation" Text="展示状态待确认" FontSize="16" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0"/>
        </StackPanel>
-      </WrapPanel>
+      </Grid>
      </StackPanel>
     </Border>
-    <Border x:Name="StudyNextBanner" Grid.Row="2" Grid.ColumnSpan="3" CornerRadius="8" Padding="12,8" Margin="0,0,0,6">
-     <TextBlock x:Name="StudyNext" Text="下一次定时自习：学校安排待确认" FontSize="14" TextWrapping="Wrap" AutomationProperties.AutomationId="StudyNextSchedule"/>
+    <Border x:Name="StudyNextBanner" Grid.Row="2" Grid.ColumnSpan="3" CornerRadius="10" Padding="12,8" Margin="0,0,0,2">
+     <DockPanel>
+      <TextBlock Text="&#xE787;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center"
+                 Foreground="{DynamicResource TeacherAccentBrush}" Margin="0,0,10,0"/>
+     <TextBlock x:Name="StudyNext" Typography.NumeralAlignment="Tabular" Text="下一次定时自习：学校安排待确认" FontSize="14" TextWrapping="Wrap" AutomationProperties.AutomationId="StudyNextSchedule"/>
+     </DockPanel>
     </Border>
    </Grid>
-   <Border Style="{StaticResource SettingsGroupSurface}" Padding="14,10" Margin="0,0,0,10">
+   <Border Style="{StaticResource SettingsGroupSurface}" Padding="16,8" CornerRadius="{DynamicResource WorkspaceCardRadius}" Margin="0,0,0,10">
     <StackPanel>
      <DockPanel x:Name="DeviceWorkspaceSummary" Visibility="Collapsed" Margin="0,0,0,8">
       <Button x:Name="DeviceWorkspaceEntry" DockPanel.Dock="Right" Content="查看设备" Click="OpenDevicesClicked"
               Style="{StaticResource TeacherButton}" Padding="12,6" Margin="12,0,0,0" VerticalAlignment="Center"
               AutomationProperties.AutomationId="SchoolStudyDeviceEntry"/>
       <StackPanel VerticalAlignment="Center">
-       <TextBlock Text="麦克风与摄像头" FontWeight="SemiBold" FontSize="14"/>
+       <TextBlock Text="麦克风与摄像头" FontWeight="SemiBold" FontSize="16"/>
        <TextBlock x:Name="DeviceWorkspaceStatus" Text="设备状态待刷新" TextWrapping="Wrap"
                   Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,2,0,0"/>
       </StackPanel>
@@ -83,9 +99,9 @@
        <TextBlock x:Name="CalibrationDetail" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" TextWrapping="Wrap"/>
        <TextBlock Text="校准结果由手动与定时自习共用。" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,4,0,8"/>
        <WrapPanel>
-        <Button x:Name="OpenMeterCalibration" Content="联机校准 (Beta)" Style="{StaticResource TeacherButton}" Click="MeterClicked" Padding="12,7" Margin="0,0,8,6" AutomationProperties.AutomationId="OpenMeterCalibration"/>
+        <Button x:Name="OpenMeterCalibration" Content="USB 声级计校准 (Beta)" Style="{StaticResource TeacherButton}" Click="MeterClicked" Padding="12,7" Margin="0,0,8,6" AutomationProperties.AutomationId="OpenMeterCalibration"/>
         <Button x:Name="QuickCalibrationButton" Style="{StaticResource TeacherButton}" Content="快速校准" Click="CalibrationClicked" Padding="12,7" Margin="0,0,8,6" AutomationProperties.AutomationId="OpenQuickCalibration"/>
-        <Button x:Name="ManualReferenceButton" Style="{StaticResource TeacherButton}" Content="手动输入声级计参考" Click="ReferenceClicked" Padding="12,7" Margin="0,0,0,6" AutomationProperties.AutomationId="OpenReferenceCalibration"/>
+        <Button x:Name="ManualReferenceButton" Style="{StaticResource TeacherButton}" Content="手动输入声级计读数" Click="ReferenceClicked" Padding="12,7" Margin="0,0,0,6" AutomationProperties.AutomationId="OpenReferenceCalibration"/>
        </WrapPanel>
       </StackPanel>
      </Expander>
@@ -103,23 +119,29 @@
    </Expander>
   </StackPanel>
   </ScrollViewer>
-  <Border Grid.Row="1" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="4,6,4,0">
+  <Border Grid.Row="1" Visibility="{Binding Visibility, ElementName=PageScroll}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="4,6,4,0">
    <WrapPanel HorizontalAlignment="Right">
     <Button x:Name="SchoolManualLink" Content="手动自习" Click="NoiseClicked" Style="{DynamicResource TeacherQuiet}" Margin="0,0,8,4"/>
-    <Button x:Name="SchoolSeatingButton" Content="自习座位表" Click="SeatingClicked" Style="{DynamicResource TeacherButton}" Margin="0,0,0,4"
+    <Button x:Name="SchoolSeatingButton" MinHeight="55" Content="自习座位表" Click="SeatingClicked" Style="{DynamicResource TeacherButton}" Margin="0,0,0,4"
             AutomationProperties.AutomationId="SchoolStudySeating"/>
-    <Button x:Name="StopScheduledButton" Content="停止本场监测…" Click="StopScheduledClicked" Visibility="Collapsed"
-            Margin="8,0,0,4" AutomationProperties.AutomationId="StopScheduledStudy">
-     <Button.Style>
-      <Style TargetType="Button" BasedOn="{StaticResource TeacherButton}">
-       <Setter Property="Foreground" Value="{DynamicResource TeacherErrorBrush}"/>
-       <Setter Property="BorderBrush" Value="{DynamicResource TeacherErrorBrush}"/>
-      </Style>
-     </Button.Style>
-    </Button>
-    <Button x:Name="ReturnStudyButton" Content="回到自习展示" Click="ReturnStudyClicked" Style="{DynamicResource TeacherPrimary}"
+    <Button x:Name="StopScheduledButton" MinHeight="55" Content="停止本场监测…" Click="StopScheduledClicked" Visibility="Collapsed"
+            Margin="8,0,0,4" AutomationProperties.AutomationId="StopScheduledStudy" Style="{StaticResource TeacherDanger}" />
+    <Button x:Name="ReturnStudyButton" MinHeight="55" Content="回到自习展示" Click="ReturnStudyClicked" Style="{DynamicResource TeacherPrimary}"
             Visibility="Collapsed" Margin="8,0,0,4" AutomationProperties.AutomationId="ReturnSchoolStudy"/>
    </WrapPanel>
   </Border>
+  <Border x:Name="StopProgress" Grid.RowSpan="2" Visibility="Collapsed" VerticalAlignment="Top"
+          Style="{DynamicResource SettingsGroupSurface}" Margin="4,0,4,8" Padding="18,14">
+   <StackPanel>
+    <TextBlock x:Name="StopProgressTarget" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+    <TextBlock x:Name="StopProgressMessage" Margin="0,8,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+    <ProgressBar Height="4" IsIndeterminate="True" Margin="0,14,0,0" Foreground="{DynamicResource TeacherAccentBrush}"/>
+   </StackPanel>
+  </Border>
+  <ScrollViewer Grid.RowSpan="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                Focusable="False" PanningMode="VerticalOnly" Visibility="{Binding Visibility, ElementName=StopReview}">
+   <local:WorkspaceReview x:Name="StopReview" AutomationProperties.AutomationId="ScheduledStopReview" Margin="4,0,4,8"/>
+  </ScrollViewer>
+  <local:WorkspaceVerification Grid.RowSpan="2" x:Name="StopVerification" AutomationProperties.AutomationId="ScheduledStopVerification" Margin="4,0,4,8"/>
  </Grid>
 </Window>

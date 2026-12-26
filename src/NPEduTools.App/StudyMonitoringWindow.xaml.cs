@@ -33,6 +33,7 @@ public partial class StudyMonitoringWindow : Window
         if (_lifetime.IsCancellationRequested) return;
         if (WorkspacePanel.Embedded(this)) SchoolManualLink.Visibility = Visibility.Collapsed;
         _viewGeneration++;
+        if (!visible) StopVerification.Cancel();
         ShowStopTarget(null);
         StopFeedback(null);
         Render(null);
@@ -47,6 +48,7 @@ public partial class StudyMonitoringWindow : Window
     {
         _pipe = pipe; _noise = noise; InitializeComponent(); Devices.Bind(pipe);
         DesktopDialogSizing.Attach(this, pipe);
+        StopReview.CancelButton.Content = "继续监测";
         PageScroll.SizeChanged += (_, args) => ArrangeOverview(args.NewSize.Width);
         Devices.StatusChanged += (_, _) => DeviceWorkspaceStatus.Text = DeviceSummary.Text = Devices.Summary;
         _timer.Tick += async (_, _) => { if (WorkspacePanel.Visible(this)) await ReadAsync(); };
@@ -139,6 +141,7 @@ public partial class StudyMonitoringWindow : Window
     private void ShowStopTarget(ScheduledStop? target)
     {
         _stopTarget = target;
+        StopReview.Revalidate();
         StopScheduledButton.Visibility = target is null ? Visibility.Collapsed : Visibility.Visible;
         var mode = target?.Access is { } access ? ClassroomActionAccess.Mode(access, "stop") : "unavailable";
         string? blocked = target?.Access is { } available ? ClassroomActionAccess.Blocked(available, mode) : ClassroomActionAccess.Describe(mode);
@@ -149,6 +152,7 @@ public partial class StudyMonitoringWindow : Window
         {
             _nextFirst = false;
             ArrangeOverview(PageScroll.ActualWidth);
+            StudyTimeline.Visibility = Visibility.Collapsed;
             StudyPhase.Text = target.Name;
             StudySchedule.Text = $"当前时段 {StudySchedulePresentation.Span(target.Window)}";
             StudySchedule.Visibility = Visibility.Visible;
@@ -156,17 +160,42 @@ public partial class StudyMonitoringWindow : Window
             StudyNextBanner.Visibility = Visibility.Visible;
             StudyCapture.Text = "本场定时监测正在启动或采集";
         }
+        UpdateScheduleCard();
     }
+
+    private void UpdateScheduleCard() =>
+        StudyScheduleCard.Visibility = StudySchedule.Visibility == Visibility.Visible || StudyTimeline.Visibility == Visibility.Visible ||
+            StopNotice.Visibility == Visibility.Visible || StopRule.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+
     private void StopFeedback(string? message)
     {
         StopNotice.Text = message;
         StopNotice.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateScheduleCard();
         if (message is not null) StopNotice.BringIntoView();
     }
-    private async void StopScheduledClicked(object sender, RoutedEventArgs e)
+    private void StopScheduledClicked(object sender, RoutedEventArgs e)
     {
         if (_stopping || !StopScheduledButton.IsEnabled || _stopTarget is not { Access: { } access } target) return;
+        string mode = ClassroomActionAccess.Mode(access, "stop");
+        string period = $"{target.Name} · {StudySchedulePresentation.Span(target.Window)}";
+        long visit = _viewGeneration;
+        bool Current() => !_stopping && !_lifetime.IsCancellationRequested && visit == _viewGeneration && _stopTarget == target;
+        StopReview.Open(StopScheduledButton, PageScroll,
+            new("停止本场监测", period, ClassroomActionAccess.Describe(mode),
+                "仅停止本场的噪音采集。后台保持运行，后续场次仍按原排程执行。",
+                mode == "allow" ? "停止本场监测" : "继续验证", Destructive: mode == "allow"),
+            Current, () => StopFeedback("原场次或监测状态已变化，请刷新核对后再办理。"),
+            () => StopScheduledAsync(target, access, period));
+    }
+
+    private async Task StopScheduledAsync(ScheduledStop target, NoiseProtectionState access, string period)
+    {
         _stopping = true;
+        StopProgressTarget.Text = period;
+        StopProgressMessage.Text = "正在核对本场监测和停止权限…";
+        PageScroll.Visibility = Visibility.Collapsed;
+        StopProgress.Visibility = Visibility.Visible;
         StopScheduledButton.IsEnabled = false;
         long generation = ++_viewGeneration;
         bool Current() => !_lifetime.IsCancellationRequested && generation == _viewGeneration;
@@ -184,16 +213,19 @@ public partial class StudyMonitoringWindow : Window
         try
         {
             var owner = WorkspacePanel.DialogOwner(this);
-            if (!StudyActionConfirmation.Ask(owner, "停止本场监测",
-                $"{target.Name} · {StudySchedulePresentation.Span(target.Window)}\n{ClassroomActionAccess.Describe(ClassroomActionAccess.Mode(access, "stop"))}\n停止这一场的噪音采集。后台保持运行，后续场次仍按原排程办理。")) return;
             if (!Current() || !await RecheckAsync()) return;
             var request = new HostRequest(1, Guid.NewGuid(), "noise.command", Noise: new("stop", target.Instance, target.Revision));
-            var authorized = await NoiseManagementDialog.AuthorizeAsync(owner, _pipe, request, expectedSession: target.Session, expectedAccess: access);
+            string? blocked = null;
+            var authorized = await NoiseManagementDialog.AuthorizeAsync(owner, _pipe, request,
+                expectedSession: target.Session, expectedAccess: access, stillCurrent: Current, reportBlocked: message => blocked = message,
+                verifyInWorkspace: (prepared, state, mode) => StopVerification.VerifyAsync(StopProgress, _pipe, prepared, state, mode, "停止本场监测", period));
             if (!Current()) return;
-            if (authorized is null) { StopFeedback("未取得原场次的管理授权，未发送停止请求。"); return; }
+            if (authorized is null) { StopFeedback(blocked ?? "未取得原场次的管理授权，未发送停止请求。"); return; }
+            StopProgressMessage.Text = "正在复核本场监测…";
             if (!await RecheckAsync()) return;
             using var stopDeadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             stopDeadline.CancelAfter(4000);
+            StopProgressMessage.Text = "正在提交停止请求…";
             submitted = true;
             var result = await HostClient.RequestAsync(_pipe, authorized, stopDeadline.Token);
             if (Current()) StopFeedback(result.Outcome is "Accepted" or "Succeeded"
@@ -206,9 +238,38 @@ public partial class StudyMonitoringWindow : Window
         finally
         {
             _stopping = false;
-            if (Current()) { ShowStopTarget(null); await ReadAsync(); }
+            StopProgress.Visibility = Visibility.Collapsed;
+            PageScroll.Visibility = Visibility.Visible;
+            if (Current())
+            {
+                ShowStopTarget(null);
+                StopNotice.BringIntoView();
+                await ReadAsync();
+            }
         }
     }
+    private bool RenderTimeline(StudyHostState state)
+    {
+        // Use the same school-time snapshot for both values. Never extrapolate from the desktop clock.
+        if (state is not { Phase: "Active", SchoolNow: { } now, Window: { } period } ||
+            state.Reason is "EXAM_PAUSED" or "OFFLINE_CONTINUING" || now < period.Start || now >= period.End)
+            return false;
+
+        StudyPeriod.Text = period.Start.Date == period.End.Date
+            ? $"{period.Start:HH:mm} – {period.End:HH:mm}"
+            : StudySchedulePresentation.Span(period);
+        long minutes = (long)Math.Ceiling((period.End - now).TotalMinutes);
+        StudyRemaining.Text = minutes switch
+        {
+            < 60 => $"{minutes} 分钟",
+            _ when minutes % 60 == 0 => $"{minutes / 60} 小时",
+            _ => $"{minutes / 60} 小时 {minutes % 60} 分"
+        };
+        System.Windows.Automation.AutomationProperties.SetName(StudyRemaining, $"本场剩余 {StudyRemaining.Text}");
+        StudyProgress.Value = 100 * (now - period.Start).TotalSeconds / (period.End - period.Start).TotalSeconds;
+        return true;
+    }
+
     internal void Render(StudyHostState? state)
     {
         bool enabled = state is
@@ -238,25 +299,28 @@ public partial class StudyMonitoringWindow : Window
         };
         StudyConfiguration.Text = StudySchedulePresentation.Configuration(state);
         StudyPhase.ToolTip = state?.Reason;
+        bool showProgress = clockConfirmed && RenderTimeline(state!);
+        StudyTimeline.Visibility = showProgress ? Visibility.Visible : Visibility.Collapsed;
         StudySchedule.Text = state switch
         {
             { Mode: "Exam" } when clockPending => "已收到学校安排，Windows 时间尚未确认。当前安排不会自行启动。",
             _ when clockPending => "已收到学校安排，ClassIsland 时间尚未确认。当前安排不会按 Windows 时间自行启动。",
             { Reason: "INVALID_STUDY_CALENDAR" } => "请联系学校管理员核对本班安排。",
             { SchoolNow: { } now } when clockConfirmed =>
-                (state.Window is { } w ? $"当前时段 {StudySchedulePresentation.Span(w)}\n" : "") +
+                (!showProgress && state.Window is { } w ? $"当前时段 {StudySchedulePresentation.Span(w)}\n" : "") +
                 $"{(state.Mode == "Exam" ? "考试模式 · Windows 时间" : "日常模式 · ClassIsland 时间")} {now:yyyy-MM-dd HH:mm:ss}",
             _ => ""
         };
         StudySchedule.Visibility = StudySchedule.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        UpdateScheduleCard();
         StudyNext.Text = StudySchedulePresentation.Next(state);
         StudyNextBanner.Visibility = clockConfirmed ? Visibility.Visible : Visibility.Collapsed;
-        StudyNextBanner.SetResourceReference(Border.BackgroundProperty, _nextFirst ? "TeacherSurfaceBrush" : "TeacherPageBrush");
+        StudyNextBanner.SetResourceReference(Border.BackgroundProperty, _nextFirst ? "TeacherShellNavigationBrush" : "TeacherHoverBrush");
         StudyNext.FontWeight = _nextFirst ? FontWeights.SemiBold : FontWeights.Normal;
         string? journalProblem = StudySchedulePresentation.JournalProblem(state);
         StudyCapture.Text = state?.Execution is { Owner: "Manual" } ? "当前为手动采样" :
             journalProblem ?? (state?.Execution?.Reason == "MICROPHONE_DISCONNECTED" ? "麦克风已断开 · 等待原设备重连" :
-            clockConfirmed && state is { Phase: "Active", Execution: { Owner: "Schedule", State: "Active", SignalFresh: true } } ? "正在采集 · 已收到新鲜采样" :
+            clockConfirmed && state is { Phase: "Active", Execution: { Owner: "Schedule", State: "Active", SignalFresh: true } } ? "正在采集" :
             clockConfirmed && state is { Display.Selected: true, Window: { } window,
                 Execution: { Owner: "None", Reason: "WINDOW_SKIPPED", State: not ("Active" or "Starting" or "Stopping") } stopped } && MatchesWindow(state, window, stopped) ? "本场监测已停止" :
             clockConfirmed && state?.Execution is { State: "Starting" } ? "启动中 · 等待有效采样" :
@@ -264,10 +328,10 @@ public partial class StudyMonitoringWindow : Window
         StudyPresentation.Text = state?.ProjectionPriority == true ? "考试放映优先 · 自习展示暂缓" : clockConfirmed && state?.Display is { Selected: true, HiddenRemainingSeconds: > 0 } d ? d.IdleReady == false ?
             "已收起 · 输入状态待确认" :
             $"已收起 · 再闲置约 {Math.Ceiling(d.HiddenRemainingSeconds / 60)} 分钟返回" :
-            clockConfirmed && state?.Display is { Available: true } ? "满足展示条件 · 可见性待回执确认" : "等待有效安排与时间";
+            clockConfirmed && state?.Display is { Available: true } ? "已满足展示条件，尚未确认是否已显示" : "等待有效安排与时间";
         StudyCapture.ToolTip = state?.Execution is { Owner: "Manual" } ? "学校定时自习没有接管该手动会话。" :
-            journalProblem ?? "只有当前执行状态与新鲜采样均确认，才显示正在采集。";
-        StudyPresentation.ToolTip = "临时收起后连续无操作十分钟返回，操作会重新计时；后台采集和照片策略继续。满足展示条件不等于窗口已经可见。";
+            journalProblem ?? "正在采集时，已确认本场监测正在运行并收到最新采样。";
+        StudyPresentation.ToolTip = "收起后，连续 10 分钟无操作会自动返回。后台采集和照片策略继续。";
     }
     internal void RenderCalibration(NoiseCalibrationStatus? status, NoiseState? noise)
     {

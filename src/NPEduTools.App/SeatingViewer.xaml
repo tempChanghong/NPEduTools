@@ -1,0 +1,66 @@
+<UserControl x:Class="NPEduTools.App.SeatingViewer"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Foreground="{DynamicResource StudyReaderText}" Background="{DynamicResource StudyReader}" FontFamily="{DynamicResource TeacherFont}" FontWeight="Normal"
+ Focusable="False" PreviewKeyDown="ViewerKeys">
+ <UserControl.Resources>
+  <Style x:Key="ZoomAction" TargetType="Button">
+   <Setter Property="MinWidth" Value="50"/>
+   <Setter Property="Height" Value="48"/>
+   <Setter Property="Foreground" Value="{DynamicResource StudyReaderText}"/>
+   <Setter Property="FontSize" Value="17"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="Surface" Background="{DynamicResource StudyTool}" BorderThickness="2" BorderBrush="{DynamicResource StudyToolLine}" CornerRadius="12">
+       <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource StudyZoomHover}"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource StudyZoomPressed}"/>
+        <Setter TargetName="Surface" Property="RenderTransform"><Setter.Value><TranslateTransform Y="2"/></Setter.Value></Setter>
+       </Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource StudyText}"/><Setter TargetName="Surface" Property="BorderThickness" Value="3"/><Setter TargetName="Surface" Property="Margin" Value="-1"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value="{DynamicResource StudyZoomDisabledOpacity}"/><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource StudyDisabledLine}"/><Setter TargetName="Surface" Property="TextElement.Foreground" Value="{DynamicResource StudyDisabledText}"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+ </UserControl.Resources>
+ <Grid>
+  <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <ScrollViewer x:Name="Scroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"
+                SizeChanged="ResizeImage" ScrollChanged="ScrollChanged" CanContentScroll="False" Focusable="True" Background="Transparent" Stylus.IsPressAndHoldEnabled="False" Stylus.IsFlicksEnabled="False"
+                PreviewTouchDown="TouchStarted" PreviewTouchMove="TouchMoved" PreviewTouchUp="TouchEnded" LostTouchCapture="CaptureLost"
+                PreviewMouseLeftButtonDown="MouseStarted" PreviewMouseMove="MouseMoved" PreviewMouseLeftButtonUp="MouseEnded"
+                AutomationProperties.Name="座位表图片，可双击放大或复位，双指缩放，拖动或用方向键移动">
+   <Border x:Name="Frame">
+    <Image x:Name="Map" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+           RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="座位表"/>
+   </Border>
+  </ScrollViewer>
+  <Canvas IsHitTestVisible="False" ClipToBounds="True">
+   <Border x:Name="HorizontalThumb" Height="7" Background="{DynamicResource StudyThumb}" BorderBrush="{DynamicResource StudyThumbLine}" BorderThickness="1" CornerRadius="4" Visibility="Collapsed"/>
+   <Border x:Name="VerticalThumb" Width="7" Background="{DynamicResource StudyThumb}" BorderBrush="{DynamicResource StudyThumbLine}" BorderThickness="1" CornerRadius="4" Visibility="Collapsed"/>
+  </Canvas>
+  <Border x:Name="ZoomBar" Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource StudyTrack}" Padding="6,6" Margin="0,6,0,0">
+   <Grid>
+    <TextBlock x:Name="GestureHint" Foreground="{DynamicResource StudySeatingMuted}" VerticalAlignment="Center" FontSize="15" Margin="6,0"/>
+    <Border Background="{DynamicResource StudyZoomBar}" CornerRadius="14" Padding="4" HorizontalAlignment="Center">
+      <StackPanel Orientation="Horizontal">
+       <Button x:Name="Smaller" Style="{StaticResource ZoomAction}" Click="ZoomClicked" Content="−" FontSize="24"
+               ToolTip="缩小 (−)" AutomationProperties.Name="缩小座位表"/>
+       <TextBlock x:Name="ScaleLabel" Typography.NumeralAlignment="Tabular" FontSize="18" FontWeight="SemiBold" Width="78" TextAlignment="Center"
+                  VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+       <Button x:Name="Larger" Style="{StaticResource ZoomAction}" Click="ZoomClicked" Content="＋" FontSize="22"
+               ToolTip="放大 (+)" AutomationProperties.Name="放大座位表"/>
+       <Button x:Name="Fit" Style="{StaticResource ZoomAction}" Click="ZoomClicked" Content="适合屏幕"
+               MinWidth="110" Margin="8,0,0,0" ToolTip="适合屏幕 (0)"/>
+      </StackPanel>
+    </Border>
+   </Grid>
+  </Border>
+ </Grid>
+</UserControl>

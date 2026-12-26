@@ -202,9 +202,9 @@ internal static partial class Program
             NoStaleTarget();
             Assert(homeAction.Visibility == Visibility.Collapsed, "mode pause displayed a recovery action");
             Apply(ready with { NextState = "SkippedToday", SkipDate = date });
-            BothNotices("今天已暂停", "计划保留", "TeacherMutedBrush");
+            BothNotices("今天余下的自动录课已跳过", "计划保留", "TeacherMutedBrush");
             NoStaleTarget();
-            Assert(daySkip.IsEnabled && Equals(daySkip.Content, "恢复今日自动录制") &&
+            Assert(daySkip.IsEnabled && Equals(daySkip.Content, "恢复今天的自动录课") &&
                 homeAction.Visibility == Visibility.Collapsed, "today's intentional pause lost its own return action");
 
             var manual = new RecordingState("Recording", "手动录课", Seconds: 12,

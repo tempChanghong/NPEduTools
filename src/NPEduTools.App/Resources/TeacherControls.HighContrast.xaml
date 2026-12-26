@@ -2,24 +2,27 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <ResourceDictionary.MergedDictionaries>
     <ResourceDictionary Source="SettingsRows.HighContrast.xaml" />
+    <ResourceDictionary Source="ActionControls.HighContrast.xaml" />
+    <ResourceDictionary Source="StudyProjection.HighContrast.xaml" />
   </ResourceDictionary.MergedDictionaries>
-  <SolidColorBrush x:Key="TeacherPageBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+  <Visibility x:Key="HomeArtVisibility">Collapsed</Visibility>
+  <SolidColorBrush x:Key="ShortcutPdfFill" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+  <SolidColorBrush x:Key="ShortcutPdfInk" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+  <SolidColorBrush x:Key="ShortcutDocFill" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+  <SolidColorBrush x:Key="ShortcutDocInk" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+  <SolidColorBrush x:Key="ShortcutWebFill" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+  <SolidColorBrush x:Key="ShortcutFileFill" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+  <SolidColorBrush x:Key="ShortcutFileInk" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+  <SolidColorBrush x:Key="ShortcutAppFill" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+  <SolidColorBrush x:Key="ShortcutAppInk" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
   <SolidColorBrush x:Key="TeacherShellNavigationBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
   <SolidColorBrush x:Key="TeacherShellContentBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
   <SolidColorBrush x:Key="TeacherShellLineBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
-  <SolidColorBrush x:Key="TeacherSurfaceBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
-  <SolidColorBrush x:Key="TeacherTextBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
-  <SolidColorBrush x:Key="TeacherMutedBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
-  <SolidColorBrush x:Key="TeacherLineBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
-  <SolidColorBrush x:Key="TeacherControlLineBrush" Color="{DynamicResource {x:Static SystemColors.ControlTextColorKey}}" />
-  <SolidColorBrush x:Key="TeacherAccentBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />
-  <SolidColorBrush x:Key="TeacherAccentHoverBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />
-  <SolidColorBrush x:Key="TeacherOnAccentBrush" Color="{DynamicResource {x:Static SystemColors.HighlightTextColorKey}}" />
-  <SolidColorBrush x:Key="TeacherHoverBrush" Color="{DynamicResource {x:Static SystemColors.ControlColorKey}}" />
-  <SolidColorBrush x:Key="TeacherSelectedBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />
-  <SolidColorBrush x:Key="TeacherSelectedTextBrush" Color="{DynamicResource {x:Static SystemColors.HighlightTextColorKey}}" />
+  <SolidColorBrush x:Key="TeacherProgressTrackBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+  <SolidColorBrush x:Key="TeacherProgressOutlineBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+  <SolidColorBrush x:Key="TeacherProgressBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+  <SolidColorBrush x:Key="TeacherRecordingBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
   <SolidColorBrush x:Key="TeacherSuccessBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
   <SolidColorBrush x:Key="TeacherWarningBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
   <SolidColorBrush x:Key="TeacherErrorBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
-  <SolidColorBrush x:Key="TeacherDisabledBrush" Color="{DynamicResource {x:Static SystemColors.GrayTextColorKey}}" />
 </ResourceDictionary>

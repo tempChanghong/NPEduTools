@@ -10,6 +10,7 @@ public sealed class RecordingUpcomingTests
 {
     [Theory]
     [InlineData("unchanged")]
+    [InlineData("restore")]
     [InlineData("plan-replaced")]
     [InlineData("same-slot-new-subject")]
     [InlineData("already-started")]
@@ -117,7 +118,7 @@ public sealed class RecordingUpcomingTests
             Set("_last", state);
             var response = await service.HandleAsync(request);
             Assert.Equal(state, service.State);
-            if (change != "unchanged")
+            if (change is not ("unchanged" or "restore"))
             {
                 Assert.Equal("Rejected", response.Outcome);
                 Assert.Equal(errorCode, response.ErrorCode);
@@ -133,6 +134,63 @@ public sealed class RecordingUpcomingTests
             var retry = await service.HandleAsync(request);
             Assert.Equal("Succeeded", retry.Outcome);
             Assert.Equal("已跳过", retry.Message);
+            if (change == "restore")
+            {
+                var entry = Assert.Single(ledger.Document.Entries, e => e.Phase == "Skipped");
+                var undo = request with { RequestId = Guid.NewGuid(), Automatic = new(RecordingContract.RestoreSkippedLesson,
+                    client, ExpectedOccurrence: shown.SkipTarget, SessionId: entry.SessionId) };
+                ledger.SkipDate(date);
+                var status = request with { Capability = "recording.status", Automatic = new(RecordingContract.ReadRestoreOptions, client) };
+                Assert.Null(Protocol.Validate(status));
+                Assert.Null((await service.HandleAsync(status with { Automatic = null })).Automatic!.Resume);
+                var preview = (await service.HandleAsync(status)).Automatic!.Resume!;
+                Assert.Equal("后续课", preview.First?.Subject);
+                var resume = request with { RequestId = Guid.NewGuid(), Automatic = new(RecordingContract.ResumeSkippedDay, client,
+                    ExpectedOccurrence: preview.Target, ExpectedDate: date) };
+                Assert.Null(Protocol.Validate(undo));
+                Assert.Null(Protocol.Validate(resume));
+                Assert.NotNull(Protocol.Validate(undo with { Automatic = undo.Automatic! with { SessionId = null } }));
+                Assert.NotNull(Protocol.Validate(undo with { Automatic = undo.Automatic! with { ExpectedOccurrence = null } }));
+                Assert.NotNull(Protocol.Validate(resume with { Automatic = resume.Automatic! with { ExpectedDate = null } }));
+                Assert.Equal("Rejected", (await service.HandleAsync(undo)).Outcome);
+                Assert.Equal("Rejected", (await service.HandleAsync(resume with { Automatic = resume.Automatic! with { ExpectedDate = date.AddDays(-1) } })).Outcome);
+                Assert.Equal(date, ledger.Document.SkipDate);
+                Assert.Equal("Succeeded", (await service.HandleAsync(resume)).Outcome);
+                Assert.Null(ledger.Document.SkipDate);
+                ledger.SkipDate(date);
+                Assert.Equal("Rejected", (await service.HandleAsync(resume)).Outcome);
+                Assert.Equal(date, ledger.Document.SkipDate);
+                ledger.SkipDate(null);
+                Assert.Equal("后续课", service.Automatic.Next?.Subject);
+                Set("_appLease", 0L);
+                Assert.Equal("Rejected", (await service.HandleAsync(undo)).Outcome);
+                Set("_appLease", long.MaxValue);
+                SetFresh(date, new(12, 15), Guid.NewGuid());
+                Assert.Equal("Rejected", (await service.HandleAsync(undo)).Outcome);
+                SetFresh(date.AddDays(1), new(12, 15));
+                Assert.Equal("Rejected", (await service.HandleAsync(undo)).Outcome);
+                SetFresh(date, new(12, 40));
+                Assert.Equal("Rejected", (await service.HandleAsync(undo)).Outcome);
+                SetFresh(date, new(12, 15));
+                new RecordingPlanBookStore(path).Save(book with { Dated = [book.Dated[0], book.Dated[1] with { Name = "代课" }, book.Dated[2]] });
+                Assert.Equal("Rejected", (await service.HandleAsync(undo)).Outcome);
+                new RecordingPlanBookStore(path).Save(book);
+                Assert.Contains(entry, ledger.Document.Entries);
+                Assert.Equal("Succeeded", (await service.HandleAsync(undo)).Outcome);
+                var next = service.Automatic.Next!;
+                Assert.Equal("下一课", next.Subject);
+                Assert.NotEqual(shown.SkipTarget, next.SkipTarget);
+                Assert.Equal("Rejected", (await service.HandleAsync(undo)).Outcome);
+                Assert.Equal("Rejected", (await service.HandleAsync(request)).Outcome);
+                Assert.Equal("Succeeded", (await service.HandleAsync(request with { Automatic = request.Automatic! with { ExpectedOccurrence = next.SkipTarget } })).Outcome);
+                Assert.Equal("Rejected", (await service.HandleAsync(undo)).Outcome);
+                Assert.Equal(state, service.State);
+                var restored = new RecordingExecutionLedger(Path.Combine(directory, "recording-executions.json"));
+                restored.Load();
+                Assert.Equal(entry, Assert.Single(restored.Document.RestoredSkips!).Skipped);
+                Assert.NotEqual(entry.SessionId, Assert.Single(restored.Document.Entries, e => e.Phase == "Skipped").SessionId);
+                return;
+            }
             new RecordingPlanBookStore(path).Save(book with { Dated = [book.Dated[0], book.Dated[2]] });
             Assert.Equal("已跳过", (await service.HandleAsync(request with { RequestId = Guid.NewGuid() })).Message);
             SetFresh(date, new(12, 15), Guid.NewGuid());

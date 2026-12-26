@@ -59,7 +59,7 @@ internal static partial class Program
     }
 
     private static void CheckShareExportControls(Window main, AutoRecordingWindow plan, Func<int, ListBoxItem> row,
-        Action<RecordingState> apply, Action markUnavailable, string video, string capture)
+        Action<RecordingState> apply, Action markUnavailable, string video, string capture, Action<string> switchLesson)
     {
         Button RowButton(int index, string content) => FlowElements<Button>(row(index)).Single(button => Equals(button.Content, content));
         Button Control(string name) => (Button)plan.FindName(name);
@@ -107,8 +107,12 @@ internal static partial class Program
         };
         ClickButton(entry);
         PumpUntil(() => feedback.Text.Contains("42", StringComparison.Ordinal), "worker progress was not presented");
+        const string label = "语文 · 2026-12-04 10:30";
+        Assert(feedback.Text.Contains(label) && AutomationProperties.GetName(feedback).Contains(label) &&
+            AutomationProperties.GetName(cancel).Contains(label), "share progress lost its lesson");
+        var pendingExporter = plan.ShareExporter;
         Assert(feedback.Text.Contains("500 MB") && cancel.IsEnabled && cancel.IsVisible && !open.IsVisible &&
-            !ExportButton().IsEnabled && !RowButton(1, "仅恢复可用片段").IsEnabled && RowButton(0, "打开视频").IsEnabled,
+            !ExportButton().IsEnabled && !RowButton(1, "仅恢复可用片段").IsEnabled && RowButton(0, "打开原视频").IsEnabled,
             "export did not preserve the original action and reserve an exclusive, cancellable media task");
         Snapshot(main, capture + "-share-export-progress.png");
         apply(new("Starting", "开始新一节录课"));
@@ -127,11 +131,96 @@ internal static partial class Program
         plan.ShareExporter = (source, _, _) => Task.FromResult(RecordingShareExportClient.ValidateReceipt(source, copy, 49_200_000));
         ClickButton(ExportButton());
         Assert(open.IsVisible && folder.IsVisible && !cancel.IsVisible && feedback.Text.Contains("已导出分享副本") &&
-            RowButton(0, "打开视频").IsEnabled && row(0).Content.ToString()!.Contains(video) && open.ToolTip?.ToString() == copy,
+            RowButton(0, "打开原视频").IsEnabled && row(0).Content.ToString()!.Contains(video) && open.ToolTip?.ToString() == copy,
             "the completed share receipt replaced the original history item or did not produce independent actions");
         Assert(historyFilter.VerticalAlignment == VerticalAlignment.Top && Math.Abs(historyFilter.ActualHeight - idleFilterHeight) < 1,
             "the share result stretched the history filter alongside the status region");
         Snapshot(main, capture + "-share-export-saved.png");
+        var search = (TextBox)plan.FindName("RecordSearch");
+        var previous = (TextBlock)plan.FindName("PreviousShareFeedback");
+        var list = (ListBox)plan.FindName("RealEvents");
+        search.Text = "地理";
+        main.UpdateLayout();
+        Assert(list.Items.Count == 1 && feedback.Text.Contains(label) && AutomationProperties.GetName(open).Contains(label) &&
+            AutomationProperties.GetName(folder).Contains(label), "filter lost the source lesson of a successful export");
+        Snapshot(main, capture + "-share-filtered.png");
+        ClickButton(Control("LocateShare"));
+        Assert(search.Text.Length == 0 && list.SelectedItem?.ToString()?.Contains(label) == true, "locator missed original recording");
+        plan.ShareExporter = pendingExporter;
+        ClickButton(ExportButton());
+        Assert(Equals(open.Content, "打开上次副本") && previous.IsVisible && previous.Text.Contains("上次成功") && previous.Text.Contains(label) &&
+            open.IsVisible && folder.IsVisible && cancel.IsVisible, "new export hid the last good output");
+        ClickButton(cancel);
+        PumpUntil(() => !cancel.IsVisible, "second cancellation stalled");
+        Assert(open.IsVisible && folder.IsVisible && previous.IsVisible && feedback.Text.Contains("已取消"), "cancel hid last copy");
+        ClickButton(ExportButton());
+        apply(new("Recording", "隔离录课"));
+        PumpUntil(() => !cancel.IsVisible, "preemption stalled");
+        Assert(previous.IsVisible && open.IsVisible && feedback.Text.Contains("录课即将开始"), "preemption hid last copy");
+        Idle();
+        plan.ShareExporter = (_, _, _) => throw new IOException("无法创建副本。");
+        string other = Path.Combine(_output, "other-lesson", "math.mp4");
+        switchLesson(other);
+        search.Text = "数学";
+        main.UpdateLayout();
+        ClickButton(ExportButton());
+        Assert(feedback.Text.Contains("本次导出失败") && feedback.Text.Contains("数学") &&
+            previous.Text.Contains("语文") && previous.IsVisible && Equals(folder.Content, "打开副本文件夹") &&
+            AutomationProperties.GetName(folder).Contains("语文"), "the latest failure displaced the previous lesson");
+        var originalFolder = RowButton(0, "打开原视频文件夹");
+        Assert(AutomationProperties.GetName(originalFolder).Contains("数学"), "missing original lesson on folder action");
+        Snapshot(main, capture + "-different-lessons.png");
+
+        // Exercise the real receipt check and both click handlers without launching Explorer.
+        var launch = plan.OpenRecordingPath;
+        var opened = new List<string>();
+        using (var fixture = new FileStream(copy, FileMode.CreateNew, FileAccess.Write, FileShare.Read | FileShare.Delete,
+                   4096, FileOptions.DeleteOnClose))
+        {
+            fixture.SetLength(49_200_000);
+            plan.OpenRecordingPath = opened.Add;
+            try
+            {
+                ClickButton(folder);
+                PumpUntil(() => folder.IsEnabled && opened.Count == 1, "the prior receipt's folder did not open");
+                ClickButton(originalFolder);
+                Assert(opened.SequenceEqual(new[] { Path.GetDirectoryName(copy), Path.GetDirectoryName(other) }),
+                    "the last share and filtered original did not retain distinct destinations");
+                plan.OpenRecordingPath = _ => throw new System.ComponentModel.Win32Exception();
+                ClickButton(open);
+                PumpUntil(() => open.IsEnabled && plan.ShareOpenError.Text.Contains("无法打开分享副本"),
+                    "verified copy launch failure was mistaken for invalid receipt");
+                Assert(plan.ShareOpenError.Text.Contains(label) && !plan.LatestOpenError.IsVisible,
+                    "previous copy error described the latest lesson");
+                Snapshot(main, "previous-share-open-failed.png");
+                ClickButton(folder);
+                PumpUntil(() => folder.IsEnabled && plan.ShareOpenError.Text.Contains("副本文件夹"), "share folder failure missing");
+                plan.OpenRecordingPath = opened.Add;
+                ClickButton(open);
+                PumpUntil(() => open.IsEnabled && opened.Count == 3, "share retry did not launch the file");
+                Assert(plan.ShareOpenError.Text.Contains("无法打开副本文件夹"), "file success cleared a different action");
+                ClickButton(folder);
+                PumpUntil(() => folder.IsEnabled && plan.ShareOpenError.Text == "", "folder success kept the error");
+                Checks.Add("Verified share file and folder launch failures remain on the previous receipt and clear separately.");
+            }
+            finally { plan.OpenRecordingPath = launch; }
+        }
+        Checks.Add("After a failed math export, the Chinese share folder and math original folder resolve independently.");
+        search.Clear();
+        Idle();
+        ClickButton(ExportButton());
+        Assert(feedback.Text.Contains("本次导出失败") && feedback.Text.Contains(label) && open.IsVisible &&
+            open.ToolTip?.ToString() == copy && AutomationProperties.GetName(open).Contains("上次成功"),
+            "failed export replaced the saved copy or attributed it to the latest attempt");
+        Snapshot(main, capture + "-share-previous.png");
+        Assert(!File.Exists(copy), "unavailable-copy fixture unexpectedly exists");
+        foreach (var action in new[] { open, folder })
+        {
+            ClickButton(action);
+            PumpUntil(() => action.IsEnabled && ((TextBlock)plan.FindName("ShareOpenError")).Text.Contains(label),
+                "unverified share location was opened or lost its lesson");
+        }
+        Checks.Add("Share progress, cancellation, preemption, failure, last success and both missing-file actions retain their lesson. Filtered results can locate the original row.");
         Checks.Add("At the compact viewport, saved rows expose a 500 MB share export, show cancellable progress, yield to a new lesson, restore recovery actions after cancellation, and keep the original plus distinct exported copy actions.");
     }
 
@@ -173,9 +262,10 @@ internal static partial class Program
         stages.Clear();
         Start(broken);
         PumpUntil(() => !cancel.IsVisible, "the malformed-media worker did not exit");
-        Assert(!open.IsVisible && feedback.Text.Contains("导出分享副本失败") && stages.Contains("Inspecting"),
-            "the failed worker advertised a video or hid its terminal error");
-        Checks.Add("The compact WPF control successfully requested an actual short MP4 through the Recorder worker and validated stages, output size and source preservation; its invalid-media failure produced no open action.");
+        Assert(open.IsVisible && open.ToolTip?.ToString() == copy && ((TextBlock)plan.FindName("PreviousShareFeedback")).IsVisible &&
+            feedback.Text.Contains("本次导出失败") && stages.Contains("Inspecting"),
+            "the failed worker replaced the last successful output or hid its terminal error");
+        Checks.Add("The compact WPF control successfully requested an actual short MP4 through the Recorder worker and validated stages, output size and source preservation; its invalid-media failure retained only the last successful copy.");
     }
 
     private sealed class ShareFixtureProgress(ConcurrentQueue<string> stages, IProgress<RecordingShareProgress> downstream)

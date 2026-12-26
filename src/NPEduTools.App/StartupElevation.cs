@@ -56,7 +56,7 @@ internal static class StartupElevation
         if (server.SessionId != current.SessionId || ClassIslandProcess.UserSid(server.Id) != identity.User?.Value)
             throw new InvalidOperationException("已有后台不属于当前用户或会话，请先核实。");
         if (!ClassIslandProcess.IsElevated(server.Id))
-            throw new InvalidOperationException("已有普通权限的 NPEduTools 后台，不能直接复用。请先完成录制及正在进行的操作，在旧程序托盘中选择“停止后台并退出”，然后重新启动。程序不会强制结束后台或录制。");
+            throw new InvalidOperationException("已有普通权限的 NPEduTools 后台，不能直接复用。请先完成录制及正在进行的操作，在旧程序的托盘菜单中选择“退出后台…”，然后重新启动。程序不会强制结束后台或录制。");
     }
 
     [DllImport("kernel32.dll", SetLastError = true)]

@@ -97,27 +97,63 @@ public sealed class RemoteExamPresentationTests
         var entry = Entry("SUCCEEDED", "Verify", null, "Daily");
         var item = RemoteExamPresentation.History(entry);
         Assert.Contains("返回日常", item.Title);
-        Assert.Contains("历史回执", item.Title);
-        Assert.Contains("不代表软件此刻", item.Message);
+        Assert.Contains("切换成功", item.Title);
+        Assert.Empty(item.NextAction);
+        Assert.Contains("执行时已核实", item.Message);
         Assert.Contains(entry.UpdatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"), item.Title);
-        Assert.Contains("取决于原开关、计划及课堂模式", RemoteExamPresentation.Runtime(State()));
+        Assert.Contains("取决于原开关、计划及课堂模式", RemoteExamPresentation.Guidance(State(), false, RemoteClassroomMode.Daily));
+    }
+
+    [Fact]
+    public void RemotePauseGuidanceSeparatesVerificationFromReturningToDaily()
+    {
+        var paused = State(true);
+        const RemoteClassroomMode unknown = RemoteClassroomMode.Unverified;
+        Assert.Contains("检查本机环境", RemoteExamPresentation.Guidance(paused, false, unknown));
+        Assert.Contains("核对本机", RemoteExamPresentation.Guidance(paused, true, unknown));
+        Assert.Contains("切回日常", RemoteExamPresentation.Guidance(paused, true, RemoteClassroomMode.Exam));
+        Assert.Contains("继续暂停", RemoteExamPresentation.Guidance(State(), false, RemoteClassroomMode.Exam));
+        Assert.Contains("可解除", RemoteExamPresentation.Guidance(paused, true, RemoteClassroomMode.Daily));
+        Assert.Contains("未取得暂停请求编号", RemoteExamPresentation.Guidance(paused with { PauseOperationId = Guid.Empty }, false, unknown));
+        Assert.Contains("存储故障", RemoteExamPresentation.Guidance(State(true, "STORAGE_UNAVAILABLE"), false, unknown));
+        Assert.Contains("重新连接", RemoteExamPresentation.Guidance(null, false, unknown));
+        Assert.Contains("学校未暂停", RemoteExamPresentation.Runtime(State()));
+    }
+
+    [Fact]
+    public void ClassroomModeRequiresSettledConsistentLocalState()
+    {
+        var daily = new ClassroomModeState(Mode: "Daily", MatchesMode: true);
+        var exam = daily with { Mode = "Exam", AutomaticPaused = true };
+        var startup = new ClassroomStartupSnapshot("ci", 1, true, "ea", 1, false);
+        Assert.Equal(RemoteClassroomMode.Daily, RemoteExamPresentation.Mode(daily));
+        Assert.Equal(RemoteClassroomMode.Exam, RemoteExamPresentation.Mode(exam));
+        foreach (var mode in new ClassroomModeState?[]
+        {
+            null, new(), daily with { Phase = "Checking" }, daily with { Phase = "Incomplete" },
+            daily with { Phase = "Unavailable" }, daily with { AutomaticPaused = true },
+            exam with { MatchesMode = false }, daily with { MatchesMode = null },
+            daily with { Recovery = new("Exam", true, startup) }, daily with { Runtime = new("Exam", startup, DateTimeOffset.UtcNow) }
+        }) Assert.Equal(RemoteClassroomMode.Unverified, RemoteExamPresentation.Mode(mode));
+        foreach (var mode in Enum.GetValues<RemoteClassroomMode>())
+            Assert.Contains("可能立即开始录制", RemoteExamPresentation.PauseNotice(mode));
     }
 
     [Fact]
     public void PassedPreflightDoesNotClaimActualSwitch()
     {
         var item = RemoteExamPresentation.Feedback(Reply(state: State()), RemoteExamLocalAction.CheckEnvironment);
-        Assert.Equal("本机检查通过", item.Title);
+        Assert.Equal("本机环境检查通过", item.Title);
         Assert.Contains("没有执行切换", item.Message);
-        Assert.Contains("不等于已进入考试模式", item.NextAction);
+        Assert.Contains("由学校发起", item.NextAction);
     }
 
     [Fact]
     public void PassedInspectionIsReadOnly()
     {
         var item = RemoteExamPresentation.Feedback(Reply(state: State(true)), RemoteExamLocalAction.InspectCurrent);
-        Assert.Equal("当前考试状态已核实", item.Title);
-        Assert.Contains("没有执行软件切换", item.Message);
+        Assert.Equal("本机环境检查通过", item.Title);
+        Assert.DoesNotContain("已切回", item.Title + item.Message);
     }
 
     [Fact]
@@ -127,7 +163,7 @@ public sealed class RemoteExamPresentationTests
         Assert.Equal("已解除远程录课暂停", item.Title);
         Assert.Contains("没有切换软件", item.Message);
         Assert.Contains("没有清除历史", item.Message);
-        Assert.Contains("不等同于返回日常", item.NextAction);
+        Assert.DoesNotContain("返回日常", item.Title + item.Message + item.NextAction);
     }
 
     [Fact]
@@ -137,7 +173,7 @@ public sealed class RemoteExamPresentationTests
         {
             var item = RemoteExamPresentation.Feedback(Reply(state: state), RemoteExamLocalAction.EndPause);
             Assert.Equal("操作结果待核实", item.Title);
-            Assert.Contains("不能认定操作成功", item.Message);
+            Assert.Contains("尚未收到明确的执行结果", item.Message);
             Assert.Contains("不会自动重发", item.NextAction);
         }
     }

@@ -21,7 +21,7 @@ internal static partial class Program
             {
                 void Apply(NpepState? connection, StudyHostState? study = null) => surface.Apply(study ?? state, null, connection: connection);
                 Apply(online); w.UpdateLayout();
-                Assert(Element<TextBlock>("SyncText").Text == "学校互联正常", "receipt not shown on study surface");
+                Assert(Element<TextBlock>("SyncText").Text == "学校已收到设备状态", "receipt not shown on study surface");
                 Assert(Element<TextBlock>("SyncText").ActualWidth < 450 && Element<TextBlock>("SyncText").FontSize < 24, "connection label dominates or clips the header");
                 var position = Element<Grid>("SchoolSync").TranslatePoint(new Point(), Element<Canvas>("LayoutCanvas"));
                 Assert(position.Y + Element<Grid>("SchoolSync").ActualHeight < Canvas.GetTop((UIElement)Element<TextBlock>("PhaseText").Parent), "connection overlaps phase card");
@@ -32,9 +32,11 @@ internal static partial class Program
                 Assert(Element<TextBlock>("ProgressPercent").Text == progress && Element<TextBlock>("PhaseText").Text == "自习进行中", "connection label changed study progression");
                 Snapshot(w, "study-sync-reconnecting.png");
                 Element<Button>("SeatingButton").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)); w.UpdateLayout();
-                var seatingLabel = Element<StackPanel>("SeatingSync").Children.OfType<TextBlock>().Single();
+                var seatingLabel = Element<TextBlock>("SeatingConnection");
                 PumpUntil(() => seatingLabel.Text == Element<TextBlock>("SyncText").Text, "seating label did not mirror connection");
-                Assert(Element<StackPanel>("SeatingSync").ActualWidth < 570, "seating connection overlaps center clock");
+                Assert(seatingLabel.FontSize >= 15 && seatingLabel.Foreground is SolidColorBrush { Color.R: >= 190 } &&
+                    seatingLabel.TranslatePoint(new Point(seatingLabel.ActualWidth, 0), w).X <
+                    surface.SeatingClock.TranslatePoint(new Point(), w).X, "seating connection is dim or overlaps center clock");
                 Snapshot(w, "study-sync-seating.png");
                 Element<Button>("CloseSeating").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 Apply(online with { Connection = "STOPPED" });
@@ -48,7 +50,7 @@ internal static partial class Program
                 var manual = state with { Manual = new(Guid.NewGuid(), 1, state.Execution!.SessionId, "Active", null, null, null, true, 600) };
                 Apply(online with { State = "UNPAIRED", Connection = "DISABLED" }, manual);
                 Assert(Element<TextBlock>("SyncText").Text == "仅本机自习", "local manual study falsely promises school sync");
-                Apply(online, manual); Assert(Element<TextBlock>("SyncText").Text == "学校互联正常", "manual study connection missing");
+                Apply(online, manual); Assert(Element<TextBlock>("SyncText").Text == "学校已收到设备状态", "manual study connection missing");
                 Snapshot(w, "study-sync-manual.png");
                 Checks.Add("Study connection: real WPF normal/retry/stop/pause/stale/old-Host/local-manual states, seating mirror and 1280x720 logical layout; no capture/network changes");
                 w.Close();

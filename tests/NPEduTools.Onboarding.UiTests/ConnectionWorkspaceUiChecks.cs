@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using NPEduTools.App;
 using NPEduTools.Contracts;
@@ -55,18 +56,30 @@ internal static partial class Program
                 Assert(!Button(window, "OpenButton").IsEnabled && !Button(window, "DrawButton").IsEnabled, "SecRandom lost-state actions remain enabled");
                 sec.Shutdown();
             });
-            var hidden = new SecRandomWindow("NPEduTools.Test.guidance-layout." + Guid.NewGuid().ToString("N"));
+            var main = IsolatedMainWindow("NPEduTools.Test.guidance-layout." + Guid.NewGuid().ToString("N"));
             try
             {
-                var guidance = typeof(SecRandomWindow).GetMethod("ShowGuidance", flags)!;
-                guidance.Invoke(hidden, ["隔离恢复提示"]);
-                Assert(hidden.IsVisible, "guidance no longer brings a hidden point-name window back");
-                guidance.Invoke(hidden, ["隔离再次提示"]);
-                Assert(hidden.IsVisible && ((TextBlock)hidden.FindName("Message")).Text == "隔离再次提示", "already visible guidance did not return/update normally");
-                hidden.Hide(); guidance.Invoke(hidden, ["隔离隐藏后恢复"]);
-                Assert(hidden.IsVisible, "hiding the point-name page prevents later recovery guidance");
+                main.Show();
+                var hwnd = new WindowInteropHelper(main).Handle;
+                var hidden = (SecRandomWindow)typeof(MainWindow).GetMethod("GetSecRandomController", flags)!.Invoke(main, null)!;
+                var id = Guid.NewGuid();
+                renderSec.Invoke(hidden, [ready with { Operation = new(id, "quick-draw", "Unknown", "隔离待核实", DateTimeOffset.Now) }]);
+                for (int i = 0; i < 2; i++)
+                {
+                    var guidanceTask = hidden.QuickDrawFromSidebarAsync();
+                    PumpUntil(() => guidanceTask.IsCompleted, "pending sidebar receipt did not return");
+                    var guidance = guidanceTask.GetAwaiter().GetResult();
+                    Assert(guidance.State == SidebarDrawState.Pending && guidance.RequestId == id && !WorkspacePanel.Visible(hidden),
+                        "sidebar guidance stole the workspace or lost the original draw");
+                    WorkspaceCall(main, "ShowSecRandom");
+                    main.UpdateLayout();
+                    Assert(Button(hidden, "CheckSidebarDrawButton").IsVisible && !Button(hidden, "DrawButton").IsEnabled &&
+                        new WindowInteropHelper(hidden).Handle == 0 && new WindowInteropHelper(main).Handle == hwnd,
+                        "returning to the point-name workspace lost the original recovery guidance or opened another window");
+                    Click(main, "HomeTab", true);
+                }
             }
-            finally { hidden.Shutdown(); }
+            finally { main.Close(); }
             Checks.Add("Real software pages put daily actions first; configuration shortcuts remain reachable, drafts and expansion survive polling, unknown/backend-loss states gate all operations without any real launch or draw");
 
             var setup = SyntheticClassroomSetup((capability, _) => Task.FromResult(ClassroomSetupResponse(capability) with { ExamAware = capability == "examaware.status" ? ReadyExamAware() with { Packaged = true } : null }));
@@ -161,7 +174,7 @@ internal static partial class Program
                     refresh.GetAwaiter().GetResult();
                 }
                 Invoke("ShowConnectionSettings");
-                PumpUntil(() => program.Text == "文件可访问" && time.Text.StartsWith("2026-10-13 19:15:"), "separate path and school-time results did not arrive");
+                PumpUntil(() => program.Text == "已保存的位置可用" && time.Text.StartsWith("2026-10-13 19:15:"), "separate path and school-time results did not arrive");
                 Assert(course.Text == "未核实", "a school-time sample was incorrectly used as proof of the current timetable");
                 RefreshBridge();
                 long secondSample = schoolElapsed.ElapsedMilliseconds;
@@ -181,20 +194,59 @@ internal static partial class Program
                 Assert(course.Text == "课表已启用", "live course observation was not reflected in its dedicated summary");
                 Invoke("ShowClassIslandPathSettings");
                 PumpUntil(() => pathField.IsKeyboardFocused, "path shortcut did not reveal/focus the folded field");
+                var draft = (TextBlock)window.FindName("ClassIslandPathDraft");
+                var feedback = (TextBlock)window.FindName("ConfigurationMessage");
+                var restore = Button(window, "RestoreExecutableButton");
+                var save = Button(window, "SaveExecutableButton");
+                var saved = (Expander)window.FindName("SavedClassIslandLocation");
+                var savedText = (TextBox)window.FindName("SavedExecutablePath");
+                var keep = Button(window, "KeepPathDraftButton");
+                void Reload()
+                {
+                    var task = LaunchConfigurationTask(main, "ReloadConfigurationAsync");
+                    PumpUntil(() => task.IsCompleted, "configuration reload timed out");
+                    task.GetAwaiter().GetResult();
+                }
+                const string alternate = @"C:\教学软件\备用\ClassIsland.exe";
+                AdminField(main, "_adminBusy", false);
+                pathField.Text = alternate;
+                int attempts = 0;
+                var blocked = ClassIslandLaunch(main, (_, _, _) => { attempts++; throw new Exception("unexpected launch"); });
+                PumpUntil(() => blocked.IsCompleted, "unsaved path did not return to the editor");
+                blocked.GetAwaiter().GetResult();
+                Assert(attempts == 0 && feedback.Text.Contains("还原") && !Button(main, "AdminRefresh").IsEnabled,
+                    "launch or admin inspection was allowed for a draft");
+                Reload();
+                Assert(pathField.Text == alternate && savedText.Text == path && restore.IsVisible && save.IsEnabled &&
+                    feedback.Text.Contains("保留"), "explicit read lost the draft or its recovery action");
+                feedback.BringIntoView(); window.UpdateLayout();
+                InspectViewport(pathField, restore, save, saved);
+                Snapshot(window, "classisland-restore-840-600.png");
+                Click(main, "RestoreExecutableButton");
+                Assert(pathField.Text == path && !draft.IsVisible && !restore.IsVisible && !saved.IsVisible && !save.IsEnabled &&
+                    !feedback.Text.Contains("保留") && Button(main, "AdminRefresh").IsEnabled,
+                    "restore retained stale feedback or left admin actions disabled");
+                AdminField(main, "_adminBusy", true);
+                pathField.Text = "edited-fixture.exe";
+                Reload();
+                Assert(draft.IsVisible && draft.Text == "新位置尚未保存", "draft has no inline status");
+                pathField.Text = " " + path.ToUpperInvariant() + " ";
+                Assert(!draft.IsVisible && !feedback.Text.Contains("保留") && !restore.IsVisible, "normalized saved path looked like an edit");
                 pathField.Text = "edited-fixture.exe";
                 Volatile.Write(ref bridgeFault, 1);
                 RefreshBridge();
-                PumpUntil(() => bridgeSummary.Text == "暂不可用", "bridge loss did not clear the prior observed clock");
-                Assert(course.Text == "课表已启用" && program.Text == "文件可访问", "bridge loss erased the separately confirmed path or course status");
+                PumpUntil(() => bridgeSummary.Text == "暂不可用" && program.Text == "已保存的位置可用", "bridge loss did not clear the prior observed clock");
+                Assert(course.Text == "课表已启用" && program.Text == "已保存的位置可用", "bridge loss erased the separately confirmed path or course status");
                 model.Disconnected("隔离课程接口断开");
                 Assert(course.Text == "未核实", "course summary retained old ready state after course disconnect");
                 Assert(config.IsExpanded && pathField.Text == "edited-fixture.exe", "ClassIsland refresh folded the explicitly requested config or replaced draft");
                 Capture(840, 600, "classisland-offline-with-path-draft-840-600.png");
                 Invoke("SelectSettingsCategory", "General"); Invoke("SelectSettingsCategory", "Connections");
-                typeof(MainWindow).GetField("_configurationLoaded", flags)!.SetValue(main, false);
+                // A newer Host revision can arrive while the saved path and draft are both visible.
                 Invoke("ShowLaunchData", new HostResponse(Protocol.Version, Guid.NewGuid(), "Succeeded", null, "隔离重连配置",
-                    Launch: new(new(2, path), null, null)));
-                Assert(pathField.Text == "edited-fixture.exe" && config.IsExpanded &&
+                    Launch: new(new(2, path + ".changed"), null, null)));
+                Assert(pathField.Text == "edited-fixture.exe" && config.IsExpanded && draft.IsVisible &&
+                    (string?)typeof(MainWindow).GetField("_savedPath", flags)!.GetValue(main) == path + ".changed" &&
                     (long?)typeof(MainWindow).GetField("_classIslandPathDraftRevision", flags)!.GetValue(main) == 1,
                     "navigation or a reloaded Host config discarded or silently rebased the original draft");
                 var bridgeBusy = typeof(MainWindow).GetField("_bridgeInspectionBusy", flags)!;
@@ -203,8 +255,25 @@ internal static partial class Program
                 Click(window, "ClassIslandRefreshButton");
                 PumpUntil(() => time.Text.StartsWith("2026-10-13 19:15:") && !(bool)bridgeBusy.GetValue(main)!,
                     "retrying with the visible action did not restore the school-time display");
-                Assert(pathField.Text == "edited-fixture.exe" && course.Text == "未核实" && Window.GetWindow(refreshButton) == window,
+                Assert(draft.IsVisible && pathField.Text == "edited-fixture.exe" && course.Text == "未核实" && Window.GetWindow(refreshButton) == window,
                     "rechecking the bridge disturbed the path draft, substituted timetable evidence, or left the main window");
+                AdminField(main, "_adminBusy", false);
+                pathField.Text = alternate;
+                const string remote = @"D:\学校软件\教学工具\ClassIsland\多媒体教室\班级课表与时间服务\正式版\ClassIsland.Desktop\发布包\Windows-x64\ClassIsland.Desktop.exe";
+                LaunchConfigurationSnapshot(main, new(new(3, remote), null));
+                saved.IsExpanded = true;
+                feedback.BringIntoView(); window.UpdateLayout();
+                InspectViewport(pathField, restore, keep, savedText);
+                Assert(savedText.Text == remote && savedText.IsReadOnly && savedText.LineCount > 1 &&
+                    !save.IsEnabled && keep.IsVisible && restore.IsVisible, "long conflicting location is clipped or can be silently overwritten");
+                Snapshot(window, "classisland-conflict-840-600.png");
+                Click(main, "KeepPathDraftButton");
+                Assert(!keep.IsVisible && save.IsEnabled && pathField.Text == alternate, "editing the retained draft triggered a write or lost the input");
+                LaunchConfigurationSnapshot(main, new(new(4, remote + ".changed"), null));
+                Assert(!save.IsEnabled && keep.IsVisible, "renewed conflict was not detected");
+                Click(main, "RestoreExecutableButton");
+                Assert(pathField.Text == remote + ".changed" && !keep.IsVisible && !saved.IsExpanded, "restore selected an obsolete revision");
+                AdminField(main, "_adminBusy", true);
                 config.IsExpanded = false;
                 window.MinWidth = window.MinHeight = 0; window.Width = 1280; window.Height = 680;
                 ((FrameworkElement)window.Content).LayoutTransform = new ScaleTransform(.8, .8);
@@ -213,6 +282,7 @@ internal static partial class Program
                 Assert(requests.All(r => r.Capability is "classisland.config.get" or "classisland.school-clock"), "view setup or navigation issued a mutation or launched software");
                 window.Close();
             });
+            Checks.Add("ClassIsland path edits block launch, survive reads and clear on restore or normalized input. Long conflicting paths wrap at 840x600 and need a fresh explicit choice.");
             Checks.Add("Actual settings page and fake Host: fresh ClassIsland summary, explicit path shortcut, tab changes and polling preserve drafts/expansion; school-time summary fits simulated 200% work area and all requests are read-only");
             Checks.Add("Native ClassIsland overview at 1040x760 and 840x600: clock, program and course evidence stay separate; the current action fits at both widths while an interrupted, unsaved path remains intact");
         }
@@ -239,7 +309,7 @@ internal static partial class Program
             {
                 window.Width = 840; window.Height = 600;
                 typeof(MainWindow).GetMethod("ShowConnectionSettings", flags)!.Invoke(main, null);
-                PumpUntil(() => ((TextBlock)window.FindName("ClassIslandProgramStatus")).Text == "尚未保存",
+                PumpUntil(() => ((TextBlock)window.FindName("ClassIslandProgramStatus")).Text == "尚未保存程序位置",
                     "missing program state did not settle");
                 var path = (TextBox)window.FindName("ExecutablePathBox");
                 var choose = (Button)Find(window, "BrowseExecutable");
@@ -253,7 +323,7 @@ internal static partial class Program
                     Assert(control.IsVisible && position.Top >= -1 && position.Bottom <= viewport.ActualHeight + 1,
                         $"first-time ClassIsland control {control.Name} is clipped ({position}, viewport {viewport.ActualHeight})");
                 }
-                Assert(string.IsNullOrEmpty(path.Text) &&
+                Assert(string.IsNullOrEmpty(path.Text) && !save.IsEnabled && !Button(window, "RestoreExecutableButton").IsVisible &&
                     ((TextBlock)window.FindName("ConfigurationMessage")).Text.Contains("请选择本机 ClassIsland 程序") &&
                     requests.All(r => r is "classisland.config.get" or "classisland.school-clock"),
                     "first setup filled or changed a local program path");

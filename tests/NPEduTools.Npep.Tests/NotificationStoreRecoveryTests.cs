@@ -81,7 +81,7 @@ public sealed class NotificationStoreRecoveryTests
             held.Dispose();
             if (changedBinding)
             {
-                await Until(() => View().Connection == "DISABLED");
+                await Until(() => View().Connection == "PAUSED");
                 Assert.False(started.Task.IsCompleted);
                 Assert.Empty(View().Items);
                 await SetPaused(false);

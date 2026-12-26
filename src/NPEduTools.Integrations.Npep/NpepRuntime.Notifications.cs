@@ -67,11 +67,21 @@ public sealed partial class NpepRuntime
                 if (command.Action is "displayed" or "dismissed" && (!allowed || !_inbox.Mark(command)))
                     return new(Protocol.Version, request.RequestId, "Rejected", "NoticeChanged", "通知或连接已变化，请刷新。");
                 return new(Protocol.Version, request.RequestId, "Succeeded", null, "通知状态",
-                    Inbox: awaitingScope ? new(null, "WAITING", "正在同步当前绑定的学校通知。", 0, []) : _inbox.Snapshot(allowed, command));
+                    Inbox: awaitingScope ? new(null, "WAITING", "正在同步当前绑定的学校通知。", 0, []) :
+                        allowed ? _inbox.Snapshot(true, command) : InactiveNotificationInbox(_state));
             }
         }
         catch (Exception e) when (Handled(e)) { return new(Protocol.Version, request.RequestId, "Rejected", "NotificationStoreUnavailable", "通知状态未能保存，请重试；不会伪报成功。"); }
     }
+
+    internal static NpepInboxState InactiveNotificationInbox(NpepState state) => state switch
+    {
+        { State: "SUSPENDED" } => new(null, "SUSPENDED", "设备授权已停用。请联系学校管理员核实授权。", 0, []),
+        { Busy: true } => new(null, "BUSY", "正在更新学校互联状态，请稍候。", 0, []),
+        { State: "ACTIVE", ReportingPaused: true } => new(null, "PAUSED", "学校互联已暂停。请在「绑定管理」中选择「恢复互联」。", 0, []),
+        { State: "UNPAIRED" } => new(null, "UNPAIRED", "此设备尚未配对。配对后即可接收学校通知。", 0, []),
+        _ => new(null, "DISABLED", "暂时无法接收学校通知。", 0, [])
+    };
 
     private async Task NotificationLoopAsync()
     {
@@ -109,15 +119,33 @@ public sealed partial class NpepRuntime
                 }
                 // No partial page is applied. A fresh complete snapshot is required after a restart.
                 var snapshot = await _device.FetchNotificationsAsync(cancellation.Token, scope);
-                JsonObject? pending;
-                lock (_sync)
+                long fetchedAt = Stopwatch.GetTimestamp();
+                bool deferred = false;
+                delay = snapshot.PollAfterSeconds;
+                while (true)
                 {
-                    RequireNotificationScope(scope, cancellation.Token);
-                    _inbox.Apply(scope, snapshot);
-                    pending = _inbox.Pending();
-                }
-                if (pending is not null)
-                {
+                    JsonObject? pending;
+                    lock (_sync)
+                    {
+                        RequireNotificationScope(scope, cancellation.Token);
+                        try
+                        {
+                            // Retry the whole snapshot only after a durable ACK, without resetting its clock.
+                            if (Stopwatch.GetElapsedTime(fetchedAt).TotalSeconds >= 60) break;
+                            _inbox.Apply(scope, snapshot, fetchedAt);
+                            if (deferred) break;
+                            pending = _inbox.Pending();
+                            if (pending is null) break;
+                        }
+                        catch (NotificationCapacityException)
+                        {
+                            // The failed commit left the previous snapshot and its event IDs intact.
+                            pending = _inbox.Pending();
+                            if (pending is null) throw;
+                            deferred = true;
+                            _inbox.Status("WAITING", "正在补发回执，稍后同步新通知。");
+                        }
+                    }
                     try
                     {
                         var reply = await _device.SendNotificationReceiptsAsync(pending, cancellation.Token, scope);
@@ -126,20 +154,21 @@ public sealed partial class NpepRuntime
                             RequireNotificationScope(scope, cancellation.Token);
                             _inbox.Complete(pending, reply);
                         }
+                        if (!deferred) break;
                     }
                     catch (Exception error) when (!cancellation.IsCancellationRequested && NotificationReceiptUnconfirmed(error))
                     {
-                        // A lost receipt must not suppress a notification already durably received.
                         lock (_sync)
                         {
                             RequireNotificationScope(scope, cancellation.Token);
-                            _inbox.PendingReceiptMessage();
+                            if (deferred) _inbox.Status("WAITING", "回执暂未上传，稍后重试同步通知。");
+                            else _inbox.PendingReceiptMessage();
                         }
-                        delay = Math.Max(snapshot.PollAfterSeconds, (error as NpepException)?.RetryAfterSeconds ?? 0);
-                        continue;
+                        delay = Math.Max(delay, (error as NpepException)?.RetryAfterSeconds ?? 0);
+                        break;
                     }
                 }
-                delay = snapshot.PollAfterSeconds; failures = 0;
+                failures = 0;
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             catch (Exception error) when (Handled(error) || error is InvalidOperationException or FormatException)

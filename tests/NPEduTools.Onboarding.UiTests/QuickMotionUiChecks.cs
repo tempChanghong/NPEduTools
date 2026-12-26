@@ -13,7 +13,7 @@ internal static partial class Program
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         string pipe = "NPEduTools.Test.quick-motion." + Guid.NewGuid().ToString("N");
-        var quick = new QuickAccessWindow(pipe, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { }, () => { });
+        var quick = new QuickAccessWindow(pipe, () => { }, () => { }, () => { }, () => { }, _ => { }, () => { }, () => { }, canRestoreHiddenSidebar: true);
         var rail = (Border)quick.FindName("Rail");
         var panel = (Border)quick.FindName("PanelSurface");
         var content = (FrameworkElement)quick.Content;
@@ -71,6 +71,7 @@ internal static partial class Program
             SaveMotionFrame("sidebar-open.png");
             quick.Collapse(false);
             SaveMotionFrame("sidebar-collapsed.png");
+            RunQuickZOrderChecks(quick, handle);
         }
         finally
         {

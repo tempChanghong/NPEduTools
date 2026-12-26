@@ -52,7 +52,7 @@ internal static partial class Program
                             "access-denied status poll stopped without invalidating the old ready snapshot");
                     Assert(!Button(owner, "DrawButton").IsEnabled && ((TextBlock)owner.FindName("Connection")).Text.Contains("未确认"),
                         "access denial left the old draw-ready state available");
-                    Assert(((TextBlock)owner.FindName("OperationText")).Text.Contains("仅供核对") &&
+                    Assert(((TextBlock)owner.FindName("OperationText")).Text.StartsWith("上次已确认的结果") &&
                         ((TextBlock)owner.FindName("WinnerText")).Text.Contains("上次回执"), "access denial discarded history or presented it as a current result");
                     if (entry == "sidebar")
                         Assert(((TextBlock)owner.FindName("Message")).Text.Contains("未收到可靠回执"), "sidebar did not offer reconciliation guidance");

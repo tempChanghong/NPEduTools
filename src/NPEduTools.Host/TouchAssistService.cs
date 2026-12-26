@@ -42,8 +42,9 @@ public sealed class TouchAssistService(Func<ProcessStartInfo> workerStart) : IAs
                         try { await engine.RunAsync(workerStart, lifetime); }
                         catch (Exception error) when (error is not OutOfMemoryException)
                         {
+                            System.Diagnostics.Trace.TraceError("PowerPoint touch assist failed: {0}", error);
                             Volatile.Write(ref _state, new(false, false, engine.AllowUnmarkedMouse, "无法启用辅助",
-                                error is InvalidOperationException ? error.Message : $"辅助已停止：{error.GetType().Name}"));
+                                error is InvalidOperationException ? error.Message : "触摸翻页已停止。请重新开启辅助。"));
                         }
                         finally { ready.TrySetResult(); }
                     });

@@ -28,5 +28,7 @@ internal sealed record RecordingSources(RecordingDisplay Display, RecordingDevic
     internal static string DeviceName(RecordingDevice? device) =>
         device is null ? "关闭" : string.IsNullOrWhiteSpace(device.Label) ? device.Id : device.Label;
 
-    internal string Summary => $"屏幕　{(string.IsNullOrWhiteSpace(Display.Label) ? Display.Id : Display.Label)}\n系统声音　{DeviceName(Speaker)}\n麦克风　{DeviceName(Microphone)}";
+    internal string DisplayName => string.IsNullOrWhiteSpace(Display.Label) ? Display.Id : Display.Label;
+    internal string AudioSummary => $"系统声音　{DeviceName(Speaker)}\n麦克风　　{DeviceName(Microphone)}";
+    internal string Summary => $"屏幕　{DisplayName}\n{AudioSummary}";
 }

@@ -40,6 +40,7 @@ internal static partial class Program
                 try
                 {
                     ShowClassroom(window, ClassroomExam());
+                    PumpUntil(() => Button(owner, "SetupRefresh").IsEnabled, "initial asynchronous setup did not settle");
                     Assert(Button(owner, "RestoreButton").IsEnabled && !Button(owner, "DailyButton").IsEnabled,
                         "isolated incomplete mode did not offer restoration");
                     var read = Read();

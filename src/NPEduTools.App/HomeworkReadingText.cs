@@ -21,7 +21,11 @@ internal sealed class HomeworkReadingText(string family, double dpi) : IDisposab
 {
     private static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
     private readonly TextFormatter _formatter = TextFormatter.Create(TextFormattingMode.Ideal);
-    private readonly FontFamily _family = new(family);
+    private readonly FontFamily _family = ResolveFamily(family);
+
+    // The pagination worker receives FontFamily.Source without its XAML base URI.
+    internal static FontFamily ResolveFamily(string family) => new(new Uri("pack://application:,,,/"), family);
+
     private readonly Dictionary<(double, FontWeight, Brush), Paragraph> _styles = [];
     internal static readonly Brush BodyBrush = MakeBrush(242, 245, 242);
     internal static readonly Brush HeadingBrush = MakeBrush(231, 244, 234);

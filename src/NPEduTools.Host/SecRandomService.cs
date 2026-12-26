@@ -102,7 +102,7 @@ public sealed class SecRandomService : IAsyncDisposable
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Reply("Rejected", "StorageFailure", "无法保存核实结果。请检查磁盘。"); }
             }
             bool check = command.Action == "check";
-            if (!check && _saved.Receipts.Any(x => x.State == "Unknown")) return Reply("Rejected", "ResultUncertain", "上次操作结果待核实，请先查看 SecRandom 窗口及历史，再确认解除。");
+            if (!check && _saved.Receipts.Any(x => x.State == "Unknown")) return Reply("Rejected", "ResultUncertain", "请先在「课堂点名」核实上次操作，再继续。");
             if (_saved.Path is null) return Reply("Rejected", "PathMissing", "请先保存 SecRandom V3 程序位置。");
             var reservation = check ? null : _gate.TryEnterMutation();
             if (!check && reservation is null) return Reply("Rejected", "OperationBusy", "正在切换课堂环境，请稍后操作。");

@@ -74,7 +74,9 @@ internal static partial class Program
                 Assert(comboPeer.GetName() == "界面大小", "density selector lost its accessible label");
                 var expand = (IExpandCollapseProvider)comboPeer.GetPattern(PatternInterface.ExpandCollapse)!;
                 expand.Expand(); owner.UpdateLayout();
-                Assert(density.Items.Count == 4 && ((Popup)density.Template.FindName("PART_Popup", density)).IsOpen, "density popup lost its choices");
+                var popup = (Popup)density.Template.FindName("PART_Popup", density);
+                PumpUntil(() => popup.IsOpen && density.Items.Count == 4,
+                    $"density popup lost its choices: count={density.Items.Count}, dropdown={density.IsDropDownOpen}, loaded={density.IsLoaded}");
                 expand.Collapse();
                 CheckSettingsHitTargets(owner, density, left, right, visibility, wizard);
                 density.SelectedValue = .8d;
@@ -105,11 +107,17 @@ internal static partial class Program
                        density.IsEnabled && left.IsChecked == true && left.ActualHeight >= 44, "system contrast lost the text color, selection or hit area");
                 contrast.Invoke(main, [SystemParameters.HighContrast]);
                 Click(owner, "OpenOnboarding", true);
-                var opened = Application.Current.Windows.OfType<OnboardingWindow>().Single();
-                Assert(opened.IsVisible, "configuration action did not open onboarding");
+                var opened = WorkspaceField<OnboardingWindow>(main, "_onboardingWindow");
+                owner.UpdateLayout();
+                Assert(!opened.IsVisible && ((FrameworkElement)opened.FindName("OnboardingRoot")).IsVisible,
+                    "configuration action did not embed onboarding");
                 Click(opened, "NextButton");
+                owner.UpdateLayout();
+                Click(owner, "SettingsNav");
                 Click(owner, "TeachingSettingsTab");
-                Click(opened, "OobePreferences", true);
+                Click(owner, "ResumeOnboarding");
+                owner.UpdateLayout();
+                Click(owner, "OobePreferences", true);
                 owner.UpdateLayout();
                 Assert(((FrameworkElement)owner.FindName("GeneralSettingsPanel")).IsVisible,
                     "wizard preferences reopened the previously selected settings category");
@@ -139,12 +147,12 @@ internal static partial class Program
 
     private static void CheckSettingsFontFallback(Window owner, FrameworkElement group)
     {
-        string[] keys = ["SettingsBodyFont", "SettingsHeadingFont"];
+        string[] keys = ["TeacherFont", "TeacherHeadingFont"];
         foreach (string key in keys)
         {
             var family = (FontFamily)group.FindResource(key);
-            group.Resources[key] = new FontFamily(string.Join(",", family.Source.Split(',').Select(
-                name => name.Trim().StartsWith("MiSans", StringComparison.Ordinal) ? "NPEduTools-Absent-Font" : name)));
+            group.Resources[key] = new FontFamily(family.BaseUri, string.Join(",", family.Source.Split(',').Select(
+                name => name.Contains("#MiSans", StringComparison.Ordinal) ? "NPEduTools-Absent-Font" : name)));
         }
         try
         {
@@ -152,10 +160,11 @@ internal static partial class Program
             foreach (var name in new[] { "DensityLabel", "DensityMessage" })
             {
                 var label = (TextBlock)owner.FindName(name);
-                var actual = new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch);
+                var sample = TypographySample(label.FontFamily, label.FontWeight, "课堂", label.FontSize);
+                var runs = TypographyRuns(VisualTreeHelper.GetDrawing(sample)!).ToArray();
                 var fallback = new Typeface(new FontFamily("Microsoft YaHei UI"), label.FontStyle, label.FontWeight, label.FontStretch);
-                Assert(actual.TryGetGlyphTypeface(out var face) && fallback.TryGetGlyphTypeface(out var expected) &&
-                       face.FontUri == expected.FontUri && face.CharacterToGlyphMap.ContainsKey('课'), "settings font fallback lost Chinese glyphs");
+                Assert(fallback.TryGetGlyphTypeface(out var expected) && runs.Length > 0 &&
+                       runs.All(run => run.GlyphTypeface.FontUri == expected.FontUri && run.GlyphIndices.All(id => id != 0)), "settings font fallback lost Chinese glyphs");
             }
         }
         finally { foreach (string key in keys) group.Resources.Remove(key); }

@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Controls;
@@ -45,6 +46,7 @@ public partial class QuickAccessWindow : Window
     private readonly Action _power, _pause, _startClassIsland, _settings;
     private readonly Action<ShortcutEntry> _openShortcut;
     private readonly Action _manageShortcuts, _repairShortcut;
+    internal Action? AddShortcut { get; init; }
     private Placement _placement = new();
     private nint _handle, _previous, _lastExternalForeground, _foregroundHook;
     private readonly ForegroundCallback _foregroundChanged;
@@ -70,7 +72,12 @@ public partial class QuickAccessWindow : Window
     private bool _studyTask, _recordingTask, _taskOrderDirty;
     private bool _recordingControlSlot, _studyNextSlot;
     private Action? _study;
-    private Action? _openRecording, _openRecordingPlan, _skipAutomaticToday;
+    private string _studyStatus = "等待连接后台";
+    private Action? _openRecording, _openRecordingPlan;
+    private Func<Guid, Task>? _skipAutomaticToday;
+    private bool _skipPending, _canSkipDay;
+    private Guid _automaticOwner;
+    private RecordingState? _currentRecording;
 
     public QuickAccessWindow(string endpoint, Action power, Action pause, Action startClassIsland, Action settings,
         Action<ShortcutEntry> openShortcut, Action manageShortcuts, Action repairShortcut, bool canRestoreHiddenSidebar = false)
@@ -96,21 +103,34 @@ public partial class QuickAccessWindow : Window
         try { _densityPreference = DesktopDensity.Read(endpoint); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException) { }
         InitializeComponent();
+        // Keep placement based on the regular rail, independent of short-frame spacing.
+        _handleHeight = RailControlHeight(EdgeHandle) + Rail.Padding.Top + Rail.Padding.Bottom +
+            Rail.BorderThickness.Top + Rail.BorderThickness.Bottom;
+        _toolsHeight = RailControlHeight(RailTools) + RailControlHeight(RailShortcuts) +
+            RailControlHeight(RailSecRandom) + RailControlHeight(RailSeparator) + RailControlHeight(RailSettings);
+        SidebarContent.SizeChanged += (_, _) => FitRail();
         WireDrawTouch();
         InitializePptStrip();
         InitializeRecordingControls();
+        AutomaticReview.UseCompactLayout();
         InitializeLayoutOptions();
         InitializeNavigationTouch();
-        HideSidebarHeader.IsEnabled = HideSidebarLayout.IsEnabled = CanHideManually;
-        const string hideHint = "没有可用的找回入口，已保留屏边快捷入口。";
-        if (!CanHideManually) HideSidebarHeader.ToolTip = HideSidebarLayout.ToolTip = hideHint;
+        HideSidebarLayout.IsEnabled = CanHideManually;
+        if (!CanHideManually)
+        {
+            HideUnavailable.Visibility = Visibility.Visible;
+            HideSidebarLayout.ToolTip = HideUnavailable.Text;
+            AutomationProperties.SetHelpText(HideSidebarLayout, HideUnavailable.Text);
+        }
         SelectShortcutPage(false); RefreshCompact();
         _foregroundChanged = (_, _, window, _, _, _, eventTime) => ObserveForeground(window, eventTime);
         _idleTimer.Tick += (_, _) =>
         {
+            ExpireQuickActions();
             if (_placementFailureAt is { } failureAt && Stopwatch.GetElapsedTime(failureAt).TotalSeconds >= 4)
                 ClearPlacementFailure();
             RefreshHandleOpacity();
+            CheckEntryZOrder();
         };
         _idleTimer.Start();
         EdgeHandle.MouseEnter += (_, _) => HandleActivity();
@@ -179,6 +199,11 @@ public partial class QuickAccessWindow : Window
         };
         PreviewKeyDown += (_, e) =>
         {
+            if (e.Key == Key.Tab && SwitchPanelPage(Keyboard.Modifiers, e.IsRepeat))
+            {
+                e.Handled = true;
+                return;
+            }
             if (e.Key != Key.Escape) return;
             CancelNavigationPress();
             if (IsLayoutOpen)
@@ -186,6 +211,7 @@ public partial class QuickAccessWindow : Window
                 AbortHandleGesture();
                 CloseLayoutOptions(refocus: true);
             }
+            else if (AutomaticReview.IsVisible) AutomaticReview.Dismiss(restoreFocus: true);
             else if (!DismissRecordingConfirmation(refocus: true)) Collapse();
             e.Handled = true;
         };
@@ -246,8 +272,29 @@ public partial class QuickAccessWindow : Window
         uint dpi = GetDpiForWindow(_handle);
         return dpi > 0 ? dpi / 96.0 : 1;
     }
+
+    private readonly double _handleHeight, _toolsHeight;
+    private double _railBottomGap;
     private double _densityPreference;
     private System.Drawing.Rectangle _desktopSurface;
+
+    private void PanelSurfaceSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Height <= 0) return;
+        // Reserve room for both rows of the recording card before the first tap.
+        // The PPT strip stays pinned and the stop / return buttons share the same slot.
+        // Choose spacing from the panel height so status changes cannot move the controls.
+        bool tight = e.NewSize.Height < 410;
+        // Trim side margins before shrinking any of the three shortcut header targets.
+        double inset = Math.Clamp(Math.Floor((e.NewSize.Width - 2 - 3 * LayoutButton.MinWidth) / 2), 4, 12);
+        PanelSurface.Padding = new Thickness(inset, tight ? 4 : 12, inset, tight ? 4 : 12);
+        PanelHeader.Margin = new Thickness(0, 0, 0, tight ? 4 : 8);
+        PptQuickStrip.Margin = new Thickness(0, 0, 6, tight ? 4 : 8);
+        PptQuickStrip.Padding = new Thickness(12, tight ? 3 : 10, 12, tight ? 3 : 10);
+        StudyCard.Padding = RecordingCard.Padding = new Thickness(12, tight ? 4 : 10, 12, tight ? 4 : 10);
+        RecordingActionSlot.Margin = new Thickness(0, tight ? 4 : 8, 0, 0);
+    }
+
     public void SetDensity(double preference)
     {
         if (_densityPreference != preference) CancelSidebarGeometryGestures();
@@ -271,18 +318,18 @@ public partial class QuickAccessWindow : Window
             var screen = Screen; var area = screen.WorkingArea; double dpi = Scale();
             double density = Density(screen, dpi);
             var content = SidebarContent;
-            if (content.LayoutTransform is not ScaleTransform transform || transform.ScaleX != density)
+            double target = DesktopDensity.TouchSize(density, dpi);
+            if (content.LayoutTransform is not ScaleTransform transform || transform.ScaleX != density || PauseButton.MinHeight != target)
             {
                 content.LayoutTransform = new ScaleTransform(density, density);
-                double target = MinimumTouchTarget / density;
-                foreach (var button in new[] { LayoutButton, LayoutBack, LayoutLeft, LayoutRight, LayoutShape, LayoutMove, HideSidebarHeader, HideSidebarLayout,
-                    ToolsTab, ShortcutsTab, CollapseButton, PowerButton, PauseButton })
+                foreach (var button in new[] { ManageShortcutsButton, LayoutButton, LayoutBack, LayoutLeft, LayoutRight, LayoutShape, LayoutMove, HideSidebarLayout,
+                    CollapseButton, PowerButton, PauseButton })
                 {
                     button.MinWidth = target;
                     button.MinHeight = target;
                 }
                 foreach (var button in new[] { StudyButton, RecordingButton, RecordingPause, RecordingStop, RecordingConfirmStop,
-                    RecordingCancelStop, AutomaticSkipDay, SettingsFooter })
+                    RecordingCancelStop, AutomaticSkipDay, AutomaticResumeDay, AutomaticSkipNext, UndoUpcoming, StudyReturn })
                     button.MinHeight = target;
                 CancelRecordingPress();
                 CancelLayoutSidePress();
@@ -315,13 +362,8 @@ public partial class QuickAccessWindow : Window
             double padding = 6 * scale;
             bool temporaryRail = _placement.Compact && FullRailVisible;
             double railBottom = anchorEnd - padding;
-            double railHeight = RailControlHeight(EdgeHandle) + Rail.Padding.Top + Rail.Padding.Bottom +
-                Rail.BorderThickness.Top + Rail.BorderThickness.Bottom;
-            double toolsHeight = FullRailVisible
-                ? RailControlHeight(RailTools) + RailControlHeight(RailShortcuts) + RailControlHeight(RailSecRandom) +
-                    RailControlHeight(RailSeparator) + RailControlHeight(RailSettings) +
-                    (_placement.Compact ? 0 : RailControlHeight(RailFold))
-                : 0;
+            double railHeight = _handleHeight;
+            double toolsHeight = FullRailVisible ? _toolsHeight + (_placement.Compact ? 0 : RailControlHeight(RailFold)) : 0;
             double above = Math.Max(0, railBottom - railHeight * railScale - (area.Top + padding));
             double below = Math.Max(0, area.Bottom - padding - railBottom);
             double requested = toolsHeight * railScale;
@@ -353,8 +395,9 @@ public partial class QuickAccessWindow : Window
             Grid.SetColumn(PanelSurface, _placement.LeftSide ? 1 : 0);
             Grid.SetColumn(MoveHint, _placement.LeftSide ? 1 : 0);
             Grid.SetColumn(DrawReceiptCard, _placement.LeftSide ? 1 : 0);
-            Rail.Height = Math.Min(railHeight + extension / railScale, Math.Max(0, (railBottom - (area.Top + padding)) / railScale));
-            Rail.Margin = new Thickness(0, 0, 0, Math.Max(0, (bottom - padding - railBottom) / scale));
+            Rail.MaxHeight = Math.Min(railHeight + extension / railScale, Math.Max(0, (railBottom - (area.Top + padding)) / railScale));
+            _railBottomGap = Math.Max(0, (bottom - padding - railBottom) / scale);
+            FitRail();
             if (DockPanel.GetDock(EdgeHandle) != (opensUp ? Dock.Bottom : Dock.Top))
                 DockPanel.SetDock(EdgeHandle, opensUp ? Dock.Bottom : Dock.Top);
             UpdateTransientRailEntrance(temporaryRail);
@@ -376,6 +419,28 @@ public partial class QuickAccessWindow : Window
         finally { _positioning = false; }
     }
 
+    private void FitRail()
+    {
+        // The overlay can be shorter than the monitor. Margins are in the parent
+        // grid's units, while the rail has its own minimum touch scale.
+        if (SidebarContent.ActualHeight <= 0 || Rail.LayoutTransform is not ScaleTransform scale) return;
+        double available = SidebarContent.ActualHeight;
+        double gap = Math.Min(_railBottomGap, Math.Max(0, available - Rail.MaxHeight * scale.ScaleY));
+        Rail.Margin = new Thickness(0, 0, 0, gap);
+
+        // Leave the handle docked. Only the tool list scrolls if the buttons
+        // still don't fit after reclaiming the decorative spacing.
+        double shortfall = _placement.Compact ? 0 :
+            _handleHeight + _toolsHeight + RailControlHeight(RailFold) - available / scale.ScaleY;
+        // Trim the four edges around the rail and separator first (up to 20 DIP).
+        double trim = Math.Clamp(Math.Ceiling(shortfall / 4), 0, 5);
+        Rail.Padding = new Thickness(6, 8 - trim, 6, 8 - trim);
+        RailSeparator.Margin = new Thickness(10, 6 - trim, 10, 6 - trim);
+        double spacing = shortfall > 20 ? 1 : 2;
+        RailTools.Margin = RailShortcuts.Margin = RailSecRandom.Margin = RailSettings.Margin =
+            new Thickness(0, spacing, 0, spacing);
+    }
+
     private static double RailControlHeight(FrameworkElement control) => control.Height + control.Margin.Top + control.Margin.Bottom;
 
     public void OpenPanel()
@@ -391,6 +456,7 @@ public partial class QuickAccessWindow : Window
             _previous = _lastExternalForeground;
             BeginPanelEntrance();
         }
+        ExpireQuickActions();
         RefreshTaskOrder(); _expanded = true; RefreshCompact();
         PanelSurface.Visibility = Visibility.Visible;
         SidebarHeaderError.Visibility = Visibility.Collapsed;
@@ -688,14 +754,14 @@ public partial class QuickAccessWindow : Window
             if (_expanded)
             {
                 var feedback = IsLayoutOpen ? LayoutShapeError : SidebarHeaderError;
-                feedback.Text = "未能保存侧边栏形态，已保留原形态。请重试。";
+                feedback.Text = "侧边栏样式未保存，仍使用原样式。";
                 feedback.Visibility = Visibility.Visible;
                 if (IsLayoutOpen) feedback.BringIntoView();
             }
             else
             {
                 DismissDrawReceipt();
-                ShowPlacementFailure("形态未保存", "已保留原形态，请重试。");
+                ShowPlacementFailure("侧边栏样式未保存", "仍使用原样式。");
                 HandleActivity();
                 Position();
             }
@@ -739,17 +805,23 @@ public partial class QuickAccessWindow : Window
     private void StudyClicked(object sender, RoutedEventArgs e) { Collapse(false); _study?.Invoke(); }
     public void UpdateStudy(string title, string status, string next, string action, bool active)
     {
-        StudyTitle.Text = title; StudyStatus.Text = status; StudyNext.Text = next; StudyButton.Content = action;
+        StudyTitle.Text = title; _studyStatus = status; StudyNext.Text = next; StudyButton.Content = action;
         StudyTitle.ToolTip = title; StudyStatus.ToolTip = status; StudyNext.ToolTip = next;
         RefreshStudyNextSlot();
-        if (_studyTask != active) { _studyTask = active; _taskOrderDirty = true; }
+        if (_studyTask != active)
+        {
+            _studyTask = active;
+            StudyLiveMark.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+            _taskOrderDirty = true;
+        }
         RefreshTaskOrder();
     }
     private void RefreshStudyNextSlot()
     {
+        StudyStatus.Text = _studyReturn is null ? _studyStatus : "自习展示已收起";
         bool hasNext = !string.IsNullOrWhiteSpace(StudyNext.Text);
-        if (!_expanded) _studyNextSlot = hasNext;
-        StudyNext.Visibility = !_studyNextSlot ? Visibility.Collapsed : hasNext ? Visibility.Visible : Visibility.Hidden;
+        if (!_expanded) _studyNextSlot = hasNext && _studyReturn is null;
+        StudyNext.Visibility = !_studyNextSlot || _studyReturn is not null ? Visibility.Collapsed : hasNext ? Visibility.Visible : Visibility.Hidden;
     }
     private void RefreshTaskOrder()
     {
@@ -757,7 +829,13 @@ public partial class QuickAccessWindow : Window
         if (_expanded || !_taskOrderDirty) return;
         bool recordingFirst = _recordingNeedsReview || _recordingTask && !_studyTask;
         var first = recordingFirst ? RecordingCard : StudyCard;
-        if (TaskStack.Children[0] != first) { TaskStack.Children.Remove(first); TaskStack.Children.Insert(0, first); }
+        if (TaskStack.Children[0] != first)
+        {
+            TaskStack.Children.Remove(first);
+            TaskStack.Children.Insert(0, first);
+            first.BorderThickness = new Thickness();
+            (recordingFirst ? StudyCard : RecordingCard).BorderThickness = new Thickness(0, 1, 0, 0);
+        }
         _taskOrderDirty = false;
     }
     public bool CanHideManually => _canRestoreHiddenSidebar;
@@ -793,17 +871,143 @@ public partial class QuickAccessWindow : Window
         EntryVisibilityChanged?.Invoke();
     }
 
-    public void ShowEntry() { if (CanShowEntry) { if (!IsVisible) Show(); Position(); } }
-    public void SetRecordingActions(Action open, Action<string, RecorderControl, string> command, Action plan, Action skipToday)
+    public void ShowEntry()
+    {
+        if (!CanShowEntry) return;
+        if (!IsVisible) Show();
+        Position();
+        QueueEntryZOrderCheck();
+    }
+
+    private bool _entryZOrderCheckQueued;
+
+    private void QueueEntryZOrderCheck()
+    {
+        if (_entryZOrderCheckQueued || !CanShowEntry || !IsVisible) return;
+        _entryZOrderCheckQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            _entryZOrderCheckQueued = false;
+            CheckEntryZOrder();
+        });
+    }
+
+    private void CheckEntryZOrder()
+    {
+        if (!CanShowEntry || _expanded || _moveOrigin is not null || _handlePressStart is not null ||
+            SidebarTouchOwner is not null || _sidebarMouse is not null || _handle == 0 ||
+            !IsVisible || !IsEnabled || WindowState == WindowState.Minimized ||
+            !EdgeHandle.IsVisible || EdgeHandle.ActualWidth <= 0 || EdgeHandle.ActualHeight <= 0) return;
+
+        // The HWND spans a transparent strip. Probe the actual handle, including its drag grip.
+        // Another topmost window can cover it without changing our style, bounds or foreground.
+        nint Hit(double fraction)
+        {
+            var point = EdgeHandle.PointToScreen(new Point(EdgeHandle.ActualWidth * fraction, EdgeHandle.ActualHeight * fraction));
+            return WindowFromPoint(new MousePoint { X = (int)Math.Round(point.X), Y = (int)Math.Round(point.Y) });
+        }
+
+        const int extendedStyle = -20, topmost = 0x08;
+        var hit = Hit(.5);
+        if (hit == _handle && (GetWindowLong(_handle, extendedStyle) & topmost) != 0)
+        {
+            hit = Hit(.25);
+            if (hit == _handle) hit = Hit(.75);
+            if (hit == _handle) return;
+        }
+        // Leave our own transient WPF menus and tooltips alone.
+        if (hit == 0) return;
+        if (hit != _handle && HwndSource.FromHwnd(hit) is { } source &&
+            source.CheckAccess() && source.RootVisual is not Window) return;
+
+        const uint noSize = 0x01, noMove = 0x02, noActivate = 0x10, noOwnerZOrder = 0x200;
+        SetWindowPos(_handle, new nint(-1), 0, 0, 0, 0, noSize | noMove | noActivate | noOwnerZOrder);
+    }
+    public void SetRecordingActions(Action open, Action<string, RecorderControl, string> command, Action plan, Func<Guid, Task> skipToday)
     { _openRecording = open; _recordingAction = command; _openRecordingPlan = plan; _skipAutomaticToday = skipToday; }
     public void UpdateAutomaticRecording(AutomaticRecordingState state, bool stateAvailable)
     {
+        if (stateAvailable && (state.SkipDate != _automaticSnapshot?.SkipDate || state.ClientId != _automaticOwner ||
+            state.NextState == "SkippedToday" && _automaticSnapshot?.NextState != "SkippedToday")) SkipFeedback(null);
+        _automaticSnapshot = stateAvailable ? state : null;
         AutomaticStatus.Text = state.Message;
-        AutomaticSkipDay.Visibility = state.Enabled && stateAvailable ? Visibility.Visible : Visibility.Collapsed;
-        AutomaticSkipDay.IsEnabled = stateAvailable;
+        _automaticOwner = state.ClientId;
+        UpdateUpcoming(state, stateAvailable);
+        _canSkipDay = stateAvailable && state.Enabled && state.NextState != "SkippedToday" &&
+            !(state.SuspendedByMode && state.SkipDate is not null);
+        RefreshSkipDay();
     }
-    private void AutomaticSkipDayClicked(object sender, RoutedEventArgs e) { if (AutomaticSkipDay.IsEnabled && AutomaticSkipDay.Visibility == Visibility.Visible) _skipAutomaticToday?.Invoke(); }
-    private void RecordingClicked(object sender, RoutedEventArgs e) { Collapse(false); _openRecording?.Invoke(); }
+
+    private void RefreshSkipDay()
+    {
+        RefreshUpcoming();
+        bool resume = ResumeDay is not null && _automaticSnapshot is
+            { Enabled: true, SuspendedByMode: false, NextState: "SkippedToday", SkipDate: not null };
+        AutomaticResumeDay.Visibility = resume ? Visibility.Visible : Visibility.Collapsed;
+        AutomaticResumeDay.IsEnabled = resume && !_skipPending && _currentRecording is not null;
+        AutomaticSkipDay.Content = AutomaticRecordingReview.SkipDayLabel(_currentRecording);
+        AutomaticSkipDay.IsEnabled = _canSkipDay && !_skipPending && !SkipCoolingDown && _currentRecording is not null;
+        AutomaticReview.Revalidate();
+        AutomaticSkipDay.Visibility = _canSkipDay
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SkipFeedback(string? text)
+    {
+        AutomaticFeedback.Text = text ?? "";
+        AutomaticFeedback.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void AutomaticResumeDayClicked(object sender, RoutedEventArgs e)
+    {
+        if (!AutomaticResumeDay.IsEnabled || _automaticSnapshot?.SkipDate is not { } date || ResumeDay is not { } resume) return;
+        var owner = _automaticOwner;
+        SkipFeedback(null);
+        DismissRecordingConfirmation(refocus: false);
+        if (_automaticSnapshot.Resume is not { } preview)
+        {
+            SkipFeedback(_automaticSnapshot.Error ?? "暂时无法核对今天的安排，请稍后重试或更新录课后台。");
+            return;
+        }
+        AutomaticRecordingReview.ResumeDay(AutomaticReview, AutomaticResumeDay, ToolsPage, date, preview,
+            () => _expanded && !_closing && !_shortcutsSelected && _moveOrigin is null &&
+                AutomaticResumeDay.IsEnabled && owner == _automaticOwner && _automaticSnapshot?.SkipDate == date && _automaticSnapshot.Resume == preview,
+            SkipFeedback, async () =>
+            {
+                _skipPending = true;
+                RefreshSkipDay();
+                try { await resume(date, preview.Target); }
+                catch (Exception error) when (error is not OutOfMemoryException) { SkipFeedback(error.Message); }
+                finally { _skipPending = false; RefreshSkipDay(); }
+            });
+    }
+
+    private async void AutomaticSkipDayClicked(object sender, RoutedEventArgs e)
+    {
+        if (!AutomaticSkipDay.IsVisible || !AutomaticSkipDay.IsEnabled || _currentRecording is null) return;
+        var owner = _automaticOwner;
+        SkipFeedback(null);
+        DismissRecordingConfirmation(refocus: false);
+        await AutomaticRecordingReview.RequestAsync(AutomaticReview, AutomaticSkipDay, ToolsPage, "skip-day",
+            _currentRecording, () => _expanded && !_closing && !_shortcutsSelected && _moveOrigin is null &&
+                AutomaticSkipDay.IsEnabled && owner == _automaticOwner,
+            () => _currentRecording, SkipFeedback, SkipDayAsync);
+    }
+
+    private async Task SkipDayAsync(Guid session)
+    {
+        if (_skipPending || _skipAutomaticToday is null) return;
+        _skipPending = true;
+        RefreshSkipDay();
+        SkipFeedback("正在提交跳过请求…");
+        try { await _skipAutomaticToday(session); SkipFeedback(null); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            SkipFeedback(error.Message);
+        }
+        finally { _skipPending = false; RefreshSkipDay(); }
+    }
+    private void RecordingClicked(object sender, RoutedEventArgs e) => RecordingButtonAction(sender);
     private void RecordingPlanClicked(object sender, RoutedEventArgs e) { Collapse(false); _openRecordingPlan?.Invoke(); }
     private void RailToolsClicked(object sender, RoutedEventArgs e) { SelectShortcutPage(false); OpenPanel(); }
     private void RailShortcutsClicked(object sender, RoutedEventArgs e) { SelectShortcutPage(true); OpenPanel(); }
@@ -818,30 +1022,128 @@ public partial class QuickAccessWindow : Window
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, RefreshShortcutColumns);
     }
 
-    public void SetShortcutStatus(string message, bool available, bool repair)
+    private Action? _retryShortcut;
+
+    private void ShortcutRetryClicked(object sender, RoutedEventArgs e) => _retryShortcut?.Invoke();
+
+    public void SetShortcutStatus(string message, bool available, ShortcutEntry? repair, bool error = false,
+        bool editable = true, Action? retry = null, bool waiting = false)
     {
+        ShortcutEmptyGlyph.SetResourceReference(System.Windows.Shapes.Path.DataProperty,
+            !available ? "SymbolWarning" : "SymbolShortcut");
+        ShortcutEmptyGlyph.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,
+            available ? "TeacherAccentBrush" : "TeacherWarningBrush");
+        ShortcutEmptyTitle.Text = available ? "还没有快捷项" : "无法读取快捷项";
+        ShortcutEmptyHint.Text = available ? "添加后，可以从主页和屏边打开。" : "原文件已保留。修复配置后，在快捷启动中重新读取。";
+        QuickAddShortcut.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+        if (!available)
+        {
+            // A catalog read failure cannot be fixed by editing a single target.
+            repair = null;
+            message = "";
+        }
+
+        string file = repair is { Kind: "file" } && retry is not null ? Path.GetFileName(repair.Target) : "";
+        bool fileError = file.Length > 0;
+        string description = fileError ? $"{message} · {repair!.Name} · {file}" : message;
+        // Keep the end of a scrolled list anchored during a retry, including a slow Shell handoff.
+        ShortcutsPanelFooter.MinHeight = waiting && ShortcutsPanelFooter.IsVisible ? ShortcutsPanelFooter.ActualHeight : 0;
         ShortcutStatus.Text = message;
-        ShortcutStatus.ToolTip = message;
-        bool hasMessage = !string.IsNullOrEmpty(message);
-        ShortcutStatus.Visibility = hasMessage ? Visibility.Visible : Visibility.Hidden;
-        ShortcutStatus.SetResourceReference(TextBlock.ForegroundProperty, repair ? "TeacherErrorBrush" : "TeacherMutedBrush");
-        ShortcutItems.IsEnabled = ShortcutRepair.IsEnabled = available;
-        ShortcutRepair.Visibility = repair ? Visibility.Visible : Visibility.Collapsed;
-        Grid.SetColumn(ShortcutsFooter, hasMessage ? 2 : 0);
-        Grid.SetColumnSpan(ShortcutsFooter, hasMessage ? 1 : 3);
-        ShortcutsFooter.Content = hasMessage ? "管理" : "管理快捷启动  →";
+        ShortcutStatus.ToolTip = description;
+        AutomationProperties.SetName(ShortcutStatus, description);
+        ShortcutStatus.SetResourceReference(TextBlock.ForegroundProperty, error || repair is not null ? "TeacherErrorBrush" : "TeacherMutedBrush");
+        ShortcutWarning.Visibility = error ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutFile.Visibility = fileError ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutFile.ToolTip = file;
+        // Keep the lesson number and extension together even when the middle is elided.
+        var stem = Path.GetFileNameWithoutExtension(file);
+        var characters = System.Globalization.StringInfo.ParseCombiningCharacters(stem);
+        int split = characters.Length > 6 ? characters[^3] : stem.Length;
+        ShortcutFileStem.Text = stem[..split];
+        ShortcutFileTail.Text = file[split..];
+
+        ShortcutItems.IsEnabled = available;
+        _retryShortcut = fileError && editable ? retry : null;
+        ShortcutRetry.Visibility = fileError ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutRetry.IsEnabled = _retryShortcut is not null;
+        ShortcutRepair.IsEnabled = available && editable;
+        ShortcutRepair.Visibility = ShortcutRecoveryActions.Visibility = repair is not null ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutRepair.Content = fileError ? "修改位置" : "编辑此项";
+        ShortcutRepair.ToolTip = fileError ? "在主窗口修改文件位置" : "在主窗口编辑快捷项";
+        Grid.SetColumnSpan(ShortcutRepair, fileError ? 1 : 3);
+        RefreshShortcutFooter();
     }
+
+    private void QuickContentSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!e.WidthChanged || e.NewSize.Width <= 0) return;
+        RefreshPanelTitle();
+        ShortcutRepair.FontSize = e.NewSize.Width < 155 ? 13 : 15;
+        ArrangeTaskActions(e.NewSize.Width);
+    }
+
+    private void ArrangeTaskActions(double width)
+    {
+        bool narrow = width < 310;
+        Grid.SetColumnSpan(UpcomingLesson, narrow ? 2 : 1);
+        Grid.SetRow(AutomaticSkipNext, narrow ? 1 : 0);
+        Grid.SetColumn(AutomaticSkipNext, narrow ? 0 : 1);
+        Grid.SetColumnSpan(AutomaticSkipNext, narrow ? 2 : 1);
+        UpcomingLesson.Margin = narrow ? new Thickness(0, 0, 0, 6) : new Thickness(0, 0, 8, 0);
+        bool stacked = width < 260;
+        DockPanel.SetDock(StudyButton, stacked ? Dock.Bottom : Dock.Right);
+        DockPanel.SetDock(RecordingButton, stacked ? Dock.Bottom : Dock.Right);
+        // Keep Cancel in the same slot as Stop, including when the rows stack.
+        ArrangePair(RecordingPause, RecordingStop);
+        ArrangePair(RecordingConfirmStop, RecordingCancelStop);
+        void ArrangePair(Button first, Button second)
+        {
+            Grid.SetColumnSpan(first, stacked ? 3 : 1);
+            Grid.SetRow(second, stacked ? 1 : 0);
+            Grid.SetColumn(second, stacked ? 0 : 2);
+            Grid.SetColumnSpan(second, stacked ? 3 : 1);
+            second.Margin = stacked ? new Thickness(0, 6, 0, 0) : new Thickness();
+        }
+    }
+
+    private void RefreshPanelTitle()
+    {
+        double width = QuickPanelContent.ActualWidth;
+        bool shortTitle = width < (_shortcutsSelected ? 270 : 230);
+        // At minimum density three 44-DIP targets use 165 layout units. Let
+        // the active rail label identify this page before clipping an action.
+        bool compact = _shortcutsSelected && width < 215;
+        PanelTitle.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        PanelTitle.FontSize = shortTitle ? 17 : 21;
+        PanelTitle.Text = _shortcutsSelected ? (shortTitle ? "快捷" : "我的快捷") : (shortTitle ? "课堂" : "课堂工具");
+        ManageShortcutsButton.Visibility = _shortcutsSelected ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetColumn(ManageShortcutsButton, compact ? 0 : 1);
+    }
+
+    private void RefreshShortcutFooter() =>
+        ShortcutsPanelFooter.Visibility = _shortcutsSelected && ShortcutStatus.Text.Length > 0
+            ? Visibility.Visible : Visibility.Collapsed;
 
     internal void CompleteShortcutHandoff(long view)
     {
         if (_expanded && _shortcutsSelected && ShortcutViewRevision == view) Collapse();
     }
 
-    private void ToolsTabClicked(object sender, RoutedEventArgs e) => SelectShortcutPage(false);
-    private void ShortcutsTabClicked(object sender, RoutedEventArgs e) => SelectShortcutPage(true);
+    private bool SwitchPanelPage(ModifierKeys modifiers, bool repeat)
+    {
+        if (!_expanded || IsLayoutOpen || (modifiers & ~ModifierKeys.Shift) != ModifierKeys.Control) return false;
+        if (repeat || SidebarTouchOwner is not null || _handlePressStart is not null || _sidebarMouse is not null) return true;
+        SelectShortcutPage(!_shortcutsSelected);
+        var selected = _shortcutsSelected ? RailShortcuts : RailTools;
+        selected.BringIntoView();
+        selected.Focus();
+        return true;
+    }
+
     private void SelectShortcutPage(bool shortcuts)
     {
         CancelNavigationPress();
+        AutomaticReview.Dismiss();
         CloseLayoutOptions();
         if (_shortcutsSelected != shortcuts)
         {
@@ -852,16 +1154,19 @@ public partial class QuickAccessWindow : Window
         }
         _shortcutsSelected = shortcuts;
         ToolsPage.Visibility = PptQuickStrip.Visibility = shortcuts ? Visibility.Collapsed : Visibility.Visible;
-        ShortcutsPage.Visibility = ShortcutsPanelFooter.Visibility = shortcuts ? Visibility.Visible : Visibility.Collapsed;
-        ToolsTab.Tag = shortcuts ? null : "active";
-        ShortcutsTab.Tag = shortcuts ? "active" : null;
+        ShortcutsPage.Visibility = shortcuts ? Visibility.Visible : Visibility.Collapsed;
+        RefreshShortcutFooter();
+        RefreshPanelTitle();
         RefreshRail();
     }
     private void RefreshRail()
     {
+        EdgeHandle.SetResourceReference(Button.BackgroundProperty, _expanded ? "TeacherPageBrush" : "TeacherSelectedBrush");
         string activeTag = _placement.LeftSide ? "active-right" : "active-left";
         RailTools.Tag = _expanded && !_shortcutsSelected ? activeTag : null;
         RailShortcuts.Tag = _expanded && _shortcutsSelected ? activeTag : null;
+        AutomationProperties.SetItemStatus(RailTools, RailTools.Tag is null ? "" : "当前页");
+        AutomationProperties.SetItemStatus(RailShortcuts, RailShortcuts.Tag is null ? "" : "当前页");
         RefreshHandleLabel();
     }
 
@@ -882,13 +1187,25 @@ public partial class QuickAccessWindow : Window
     }
     private void ShortcutClicked(object sender, RoutedEventArgs e)
     { if (sender is FrameworkElement { DataContext: ShortcutEntry entry }) _openShortcut(entry); }
-    private void ManageShortcutsClicked(object sender, RoutedEventArgs e) { Collapse(false); _manageShortcuts(); }
+    private void AddShortcutClicked(object sender, RoutedEventArgs e)
+    {
+        if (!QuickAddShortcut.IsVisible || !ShortcutItems.IsEnabled) return;
+        Collapse(false);
+        (AddShortcut ?? _manageShortcuts)();
+    }
+    private void ManageShortcutsClicked(object sender, RoutedEventArgs e)
+    {
+        if (!ManageShortcutsButton.IsVisible || !_expanded || !CanShowEntry) return;
+        Collapse(false);
+        _manageShortcuts();
+    }
     private void RepairShortcutClicked(object sender, RoutedEventArgs e) { Collapse(false); _repairShortcut(); }
     private void CollapseClicked(object sender, RoutedEventArgs e) => Collapse();
 
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint hwnd, int index);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern int SetWindowLong(nint hwnd, int index, int value);
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(MousePoint point);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     private delegate void ForegroundCallback(nint hook, uint eventType, nint window, int objectId, int childId, uint thread, uint time);

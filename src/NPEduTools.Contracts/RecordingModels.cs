@@ -8,6 +8,11 @@ public sealed record RecordingDevice(string Id, string Label,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool IsDefault = false);
 public sealed record RecordingEnvironment(bool Ready, string? Error, RecordingDisplay[] Displays,
     RecordingDevice[] Microphones, RecordingDevice[] Speakers);
+// Optional stdout receipt for --recover-partial on exit 4. Older clients still read stderr.
+public sealed record RecordingRecoveryFailure(int Version, string Code, int Total, string[] Parts)
+{
+    public const int PreviewLimit = 24;
+}
 public sealed record RecordingOptions(string Display, string OutputDirectory, int FramesPerSecond = 8,
     int MaximumHeight = 1080, bool SystemAudio = true, bool Microphone = true,
     string SpeakerId = "default", string MicrophoneId = "default",
@@ -17,10 +22,12 @@ public sealed record RecorderControl(string Owner, Guid SessionId, string Occurr
     public bool Matches(RecorderControl? other) => other is not null && Owner == other.Owner && SessionId == other.SessionId && OccurrenceId == other.OccurrenceId;
 }
 public sealed record RecorderCommand(string Action, RecordingOptions? Options = null, RecorderControl? Control = null, Guid? ClientId = null);
+// For disable/skip-day, SessionId pins the reviewed automatic recording. Empty means none, null is an unguarded legacy command.
 public sealed record AutomaticRecordingCommand(string Action, Guid ClientId, RecordingOptions? Options = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExpectedOccurrence = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MaximumMegabytesPerHour = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SessionId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? SessionId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? ExpectedDate = null);
 public sealed record RecordingSkipReceipt(string Occurrence, Guid ProfileId);
 public sealed record RecordingExecution(string Key, Guid ProfileId, DateOnly Date, bool Fixed, DateTimeOffset Start,
     DateTimeOffset End, string Subject, Guid SessionId, string Phase, string Reason, string? OutputFile = null, string? RecoveryDirectory = null,
@@ -31,8 +38,14 @@ public sealed record RecordingExecution(string Key, Guid ProfileId, DateOnly Dat
 }
 public sealed record UpcomingRecording(string Subject, DateTimeOffset Start, DateTimeOffset End, string ClockSource = "ClassIsland",
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SkipTarget = null);
+public sealed record RecordingDayResume(string Target, UpcomingRecording? First);
+public sealed record RecordingLedgerStatus(DateOnly? SchoolDate, int Entries, int Restored, int Bytes,
+    int Archivable, Dictionary<string, string> FixedPhases, bool Complete, bool ArchiveFailed = false);
 public sealed record AutomaticRecordingState(bool Enabled, Guid ClientId, string Message, DateOnly? SkipDate,
-    RecordingExecution[] Recent, string? Error = null, bool SuspendedByMode = false, UpcomingRecording? Next = null, string NextState = "Unknown");
+    RecordingExecution[] Recent, string? Error = null, bool SuspendedByMode = false, UpcomingRecording? Next = null, string NextState = "Unknown",
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecordingDayResume? Resume = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecordingExecution[]? OlderSkips = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecordingLedgerStatus? Ledger = null);
 public sealed record RecordingState(string Phase, string Message, double Seconds = 0, long Frames = 0,
     long Bytes = 0, long DroppedFrames = 0, long AudioOverruns = 0, string? OutputFile = null,
     string? RecoveryDirectory = null, string? Error = null, RecorderControl? Control = null)
@@ -43,8 +56,20 @@ public sealed record RecordingState(string Phase, string Message, double Seconds
 
 public static class RecordingContract
 {
+    public static Guid? InterruptibleAutomaticSession(RecordingState? state) =>
+        state is { Active: true, Phase: not "Saving", Control: { Owner: "Automatic" } control } ? control.SessionId : null;
+
     public const int DefaultMaximumMegabytesPerHour = 1000;
+    public const string UpdateNextOptions = "update-next-options";
+    public const string CheckNextOptions = "check-next-options";
     public const string SetBitrateBudgetAction = "set-bitrate-budget";
+    public const string ReadRestoreOptions = "read-restore-options";
+    public const string ReadPlanStatus = "read-plan-status";
+    public const string ArchiveHistory = "archive-history";
+    public const int LedgerLimit = 4096;
+    public const int LedgerByteLimit = 4 * 1024 * 1024;
+    public const string RestoreSkippedLesson = "restore-skipped-lesson";
+    public const string ResumeSkippedDay = "resume-skipped-day";
     public const string SkipPlannedUpcoming = "skip-planned-upcoming";
     public const int RecorderBusyExitCode = 3;
     public static RecordingState RecorderBusyStartupState { get; } =

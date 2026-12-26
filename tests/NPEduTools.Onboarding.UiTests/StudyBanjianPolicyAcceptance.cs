@@ -206,7 +206,7 @@ internal static partial class Program
                 timer.Stop();
                 try
                 {
-                    Assert(dialog.Title is "编辑作业 · 班级口令" or "打开班笺 · 班级口令",
+                    Assert(dialog.Title is "编辑作业 · 本班管理口令" or "查看班笺 · 本班管理口令",
                         $"{mode}: Banjian used an unrelated credential dialog.");
                     dialog.UpdateLayout();
                     var password = ExitVisuals(dialog).OfType<PasswordBox>().Single(box => box.IsVisible);

@@ -1,6 +1,8 @@
 namespace NPEduTools.Contracts;
 
-public sealed record ClassroomModeCommand(string Target, bool SwitchRunning = false, bool ExamWorkSaved = false);
+public sealed record ClassroomModeCommand(string Target, bool SwitchRunning = false, bool ExamWorkSaved = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    Guid? StopAutomaticSession = null);
 public sealed record ClassroomRuntimeIntent(string Target, ClassroomStartupSnapshot Startup, DateTimeOffset StartupCheckedAt, string Step = "Prepare");
 public sealed record ClassroomStartupSnapshot(string ClassIslandPath, long ClassIslandRevision,
     bool ClassIslandEnabled, string ExamAwarePath, long ExamAwareRevision, bool ExamAwareEnabled);

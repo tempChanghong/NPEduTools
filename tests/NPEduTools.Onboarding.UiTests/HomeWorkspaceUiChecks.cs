@@ -32,10 +32,27 @@ internal static partial class Program
         {
             Exercise(main, owner =>
             {
+                var date = Element<TextBlock>("TodayText");
+                var local = new DateTime(2026, 10, 13);
+                var midnight = new DateTimeOffset(2026, 10, 14, 0, 1, 0, TimeSpan.FromHours(14));
+                Assert(MainWindow.HomeDate(local, school) == "10月13日 星期二" &&
+                    MainWindow.HomeDate(local, school with { SchoolNow = midnight }).StartsWith("学校日期 10月14日") &&
+                    MainWindow.HomeDate(local, school with { ClockSource = "Windows", SchoolNow = midnight }) == "10月13日 星期二",
+                    "home date used the upcoming lesson, converted the school offset or mislabelled Windows time");
+                Invoke("UpdateStudyHome", school with { SchoolNow = new DateTimeOffset(DateTime.Today.AddDays(1)) });
+                Assert(date.Text.StartsWith("学校日期") && date.Text.Contains("本机日期"), "cross-day sources missing");
+                Invoke("UpdateStudyHome", school with { ClockReady = false });
+                Assert(date.Text.StartsWith("学校时间待确认") && !date.Text.Contains("学校日期"), "stale date retained");
+                main.UpdateLayout();
+                Snapshot(main, "home-date-pending.png");
+                Invoke("UpdateStudyHome", school with { SchoolNow = new DateTimeOffset(DateTime.Today) });
+                Assert(!date.Text.Contains("日期") && !date.Text.Contains("待确认"), "same-day date did not recover");
+                Checks.Add("Home dates distinguish offsets, unconfirmed school time and same-day recovery without changing schedules.");
                 Invoke("UpdateStudyHome", school); Invoke("UpdateWorkspaceManual", manual); Recording(idle, automatic);
                 Assert(Element<TextBlock>("WorkspaceTaskTitle").Text.Contains("没有自习") && Element<TextBlock>("RecordingHomeTitle").Text.Contains("没有录课"),
                     "confirmed idle tasks are not distinguished");
-                Assert(Element<TextBlock>("StudyHomeNext").Text.Contains("ClassIsland 时间") && Element<TextBlock>("HomeRecordingNext").Text.Contains("未开启"),
+                Assert(Element<TextBlock>("StudyHomeNext").Text.Contains("ClassIsland 时间") && Element<TextBlock>("HomeRecordingNoticeTitle").Text.Contains("未开启") &&
+                    Element<Border>("HomeRecordingNotice").IsVisible && !Element<TextBlock>("HomeRecordingNext").IsVisible,
                     "idle homepage confuses saved plans with enabled recording");
                 Snapshot(main, "home-idle.png");
                 var activeSchool = school with { Phase = "Active", SchoolNow = at.AddMinutes(30), Window = school.Next, Next = new(at.AddDays(1), at.AddDays(1).AddMinutes(135)), Execution = new("Schedule", "Active", Guid.NewGuid(), "fixture", true, null, null, true) };
@@ -43,17 +60,61 @@ internal static partial class Program
                 var recording = new RecordingState("Recording", "测试正在录制", Seconds: 123, Control: new("Manual", Guid.NewGuid(), "", 0, 0));
                 var upcoming = automatic with { Enabled = true, NextState = "Ready", Next = new("数学", at.AddMinutes(50), at.AddMinutes(95)) };
                 Recording(recording, upcoming);
-                Assert(Element<TextBlock>("WorkspaceTaskTitle").Text.Contains("学校自习") && Element<TextBlock>("StudyHomeStatus").Text.Contains("新鲜采样") &&
+                Assert(Element<TextBlock>("WorkspaceTaskTitle").Text.Contains("学校自习") && Element<TextBlock>("StudyHomeStatus").Text.Contains("已收到最新采样") &&
                     Element<TextBlock>("RecordingHomeTitle").Text.Contains("手动录课进行中"), "recording refresh overwrote simultaneous study context");
                 Assert(Element<TextBlock>("HomeRecordingNext").Text.Contains("数学") && Element<TextBlock>("HomeRecordingNext").Text.Contains("20:05") &&
                     Element<TextBlock>("HomeRecordingNext").Text.Contains("ClassIsland 时间"), "structured future task lost wall time or clock source");
                 Recording(recording with { Phase = "Paused" }, upcoming);
-                Assert(Element<TextBlock>("RecordingHomeTitle").Text.Contains("暂停") && Element<TextBlock>("StudyHomeStatus").Text.Contains("新鲜采样"), "pause loses independent task context");
+                Assert(Element<TextBlock>("RecordingHomeTitle").Text.Contains("暂停") && Element<TextBlock>("StudyHomeStatus").Text.Contains("已收到最新采样"), "pause loses independent task context");
                 Recording(recording, upcoming);
                 main.UpdateLayout(); var before = Element<Button>("WorkspacePrimary").TranslatePoint(new Point(), main);
                 Recording(recording with { Seconds = 124 }, upcoming); main.UpdateLayout();
                 Assert(Element<Button>("WorkspacePrimary").TranslatePoint(new Point(), main) == before, "recording clock refresh moved study control");
+                var recordBefore = Element<Button>("RecordingHomeButton").TranslatePoint(new Point(), main);
+                Recording(recording, upcoming with { NextState = "ReviewRequired", Message = "学校时间变动，请重新核对安排。" });
+                main.UpdateLayout();
+                Assert(Element<Button>("WorkspacePrimary").TranslatePoint(new Point(), main) == before &&
+                    Element<Button>("RecordingHomeButton").TranslatePoint(new Point(), main) == recordBefore,
+                    "automatic plan review moved a primary action");
+                Assert(Element<Button>("HomeRecordingNoticeAction").IsVisible && !Element<Button>("HomeRecordingPlan").IsVisible &&
+                    !Element<TextBlock>("HomeRecordingNext").IsVisible, "review notice competes with a stale class or duplicate action");
+                Recording(recording, upcoming);
+                main.UpdateLayout();
+                Assert(Element<Button>("HomeRecordingPlan").IsVisible && !Element<Border>("HomeRecordingNotice").IsVisible &&
+                    Element<TextBlock>("HomeRecordingNext").IsVisible, "confirmed class did not replace the notice");
+                Checks.Add("Automatic plan warnings keep both task actions in place and replace the schedule and action until recovery");
                 Snapshot(main, "home-two-active-tasks.png");
+
+                void CheckOrder(bool recordingFirst)
+                {
+                    main.UpdateLayout();
+                    var studyLink = Element<Button>("HomeStudyPlan");
+                    var planLink = Element<Button>("HomeRecordingPlan");
+                    Assert((planLink.TranslatePoint(new Point(), main).Y < studyLink.TranslatePoint(new Point(), main).Y) == recordingFirst &&
+                        (planLink.TabIndex < studyLink.TabIndex) == recordingFirst, "visual and keyboard timeline order disagree");
+                }
+
+                CheckOrder(true); // today's recording precedes tomorrow's study period
+                Invoke("UpdateStudyHome", school);
+                CheckOrder(false);
+                Invoke("UpdateStudyHome", school with { Next = new(at.AddMinutes(50), at.AddMinutes(90)) });
+                CheckOrder(false);
+                Invoke("UpdateStudyHome", school with { ClockReady = false });
+                CheckOrder(true);
+                Assert(!Element<TextBlock>("StudyHomeNext").Text.Contains("19:15"), "stale study time after clock loss");
+                Invoke("UpdateStudyHome", school with { Reason = "EXAM_PAUSED" });
+                CheckOrder(true);
+                Assert(Element<TextBlock>("StudyHomeNext").Text.Contains("暂停"), "paused study lost its notice");
+                Invoke("UpdateStudyHome", activeSchool);
+                Recording(recording, upcoming with { NextState = "ClockPending" });
+                CheckOrder(false);
+                Invoke("UpdateStudyHome", school with { ClockReady = false });
+                Assert(!Element<FrameworkElement>("HomeNextMarker").IsVisible, "an unconfirmed plan was highlighted as next");
+                Invoke("UpdateStudyHome", activeSchool);
+                Recording(recording, upcoming);
+                Assert(Element<FrameworkElement>("HomeNextMarker").IsVisible, "confirmed timeline marker did not return");
+                CheckOrder(true);
+                Checks.Add("Home timeline orders confirmed starts across dates, preserves ties and removes pending or paused times from ranking");
                 var wide = WideFixtureViewport();
                 foreach (var size in new[] { wide, new Size(1024, 540), new Size(760, 520) })
                 {
@@ -77,6 +138,18 @@ internal static partial class Program
                     Snapshot(main, $"home-first-screen-{size.Width}-{size.Height}.png");
                     CheckTeacherDpi(main, size);
                 }
+                var page = Element<ScrollViewer>("HomePage");
+                page.MaxWidth = 480;
+                main.UpdateLayout();
+                var studyButton = Element<Button>("WorkspacePrimary");
+                var recordingButton = Element<Button>("RecordingHomeButton");
+                Assert(recordingButton.TranslatePoint(new Point(), main).Y > studyButton.TranslatePoint(new Point(), main).Y &&
+                    DockPanel.GetDock(Element<StackPanel>("HomeRecordingLabel")) == Dock.Top &&
+                    Grid.GetRow(Element<Border>("HomeSchoolRow")) == 1 && page.ExtentWidth <= page.ViewportWidth + 1,
+                    "compact home did not stack tasks, schedule labels and classroom status");
+                Snapshot(main, "home-compact.png");
+                page.ClearValue(FrameworkElement.MaxWidthProperty);
+                main.UpdateLayout();
                 CheckTeacherThemeAndFont(main, wide);
                 Checks.Add("Actual homepage: independent study and recording, source-specific next items, 44-DIP task targets and upcoming summaries on the first screen at all three logical sizes");
                 Recording(recording, upcoming with { NextState = "ClockPending" });
@@ -115,14 +188,25 @@ internal static partial class Program
                 HostResponse Status(StudyHostState study, NpepState? connection = null) => new(Protocol.Version,
                     Guid.NewGuid(), "Succeeded", null, "isolated snapshot", Study: study, Npep: connection ?? link);
                 var homeworkButton = Element<Button>("HomeHomeworkButton");
-                Assert(!homeworkButton.IsEnabled, "homework action is enabled without authoritative display state");
+                var hint = Element<TextBlock>("HomeHomeworkHint");
+                Assert(!homeworkButton.IsEnabled && hint.IsVisible &&
+                    System.Windows.Automation.AutomationProperties.GetName(homeworkButton) == "恢复作业全屏",
+                    "homework recovery is not identified or is enabled without authoritative display state");
+                Invoke("ObserveHomeSchool", Status(hidden with { Homework = null }));
+                Assert(!homeworkButton.IsEnabled && hint.Text.Contains("暂无可展示"), "homework missing from an active study was not explained");
                 Invoke("ObserveHomeSchool", Status(hidden with { ProjectionPriority = true }));
-                Assert(!homeworkButton.IsEnabled, "homework action appeared during an exam projection");
+                Assert(!homeworkButton.IsEnabled && hint.Text.Contains("投影优先"), "homework action appeared during an exam projection");
                 Invoke("ObserveHomeSchool", Status(hidden, link with { ReportingPaused = true }));
                 Assert(!homeworkButton.IsEnabled, "homework action appeared after the school link was paused");
                 Invoke("ObserveHomeSchool", Status(hidden));
-                Assert(homeworkButton.IsEnabled, "fresh hidden school display with homework is not actionable");
-                Assert(Element<TextBlock>("HomeSchoolStatus").Text.Contains("当前在线"), "home school row ignored its live receipt");
+                Assert(homeworkButton.IsEnabled && hint.Text == "学校定时自习", "fresh hidden school display with homework is not actionable");
+                Invoke("UpdateStudyHome", hidden);
+                Recording(idle, automatic);
+                Snapshot(main, "home-restore-school.png");
+                PumpUntil(() => !homeworkButton.IsEnabled && hint.Text == "自习状态待更新",
+                    "a stalled poll left an expired school return button on screen");
+                Invoke("ObserveHomeSchool", Status(hidden));
+                Assert(Element<TextBlock>("HomeSchoolStatus").Text.Contains("学校已收到设备状态"), "home school row ignored its live receipt");
                 VerifyHomeworkCommand("study.show", hidden);
 
                 var manualHidden = hidden with { Display = hidden.Display! with { InstanceId = Guid.NewGuid() }, Manual = manual with { State = "Active" } };
@@ -130,10 +214,12 @@ internal static partial class Program
                 Invoke("ObserveHomeHomework", manualDisplay, Status(manualHidden));
                 Assert(!homeworkButton.IsEnabled, "manual homework displaced an active school session");
                 Invoke("ObserveHomeSchool", Status(school));
-                Assert(homeworkButton.IsEnabled, "fresh hidden manual display with homework is not actionable");
+                Assert(homeworkButton.IsEnabled && hint.Text == "手动自习", "fresh hidden manual display with homework is not actionable");
                 VerifyHomeworkCommand("manual.study.show", manualHidden);
                 Invoke("ObserveHomeSchool", (object?)null);
                 Assert(!homeworkButton.IsEnabled && Element<TextBlock>("HomeSchoolStatus").Text == "连接状态待确认", "the home row kept an obsolete online receipt");
+                Assert(hint.Text.Contains("待更新"), "stale homework status left a misleading hint");
+                Checks.Add("Recovery explains missing homework, projection priority, stale data and the chosen school/manual session.");
                 Checks.Add("Homepage homework action sends the exact validated school/manual display recovery command, follows school and projection priority, and withdraws stale availability");
 
                 Invoke("UpdateStudyHome", school); Invoke("UpdateWorkspaceManual", manual);
@@ -171,6 +257,27 @@ internal static partial class Program
                 Element<Expander>("HomeClassroomModeDetails").IsExpanded = false;
                 Invoke("ShowClassroomModeState", (object?)null);
                 Assert(!Element<Expander>("HomeClassroomModeDetails").IsExpanded, "unchanged status forcibly reopened dismissed details");
+                main.Width = 840;
+                main.Height = 600;
+                var sidebarTargets = new List<string>();
+                foreach (double density in new[] { .8, .9, 1, 0 })
+                {
+                    typeof(MainWindow).GetField("_densityPreference", flags)!.SetValue(main, density);
+                    main.ApplyDensity();
+                    main.UpdateLayout();
+                    Assert(main.WorkspaceNavColumn.ActualWidth < 100, "density check requires the folded sidebar");
+                    foreach (Button button in new[] { main.HomeNav, main.ShortcutNav, main.RecordingNav,
+                        main.WorkspaceFoldNavigation, main.CollapseToEdgeButton })
+                    {
+                        var bounds = RelativeBounds(button, main);
+                        Assert(button.IsVisible && bounds.Width >= 43.99 && bounds.Height >= 43.99,
+                            $"{button.Name} at density {density} is smaller than 44 DIP: {bounds}");
+                    }
+                    var home = RelativeBounds(main.HomeNav, main);
+                    sidebarTargets.Add($"{density}: {home.Width:F2} x {home.Height:F2}");
+                    if (density == .8) Snapshot(main, "sidebar-compact-80.png");
+                }
+                Checks.Add("Folded navigation and caption targets at least 44 DIP. Home by density (0 = auto): " + string.Join("; ", sidebarTargets));
                 main.Close();
 
                 void VerifyHomeworkCommand(string capability, StudyHostState expected)

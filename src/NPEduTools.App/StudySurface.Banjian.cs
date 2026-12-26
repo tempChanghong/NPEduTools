@@ -16,8 +16,8 @@ public partial class StudySurface
 
     internal void SetBanjianEditMode(bool supportsEdit)
     {
-        OpenBanjianText.Text = supportsEdit ? "编辑作业" : "打开班笺";
-        AutomationProperties.SetName(OpenBanjianButton, supportsEdit ? "编辑作业" : "打开班笺");
+        OpenBanjianText.Text = supportsEdit ? "编辑作业" : "查看班笺";
+        AutomationProperties.SetName(OpenBanjianButton, supportsEdit ? "编辑作业" : "查看班笺");
         AutomationProperties.SetHelpText(OpenBanjianButton,
             supportsEdit ? "在班笺中录入或修改本场作业" : "在本场自习查看只读班笺");
     }

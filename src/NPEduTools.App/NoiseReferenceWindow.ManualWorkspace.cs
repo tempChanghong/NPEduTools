@@ -81,8 +81,18 @@ public partial class NoiseReferenceWindow
 
     private void ReferenceWorkspaceSizeChanged(object sender, SizeChangedEventArgs e)
     {
+        if (InUsbWorkspace)
+        {
+            bool stack = e.NewSize.Width < 570;
+            UsbOptions.ColumnDefinitions[1].Width = stack ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            Grid.SetColumn(UsbSpeedGroup, stack ? 0 : 1);
+            Grid.SetRow(UsbSpeedGroup, stack ? 1 : 0);
+            UsbSpeedGroup.Margin = stack ? new Thickness(0, 6, 8, 4) : new Thickness(8, 0, 0, 4);
+        }
         if (!_manualWorkspace) return;
         bool wide = e.NewSize.Width >= 750 && WorkspacePanel.DialogOwner(this).ActualWidth >= 930;
+        // The selected step already names the section. Keep the full range toggle above the footer.
+        SamplingHeading.Visibility = VisibleWhen(wide);
         ReferenceSampleLayout.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         Grid.SetRow(ReferenceSampleReading, wide ? 0 : 1);
         Grid.SetColumn(ReferenceSampleReading, wide ? 1 : 0);
@@ -259,8 +269,10 @@ public partial class NoiseReferenceWindow
         UpdateManualReadingAction();
         ReferenceSampleReading.Visibility = VisibleWhen(!sampling && _manualInputSample is { Quality: "Good" });
         Progress.Visibility = VisibleWhen(sampling);
+        // The segment summary and timestamp already identify a successful reading.
+        SamplingStatus.Visibility = VisibleWhen(!ready || _manualInputSample is null ||
+            draft is null || draft.Samples.Any(sample => sample.Quality != "Good"));
         RemoveSample.IsEnabled &= signedIn && draft is not null;
-        RefreshStatus.Content = _step == 1 ? "刷新 / 验证口令" : "刷新状态";
         ManualCredentialStatus.Visibility = VisibleWhen(_step != 1 && _connected && !signedIn);
 
         var primary = draft?.Samples.FirstOrDefault(s => s.Role == "Primary");

@@ -188,7 +188,10 @@ test('renderer action validates exported file and removes its cards on unload', 
   await ctx.cards.get('npedutools-pair').action();
   assert.equal(messages.at(-1).type, 'error');
   assert.equal(ctx.api.settings.get().host, '127.0.0.1');
-  await ctx.cards.get('npedutools-unpair').action();
+  const clearPairing = ctx.cards.get('npedutools-unpair');
+  assert.equal(clearPairing.label, '清除本插件的配对信息');
+  assert.match(clearPairing.hint, /重新连接.*再次导入配对文件/);
+  await clearPairing.action();
   assert.deepEqual(ctx.api.settings.get(), {});
   await unload(); assert.equal(ctx.cards.size, 0);
 });

@@ -3,120 +3,137 @@
         Background="{DynamicResource TeacherPageBrush}" Foreground="{DynamicResource TeacherTextBrush}" FontFamily="{DynamicResource TeacherFont}" FontSize="15" UseLayoutRounding="True" AutomationProperties.AutomationId="OnboardingWindow" xmlns:local="clr-namespace:NPEduTools.App">
   <Window.Resources>
     <ResourceDictionary>
-      <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Resources/RecordingControls.xaml" /></ResourceDictionary.MergedDictionaries>
       <Style TargetType="CheckBox" BasedOn="{StaticResource RecordingCheck}"><Setter Property="Margin" Value="0,8" /></Style>
       <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource SettingsHint}"><Setter Property="TextWrapping" Value="Wrap" /><Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}" /><Setter Property="LineHeight" Value="24" /><Setter Property="Margin" Value="0,8,0,16" /></Style>
-      <Style x:Key="PurposeGroup" TargetType="Border" BasedOn="{StaticResource SettingsGroupSurface}"><Setter Property="Padding" Value="16" /></Style>
-      <Style x:Key="PurposeHeading" TargetType="TextBlock"><Setter Property="FontSize" Value="17" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Margin" Value="0,0,0,6" /></Style>
-      <Style x:Key="OobeScrollPage" TargetType="RepeatButton"><Setter Property="Focusable" Value="False" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent" /></ControlTemplate></Setter.Value></Setter></Style>
-      <Style TargetType="ScrollBar">
-        <Setter Property="Width" Value="12" />
-        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
-          <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="True">
-            <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Style="{StaticResource OobeScrollPage}" /></Track.DecreaseRepeatButton>
-            <Track.Thumb><Thumb MinHeight="28"><Thumb.Template><ControlTemplate TargetType="Thumb"><Border x:Name="Grip" Background="{DynamicResource TeacherControlLineBrush}" CornerRadius="3" Margin="4,0" /><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource TeacherMutedBrush}" /></Trigger><Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource TeacherAccentBrush}" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
-            <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Style="{StaticResource OobeScrollPage}" /></Track.IncreaseRepeatButton>
-          </Track>
-        </ControlTemplate></Setter.Value></Setter>
-      </Style>
+      <Style x:Key="PurposeGroup" TargetType="Border" BasedOn="{StaticResource SettingsGroupSurface}"><Setter Property="Padding" Value="12,8,12,2" /></Style>
+      <Style x:Key="PurposeHeading" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource TeacherHeadingFont}" /><Setter Property="FontSize" Value="16" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Foreground" Value="{DynamicResource TeacherAccentBrush}" /><Setter Property="Margin" Value="0,0,0,0" /></Style>
       <Style x:Key="PurposeChoice" TargetType="CheckBox" BasedOn="{StaticResource RecordingCheck}">
-        <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="Margin" Value="0,0,10,10" /><Setter Property="MinHeight" Value="68" />
-        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
-          <Border x:Name="Choice" Background="{DynamicResource TeacherPageBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1" CornerRadius="6" Padding="12">
-            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="20" /><ColumnDefinition /></Grid.ColumnDefinitions>
-              <Border x:Name="Box" Width="18" Height="18" CornerRadius="5" BorderBrush="{DynamicResource TeacherControlLineBrush}" BorderThickness="1" Background="{DynamicResource TeacherSurfaceBrush}" VerticalAlignment="Center">
-                <Path x:Name="Mark" Data="M 0,4 L 3,7 L 9,0" Stroke="{DynamicResource TeacherOnAccentBrush}" StrokeThickness="1.7" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
-              </Border>
-              <ContentPresenter Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" />
-            </Grid>
-          </Border>
-          <ControlTemplate.Triggers>
-            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Choice" Property="Background" Value="{DynamicResource TeacherHoverBrush}" /><Setter TargetName="Choice" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" /><Setter TargetName="Box" Property="Background" Value="{DynamicResource TeacherAccentBrush}" /><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" /><Setter TargetName="Mark" Property="Visibility" Value="Visible" /></Trigger>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Choice" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" /></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Choice" Property="BorderBrush" Value="{DynamicResource TeacherTextBrush}" /><Setter TargetName="Choice" Property="BorderThickness" Value="2" /></Trigger>
-            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45" /></Trigger>
-          </ControlTemplate.Triggers>
-        </ControlTemplate></Setter.Value></Setter>
+        <Setter Property="MinHeight" Value="56" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
       </Style>
     </ResourceDictionary>
   </Window.Resources>
   <Grid x:Name="OnboardingRoot" Margin="20">
     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-    <StackPanel Margin="0,0,0,14">
+    <StackPanel Margin="0,0,0,8">
       <DockPanel>
-        <Image Source="{StaticResource BrandLogoSmall}" Width="32" Height="32" Margin="0,0,12,0" />
-        <StackPanel><TextBlock Text="准备你的课堂工作台" FontSize="18" FontWeight="SemiBold" /><TextBlock x:Name="ProgressText" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,4,0,0" AutomationProperties.AutomationId="OobeProgress" /></StackPanel>
+        <TextBlock x:Name="ProgressText" DockPanel.Dock="Right" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="14"
+                   Margin="12,0,0,0" VerticalAlignment="Center" AutomationProperties.AutomationId="OobeProgress" />
+        <Image Source="{DynamicResource BrandLogoSmall}" Width="34" Height="34" Margin="0,0,10,0" DockPanel.Dock="Left"/>
+        <TextBlock x:Name="SetupHeading" TextWrapping="Wrap" Text="设置课堂工具" FontSize="25" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level1" />
       </DockPanel>
-      <ItemsControl x:Name="StepList" Margin="0,16,0,0" Focusable="False" AutomationProperties.AutomationId="OobeSteps">
-        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+      <ItemsControl x:Name="StepList" Margin="0,12,0,4" Focusable="False" AutomationProperties.AutomationId="OobeSteps">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate><DataTemplate>
-          <Border CornerRadius="5" Padding="9,5" Margin="0,0,6,6">
-            <Border.Style><Style TargetType="Border"><Setter Property="Background" Value="{DynamicResource TeacherPageBrush}"/><Style.Triggers><DataTrigger Binding="{Binding Current}" Value="True"><Setter Property="Background" Value="{DynamicResource TeacherSelectedBrush}"/></DataTrigger></Style.Triggers></Style></Border.Style>
-            <TextBlock Text="{Binding Title}" FontSize="13"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}"/><Style.Triggers><DataTrigger Binding="{Binding Current}" Value="True"><Setter Property="Foreground" Value="{DynamicResource TeacherSelectedTextBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
-          </Border>
+          <StackPanel Margin="0,0,8,0">
+            <TextBlock x:Name="StageName" Text="{Binding Title}" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="14"/>
+            <Border x:Name="StageTrack" Height="4" CornerRadius="2" Background="{DynamicResource TeacherLineBrush}" Margin="0,7,0,0"/>
+          </StackPanel>
+          <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Past}" Value="True">
+              <Setter TargetName="StageTrack" Property="Background" Value="{DynamicResource TeacherControlLineBrush}"/>
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Current}" Value="True">
+              <Setter TargetName="StageName" Property="Foreground" Value="{DynamicResource TeacherAccentBrush}"/>
+              <Setter TargetName="StageName" Property="FontWeight" Value="SemiBold"/>
+              <Setter TargetName="StageTrack" Property="Background" Value="{DynamicResource TeacherAccentBrush}"/>
+            </DataTrigger>
+          </DataTemplate.Triggers>
         </DataTemplate></ItemsControl.ItemTemplate>
       </ItemsControl>
     </StackPanel>
-    <Border Grid.Row="1" Style="{StaticResource SettingsGroupSurface}" Padding="18">
+    <Border Grid.Row="1" x:Name="StepSurface">
+      <Border.Style>
+        <Style TargetType="Border" BasedOn="{StaticResource SettingsGroupSurface}">
+          <Setter Property="Padding" Value="18" />
+          <Style.Triggers>
+            <Trigger Property="Tag" Value="welcome">
+              <Setter Property="Padding" Value="0" />
+              <Setter Property="Background" Value="Transparent" />
+              <Setter Property="BorderThickness" Value="0" />
+            </Trigger>
+          </Style.Triggers>
+        </Style>
+      </Border.Style>
       <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly" SizeChanged="PageSizeChanged">
         <StackPanel>
-          <TextBlock x:Name="StepTitle" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.AutomationId="OobeTitle" Margin="0,0,0,6" />
+          <TextBlock x:Name="StepTitle" Focusable="True" KeyboardNavigation.IsTabStop="False" FontSize="24" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.AutomationId="OobeTitle" Margin="0,0,0,6" />
           <TextBlock x:Name="StepSubtitle" Style="{StaticResource Hint}" Margin="0,0,0,16" />
           <StackPanel x:Name="WelcomePage">
             <Grid x:Name="PurposeGroups">
               <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
               <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-              <Border x:Name="StudyPurpose" Style="{StaticResource PurposeGroup}"><StackPanel><TextBlock Text="自习" Style="{StaticResource PurposeHeading}" /><TextBlock Text="准备采集设备与自习展示" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" FontSize="13" />
-                <CheckBox x:Name="UseNoise" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseNoise"><TextBlock Text="使用手动自习与监测设备" TextWrapping="Wrap" /></CheckBox>
-                <CheckBox x:Name="UseSchool" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseSchool"><TextBlock Text="连接学校 NPEP，接收自习安排" TextWrapping="Wrap" /></CheckBox>
+              <Border x:Name="StudyPurpose" Style="{StaticResource PurposeGroup}"><StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="2,4,0,2">
+                  <Path Style="{DynamicResource TeacherSymbol}" Data="{DynamicResource SymbolStudy}" Margin="0,0,9,0"/>
+                  <TextBlock Text="自习" Style="{StaticResource PurposeHeading}"/>
+                </StackPanel>
+                <CheckBox Style="{StaticResource PurposeChoice}" x:Name="UseNoise" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseNoise"><TextBlock Text="手动开始自习，设置监测设备" TextWrapping="Wrap" /></CheckBox>
+                <CheckBox Style="{StaticResource PurposeChoice}" x:Name="UseSchool" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseSchool"><TextBlock Text="连接学校，接收定时自习安排" TextWrapping="Wrap" /></CheckBox>
               </StackPanel></Border>
-              <Border x:Name="RecordingPurpose" Grid.Column="1" Style="{StaticResource PurposeGroup}"><StackPanel><TextBlock Text="录课" Style="{StaticResource PurposeHeading}" /><TextBlock Text="保存课堂画面与声音" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" FontSize="13" />
-                <CheckBox x:Name="UseRecording" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseRecording"><TextBlock Text="手动开始与结束录制" TextWrapping="Wrap" /></CheckBox>
-                <CheckBox x:Name="UseAutomatic" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseAutomatic"><TextBlock Text="按 ClassIsland 时间与课表自动录课" TextWrapping="Wrap" /></CheckBox>
+              <Border x:Name="RecordingPurpose" Grid.Column="1" Style="{StaticResource PurposeGroup}"><StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="2,4,0,2">
+                  <Path Style="{DynamicResource TeacherSymbol}" Data="{DynamicResource SymbolRecord}" Margin="0,0,9,0"/>
+                  <TextBlock Text="录课" Style="{StaticResource PurposeHeading}"/>
+                </StackPanel>
+                <CheckBox Style="{StaticResource PurposeChoice}" x:Name="UseRecording" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseRecording"><TextBlock Text="手动开始与结束录制" TextWrapping="Wrap" /></CheckBox>
+                <CheckBox Style="{StaticResource PurposeChoice}" x:Name="UseAutomatic" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseAutomatic"><TextBlock Text="按 ClassIsland 课表自动录课" TextWrapping="Wrap" /></CheckBox>
               </StackPanel></Border>
-              <Border x:Name="ClassroomPurpose" Grid.Row="1" Style="{StaticResource PurposeGroup}"><StackPanel><TextBlock Text="课堂软件协作" Style="{StaticResource PurposeHeading}" /><TextBlock Text="管理日常与考试环境" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" FontSize="13" />
-                <CheckBox x:Name="UseClassroom" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseClassroom"><TextBlock Text="配合 ClassIsland 与 ExamAware2 切换模式" TextWrapping="Wrap" /></CheckBox>
+              <Border x:Name="ClassroomPurpose" Grid.Row="1" Style="{StaticResource PurposeGroup}"><StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="2,4,0,2">
+                  <Path Style="{DynamicResource TeacherSymbol}" Data="{DynamicResource SymbolClassroom}" Margin="0,0,9,0"/>
+                  <TextBlock Text="课堂软件" Style="{StaticResource PurposeHeading}"/>
+                </StackPanel>
+                <CheckBox Style="{StaticResource PurposeChoice}" x:Name="UseClassroom" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseClassroom"><TextBlock Text="配合 ClassIsland 与 ExamAware2 切换模式" TextWrapping="Wrap" /></CheckBox>
+                <CheckBox Style="{StaticResource PurposeChoice}" x:Name="UseSecRandom" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseSecRandom"><TextBlock Text="SecRandom 课堂点名" TextWrapping="Wrap" /></CheckBox>
               </StackPanel></Border>
-              <Border x:Name="ToolsPurpose" Grid.Row="1" Grid.Column="1" Style="{StaticResource PurposeGroup}"><StackPanel><TextBlock Text="快捷与课堂工具" Style="{StaticResource PurposeHeading}" /><TextBlock Text="放在侧栏，随手使用" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" FontSize="13" />
-                <CheckBox x:Name="UseShortcuts" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseShortcuts"><TextBlock Text="快捷启动软件、课件和网站" TextWrapping="Wrap" /></CheckBox>
-                <CheckBox x:Name="UseTouch" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseTouch"><TextBlock Text="PPT 触摸翻页辅助" TextWrapping="Wrap" /></CheckBox>
-                <CheckBox x:Name="UseSecRandom" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseSecRandom"><TextBlock Text="SecRandom 课堂点名" TextWrapping="Wrap" /></CheckBox>
+              <Border x:Name="ToolsPurpose" Grid.Row="1" Grid.Column="1" Style="{StaticResource PurposeGroup}"><StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="2,4,0,2">
+                  <Path Style="{DynamicResource TeacherSymbol}" Data="{DynamicResource SymbolShortcut}" Margin="0,0,9,0"/>
+                  <TextBlock Text="快捷操作" Style="{StaticResource PurposeHeading}"/>
+                </StackPanel>
+                <CheckBox Style="{StaticResource PurposeChoice}" x:Name="UseShortcuts" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseShortcuts"><TextBlock Text="快捷启动软件、课件和网站" TextWrapping="Wrap" /></CheckBox>
+                <CheckBox Style="{StaticResource PurposeChoice}" x:Name="UseTouch" Checked="ChoicesChanged" Unchecked="ChoicesChanged" AutomationProperties.AutomationId="OobeUseTouch"><TextBlock Text="PPT 触摸翻页辅助" TextWrapping="Wrap" /></CheckBox>
               </StackPanel></Border>
             </Grid>
-            <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" Text="可以多选，也可以全部不选。选择只决定接下来准备哪些功能，不会开启采集或授予学校权限。稍后可从设置中继续。" />
-            <Button Content="查看三份服务与隐私协议" Click="AgreementsClicked" Style="{StaticResource TeacherQuiet}" HorizontalAlignment="Left" AutomationProperties.AutomationId="OobeAgreements" />
+            <DockPanel>
+              <Button DockPanel.Dock="Right" MinHeight="56" Content="查看服务与隐私协议" Click="AgreementsClicked"
+                      Style="{StaticResource TeacherQuiet}" AutomationProperties.AutomationId="OobeAgreements" />
+              <TextBlock Style="{StaticResource Hint}" Margin="0,0,8,0" VerticalAlignment="Center" Text="可多选，也可先不选。选择用途不会启动采集或向学校授权。" />
+            </DockPanel>
           </StackPanel>
           <StackPanel x:Name="PreferencesPage" Visibility="Collapsed">
-            <TextBlock Style="{StaticResource Hint}" Text="在已有偏好页选择侧边栏位置、登录后仅显示侧栏，以及是否随 Windows 登录启动。设置后切回此窗口继续；保留默认设置也可以。" />
-            <Button Style="{StaticResource TeacherButton}" Content="打开使用偏好" Click="PreferencesClicked" HorizontalAlignment="Left" AutomationProperties.AutomationId="OobePreferences" />
+            <TextBlock Style="{StaticResource Hint}" Text="在「设备与连接」的「常规」中调整屏边入口位置和登录启动方式，也可保留默认设置。" />
+            <Button Style="{StaticResource TeacherButton}" Content="打开常规设置" Click="PreferencesClicked" HorizontalAlignment="Left" AutomationProperties.AutomationId="OobePreferences" />
             <TextBlock x:Name="PreferencesText" Style="{StaticResource Hint}" AutomationProperties.AutomationId="OobePreferencesStatus" />
             <TextBlock Style="{StaticResource Hint}" Text="应用以管理员权限启动，用于后台和课堂软件管理；Windows 会按需请求授权。管理员权限与是否随 Windows 登录启动是两项不同的设置。" />
             <StackPanel x:Name="ShortcutHelp"><TextBlock Style="{StaticResource Hint}" Text="把常用应用、课件和网站添加到快捷启动，保存后会同步到侧边栏。" /><Button Style="{StaticResource TeacherButton}" Content="整理我的快捷启动" Click="ShortcutsClicked" HorizontalAlignment="Left" /></StackPanel>
-            <TextBlock x:Name="TouchHelp" Style="{StaticResource Hint}" Text="触摸翻页：在概览或侧边栏点击“开启辅助”，然后进入 PowerPoint 放映进行检查。只有你确认需要时，再在偏好中勾选启动时开启辅助。" />
+            <TextBlock x:Name="TouchHelp" Style="{StaticResource Hint}" Text="在主页或屏边快捷面板选择「开启辅助」，再用 PowerPoint 放映测试触摸翻页。需要每次启动时开启，可在「设备与连接」中设置。" />
           </StackPanel>
           <StackPanel x:Name="SecRandomPage" Visibility="Collapsed">
             <TextBlock Style="{StaticResource Hint}" Text="先安装 SecRandom V3，在其中完成首次设置及名单准备。NPEduTools 只负责打开点名页、控制浮窗与闪抽，不需要额外桥接插件。" />
             <WrapPanel><Button Style="{StaticResource TeacherButton}" Content="打开点名配置" Click="SecRandomClicked" Margin="0,0,8,8" AutomationProperties.AutomationId="OobeSecRandomSettings" /><Button Content="重新检查已保存的位置" Click="RefreshPreparationClicked" Style="{StaticResource TeacherQuiet}" Margin="0,0,0,8" AutomationProperties.AutomationId="OobeCheckSecRandom" /></WrapPanel>
             <TextBlock x:Name="SecRandomText" Style="{StaticResource Hint}" Text="尚未读取点名配置。" AutomationProperties.AutomationId="OobeSecRandomStatus" />
-            <TextBlock Style="{StaticResource Hint}" Text="在点名页点击“从 URL 登记查找”或浏览选择 SecRandomLauncher.exe／SecRandom.Desktop.exe，核对后保存位置。返回这里继续；没有安装时可以跳过。" />
-            <TextBlock Style="{StaticResource Hint}" Text="侧栏“抽”会执行一次真实闪抽，使用 SecRandom 当前名单与规则并写入历史。准备阶段不会试抽；收到结果待核实时先查看 SecRandom 历史，避免重复抽取。" />
+            <TextBlock Style="{StaticResource Hint}" Text="在课堂点名页选择「查找已登记的程序」，或浏览选择 SecRandomLauncher.exe 或 SecRandom.Desktop.exe，核对后保存位置。未安装时可跳过。" />
+            <TextBlock Style="{StaticResource Hint}" Text="屏边「闪抽」会按 SecRandom 当前名单和规则抽取一人，并记入历史。准备阶段不会试抽。结果待核实时，先查看抽取历史，避免重复抽取。" />
           </StackPanel>
           <StackPanel x:Name="ClassIslandPage" Visibility="Collapsed">
             <TextBlock Style="{StaticResource Hint}" Text="自动录课需要 ClassIsland 的学校日期、时间与课表。请把下方学校时间与铃声核对；本程序不会用系统时间替代。" />
             <Button Style="{StaticResource TeacherButton}" Content="配置路径 / 打开 ClassIsland 管理" Click="ClassIslandClicked" HorizontalAlignment="Left" AutomationProperties.AutomationId="OobeClassIslandSettings" />
             <TextBlock x:Name="PathText" Style="{StaticResource Hint}" Text="程序路径：等待检查" AutomationProperties.AutomationId="OobeClassIslandPath" />
-            <TextBlock x:Name="ConnectionText" Style="{StaticResource Hint}" Text="本体：等待检查" AutomationProperties.AutomationId="OobeConnection" />
+            <TextBlock x:Name="ConnectionText" Style="{StaticResource Hint}" Text="ClassIsland：等待检查" AutomationProperties.AutomationId="OobeConnection" />
             <TextBlock x:Name="BridgeText" TextWrapping="Wrap" Text="桥接：等待检查" AutomationProperties.AutomationId="OobeBridge" />
             <TextBlock x:Name="ClockText" Style="{StaticResource Hint}" Text="学校时间：等待检查" AutomationProperties.AutomationId="OobeClock" />
             <CheckBox x:Name="ConfirmClock" Content="已核对学校日期，时间与铃声一致" IsEnabled="False" AutomationProperties.AutomationId="OobeConfirmClock" />
             <TextBlock Style="{StaticResource Hint}" Text="安装桥接：在 ClassIsland 的“设置 → 插件 → 更多设置 → 从本地安装”中选择发行包 ClassIsland-plugin 文件夹内的 NPEduTools.ClassIsland.Bridge.cipx，启用“NPEduTools 时间与课表桥接”并重启 ClassIsland。尚未准备好时可跳过。" />
           </StackPanel>
           <StackPanel x:Name="RecordingPage" Visibility="Collapsed">
-            <TextBlock Style="{StaticResource Hint}" Text="打开录制设置，选择屏幕、画质、声音和保存目录，并点击“保存设置”。回到这里检查实际保存的配置。完整程序包会检查随包录制组件；如果缺失或损坏，请重新完整解压程序包。" />
+            <TextBlock Style="{StaticResource Hint}" Text="选择屏幕、画质、声音和保存位置，选择「保存录制设置」后返回检查。若录制组件缺失或损坏，请重新完整解压程序包。" />
             <WrapPanel><Button Style="{StaticResource TeacherButton}" Content="打开录制设置 / 试录" Click="RecordingClicked" Margin="0,0,8,8" AutomationProperties.AutomationId="OobeRecordingSettings" /><Button Style="{StaticResource TeacherButton}" x:Name="CheckRecordingButton" Content="检查已保存的设置" Click="CheckRecordingClicked" Margin="0,0,0,8" AutomationProperties.AutomationId="OobeCheckRecording" /></WrapPanel>
             <TextBlock x:Name="RecordingText" Style="{StaticResource Hint}" Text="尚未检查。设备探测不会开始录制。" AutomationProperties.AutomationId="OobeRecordingStatus" />
-            <TextBlock Style="{StaticResource Hint}" Text="建议做一次短试录：在录制窗口手动点击开始，再停止并保存，使用“打开视频”检查画面和声音。试录可稍后做；引导中的设备检查不能代替实际回放。" />
+            <TextBlock Style="{StaticResource Hint}" Text="建议在录课中心做一次短试录。停止并保存后，用“打开视频”检查画面和声音。试录可以稍后进行。" />
           </StackPanel>
           <StackPanel x:Name="ClassroomPage" Visibility="Collapsed">
             <TextBlock Style="{StaticResource Hint}" Text="先保存 ClassIsland 与 ExamAware2 的程序位置，再安装并配对考试看板桥接插件。ClassIsland 管理员自启动任务也需要在本机预先创建并核实。" />
@@ -138,7 +155,7 @@
               </TextBlock.Style>
             </TextBlock>
             <local:NpepConnectionControl x:Name="SchoolConnection" />
-            <TextBlock Text="等待学校批准时可以稍后继续，申请会保留。连接后使用学校管理口令，原本机口令失效。">
+            <TextBlock Text="等待学校批准时可以稍后继续，申请会保留。连接后使用本班管理口令，原本机口令失效。">
               <TextBlock.Style>
                 <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
                   <Style.Triggers><DataTrigger Binding="{Binding DataContext.ShowBindingManagement, ElementName=SchoolConnection}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
@@ -146,8 +163,8 @@
               </TextBlock.Style>
             </TextBlock>
             <Expander Header="连接权限与服务地址说明" Margin="0,6,0,12"><StackPanel>
-              <TextBlock Style="{StaticResource Hint}" Text="填写学校提供的 API 服务根地址；非默认端口需包含端口号。可向学校申请连接，或选择已预授权班级并使用学校口令连接。网页配对码仍可在其他方式中使用。" />
-              <TextBlock Style="{StaticResource Hint}" Text="配对后改用学校管理口令。学校可投递通知、管理日常／考试环境、控制放映和自习安排，并设置 Edge 网站访问规则。学校照片策略会影响摄像头事件捕获，请核对配对归属、连接权限和服务与隐私协议，并向教室内师生告知。接受协议本身不会配对。" />
+              <TextBlock Style="{StaticResource Hint}" Text="填写学校提供的服务地址，保留地址中的端口号。可向学校申请连接，或选择学校已授权的班级并输入本班管理口令。已有网页配对码时，请选择「使用网页配对码」。" />
+              <TextBlock Style="{StaticResource Hint}" Text="配对后改用本班管理口令。学校可投递通知、管理日常／考试环境、控制放映和自习安排，并设置 Edge 网站访问规则。学校照片策略会影响摄像头事件捕获，请核对配对归属、连接权限和服务与隐私协议，并向教室内师生告知。接受协议本身不会配对。" />
               <Button Content="打开完整学校互联设置" Click="SchoolClicked" Style="{StaticResource TeacherQuiet}" HorizontalAlignment="Left" AutomationProperties.AutomationId="OobeSchoolSettings" />
               <Button Content="查看服务与隐私协议" Click="AgreementsClicked" Style="{StaticResource TeacherQuiet}" HorizontalAlignment="Left" />
             </StackPanel></Expander>
@@ -166,7 +183,7 @@
               <TextBlock Style="{StaticResource Hint}" Text="返回作业板后，正在运行的监测继续。定时自习默认在连续十分钟无操作后恢复展示，手动自习可以调整或关闭自动返回。" />
               <TextBlock Style="{StaticResource Hint}" Text="手动自习可在手动页结束。定时监测期间，停止本场或退出后台须通过管理验证。本场停止后保留后续排程，异常退出后后台可能恢复。" />
               <TextBlock Style="{StaticResource Hint}" Text="学校锁定设备后，只有学校允许现场换麦时，才可用本班口令更换这台屏的麦克风。摄像头仍按学校设置运行。" />
-              <TextBlock Style="{StaticResource Hint}" Text="学校照片只有 OWNER 与第二管理员可查看；默认保留 30 天、最多 180 天，备份期限待运营者确认。首次执行及照片上传需要在目标设备验收。" />
+              <TextBlock Style="{StaticResource Hint}" Text="只有学校所有者（OWNER）和第二管理员能查看学校照片。&#x0a;照片默认保留 30 天，最长 180 天。运营方尚未确认备份保留期限。" />
               <Button Content="查看服务与隐私协议" Click="AgreementsClicked" Style="{StaticResource TeacherQuiet}" HorizontalAlignment="Left" />
             </StackPanel></Expander>
           </StackPanel>
@@ -174,11 +191,11 @@
             <TextBlock x:Name="ReviewText" Style="{StaticResource Hint}" AutomationProperties.AutomationId="OobeReview" />
             <ItemsControl x:Name="ReviewItems" AutomationProperties.AutomationId="OobeReviewItems"><ItemsControl.ItemTemplate><DataTemplate>
               <Border BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,0,0,1" Padding="0,12"><DockPanel>
-                <Button Content="去处理" Tag="{Binding Step}" Click="ReviewStepClicked" DockPanel.Dock="Right" Style="{StaticResource TeacherQuiet}" Margin="12,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding Title}" />
+                <Button Content="{Binding ActionLabel}" Tag="{Binding Step}" Click="ReviewStepClicked" DockPanel.Dock="Right" Style="{StaticResource TeacherQuiet}" Margin="12,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding ActionName}" />
                 <StackPanel><TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" /><TextBlock Text="{Binding Status}" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" Margin="0,5,0,0" LineHeight="21" /></StackPanel>
               </DockPanel></Border>
             </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-            <TextBlock Style="{StaticResource Hint}" Text="已保存配置、已连接与实际运行是不同状态。完成引导不会自动录课、采集声音、打开摄像头或创建自启动任务。" />
+            <TextBlock Style="{StaticResource Hint}" Text="完成设置不会自动录课、采集声音、打开摄像头或创建自启动任务。" />
             <TextBlock x:Name="FinishHint" Style="{StaticResource Hint}" />
           </StackPanel>
         </StackPanel>
@@ -192,10 +209,10 @@
     </StackPanel>
     <Grid Grid.Row="3" Margin="0,12,0,0">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-      <Button Content="稍后设置" Click="LaterClicked" Style="{StaticResource TeacherQuiet}" AutomationProperties.AutomationId="OobeLater" />
-      <Button x:Name="BackButton" Grid.Column="1" Content="上一步" HorizontalAlignment="Left" Click="BackClicked" Style="{StaticResource TeacherQuiet}" AutomationProperties.AutomationId="OobeBack" />
-      <Button x:Name="SkipButton" Grid.Column="2" Content="跳过此项" Click="SkipClicked" Style="{StaticResource TeacherQuiet}" Margin="0,0,8,0" AutomationProperties.AutomationId="OobeSkip" />
-      <Button x:Name="NextButton" Grid.Column="3" Content="下一步" Click="NextClicked" Style="{StaticResource TeacherPrimary}" AutomationProperties.AutomationId="OobeNext" />
+      <Button x:Name="LaterButton" Content="退出设置" ToolTip="保留进度，下次继续" MinHeight="56" Click="LaterClicked" Style="{StaticResource TeacherQuiet}" AutomationProperties.AutomationId="OobeLater" />
+      <Button x:Name="BackButton" MinHeight="56" Grid.Column="1" Content="上一步" HorizontalAlignment="Left" Click="BackClicked" Style="{StaticResource TeacherQuiet}" AutomationProperties.AutomationId="OobeBack" />
+      <Button x:Name="SkipButton" MinHeight="56" Grid.Column="2" Content="跳过此项" Click="SkipClicked" Style="{StaticResource TeacherQuiet}" Margin="0,0,8,0" AutomationProperties.AutomationId="OobeSkip" />
+      <Button x:Name="NextButton" MinHeight="56" MinWidth="126" Grid.Column="3" Content="下一步" Click="NextClicked" Style="{StaticResource TeacherPrimary}" AutomationProperties.AutomationId="OobeNext" />
     </Grid>
   </Grid>
 </Window>

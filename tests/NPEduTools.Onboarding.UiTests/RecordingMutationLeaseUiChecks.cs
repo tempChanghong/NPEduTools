@@ -107,7 +107,7 @@ internal static partial class Program
                 Checks.Add("A 13-second status RPC cannot block same-client renewal; a transient failed lease invalidates the held snapshot and fresh polling recovers the original session");
                 return;
             }
-            first = client.SetAutomaticAsync("skip-day");
+            first = client.SetAutomaticAsync("skip-day", expectedDate: new(2031, 4, 7));
             PumpUntil(() => mutations.Count == 1, "first mutation did not arrive");
             queued = client.SetAutomaticAsync("disable");
             PumpUntil(() => leases.Count >= 2, "pending mutation blocked lease renewal", 8);

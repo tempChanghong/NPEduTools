@@ -9,9 +9,23 @@ internal sealed class StudyDisplayReturn(TimeProvider? time = null)
     private StudyHostState? _state;
     private long _at;
     public void Observe(StudyHostState? state) { _state = state; _at = _time.GetTimestamp(); }
-    public bool Available => _state is { PolicyState: "APPLIED", ClockReady: true, ProjectionPriority: false,
-        Phase: "Preparing" or "Active", Window: not null, Display: { Selected: true, HiddenRemainingSeconds: > 0 } } &&
-        _time.GetElapsedTime(_at).TotalSeconds is >= 0 and < 3.5;
+    // Null means the display is ineligible. Zero means a previously valid snapshot has expired.
+    public TimeSpan? Remaining
+    {
+        get
+        {
+            if (!CanReturn(_state)) return null;
+            var age = _time.GetElapsedTime(_at);
+            var lifetime = TimeSpan.FromSeconds(3.5);
+            return age < TimeSpan.Zero || age >= lifetime ? TimeSpan.Zero : lifetime - age;
+        }
+    }
+    internal static bool CanReturn(StudyHostState? state) =>
+        state is { PolicyState: "APPLIED", ClockReady: true, ProjectionPriority: false, Version: not null,
+            Phase: "Preparing" or "Active", Window: not null,
+            Display: { Selected: true, Available: false, HiddenRemainingSeconds: > 0 } };
+
+    public bool Available => Remaining > TimeSpan.Zero;
     public HostRequest? Request(bool manual)
     {
         if (!Available) return null;

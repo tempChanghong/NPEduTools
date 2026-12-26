@@ -30,6 +30,20 @@ public sealed class NpepConnectionPresentationTests
         Assert.DoesNotContain("未发送", cause);
         Assert.Contains("重新采样并自动重试", NpepConnectionPresentation.NextAction(state));
     }
+    [Fact]
+    public void ConfirmedMarkRequiresAnActiveOnlineReceipt()
+    {
+        var online = State(connection: "ONLINE") with { LastReceivedAt = "2026-10-14T12:00:00.000Z" };
+        Assert.True(NpepConnectionPresentation.HasConfirmedReceipt(online));
+        Assert.False(NpepConnectionPresentation.HasConfirmedReceipt(null));
+        Assert.False(NpepConnectionPresentation.HasConfirmedReceipt(online with { LastReceivedAt = "invalid" }));
+        Assert.False(NpepConnectionPresentation.HasConfirmedReceipt(online with { Connection = "OFFLINE" }));
+        Assert.False(NpepConnectionPresentation.HasConfirmedReceipt(online with { State = "SUSPENDED" }));
+        Assert.False(NpepConnectionPresentation.HasConfirmedReceipt(online with { ReportingPaused = true }));
+        Assert.False(NpepConnectionPresentation.HasConfirmedReceipt(online with { Busy = true }));
+        Assert.False(NpepConnectionPresentation.HasConfirmedReceipt(online with { Error = "SAMPLE_TOO_OLD" }));
+    }
+
     private static NpepState State(string stage = "ACTIVE", string connection = "OFFLINE", string? error = null) =>
         new(1, stage, connection, "后台状态说明", Error: error);
 
@@ -37,8 +51,8 @@ public sealed class NpepConnectionPresentationTests
     public void Offline_snapshot_with_only_a_historical_receipt_identifies_its_expiry()
     {
         var expired = State() with { LastReceivedAt = "2026-10-14T12:00:00.000Z" };
-        Assert.Equal("等待学校新回执", NpepConnectionPresentation.Title(expired));
-        Assert.Equal("距上次收到回执已满 60 秒，后台会继续上报，无需操作。", NpepConnectionPresentation.NextAction(expired));
+        Assert.Equal("等待学校确认设备状态", NpepConnectionPresentation.Title(expired));
+        Assert.Equal("学校已超过 60 秒未确认设备状态。后台会继续上报，无需重新配对。", NpepConnectionPresentation.NextAction(expired));
         Assert.Equal("暂时离线 · 自动重试",
             NpepConnectionPresentation.Title(expired with { Error = "NETWORK_UNAVAILABLE" }));
         Assert.Equal("已配对 · 互联已暂停",
@@ -50,7 +64,7 @@ public sealed class NpepConnectionPresentationTests
     {
         var state = State(error: "TLS_VALIDATION_FAILED");
         Assert.Contains("自动重试", NpepConnectionPresentation.Title(state));
-        Assert.DoesNotContain("当前在线", NpepConnectionPresentation.Title(state));
+        Assert.DoesNotContain("学校已收到设备状态", NpepConnectionPresentation.Title(state));
         Assert.Contains("证书验证失败", NpepConnectionPresentation.Cause(state.Error));
         Assert.Contains("持续自动重试", NpepConnectionPresentation.NextAction(state));
         Assert.Contains("每次仍验证证书", NpepConnectionPresentation.NextAction(state));
@@ -88,7 +102,7 @@ public sealed class NpepConnectionPresentationTests
         Assert.Contains("互联已暂停", NpepConnectionPresentation.Title(state));
         Assert.DoesNotContain("自动重试", NpepConnectionPresentation.NextAction(state));
         Assert.Contains("恢复互联", NpepConnectionPresentation.NextAction(state));
-        Assert.Contains("不会自行解除暂停", NpepConnectionPresentation.NextAction(state));
+        Assert.Contains("互联不会自动恢复", NpepConnectionPresentation.NextAction(state));
     }
 
     [Fact]
@@ -108,7 +122,7 @@ public sealed class NpepConnectionPresentationTests
     {
         var state = State(connection: "ONLINE") with { Busy = true };
         Assert.Contains("正在处理", NpepConnectionPresentation.Title(state));
-        Assert.DoesNotContain("当前在线", NpepConnectionPresentation.Title(state));
+        Assert.DoesNotContain("学校已收到设备状态", NpepConnectionPresentation.Title(state));
         Assert.Contains("不要重复提交", NpepConnectionPresentation.NextAction(state));
     }
 
@@ -118,7 +132,7 @@ public sealed class NpepConnectionPresentationTests
         foreach (var state in new[] { State(connection: "NEW_CONNECTION"), State("NEW_STAGE", "OFFLINE", "TLS_VALIDATION_FAILED") })
         {
             Assert.Contains("待核实", NpepConnectionPresentation.Title(state));
-            Assert.DoesNotContain("当前在线", NpepConnectionPresentation.Title(state));
+            Assert.DoesNotContain("学校已收到设备状态", NpepConnectionPresentation.Title(state));
             Assert.DoesNotContain("持续自动重试", NpepConnectionPresentation.NextAction(state));
         }
         Assert.Contains("后台状态未确认", NpepConnectionPresentation.Title(null));

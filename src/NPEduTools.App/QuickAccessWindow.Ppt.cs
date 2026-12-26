@@ -5,10 +5,17 @@ using NPEduTools.Contracts;
 
 namespace NPEduTools.App;
 
+// The strip owns capture and consumes Preview events. Drive the same visual state as a keyboard press.
+public sealed class PptActionButton : Button
+{
+    internal void ShowPress(bool pressed) => IsPressed = pressed;
+}
+
 public partial class QuickAccessWindow
 {
     private (bool Available, bool Running, bool Paused) _pptActions;
-    private Button? _pptPressed, _pptKeyboardButton;
+    private PptActionButton? _pptPressed;
+    private Button? _pptKeyboardButton;
     private TouchDevice? _pptTouch;
     private bool _pptPressOutside;
     private long _pptRevision, _pptKeyboardRevision;
@@ -28,12 +35,13 @@ public partial class QuickAccessWindow
                 _pptTouch = e.TouchDevice;
                 _pptPressOutside = false;
                 if (!button.CaptureTouch(e.TouchDevice)) CancelPptPress();
+                else if (_pptPressed == button) button.ShowPress(true);
             };
             button.PreviewTouchMove += (_, e) =>
             {
                 e.Handled = true;
-                if (_pptTouch == e.TouchDevice && _pptPressed == button)
-                    _pptPressOutside |= !ButtonContainsTouchPoint(button, e);
+                if (_pptTouch == e.TouchDevice && _pptPressed == button && !ButtonContainsTouchPoint(button, e))
+                    LeavePptButton(button);
             };
             button.PreviewTouchUp += (_, e) =>
             {
@@ -53,11 +61,12 @@ public partial class QuickAccessWindow
                 _pptPressed = button;
                 _pptPressOutside = false;
                 if (!button.CaptureMouse()) CancelPptPress();
+                else if (_pptPressed == button) button.ShowPress(true);
             };
             button.PreviewMouseMove += (_, e) =>
             {
-                if (_pptTouch is null && _pptPressed == button &&
-                    !new Rect(button.RenderSize).Contains(e.GetPosition(button))) _pptPressOutside = true;
+                if (_pptTouch is null && _pptPressed == button && button.IsPressed &&
+                    !new Rect(button.RenderSize).Contains(e.GetPosition(button))) LeavePptButton(button);
             };
             button.PreviewMouseLeftButtonUp += (_, e) =>
             {
@@ -120,8 +129,9 @@ public partial class QuickAccessWindow
         PptActionLayout.VerticalAlignment = inlineSingle ? VerticalAlignment.Center : VerticalAlignment.Stretch;
 
         PptActionPrimaryColumn.Width = inlineSingle ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-        PptActionGapColumn.Width = new GridLength(mode == PptLayoutMode.DualHorizontal ? 6 : 0);
-        PptActionSecondaryColumn.Width = rightPower ? GridLength.Auto : new GridLength(0);
+        PptActionGapColumn.Width = new GridLength(mode == PptLayoutMode.DualHorizontal ? 10 : 0);
+        PptActionSecondaryColumn.Width = mode == PptLayoutMode.DualHorizontal
+            ? new GridLength(1, GridUnitType.Star) : inlineSingle ? GridLength.Auto : new GridLength(0);
 
         Grid.SetRow(PowerButton, stackedDual ? 1 : 0);
         Grid.SetColumn(PowerButton, rightPower ? 2 : 0);
@@ -143,7 +153,7 @@ public partial class QuickAccessWindow
         PauseButton.Content = _pptActions.Paused ? "继续辅助" : "暂停辅助";
         PauseButton.Visibility = _pptActions.Running ? Visibility.Visible : Visibility.Collapsed;
         PauseButton.IsEnabled = _pptActions.Available && _pptActions.Running;
-        PowerButton.SetResourceReference(StyleProperty, _pptActions.Running ? "TeacherButton" : "TeacherPrimary");
+        PowerButton.SetResourceReference(StyleProperty, _pptActions.Running ? "QuickStop" : "TeacherPrimary");
         ArrangePptActions();
     }
 
@@ -157,12 +167,20 @@ public partial class QuickAccessWindow
         CancelPptPress();
     }
 
+    private void LeavePptButton(PptActionButton button)
+    {
+        // Keep capture until release so sliding back in cannot reactivate the command.
+        _pptPressOutside = true;
+        button.ShowPress(false);
+    }
+
     private void CancelPptPress()
     {
         var button = _pptPressed;
         var finger = _pptTouch;
         _pptPressed = null;
         _pptTouch = null;
+        button?.ShowPress(false);
         if (finger is not null) button?.ReleaseTouchCapture(finger);
         else if (button?.IsMouseCaptured == true) button.ReleaseMouseCapture();
     }

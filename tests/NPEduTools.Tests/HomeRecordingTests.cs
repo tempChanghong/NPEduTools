@@ -6,6 +6,21 @@ namespace NPEduTools.Tests;
 public sealed class HomeRecordingTests
 {
     [Theory]
+    [InlineData("Starting", "…", "TeacherProgressBrush")]
+    [InlineData("Saving", "…", "TeacherProgressBrush")]
+    [InlineData("Recording", "●", "TeacherRecordingBrush")]
+    [InlineData("Paused", "Ⅱ", "TeacherWarningBrush")]
+    [InlineData("Unconfirmed", "?", "TeacherWarningBrush")]
+    [InlineData("Saved", "✓", "TeacherSuccessBrush")]
+    [InlineData("Failed", "!", "TeacherErrorBrush")]
+    public void PhaseKeepsNonColorCuesAndWithdrawsUnconfirmedState(string phase, string mark, string brush)
+    {
+        var current = HomeRecordingPresentation.Phase(phase, true);
+        Assert.Equal((mark, brush), (current.Mark, current.Brush));
+        Assert.Equal(("状态未知", "?", "TeacherMutedBrush"), HomeRecordingPresentation.Phase(phase, false));
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("Unknown")]
     public void MissingOwnerIsNotPresentedAsManualRecording(string? owner)
@@ -60,7 +75,7 @@ public sealed class HomeRecordingTests
         Assert.Equal(recovering.Message, HomeRecordingPresentation.Next(recovering, true));
         Assert.Equal(review.Message, HomeRecordingPresentation.Next(review, true));
         Assert.Contains("暂停", HomeRecordingPresentation.Next(review with { SuspendedByMode = true }, true));
-        Assert.Contains("今天已暂停", HomeRecordingPresentation.Next(recovering with { NextState = "SkippedToday" }, true));
+        Assert.Contains("今天余下的自动录课已跳过", HomeRecordingPresentation.Next(recovering with { NextState = "SkippedToday" }, true));
         Assert.Null(HomeRecordingPresentation.ConfirmedNext(recovering));
     }
 

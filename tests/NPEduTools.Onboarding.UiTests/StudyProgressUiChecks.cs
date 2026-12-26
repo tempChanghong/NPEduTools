@@ -37,7 +37,7 @@ internal static partial class Program
                 var state = StudyFixture("Active", 4500);
                 surface.Apply(state, null); var half = Element<Outline>("ProgressFill").StrokeDashArray;
                 clock.Ms += 1600;
-                PumpUntil(() => Element<TextBlock>("ProgressCaption").Text == "进度暂停", "stale school progress did not pause");
+                PumpUntil(() => Element<TextBlock>("ProgressCaption").Text == "时间待同步 · 上次进度", "stale school progress did not pause");
                 Assert(Element<TextBlock>("ProgressPercent").Text == "50%" && ReferenceEquals(half, Element<Outline>("ProgressFill").StrokeDashArray), "stale progress advanced or recreated the outline");
                 var next = StudyFixture("Preparing", -120) with { Window = new(state.Window!.Start.AddDays(1), state.Window.End.AddDays(1)), SchoolNow = state.Window.Start.AddDays(1).AddMinutes(-2) };
                 surface.Apply(next, null, TimeSpan.FromSeconds(2));

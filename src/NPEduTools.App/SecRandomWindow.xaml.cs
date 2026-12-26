@@ -1,6 +1,8 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using NPEduTools.Contracts;
@@ -15,16 +17,30 @@ public partial class SecRandomWindow : Window
     private SecRandomState? _lastKnownState;
     private SecRandomOperation? _lastDrawOperation;
     private SecRandomOperation? _pendingReconciliation;
+    private (Guid Id, string Message)? _recoveryError;
     private Guid? _openRequest, _floatRequest;
     private Guid? _drawFromPreviousPath;
+    private Guid? _winnerBeforeRejection;
     private Action? _returnToWorkspace;
     private long _generation;
-    private bool _loaded, _busy, _closing, _configurationPresented, _floatToggledByUser, _applyingFloatLayout;
+    private bool _busy, _closing, _configurationPresented, _floatToggledByUser, _applyingFloatLayout;
+    private bool _syncingPath, _pathEdited;
+    private long _pathEditSequence;
+    private long? _pathBaseRevision;
+    private string _basePath = "";
     public SecRandomWindow(string pipe)
     {
         _pipe = pipe; InitializeComponent();
         DesktopDialogSizing.Attach(this, pipe);
         PageScroll.SizeChanged += (_, e) => UpdateResponsiveLayout(e.NewSize.Width);
+        PageScroll.IsVisibleChanged += (_, _) => { if (!PageScroll.IsVisible) DismissReceiptConfirmation(); };
+        PageScroll.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || _confirmingReceipt is null) return;
+            e.Handled = true;
+            DismissReceiptConfirmation();
+            AcknowledgeButton.Focus();
+        };
         Closing += (_, e) => { if (!_closing) { e.Cancel = true; Hide(); } };
         Closed += (_, _) => _lifetime.Cancel();
         Render(null);
@@ -64,16 +80,19 @@ public partial class SecRandomWindow : Window
 
     private void BackClicked(object sender, RoutedEventArgs e) => _returnToWorkspace?.Invoke();
 
+    private bool IsStacked(double width) => width < (WorkspacePanel.Embedded(this) ? 840 : 650);
+
     private void UpdateResponsiveLayout(double width)
     {
-        bool stacked = width < (WorkspacePanel.Embedded(this) ? 840 : 650);
-        PageStack.Margin = stacked ? new Thickness(12, 10, 12, 12) : new Thickness(16, 12, 16, 16);
-        Grid.SetRow(Actions, stacked ? 1 : 0);
-        Grid.SetColumn(Actions, stacked ? 0 : 1);
-        Actions.Margin = stacked ? new Thickness(0, 8, 0, 0) : new Thickness(14, 0, 0, 0);
+        bool stacked = IsStacked(width);
+        PageStack.Margin = WorkspacePanel.Embedded(this) ? new Thickness(4, 0, 4, 8) :
+            stacked ? new Thickness(10, 6, 10, 10) : new Thickness(16, 12, 16, 16);
+        ArrangeConnectionActions(width);
+        DrawCard.Padding = stacked ? new Thickness(14, 10, 14, 10) : new Thickness(18, 16, 18, 16);
 
         Grid.SetRow(DrawResult, stacked ? 1 : 0);
         Grid.SetColumn(DrawResult, stacked ? 0 : 1);
+        TopCard.Padding = stacked ? new Thickness(14, 8, 14, 8) : new Thickness(16, 12, 16, 12);
         DrawLayout.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
         DrawResult.Margin = stacked ? new Thickness(0, 8, 0, 0) : new Thickness(16, 0, 0, 0);
 
@@ -84,6 +103,14 @@ public partial class SecRandomWindow : Window
             finally { _applyingFloatLayout = false; }
         }
     }
+    private void ArrangeConnectionActions(double width)
+    {
+        bool below = width < 680;
+        Grid.SetRow(Actions, below ? 1 : 0);
+        Grid.SetColumn(Actions, below ? 0 : 1);
+        Actions.Margin = below ? new Thickness(0, 8, 0, 0) : new Thickness(14, 0, 0, 0);
+    }
+
     private void FloatConfigurationChanged(object sender, RoutedEventArgs e)
     {
         if (!_applyingFloatLayout && sender is Expander { IsLoaded: true }) _floatToggledByUser = true;
@@ -92,7 +119,7 @@ public partial class SecRandomWindow : Window
     {
         Connection.Text = text;
         Connection.SetResourceReference(TextBlock.ForegroundProperty, brushKey);
-        StatusBadge.SetResourceReference(Border.BorderBrushProperty, brushKey);
+        ConnectionDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, brushKey);
     }
     private void Render(SecRandomState? state)
     {
@@ -103,6 +130,8 @@ public partial class SecRandomWindow : Window
             if (state.Operation is { Action: "quick-draw" } previous && IsFinalDraw(previous))
                 _drawFromPreviousPath = previous.RequestId;
             _lastDrawOperation = _verifiedDraw = null;
+            _winnerBeforeRejection = null;
+            Message.Text = "";
             _verifiedDrawIsManualAbsence = false;
         }
         // The exact receipt is authoritative over later polls of an older operation slot.
@@ -129,7 +158,7 @@ public partial class SecRandomWindow : Window
                 ProgramConfiguration.IsExpanded = string.IsNullOrWhiteSpace(state.ExecutablePath) || state.Error is not null;
         }
         if (state is not null) _lastKnownState = state;
-        if (!_loaded && state is not null) { Executable.Text = state.ExecutablePath ?? ""; _loaded = true; }
+        if (state is { Error: null }) SyncProgramPath(state);
 
         RefreshView();
     }
@@ -176,22 +205,25 @@ public partial class SecRandomWindow : Window
             ? state is null ? "程序位置待核对" : "尚未设置程序位置"
             : (state is null ? "上次保存 · " : "") + Path.GetFileName(savedPath);
         ProgramSummary.ToolTip = savedPath;
+        UpdateDraftNotice();
         ProgramSummary.Visibility = hasPath || state is null ? Visibility.Visible : Visibility.Collapsed;
         CheckedAt.Text = display?.CheckedAt is { } at ? $"上次检查 {at.ToLocalTime():MM-dd HH:mm}" : "";
         CheckedAt.Visibility = CheckedAt.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         bool hasConfigMessage = !uncertain && !string.IsNullOrWhiteSpace(ConfigurationMessage.Text);
-        NextActionText.Text = uncertain || hasConfigMessage ? "" : state switch
+        NextActionText.Text = state?.Operation is { Action: "check", State: "Running" } ? "正在检查连接…" :
+            uncertain || hasConfigMessage ? "" : state switch
             {
                 { Error: not null } => "核对程序位置与错误详情，恢复后再操作。",
-                { Operation: { Action: "check", State: "Running" } } => "正在检查接口…",
                 { Operation: { Action: "check", State: "Failed" } failed } => failed.Message,
-                { ExecutablePath: not (null or ""), Connection: "Unchecked" } => "打开 SecRandom 后检查接口。",
+                { ExecutablePath: not (null or ""), Connection: "Unchecked" or "Unavailable" } => "打开 SecRandom 后检查连接。",
                 _ => ""
             };
 
         Actions.Visibility = hasPath ? Visibility.Visible : Visibility.Collapsed;
-        ConfigureButton.Visibility = uncertain ? Visibility.Collapsed : Visibility.Visible;
+        // Keep the check target anchored when a pending draw temporarily hides its neighbours.
+        ConfigureButton.Visibility = uncertain ? Visibility.Hidden : Visibility.Visible;
+        ArrangeConnectionActions(PageScroll.ActualWidth);
         ConfigureButton.Content = ProgramConfiguration.IsExpanded ? "收起位置" : "更改位置";
         ConfigSection.Visibility = ProgramConfiguration.IsExpanded && !uncertain ? Visibility.Visible : Visibility.Collapsed;
         if (uncertain) ConfigurationMessage.Visibility = Visibility.Collapsed;
@@ -204,16 +236,13 @@ public partial class SecRandomWindow : Window
         CheckButton.IsEnabled = !_busy && !running && intent is not { FromSidebar: true } && state is { ExecutablePath: not null, Error: null };
 
         bool editorOpen = ProgramConfiguration.IsExpanded && !uncertain;
-        bool checkIsPrimary = CheckButton.IsEnabled && !uncertain && !editorOpen && !ready;
+        bool checkIsPrimary = CheckButton.IsEnabled && !editorOpen &&
+            (!uncertain && !ready || intent is null && _pendingReconciliation?.Action == "check");
         bool openIsPrimary = OpenButton.IsEnabled && !uncertain && !editorOpen && ready;
-        CheckButton.Content = ready ? "重新检查" : "检查接口";
-        Grid.SetColumn(CheckButton, ready ? 1 : 0);
-        Grid.SetColumn(OpenButton, ready ? 0 : 1);
-        CheckButton.TabIndex = Grid.GetColumn(CheckButton);
-        OpenButton.TabIndex = Grid.GetColumn(OpenButton);
+        CheckButton.Content = ready ? "重新检查" : "检查连接";
         CheckButton.Style = (Style)FindResource(checkIsPrimary ? "TeacherPrimary" : ready ? "TeacherQuiet" : "TeacherButton");
         OpenButton.Style = (Style)FindResource(openIsPrimary ? "TeacherPrimary" : "TeacherQuiet");
-        OpenButton.Visibility = uncertain ? Visibility.Collapsed : Visibility.Visible;
+        OpenButton.Visibility = uncertain ? Visibility.Hidden : Visibility.Visible;
 
         CheckSidebarDrawButton.Visibility = verifying ? Visibility.Visible : Visibility.Collapsed;
         CheckSidebarDrawButton.IsEnabled = !_busy;
@@ -223,46 +252,111 @@ public partial class SecRandomWindow : Window
             ? intent.ReceiptAbsent || intent.Observed?.State == "Unknown" && state is { Error: null } && !running
             : state is { Error: null, Operation.State: "Unknown" });
 
+        // A correlated draw takes precedence over the shared status slot, even during a connection check.
+        var utility = intent is null && _pendingReconciliation is { Action: not "quick-draw" } other ? other : null;
         var lastDraw = _verifiedDraw ?? _lastDrawOperation;
         var operation = _pendingReconciliation ?? lastDraw
             ?? (state?.Operation is { Action: "quick-draw", State: "Running" } untrackedDraw ? untrackedDraw : null);
+        PresentReceipt(utility, hasPath || operation is not null || intent is not null, hasPath && !uncertain);
+        if (utility is not null) return;
+
         if (state?.Operation is { } latest)
         {
             if (latest.RequestId == _openRequest) ConfigurationMessage.Text = latest.Message;
             if (latest.RequestId == _floatRequest) FloatMessage.Text = latest.Message;
         }
-        DrawCard.Visibility = hasPath || operation is not null || intent is not null ? Visibility.Visible : Visibility.Collapsed;
-        FloatSection.Visibility = hasPath && !uncertain ? Visibility.Visible : Visibility.Collapsed;
-
+        bool rejectedAfterWinner = intent is null && !uncertain && _winnerBeforeRejection is { } prior &&
+            operation is { Winner: not null } && prior == operation.RequestId;
         OperationText.Text = verifying
-            ? "本次闪抽待核实\n" + (intent!.Observed?.State == "Running" ? "原请求仍在执行，请稍后重新核对。" :
+            ? "本次闪抽待核实，不会自动重抽。\n" + (intent!.Observed?.State == "Running" ? "原请求仍在执行，请稍后重新核对。" :
                 intent.ReceiptAbsent ? "后台当前没有原回执。请先在 SecRandom 核对抽取历史，再确认解除。" :
-                state is null ? "后台恢复后可确认，也可到 SecRandom 核对抽取历史。" : "请核对原回执，或到 SecRandom 查看抽取历史。")
+                state is null ? "后台恢复后可确认，也可到 SecRandom 核对抽取历史。" : "请查询本次结果，或到 SecRandom 查看抽取历史。")
             : intent is not null ? "正在等待本次闪抽结果…"
-            : _pendingReconciliation is { } unresolved
-            ? "结果待核实\n" + (unresolved.Action == "quick-draw"
-                ? "到 SecRandom 核对窗口和抽取历史。系统不会自动重抽。" : unresolved.Message) +
-                (state is null ? "\n后台恢复后可确认。" : "")
+            : _pendingReconciliation is not null ? "本次闪抽待核实，请查看 SecRandom 抽取历史。"
+            : rejectedAfterWinner && state is not null
+            ? $"上次抽取时间 {operation!.UpdatedAt.ToLocalTime():MM-dd HH:mm:ss}"
             : operation is { } op
-            ? (state is null ? "上次已确认的回执（仅供核对，不代表本次结果）：\n" : "") +
+            ? (state is null ? "上次已确认的结果：\n" : "") +
                 $"{op.UpdatedAt.ToLocalTime():MM-dd HH:mm:ss} · {StateName(op.State)}" +
                 (op is { State: "Succeeded", Winner: not null } ? "" : "\n" + op.Message) +
                 (op.ErrorCode is null ? "" : $"（{op.ErrorCode}）")
             : state is null ? "当前执行结果未知，请等待连接恢复。" : "尚未执行操作。";
-        OperationText.SetResourceReference(TextBlock.ForegroundProperty, uncertain ? "TeacherWarningBrush" : "TeacherMutedBrush");
-        bool previousWinner = intent is not null || state is null;
         var displayedDraw = intent is null ? operation : intent.FromSidebar ? null : lastDraw;
+        bool previousWinner = intent is not null || rejectedAfterWinner || state is not { Error: null } ||
+            state.Operation is { Action: "quick-draw", State: "Running" };
         WinnerText.Text = displayedDraw?.Winner is { } winner
             ? (previousWinner ? "上次回执：" : "") + $"{winner.Name} · {winner.Id}" : "";
-        WinnerText.FontSize = intent is not null ? 13 : 24;
-
-        bool quietIdle = !uncertain && intent is null && operation is null && state is not null && string.IsNullOrWhiteSpace(Message.Text);
-        ResultHeading.Visibility = quietIdle || operation?.Winner is not null || uncertain ? Visibility.Collapsed : Visibility.Visible;
-        DrawResult.BorderThickness = quietIdle ? new Thickness(0) : new Thickness(1);
-        DrawResult.Padding = quietIdle ? new Thickness(0, 2, 0, 2) : new Thickness(12, 8, 12, 8);
-        DrawResult.SetResourceReference(Border.BackgroundProperty, quietIdle ? "TeacherSurfaceBrush" : "TeacherPageBrush");
-        DrawResult.SetResourceReference(Border.BorderBrushProperty, uncertain ? "TeacherWarningBrush" : "TeacherLineBrush");
+        bool confirmed = !uncertain && !previousWinner && displayedDraw is { State: "Succeeded", Winner: not null };
+        PresentDrawResult(confirmed, uncertain || rejectedAfterWinner);
     }
+
+    private void PresentDrawResult(bool confirmed, bool needsAttention)
+    {
+        WinnerText.FontSize = confirmed ? 30 : 14;
+        ResultHeading.Text = confirmed ? "最近一次闪抽" : "执行结果";
+        ResultHeading.Visibility = !confirmed && (needsAttention || WinnerText.Text.Length > 0 || _drawIntent is not null)
+            ? Visibility.Collapsed : Visibility.Visible;
+        ResultHeading.SetResourceReference(TextBlock.ForegroundProperty, confirmed ? "TeacherOnAccentBrush" : "TeacherMutedBrush");
+        WinnerText.SetResourceReference(TextBlock.ForegroundProperty, confirmed ? "TeacherOnAccentBrush" : "TeacherMutedBrush");
+        Message.SetResourceReference(TextBlock.ForegroundProperty, confirmed ? "TeacherOnAccentBrush" : "TeacherTextBrush");
+        OperationText.SetResourceReference(TextBlock.ForegroundProperty, confirmed ? "TeacherOnAccentBrush" :
+            needsAttention ? "TeacherWarningBrush" : "TeacherMutedBrush");
+        DrawResult.Padding = confirmed ? new Thickness(16, 10, 16, 10) : new Thickness(12, 8, 12, 8);
+        DrawResult.SetResourceReference(Border.BackgroundProperty, confirmed ? "TeacherAccentBrush" : "TeacherPageBrush");
+        DrawResult.SetResourceReference(Border.BorderBrushProperty, confirmed ? "TeacherAccentBrush" :
+            needsAttention ? "TeacherWarningBrush" : "TeacherLineBrush");
+    }
+
+    private bool SameInput(string? path) => string.Equals(Executable.Text.Trim(), path ?? "", StringComparison.OrdinalIgnoreCase);
+
+    private bool PathConflict => _pathEdited && _state is { Error: null } current &&
+        (_pathBaseRevision != current.Revision || !string.Equals(_basePath, current.ExecutablePath ?? "", StringComparison.OrdinalIgnoreCase));
+
+    private void SyncProgramPath(SecRandomState state, bool adoptRevision = false, bool replaceInput = false)
+    {
+        if (_pathEdited && _pathBaseRevision.HasValue && !adoptRevision && !SameInput(state.ExecutablePath)) return;
+        if (!adoptRevision && _pathBaseRevision != state.Revision) ConfigurationMessage.Text = "";
+        _basePath = state.ExecutablePath ?? "";
+        _pathBaseRevision = state.Revision;
+        if (!replaceInput && _pathEdited && !SameInput(_basePath)) return;
+        _pathEdited = false;
+        if (Executable.Text == _basePath) return;
+        _syncingPath = true;
+        try { Executable.Text = _basePath; }
+        finally { _syncingPath = false; }
+    }
+
+    private void UseSavedPathClicked(object sender, RoutedEventArgs e) => ResolvePathConflict(true);
+    private void KeepDraftClicked(object sender, RoutedEventArgs e) => ResolvePathConflict(false);
+    private void ResolvePathConflict(bool replaceInput)
+    {
+        if (!PathConflict || !PathConflictActions.IsEnabled || _state is not { } current) return;
+        SyncProgramPath(current, adoptRevision: true, replaceInput: replaceInput);
+        ConfigurationMessage.Text = "";
+        RefreshView();
+        Executable.Focus();
+    }
+
+    private void UpdateDraftNotice()
+    {
+        bool uncertain = _drawIntent is { NeedsVerification: true } || _pendingReconciliation is not null;
+        string? savedPath = (_state ?? _lastKnownState)?.ExecutablePath;
+        string draft = Executable.Text.Trim();
+        bool changed = !uncertain && _pathEdited;
+        bool conflict = changed && PathConflict;
+        PathConflictActions.Visibility = conflict ? Visibility.Visible : Visibility.Collapsed;
+        PathConflictActions.IsEnabled = !_busy && _state?.Operation?.State != "Running";
+        bool canSave = changed && !conflict && draft.Length > 0 && _state is { Error: null };
+        SaveProgramButton.IsEnabled = canSave;
+        SaveProgramButton.Style = (Style)FindResource(canSave ? "TeacherPrimary" : "TeacherButton");
+        BrowseProgramButton.Style = (Style)FindResource(draft.Length > 0 ? "TeacherButton" : "TeacherPrimary");
+        DraftNotice.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
+        DraftNotice.Text = !changed ? "" : _state is not { Error: null } ? "当前程序位置待确认，已保留输入内容。" :
+            conflict ? $"后台已更新程序位置。已保留输入，请核对后再保存。当前使用 {(string.IsNullOrWhiteSpace(savedPath) ? "未设置" : savedPath)}" :
+            string.IsNullOrWhiteSpace(savedPath) ? "请先保存位置，再检查接口。" :
+            ProgramConfiguration.IsExpanded ? $"位置修改尚未保存。当前使用 {savedPath}" : "位置修改尚未保存，仍使用原程序。";
+    }
+
     private static string StateName(string state) => state switch
     { "Running" => "正在执行", "Succeeded" => "已完成", "Failed" => "未完成", "Unknown" => "结果待核实", "Acknowledged" => "已核实", _ => "未知" };
     private async Task<HostResponse> RequestAsync(string capability, string? path = null, SecRandomCommand? command = null,
@@ -271,7 +365,7 @@ public partial class SecRandomWindow : Window
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(5));
         return await HostClient.RequestAsync(_pipe, new HostRequest(Protocol.Version, requestId ?? Guid.NewGuid(), capability,
-            ExecutablePath: path, ExpectedRevision: path is not null || command is not null ? _state?.Revision ?? 0 : null,
+            ExecutablePath: path, ExpectedRevision: path is not null ? _pathBaseRevision : command is not null ? _state?.Revision ?? 0 : null,
             OperationId: operationId, SecRandom: command), deadline.Token);
     }
     private async Task PollAsync()
@@ -297,11 +391,16 @@ public partial class SecRandomWindow : Window
     private async Task RunAsync(string? action = null, bool save = false, Guid? acknowledge = null)
     {
         if (_closing || _busy || _state is null || action == "quick-draw" && !DrawButton.IsEnabled) return;
+        if ((_pendingReconciliation is not null || _drawIntent is not null) && action is not ("check" or "acknowledge")) return;
+        if (save && (!SaveProgramButton.IsEnabled || PathConflict || !_pathEdited)) return;
+        long submittedEdit = _pathEditSequence;
         string? submittedPath = save ? Executable.Text.Trim() : null;
-        var feedback = action switch {
+        var utilityAck = acknowledge is not null && _drawIntent is null ? _pendingReconciliation : null;
+        if (utilityAck is not null) _recoveryError = null;
+        var feedback = (utilityAck?.Action ?? action) switch {
             "show-float" or "hide-float" => FloatMessage,
             "open" or "check" => ConfigurationMessage,
-            _ => save ? ConfigurationMessage : Message
+            _ => save || utilityAck is not null ? ConfigurationMessage : Message
         };
         if (feedback == FloatMessage) _floatRequest = null;
         if (feedback == ConfigurationMessage) _openRequest = null;
@@ -322,14 +421,23 @@ public partial class SecRandomWindow : Window
             if (response.Outcome is "Accepted" or "Succeeded")
             {
                 if (action == "open") _openRequest = response.RequestId;
-                if (feedback == FloatMessage) _floatRequest = response.RequestId;
+                if (action is "show-float" or "hide-float") _floatRequest = response.RequestId;
             }
-            if (save && response.Outcome == "Succeeded" && response.SecRandom?.ExecutablePath is not null && submittedPath == Executable.Text.Trim())
-                ProgramConfiguration.IsExpanded = false;
+            if (save && response.Outcome == "Succeeded" && response.SecRandom is { Error: null, ExecutablePath: not null } saved)
+            {
+                bool unchanged = submittedEdit == _pathEditSequence;
+                _pathEdited = !unchanged;
+                SyncProgramPath(saved, adoptRevision: true, replaceInput: unchanged);
+                if (unchanged) ProgramConfiguration.IsExpanded = false;
+            }
             if (drawRequestId is { } drawId)
             {
                 if (response.Outcome == "Rejected" && MatchingDraw(response, drawId) is null)
                 {
+                    // The rejection may carry the previous winner in the Host's shared operation slot.
+                    var previous = response.SecRandom?.Operation is { Action: "quick-draw", Winner: not null } prior
+                        ? prior : _lastDrawOperation;
+                    _winnerBeforeRejection = (_verifiedDraw ?? previous)?.RequestId;
                     _drawIntent = null;
                     feedback.Text = response.Message;
                     SidebarDrawVerified?.Invoke(new(SidebarDrawState.Failed, response.Message, drawId));
@@ -337,7 +445,10 @@ public partial class SecRandomWindow : Window
                 else if (response.Outcome is not ("Accepted" or "Succeeded"))
                     _drawIntent = _drawIntent! with { NeedsVerification = true };
             }
-            else feedback.Text = action == "check" && response.Outcome == "Accepted" ? "" : response.Message;
+            else if (utilityAck is not null && response.Outcome != "Succeeded")
+                _recoveryError = (utilityAck.RequestId, response.Message);
+            else feedback.Text = save && submittedEdit != _pathEditSequence ? "" :
+                action == "check" && response.Outcome == "Accepted" ? "" : response.Message;
             // For acknowledgements, the correlated response confirms the original ID in the command.
             if (action == "acknowledge" && acknowledge is { } id && _drawIntent?.RequestId == id && response.Outcome == "Succeeded")
                 MarkDrawReconciled(id);
@@ -345,9 +456,10 @@ public partial class SecRandomWindow : Window
         }
         catch (Exception e) when (IsConnectionError(e))
         {
-            feedback.Text = drawRequestId is not null ? "" : action is "show-float" or "hide-float" ? "未收到回执，请核对 SecRandom 浮窗。" :
+            if (utilityAck is not null) _recoveryError = (utilityAck.RequestId, "未能确认是否已解除限制。");
+            else feedback.Text = drawRequestId is not null ? "" : action is "show-float" or "hide-float" ? "未收到回执，请核对 SecRandom 浮窗。" :
                 save || action is "check" or "open" ? "未收到回执，请等后台恢复后核对当前状态。" :
-                "未收到后台回执。请刷新执行记录并核实 SecRandom；不要立即重复抽取。";
+                "未能确认是否已解除限制，请等后台恢复后查看。";
             Render(null);
         }
         finally { _busy = false; RefreshView(); }
@@ -363,10 +475,15 @@ public partial class SecRandomWindow : Window
     private void ExecutableChanged(object sender, TextChangedEventArgs e)
     {
         if (BrowseProgramButton is null || SaveProgramButton is null) return;
-        bool hasInput = !string.IsNullOrWhiteSpace(Executable.Text);
-        BrowseProgramButton.Style = (Style)FindResource(hasInput ? "TeacherButton" : "TeacherPrimary");
-        SaveProgramButton.Style = (Style)FindResource(hasInput ? "TeacherPrimary" : "TeacherButton");
-        SaveProgramButton.IsEnabled = hasInput;
+        if (!_syncingPath)
+        {
+            _pathEditSequence++;
+            _pathEdited = !SameInput(_basePath) || PathConflict;
+            if (_state is { Error: null } current && SameInput(current.ExecutablePath))
+                SyncProgramPath(current);
+            ConfigurationMessage.Text = "";
+        }
+        UpdateDraftNotice();
     }
     private void BrowseClicked(object sender, RoutedEventArgs e)
     {
@@ -395,21 +512,119 @@ public partial class SecRandomWindow : Window
     {
         if (DrawButton.IsEnabled) await RunAsync("quick-draw");
     }
-    private async void AcknowledgeClicked(object sender, RoutedEventArgs e)
+
+    private sealed record RecoveryCopy(string Title, string Instruction, string Button, string Question, string Effect);
+
+    private static RecoveryCopy RecoveryFor(string action) => action switch
     {
-        if (!AcknowledgeButton.IsEnabled) return;
-        var drawId = _drawIntent?.RequestId;
-        var id = drawId ?? _state?.Operation?.RequestId;
-        if (id is null || MessageBox.Show(WorkspacePanel.DialogOwner(this),
-            "请先在 SecRandom 核实窗口和抽取历史，确认上次请求是否完成。\n解除后可以发起新的操作，但不会重新执行旧请求。确认已经核实？",
-            "核实操作结果", MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK ||
-            !AcknowledgeButton.IsEnabled) return;
-        if (drawId is { } original && _drawIntent is { } intent && intent.RequestId == original)
+        "check" => new("上次连接检查中断", "请重新检查连接，核对上方的连接状态。", "已核对连接",
+            "已核对连接状态？", "解除后可以继续操作，连接状态以最新检查为准。"),
+        "open" => new("打开点名页的结果待核实", "请查看 SecRandom 是否已打开点名页。", "已核对点名页",
+            "已核对点名页？", "解除后可以继续操作，不会再次打开点名页。"),
+        "show-float" => new("显示浮窗的结果待核实", "请查看屏幕上是否已出现 SecRandom 浮窗。", "已核对浮窗",
+            "已核对浮窗状态？", "解除后可以继续操作，不会再次显示浮窗。"),
+        "hide-float" => new("隐藏浮窗的结果待核实", "请查看 SecRandom 浮窗是否已隐藏。", "已核对浮窗",
+            "已核对浮窗状态？", "解除后可以继续操作，不会再次隐藏浮窗。"),
+        "quick-draw" => new("本次闪抽待核实", "请查看 SecRandom 抽取历史。", "已查过抽取历史",
+            "已核对本次抽取结果？", "解除后可再次闪抽，不会自动重抽。"),
+        _ => new("上次操作待核实", "请在 SecRandom 中核对上次操作。", "已核对上次操作",
+            "已核对上次操作？", "解除后可以继续操作，不会重复执行上次操作。")
+    };
+
+    private void PresentReceipt(SecRandomOperation? utility, bool showDraw, bool showFloat)
+    {
+        // Keep a single confirmation and tab order. A collapsed expander must not hide recovery.
+        bool floating = utility?.Action is "show-float" or "hide-float";
+        var target = utility is null ? DrawResult : floating ? FloatRecovery : ConnectionRecovery;
+        bool dismiss = _confirmingReceipt is not null && _confirmingReceipt != PendingReceipt;
+        bool restoreFocus = ReceiptBody.IsKeyboardFocusWithin && (dismiss || ReceiptBody.Parent != target);
+        if (dismiss) DismissReceiptConfirmation();
+        if (ReceiptBody.Parent is Border previous && previous != target)
         {
-            if (intent.ReceiptAbsent) await VerifySidebarDrawAsync(confirmMissing: true);
-            else if (intent.Observed is { State: "Unknown" }) await RunAsync("acknowledge", acknowledge: original);
+            previous.Child = null;
+            target.Child = ReceiptBody;
         }
-        else if (drawId is null && _drawIntent is null && _state?.Operation is { State: "Unknown" } op && op.RequestId == id)
-            await RunAsync("acknowledge", acknowledge: id);
+        ConnectionRecovery.Visibility = target == ConnectionRecovery ? Visibility.Visible : Visibility.Collapsed;
+        FloatRecovery.Visibility = floating ? Visibility.Visible : Visibility.Collapsed;
+        FloatConfiguration.Visibility = floating ? Visibility.Collapsed : Visibility.Visible;
+        FloatSection.Visibility = floating || showFloat ? Visibility.Visible : Visibility.Collapsed;
+        DrawCard.Visibility = utility is null && showDraw ? Visibility.Visible : Visibility.Collapsed;
+        if (_recoveryError?.Id != utility?.RequestId) _recoveryError = null;
+
+        var copy = RecoveryFor(utility?.Action ?? "quick-draw");
+        AcknowledgeButton.Content = copy.Button;
+        AutomationProperties.SetName(AcknowledgeButton, copy.Button + "，" + copy.Title);
+        AutomationProperties.SetName(ConfirmReceipt, "确认解除，" + copy.Title);
+        ConfirmTitle.Text = copy.Question;
+        ConfirmHint.Text = _drawIntent is { ReceiptAbsent: true }
+            ? "将再次查询本次结果。若仍无记录，仅在本机解除限制，不会自动重抽。" : copy.Effect;
+        if (utility is not null)
+        {
+            Message.Visibility = Visibility.Collapsed;
+            ResultHeading.Text = copy.Title;
+            ResultHeading.Visibility = Visibility.Visible;
+            ResultHeading.SetResourceReference(TextBlock.ForegroundProperty, "TeacherWarningBrush");
+            OperationText.SetResourceReference(TextBlock.ForegroundProperty, "TeacherTextBrush");
+            var instruction = _state is not { Error: null } ? "后台恢复后可继续核对。" :
+                utility.Action == "check" && _state.CheckedAt > utility.UpdatedAt
+                    ? "已重新检查连接。请核对上方的连接状态。" : copy.Instruction;
+            OperationText.Text = _recoveryError is { } failure ? failure.Message + "\n" + instruction : instruction;
+            WinnerText.Text = "";
+        }
+        else Message.ClearValue(VisibilityProperty);
+        if (restoreFocus)
+        {
+            // Reparenting detaches the focused visual. Wait for the new section to be loaded.
+            var expected = PendingReceipt;
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (!PageScroll.IsVisible || !WorkspacePanel.DialogOwner(this).IsActive ||
+                    _confirmingReceipt is not null || PendingReceipt != expected) return;
+                if (expected is not null) AcknowledgeButton.Focus();
+                else if (CheckButton.IsEnabled) CheckButton.Focus();
+            });
+        }
+    }
+
+    private readonly record struct ReceiptKey(Guid Id, string Action, bool Absent, Guid? PendingOperation);
+    private ReceiptKey? _confirmingReceipt;
+
+    // A refresh may replace the request or discover a receipt while the teacher is reviewing it.
+    private ReceiptKey? PendingReceipt =>
+        AcknowledgeButton.Visibility != Visibility.Visible || !AcknowledgeButton.IsEnabled ? null :
+        _drawIntent is { } draw ? new(draw.RequestId, "quick-draw", draw.ReceiptAbsent, _pendingReconciliation?.RequestId) :
+        _state?.Operation is { State: "Unknown" } operation ? new(operation.RequestId, operation.Action, false, operation.RequestId) : null;
+
+    private void AcknowledgeClicked(object sender, RoutedEventArgs e)
+    {
+        if (!AcknowledgeButton.IsVisible || PendingReceipt is not { } receipt) return;
+        _confirmingReceipt = receipt;
+        ReceiptDetails.Visibility = Visibility.Collapsed;
+        ConfirmReceiptPanel.Visibility = Visibility.Visible;
+        CancelReceipt.Focus();
+        ConfirmReceiptPanel.BringIntoView();
+    }
+
+    private void DismissReceiptConfirmation()
+    {
+        _confirmingReceipt = null;
+        ConfirmReceiptPanel.Visibility = Visibility.Collapsed;
+        ReceiptDetails.Visibility = Visibility.Visible;
+    }
+
+    private void CancelReceiptClicked(object sender, RoutedEventArgs e)
+    {
+        DismissReceiptConfirmation();
+        AcknowledgeButton.Focus();
+    }
+
+    private async void ConfirmReceiptClicked(object sender, RoutedEventArgs e)
+    {
+        var receipt = _confirmingReceipt;
+        if (!ConfirmReceiptPanel.IsVisible) return;
+        DismissReceiptConfirmation();
+        if (receipt is not { } original || original != PendingReceipt) return;
+        if (original.Absent) await VerifySidebarDrawAsync(confirmMissing: true);
+        else await RunAsync("acknowledge", acknowledge: original.Id);
     }
 }

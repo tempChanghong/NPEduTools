@@ -116,13 +116,21 @@ public sealed partial class RecordingService : IAsyncDisposable
         if (next.Start <= now.AddMilliseconds(clock.AgeMs) || _ledger.Contains(snapshot.Profile, next, snapshot.Plans)) return (null, "Pending");
         return (new(next.Lesson.Subject, next.Start, next.End, SkipTarget: UpcomingTarget(next, snapshot.Profile)), "Ready");
     }
-    private static string UpcomingTarget(PlannedRecording plan, Guid profile) =>
-        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+    private string UpcomingTarget(PlannedRecording plan, Guid profile)
+    {
+        var target = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
             Profile = profile, Date = DateOnly.FromDateTime(plan.Lesson.Start.Date), plan.Key,
             plan.Lesson.Number, plan.Lesson.SubjectId, plan.Lesson.Subject,
             LessonStart = plan.Lesson.Start, LessonEnd = plan.Lesson.End, plan.Start, plan.End
         })));
+        // A delayed retry of the original skip must not re-skip a restored lesson.
+        var restored = _ledger.Document.RestoredSkips?.LastOrDefault(item =>
+            item.Skipped.Date == DateOnly.FromDateTime(plan.Lesson.Start.Date) &&
+            item.Skipped.Key == plan.Key && item.Skipped.SkipReceipt?.ProfileId == profile);
+        return restored is null ? target : Convert.ToHexString(SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(new { target, restored.Skipped.SessionId })));
+    }
 
     private PlannedRecording? SetUpcoming(PlannedRecording[] plans, DaySchedule? source, DateTimeOffset effectiveNow)
     {
@@ -140,11 +148,32 @@ public sealed partial class RecordingService : IAsyncDisposable
     }
     public async Task<HostResponse> HandleAsync(HostRequest request)
     {
-        if (request.Capability == "recording.status") return Reply(request);
+        if (request.Capability == "recording.status")
+        {
+            var reply = Reply(request);
+            if (request.Automatic?.Action is not (RecordingContract.ReadRestoreOptions or RecordingContract.ReadPlanStatus))
+                return reply;
+            var status = WithRestoreOptions(reply.Automatic!);
+            if (_valid && request.Automatic.Action == RecordingContract.ReadPlanStatus)
+            {
+                var clock = _clock.Read(Elapsed);
+                var info = _ledger.Status(clock.CanStart && clock.Now is { } now && now.AddMilliseconds(clock.AgeMs).Date == now.Date
+                    ? DateOnly.FromDateTime(now.Date) : null);
+                status = status with { Ledger = info };
+                if (JsonSerializer.SerializeToUtf8Bytes(reply with { Automatic = status }, Protocol.Json).Length > Protocol.MaxFrameBytes)
+                {
+                    status = status with { Ledger = info with { FixedPhases = [], Complete = false } };
+                    if (JsonSerializer.SerializeToUtf8Bytes(reply with { Automatic = status }, Protocol.Json).Length > Protocol.MaxFrameBytes)
+                        status = status with { Ledger = null };
+                }
+            }
+            return reply with { Automatic = status };
+        }
         if (request.Capability == "recording.automatic" && request.Automatic is { } automatic)
         {
             if (automatic.Action == "lease") return ReceiveLease(request, automatic.ClientId);
-            if (automatic.Action == "enable") return await PrepareEnableAsync(request, automatic);
+            if (automatic.Action is "enable" or RecordingContract.UpdateNextOptions)
+                return await PrepareOptionsAsync(request, automatic);
             // Read-only evidence re-verification must not wait for the runtime mutation
             // gate or a long recording mutation; it only queues a wake-up for its volume.
             if (automatic.Action == "recheck") return RecheckEvidence(request, automatic);
@@ -217,7 +246,7 @@ public sealed partial class RecordingService : IAsyncDisposable
     private HostResponse RecheckRejected(HostRequest request, string code, string message) =>
         new(Protocol.Version, request.RequestId, "Rejected", code, message, Recording: State, Automatic: Automatic);
 
-    private async Task<HostResponse> PrepareEnableAsync(HostRequest request, AutomaticRecordingCommand command)
+    private async Task<HostResponse> PrepareOptionsAsync(HostRequest request, AutomaticRecordingCommand command)
     {
         if (Interlocked.CompareExchange(ref _enablePreparing, 1, 0) != 0)
             return OperationFailed(request, "正在检查录制设备与保存位置，请等待检查结束。");
@@ -230,10 +259,17 @@ public sealed partial class RecordingService : IAsyncDisposable
                 await _gate.WaitAsync();
                 try
                 {
-                    RequireEnableOwner(command.ClientId);
-                    _ = ReadBook();
-                    _clock.ConfirmDate();
-                    if (!_clock.Read(Elapsed).CanStart) throw new InvalidOperationException("请等待学校时间校验完成，核对日期后再启用。");
+                    if (command.Action == RecordingContract.UpdateNextOptions)
+                    {
+                        lock (_leaseGate) RequireNextOptions(command.ClientId);
+                    }
+                    else
+                    {
+                        RequireEnableOwner(command.ClientId);
+                        _ = ReadBook();
+                        _clock.ConfirmDate();
+                        if (!_clock.Read(Elapsed).CanStart) throw new InvalidOperationException("请等待学校时间校验完成，核对日期后再启用。");
+                    }
                     version = _enableVersion;
                 }
                 finally { _gate.Release(); }
@@ -311,6 +347,14 @@ public sealed partial class RecordingService : IAsyncDisposable
                 var command = request.Automatic!;
                 if (_enabled && command.Action != "enable" && command.ClientId != _client)
                     throw new InvalidOperationException("自动录制的管理会话已变化，请重新连接。");
+                // Check under the recorder gate, before changing either the day ledger or the master switch.
+                if (command.Action is "disable" or "skip-day" && command.SessionId is { } reviewed)
+                {
+                    var active = State is { Active: true, Control.Owner: "Automatic" } live ? live.Control.SessionId : Guid.Empty;
+                    if (active != reviewed)
+                        return new(Protocol.Version, request.RequestId, "Rejected", "RecordingChanged",
+                            "录课场次已变化，未执行操作。请重新核对。", Recording: State, Automatic: Automatic);
+                }
                 switch (command.Action)
                 {
                     case "enable":
@@ -319,9 +363,11 @@ public sealed partial class RecordingService : IAsyncDisposable
                         _ = ReadBook();
                         _clock.Accept(_snapshot(), Elapsed, 0);
                         if (!_clock.Read(Elapsed).CanStart) throw new InvalidOperationException("请等待学校时间校验完成，核对日期后再启用。");
-                        _options = command.Options; _error = "";
+                        _error = "";
                         lock (_leaseGate)
                         {
+                            _options = command.Options;
+                            _enableVersion++;
                             ClearAutomaticRecovery();
                             _client = command.ClientId;
                             _enabled = true;
@@ -334,14 +380,51 @@ public sealed partial class RecordingService : IAsyncDisposable
                     case "disable":
                         DisableAutomatic("自动录制已停用");
                         await StopAutomaticAsync("用户关闭自动录制"); break;
+                    case RecordingContract.UpdateNextOptions:
+                        // Scheduled starts take their snapshot under _gate. Never restart a live
+                        // worker, renew a lease, or rewrite the skip ledger for a settings edit.
+                        lock (_leaseGate)
+                        {
+                            RequireNextOptions(command.ClientId);
+                            if (enableVersion != _enableVersion)
+                                throw new InvalidOperationException("自动录课状态已变化，请重新核对设置。");
+                            _options = command.Options;
+                        }
+                        break;
+                    case RecordingContract.CheckNextOptions:
+                        // A lost reply must be reconcilable without reapplying the settings.
+                        lock (_leaseGate)
+                        {
+                            RequireNextOptions(command.ClientId);
+                            if (Volatile.Read(ref _enablePreparing) != 0)
+                                throw new InvalidOperationException("正在检查录制设置，请稍后核对。");
+                            if (_options != command.Options)
+                                return new(Protocol.Version, request.RequestId, "Rejected", "RecordingOptionsDiffer",
+                                    "自动录课使用的设置与本机不同。");
+                        }
+                        break;
                     case RecordingContract.SetBitrateBudgetAction:
                         SetNextRecordingBudget(command.MaximumMegabytesPerHour);
                         break;
+                    case RecordingContract.ArchiveHistory:
                     case "skip-day":
                     case "resume-day":
+                        if (!_valid) throw new InvalidDataException(_error);
+                        _clock.Accept(_snapshot(), Elapsed, 0);
                         var reading = _clock.Read(Elapsed);
                         if (!reading.CanStart || reading.Now is not { } now) throw new InvalidOperationException("学校时间不可用，不能确定今天。");
-                        _ledger.SkipDate(command.Action == "skip-day" ? DateOnly.FromDateTime(now.Date) : null);
+                        var schoolDate = DateOnly.FromDateTime(now.Date);
+                        if (command.Action != "resume-day" && (command.ExpectedDate != schoolDate ||
+                            now.AddMilliseconds(reading.AgeMs).Date != now.Date))
+                            return new(Protocol.Version, request.RequestId, "Rejected", "SchoolDateChanged",
+                                "学校日期已变化，请重新确认。", Recording: State, Automatic: Automatic);
+                        if (command.Action == RecordingContract.ArchiveHistory)
+                        {
+                            if (State.Active) throw new InvalidOperationException("请在本场录课保存后归档。");
+                            var count = _ledger.Archive(schoolDate);
+                            return Reply(request) with { Message = count == 0 ? "暂无可归档的往日记录。" : $"已归档 {count} 条往日记录，视频和原片保持不变。" };
+                        }
+                        _ledger.SkipDate(command.Action == "skip-day" ? schoolDate : null);
                         if (command.Action == "skip-day") await StopAutomaticAsync("今天不再录制");
                         break;
                     case "skip-next":
@@ -352,6 +435,9 @@ public sealed partial class RecordingService : IAsyncDisposable
                         return UnboundSkip(request);
                     case RecordingContract.SkipPlannedUpcoming:
                         return SkipPlannedUpcoming(request, command.ExpectedOccurrence);
+                    case RecordingContract.ResumeSkippedDay:
+                    case RecordingContract.RestoreSkippedLesson:
+                        return RestoreAutomatic(request, command);
                 }
             }
             return Reply(request);
@@ -361,6 +447,16 @@ public sealed partial class RecordingService : IAsyncDisposable
         catch (Exception error) when (error is not OutOfMemoryException)
         { return OperationFailed(request, error.Message); }
         finally { _gate.Release(); }
+    }
+
+    // Called under _gate and _leaseGate, both before and after the asynchronous probe.
+    private void RequireNextOptions(Guid client)
+    {
+        RequireEnableOwner(client);
+        if (!_enabled || _options is null || client == Guid.Empty || _client != client)
+            throw new InvalidOperationException("自动录课已关闭或管理会话已变化。");
+        if (_automaticRecoveryUntil != 0 || Stopwatch.GetTimestamp() >= _appLease)
+            throw new InvalidOperationException("自动录课连接尚未确认，请恢复连接后重试。");
     }
 
     private void SetNextRecordingBudget(int? maximumMegabytesPerHour)
@@ -727,7 +823,7 @@ public sealed partial class RecordingService : IAsyncDisposable
             // Revalidate the owner and clock while the deliberate pause continues.
             TryCompleteAutomaticRecovery();
             // The remote exam path reserves an idle recorder and only blocks new starts.
-            if (_modePaused()) await StopAutomaticAsync("课堂模式暂停自动录制");
+            if (_modePaused() && State.Phase != "Saving") await StopAutomaticAsync("课堂模式暂停自动录制");
             return;
         }
         if (_enabled && _automaticRecoveryUntil != 0)
@@ -921,10 +1017,17 @@ public sealed partial class RecordingService : IAsyncDisposable
             (previous.End <= now || state.Phase == "Saving") &&
             (!previous.Selected || (previous.Fixed || next.Fixed || previousProfile == nextProfile) && previous.Lesson.Start < next.Lesson.Start);
     }
-    public async Task PauseForClassroomModeAsync()
+    public async Task PauseForClassroomModeAsync(Guid? expectedSession, Action commitPause)
     {
         await _gate.WaitAsync();
-        try { await StopAutomaticAsync("课堂模式暂停自动录制"); }
+        try
+        {
+            var actual = RecordingContract.InterruptibleAutomaticSession(State);
+            if (actual != expectedSession)
+                throw new InvalidOperationException("当前录课已变化，请重新核对要结束的课程。");
+            commitPause();
+            if (actual.HasValue) await StopAutomaticAsync("课堂模式暂停自动录制");
+        }
         finally { _gate.Release(); }
     }
     public async Task<IDisposable> ReserveIdleForRuntimeAsync(CancellationToken token = default)

@@ -72,7 +72,7 @@ public sealed partial class ClassroomModeTests
             if (!Lie) Actual = Actual with { ExamAwareEnabled = enabled };
             return Task.CompletedTask;
         }
-        public Task PauseRecordingAsync() { Check("pause"); return PauseBlock?.Task ?? Task.CompletedTask; }
+        public Task PauseRecordingAsync(Guid? expectedSession, Action commitPause) { commitPause(); Check("pause"); return PauseBlock?.Task ?? Task.CompletedTask; }
     }
 
     [Fact]
@@ -214,12 +214,45 @@ public sealed partial class ClassroomModeTests
         await using var recorder = new RecordingService(pipe, f.DirectoryPath,
             () => SchoolClockFrame.Unavailable("test"), () => f.Store.State.AutomaticPaused);
         f.Store.Save(new(Mode: "Exam", AutomaticPaused: true, RecentRequests: []));
-        await recorder.PauseForClassroomModeAsync();
+        await recorder.PauseForClassroomModeAsync(null, () => { });
         Assert.True(recorder.Automatic.SuspendedByMode); Assert.False(recorder.Automatic.Enabled);
         Assert.Equal("Idle", recorder.State.Phase); Assert.Empty(recorder.Automatic.Recent);
         f.Store.Save(f.Store.State with { Mode = "Daily", AutomaticPaused = false });
         Assert.False(recorder.Automatic.SuspendedByMode); Assert.False(recorder.Automatic.Enabled);
     }
+    [Fact]
+    public async Task DailyChecksCurrentStartupAndRepairsDriftEvenIfPreviouslyMatched()
+    {
+        await using var f = new Fixture();
+        f.Store.Save(new(Mode: "Daily", Actual: f.Effects.Actual, MatchesMode: true, RecentRequests: []));
+        f.Send(target: "Daily");
+        await f.Finish();
+        Assert.Equal(new[] { "connect" }, f.Effects.Calls);
+        f.Effects.Calls.Clear();
+        f.Effects.Actual = f.Effects.Actual with { ClassIslandEnabled = false };
+        f.Send(target: "Daily");
+        await f.Finish();
+        Assert.Contains("ci:True", f.Effects.Calls);
+        Assert.True(f.Store.State.MatchesMode);
+        Assert.False(f.Store.State.AutomaticPaused);
+    }
+
+    [Fact]
+    public void OnlyInterruptibleAutomaticCapturesRequireAnExplicitSession()
+    {
+        var id = Guid.NewGuid();
+        var state = new RecordingState("Recording", "", Control: new("Automatic", id, "fixture", 0, 0));
+        Assert.Equal(id, RecordingContract.InterruptibleAutomaticSession(state));
+        Assert.Null(RecordingContract.InterruptibleAutomaticSession(state with { Phase = "Saving" }));
+        Assert.Null(RecordingContract.InterruptibleAutomaticSession(state with { Control = state.Control! with { Owner = "Manual" } }));
+        var request = new HostRequest(1, Guid.NewGuid(), "classroom.set", ExpectedRevision: 0,
+            ClassroomMode: new("Exam", StopAutomaticSession: id));
+        Assert.Null(Protocol.Validate(request));
+        Assert.Equal(request, JsonSerializer.Deserialize<HostRequest>(JsonSerializer.Serialize(request, Protocol.Json), Protocol.Json));
+        Assert.NotNull(Protocol.Validate(request with { ClassroomMode = new("Exam", StopAutomaticSession: Guid.Empty) }));
+        Assert.NotNull(Protocol.Validate(request with { Capability = "classroom.retry", ClassroomMode = new("Exam", true, StopAutomaticSession: id) }));
+    }
+
     [Fact]
     public void ModeProtocolIsStrictAndRoundTrips()
     {

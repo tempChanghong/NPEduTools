@@ -135,7 +135,7 @@ try {
  Capture (Window 'NPEduTools') 'home-shortcuts.png'
  Click 'OpenQuick'
  $quick = Window 'NPEduTools 快捷工具'
- (Control $quick 'QuickShortcutsTab').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+ (Control $quick 'RailShortcuts').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
  Start-Sleep -Milliseconds 200
  if (-not (Control $quick $fileId)) { throw 'Quick panel did not synchronize entries.' }
  Capture $quick 'quick.png'

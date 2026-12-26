@@ -374,7 +374,7 @@ public sealed partial class ExamAwareService : IAsyncDisposable
             catch (OperationCanceledException)
             { Update("Unconfirmed", "尚未确认退出。请检查 ExamAware 的未保存内容、关闭确认或管理策略；不会强制结束进程。"); }
             catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            { Update("Unconfirmed", "未能确认退出结果。连接中断不代表进程退出，请检查 ExamAware。没有自动重试。"); }
+            { Update("Unconfirmed", "连接中断，请检查 ExamAware 是否已退出。系统未自动重试。"); }
         }
     }
 

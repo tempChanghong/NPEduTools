@@ -8,8 +8,10 @@ namespace NPEduTools.Tests;
 
 public sealed partial class RecordingHandoffLifecycleTests
 {
-    [Fact]
-    public async Task UpdatedBudgetIsSentOnlyToTheNextAutomaticRecording()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdatesAreSentOnlyToTheNextAutomaticRecording(bool fullSettings)
     {
         await using var f = await Fixture.Open();
         var plans = f.Plans(new(12, 45));
@@ -25,14 +27,23 @@ public sealed partial class RecordingHandoffLifecycleTests
         var original = Assert.IsType<RecordingOptions>(start.Options);
         Assert.Equal(1000, original.MaximumMegabytesPerHour);
 
-        var update = await f.Service.HandleAsync(BudgetRequest(client, 1500));
+        var expected = original with { MaximumMegabytesPerHour = 1500 };
+        if (fullSettings)
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(f.DirectoryPath, "next")).FullName;
+            expected = expected with { OutputDirectory = folder, Microphone = false, SystemAudio = false, FramesPerSecond = 15 };
+        }
+        var update = await f.Service.HandleAsync(fullSettings
+            ? new(Protocol.Version, Guid.NewGuid(), "recording.automatic",
+                Automatic: new(RecordingContract.UpdateNextOptions, client, expected))
+            : BudgetRequest(client, 1500));
         Assert.Equal("Succeeded", update.Outcome);
         Assert.True(update.Automatic!.Enabled);
         Assert.Same(previousWorker, f.Worker);
         Assert.Equal(previous.SessionId, previousWorker.State.Control!.SessionId);
         Assert.Equal("Recording", previousWorker.State.Phase);
         Assert.Equal(start, ReadStartCommand(f));
-        Assert.Equal(original with { MaximumMegabytesPerHour = 1500 }, f.Field<RecordingOptions>("_options"));
+        Assert.Equal(expected, f.Field<RecordingOptions>("_options"));
         Assert.Equal(lease, f.Field<long>("_appLease"));
         Assert.Equal(enabledAt, f.Field<long>("_enabledAt"));
         Assert.Equal(enableVersion, f.Field<long>("_enableVersion"));
@@ -48,9 +59,10 @@ public sealed partial class RecordingHandoffLifecycleTests
         await f.Tick().WaitAsync(TimeSpan.FromSeconds(10));
         await WaitForPhase(f, "Recording");
 
-        var next = ReadStartCommand(f);
+        var next = Assert.IsType<RecorderCommand>(JsonSerializer.Deserialize<RecorderCommand>(
+            File.ReadAllText(Path.Combine(expected.OutputDirectory, "start-command.json")), RecordingContract.Json));
         Assert.Equal(plans[1].Key, next.Control!.OccurrenceId);
-        Assert.Equal(1500, next.Options!.MaximumMegabytesPerHour);
+        Assert.Equal(expected, next.Options);
         Assert.NotEqual(previous.SessionId, next.Control.SessionId);
         Assert.Equal("Recorded", f.Ledger.Document.Entries.Single(entry => entry.Key == plans[0].Key).Phase);
     }

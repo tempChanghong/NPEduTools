@@ -25,6 +25,9 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
     private SchoolClockTracker _tracker = new();
     private string? _scope, _version;
     private string? _reportScopeHash;
+    // A transition away and back between two polls must still retire the old manual report.
+    private string _manualReportScope = Guid.NewGuid().ToString("N");
+    internal string ManualReportScope { get { lock (_sync) return _manualReportScope; } }
     private JsonObject? _configurationScope;
     private string _source = "None", _error = "WAITING_CONFIGURATION";
     private StudySettings? _settings;
@@ -89,6 +92,7 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
             _capture?.BindStudyCapture(scope);
             _scope = scope; _settings = null; _version = null; _confirmedAt = null; _source = "None"; _running = null;
             _configurationScope = null; _reportScopeHash = null;
+            _manualReportScope = Guid.NewGuid().ToString("N");
             ClearHomework(); ClearSeating(); _seatingRevisionVersion = null; _highestSeatingRevision = 0;
             _tracker = new(); _error = scope is null ? "NOT_ELIGIBLE" : "WAITING_CONFIGURATION"; _state = Empty(_error);
         }
@@ -111,13 +115,15 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
             if (_version != configuration.Text("version")) ClearHomework();
             if (!sameExecution) _running = null;
             _configurationScope = configuration["scope"]!.DeepClone().AsObject();
-            _reportScopeHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+            var reportScopeHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
             {
                 Binding = _scope,
                 School = _configurationScope.Text("schoolId"),
                 Term = _configurationScope.Text("termId"),
                 Class = _configurationScope.Text("classId")
             })));
+            if (_reportScopeHash != reportScopeHash) _manualReportScope = Guid.NewGuid().ToString("N");
+            _reportScopeHash = reportScopeHash;
             _seatingClassId = configuration["scope"]!.AsObject().Text("classId");
             _source = nextSource; _settings = nextSettings;
             _version = configuration.Text("version"); _confirmedAt = Elapsed; _error = "";
@@ -154,10 +160,13 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
                 if (_scope is not null && !ConfigurationFresh) _capture?.InvalidateStudy();
                 _state = Empty(_error.Length > 0 ? _error : "CONFIGURATION_STALE"); return;
             }
-            _tracker.Accept(_clock(), elapsed, 0);
+            var frame = _clock();
+            _tracker.Accept(frame, elapsed, 0);
             var reading = _tracker.Read(elapsed);
             _state = new(_version, "APPLIED", "NOT_INTEGRATED", "NOT_INTEGRATED", "Blocked",
-                "SCHOOL_CLOCK_UNAVAILABLE", reading.CanStart, reading.Now, null, null, _settings);
+                "SCHOOL_CLOCK_UNAVAILABLE", reading.CanStart, reading.Now, null, null, _settings,
+                ClockSample: reading.CanStart && _mode == "Daily"
+                    ? new(frame.ConnectionId, frame.BridgeInstanceId, frame.Epoch, frame.Sequence, reading.AgeMs) : null);
             if (_source is "None" or "Disabled")
             { _running = null; _state = _state with { Phase = "Disabled", Reason = _source == "None" ? "NOT_CONFIGURED" : "DISABLED" }; return; }
             if (!reading.CanStart || reading.Now is not { Year: >= 2000 and <= 9998 } now) return;

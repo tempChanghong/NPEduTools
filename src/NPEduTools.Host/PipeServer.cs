@@ -46,7 +46,8 @@ public sealed partial class PipeServer(string pipeName, ILessonStatusReader read
                 using var readDeadline = CancellationTokenSource.CreateLinkedTokenSource(token);
                 readDeadline.CancelAfter(TimeSpan.FromSeconds(2));
                 var request = await Protocol.ReadAsync<HostRequest>(pipe, readDeadline.Token);
-                bool seatingEpochRequested = request.Capability == "study.status.seating-epoch";
+                bool clockRequested = request.Capability == "study.status.clock";
+                bool seatingEpochRequested = clockRequested || request.Capability == "study.status.seating-epoch";
                 bool calibrationRequested = NoiseCalibrationStatusContract.BaseCapability(request.Capability) is not null;
                 if (NoiseCalibrationStatusContract.BaseCapability(request.Capability) is { } calibrationBase)
                     request = request with { Capability = calibrationBase };
@@ -181,7 +182,7 @@ public sealed partial class PipeServer(string pipeName, ILessonStatusReader read
                 else if(request.Capability=="study.recovery.status")response=new(1,request.RequestId,"Succeeded",null,"定时自习异常恢复状态。",StudyExit:studyRecovery?.Snapshot());
                 else if (request.Capability == "study.report.status")
                     response = studyReport is null ? new(1, request.RequestId, "Rejected", "STUDY_REPORT_UNSUPPORTED", "自习报告尚未接入。")
-                        : new(1, request.RequestId, "Succeeded", null, "本机自习报告；不代表服务器上传回执。", StudyReport: studyReport.Snapshot());
+                        : new(1, request.RequestId, "Succeeded", null, "本机自习报告。", StudyReport: studyReport.Snapshot());
                 else if(request.Capability is "study.exit.begin" or "study.exit.status")
                     response=studyExit is null?new(1,request.RequestId,"Rejected","STUDY_EXIT_UNSUPPORTED","自习退出验证尚未接入。")
                         : request.Capability=="study.exit.begin"?studyExit.Begin(request):new(1,request.RequestId,"Succeeded",null,"本次自习退出验证状态。",StudyExit:studyExit.Snapshot());
@@ -263,7 +264,11 @@ public sealed partial class PipeServer(string pipeName, ILessonStatusReader read
                     response = new(Protocol.Version, request.RequestId, "Rejected", "ClassroomBusy", "课堂模式正在切换，请等待完成或恢复提示后再停止后台。");
                 }
                 else if (request.Capability.StartsWith("classroom.", StringComparison.Ordinal))
+                {
                     response = classroom?.Handle(request) ?? new(Protocol.Version, request.RequestId, "Rejected", "ClassroomUnavailable", "请更新并重启后台以使用课堂模式。");
+                    if (request.Capability == "classroom.status" && recording?.State is { } current)
+                        response = response with { Recording = new(current.Phase, current.Message, Control: current.Control) };
+                }
                 else if (request.Capability == "host.stop")
                 {
                     if (prepareStop is not null && !prepareStop())
@@ -309,6 +314,8 @@ public sealed partial class PipeServer(string pipeName, ILessonStatusReader read
                             status.CurrentSelectedIndex, status.ObservedEvents), Schedule: result.Schedule, Forecast: result.Forecast);
                 }
                 // Old Apps reject unknown fields, including nested seating metadata.
+                if (!clockRequested && response.Study?.ClockSample is not null)
+                    response = response with { Study = response.Study with { ClockSample = null } };
                 if (!seatingEpochRequested && response.Study?.Seating is { } legacySeating)
                     response = response with { Study = response.Study with { Seating = legacySeating with { ObservationEpoch = null } } };
                 response = WithStudyConnection(request, response);
@@ -357,7 +364,8 @@ public sealed partial class PipeServer(string pipeName, ILessonStatusReader read
                 "本机检查通过：后台具有管理员权限，录制器空闲，程序路径有效。" +
                 (current.ExamAwareReady ? "ExamAware2 桥接已就绪。" : "ExamAware2 桥接尚未就绪，实际切换时需要准备并确认。") +
                 (current.ClassIslandStopped ? "ClassIsland 当前已停止。" : "ClassIsland 当前实例已核实。") +
-                "本次仅检查，没有切换软件或修改自启动。实际远程执行还需要本机许可和学校服务授权。", RemoteExam: RemoteExamSnapshot());
+                "本次仅检查，没有切换软件或修改自启动。实际远程执行还需要本机许可和学校服务授权。",
+                ClassroomMode: classroom?.Snapshot, RemoteExam: RemoteExamSnapshot());
         }
         catch (RemoteExamException error)
         { return new(Protocol.Version, request.RequestId, "Rejected", error.Code, error.LocalMessage ?? RemoteExamPreflightMessage(error.Code)); }

@@ -9,18 +9,18 @@ internal static partial class HomeRecordingPresentation
     public static (string Text, string Mark, string Brush) Phase(string phase, bool confirmed) => (confirmed ? phase : "") switch
     {
         "Idle" => ("准备录制", "○", "TeacherMutedBrush"),
-        "Starting" => ("准备中", "…", "TeacherMutedBrush"),
-        "Recording" => ("录制中", "●", "TeacherErrorBrush"),
+        "Starting" => ("准备中", "…", "TeacherProgressBrush"),
+        "Recording" => ("录制中", "●", "TeacherRecordingBrush"),
         "Pausing" => ("暂停中", "…", "TeacherWarningBrush"),
         "Paused" => ("已暂停", "Ⅱ", "TeacherWarningBrush"),
-        "Saving" => ("保存中", "…", "TeacherMutedBrush"),
+        "Saving" => ("保存中", "…", "TeacherProgressBrush"),
         "Saved" => ("已保存", "✓", "TeacherSuccessBrush"),
         "Unconfirmed" => ("结果待核对", "?", "TeacherWarningBrush"),
         "Failed" => ("未完成", "!", "TeacherErrorBrush"),
         _ => ("状态未知", "?", "TeacherMutedBrush")
     };
 
-    private static string Owner(RecordingState state) => state.Control?.Owner switch
+    internal static string Owner(RecordingState state) => state.Control?.Owner switch
     {
         "Automatic" => "自动录课", "Manual" => "手动录课", _ => "来源待确认"
     };
@@ -70,7 +70,7 @@ internal static partial class HomeRecordingPresentation
             return new("当前模式已暂停自动录课",
                 state.Enabled ? "原计划保留，模式解除后继续按安排执行。" : "原计划保留。总开关未开启，模式恢复后仍需手动开启。", quiet);
         if (state.NextState == "SkippedToday")
-            return new("今天已暂停自动录课", "今天剩余课程已跳过，原计划保留。", quiet);
+            return new("今天余下的自动录课已跳过", "原计划保留，其他日期不受影响。", quiet);
         if (!state.Enabled)
             return new(state.ClientId == Guid.Empty ? "自动录课未开启" : "自动录课已关闭", "计划保留，手动开启后按安排执行。", quiet);
         if (state.NextState == "Recovering")
@@ -86,12 +86,12 @@ internal static partial class HomeRecordingPresentation
     {
         if (!confirmed) return "后台尚未确认录课安排";
         if (state.SuspendedByMode || state.NextState == "Suspended") return "当前模式暂停自动录课，计划保留";
-        if (state.NextState == "SkippedToday") return "今天已暂停自动录课，计划保留";
+        if (state.NextState == "SkippedToday") return "今天余下的自动录课已跳过，计划保留";
         if (state.NextState == "ReviewRequired")
             return string.IsNullOrWhiteSpace(state.Message) ? "自动录课待核对，请检查后重新启用。" : state.Message;
         if (!state.Enabled) return "自动录课未开启；保存安排不会自动开始";
         if (ConfirmedNext(state) is { } next)
-            return $"{next.Subject} · {next.Start:yyyy-MM-dd HH:mm}–" + (next.Start.Date == next.End.Date ? $"{next.End:HH:mm}" : $"{next.End:yyyy-MM-dd HH:mm}") + " · ClassIsland 时间";
+            return $"{next.Subject} · {UpcomingTime(next)}";
         return state.NextState switch
         {
             "ClockPending" => "学校时间尚未确认，暂不显示下一项",
@@ -101,6 +101,9 @@ internal static partial class HomeRecordingPresentation
             _ => "后台未提供可确认的下一项，请查看安排"
         };
     }
+
+    internal static string UpcomingTime(UpcomingRecording next) =>
+        $"{next.Start:yyyy-MM-dd HH:mm}–" + (next.Start.Date == next.End.Date ? $"{next.End:HH:mm}" : $"{next.End:yyyy-MM-dd HH:mm}") + " · ClassIsland 时间";
 
     public static UpcomingRecording? ConfirmedNext(AutomaticRecordingState state) =>
         state is { Enabled: true, SuspendedByMode: false, NextState: "Ready", Next: { ClockSource: "ClassIsland" } next } &&
