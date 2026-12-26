@@ -40,11 +40,13 @@ internal static partial class Program
             studyDevices: devices, soundMeter: meter, manualStudy: manual).RunAsync(stop.Token));
         int dropReservationReply = 0, offline = 0, offlineReads = 0, startRequests = 0;
         int verifyReservation = 0, accessChecks = 0, grantRequests = 0;
+        var stopProbe = new ManualStopProbe();
         var grantReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var verificationState = new NoiseProtectionState(false, true, snapshot.InstanceId, null, ManagementSource: "School",
             ClassroomPolicy: new(new string('a', 64), "deny", "deny", StartManualStudy: "both"));
         var transport = Task.Run(() => WorkspaceProxy(pipe, async request =>
         {
+            if (stopProbe.Reply(request, snapshot) is { } responseForStop) return responseForStop;
             if (request.Capability == ClassroomActionAccess.ManualStudyStatusCapability)
                 Interlocked.Increment(ref accessChecks);
             if (Volatile.Read(ref verifyReservation) != 0)
@@ -327,6 +329,8 @@ internal static partial class Program
                     !((TextBlock)panel.FindName("ManualStatus")).Text.Contains("CancelledBeforeStart") && !Button(panel, "ManualReportButton").IsVisible,
                     "cancelled reservation exposed an internal reason or suggested it generated a report");
                 Checks.Add("Actual WPF/private Host: one study entry, progressive manual form, real future reservation/cancel, tab switching preserves session and controller; zero formal capture");
+                CheckManualStopPresses(main, panel, stopProbe, page => Invoke("ShowStudyWorkspace", page));
+                Assert(manual.Status().State == "Cancelled" && formalCapture == 0, "stop probe affected real Host state");
 
                 foreach (var size in new[] { new Size(1040, FixtureWideHeight), new Size(840, 580), new Size(760, 520) })
                 {

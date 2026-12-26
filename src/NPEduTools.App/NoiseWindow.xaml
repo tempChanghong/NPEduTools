@@ -250,15 +250,15 @@
                   Visibility="Collapsed" IsEnabled="False" Margin="0,0,8,0" AutomationProperties.AutomationId="ReturnManualStudy" />
           <Button x:Name="StartButton" MinHeight="55" MinWidth="136" FontSize="16" Content="开始自习" Click="StartClicked" Style="{DynamicResource TeacherPrimary}"
                   IsEnabled="False" Margin="0" AutomationProperties.AutomationId="NoiseStart" />
-          <Button x:Name="StopButton" MinHeight="55" MinWidth="136" FontSize="16" Content="结束自习" Click="StopClicked" Visibility="Collapsed"
+          <local:TargetedActionButton x:Name="StopButton" MinHeight="55" MinWidth="136" FontSize="16" Content="结束自习" Click="StopClicked" Visibility="Collapsed"
                   IsEnabled="False" Margin="0" AutomationProperties.AutomationId="NoiseStop">
-            <Button.Style>
+            <local:TargetedActionButton.Style>
               <Style TargetType="Button" BasedOn="{StaticResource TeacherButton}">
                 <Setter Property="Foreground" Value="{DynamicResource TeacherErrorBrush}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource TeacherErrorBrush}" />
               </Style>
-            </Button.Style>
-          </Button>
+            </local:TargetedActionButton.Style>
+          </local:TargetedActionButton>
         </WrapPanel>
         <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
           <TextBlock x:Name="ManualDraftSummary" FontSize="18" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" TextWrapping="Wrap" Visibility="Collapsed"

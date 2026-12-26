@@ -144,11 +144,24 @@ public partial class NoiseWindow : Window
         // One available microphone is unambiguous; enumeration itself never starts capture.
         if (Microphone.SelectedIndex < 0 && choices.Count == 1) Microphone.SelectedIndex = 0;
     }
+    // The same Host command cancels a reservation or ends a running study.
+    // A press may survive a poll, but never a change of action or session.
+    private sealed record ManualStopTarget(ManualStudyCommand Command, bool CancelReservation);
+    private bool IsReservation => _manual?.State is "Waiting" or "Preparing";
+    private bool IsStoppable => IsReservation || _manual?.State is "Starting" or "Active";
+
+    private ManualStopTarget? CurrentStopTarget()
+    {
+        if (!_connected || _busy || _manualResultUnconfirmed || !IsStoppable || _manual is not { SessionId: not null } m)
+            return null;
+        return new(new("end", m.InstanceId, m.Revision, m.SessionId), IsReservation);
+    }
+
     private void UpdateButtons()
     {
         string? phase = _manual?.State;
-        bool reservation = phase is "Waiting" or "Preparing";
-        bool live = reservation || phase is "Starting" or "Active" or "Stopping";
+        bool reservation = IsReservation;
+        bool live = IsStoppable || phase == "Stopping";
         bool canArrange = phase is "Idle" or "Cancelled" or "Interrupted" or "Ended" or "Stopped";
         bool captureBusy = _state?.State is "Starting" or "Active" or "Stopping";
         bool needsDevice = _connected && canArrange && !captureBusy && Microphone.SelectedItem is not NoiseDevice;
@@ -188,9 +201,11 @@ public partial class NoiseWindow : Window
         bool ready = _connected && !_busy && planning && !captureBusy && !needsDevice;
         bool valid = UpdateReservationPreview(ready);
         StartButton.IsEnabled = ready && valid;
+        var stopTarget = CurrentStopTarget();
+        StopButton.SetTarget(stopTarget);
         StopButton.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Content = reservation ? "取消预约" : "结束手动自习";
-        StopButton.IsEnabled = _connected && !_busy && !_manualResultUnconfirmed && live && phase != "Stopping" && _manual?.SessionId is not null;
+        StopButton.IsEnabled = stopTarget is not null;
         ReturnStudyButton.Visibility = canReturn ? Visibility.Visible : Visibility.Collapsed;
         ReturnStudyButton.IsEnabled = _connected && !_busy && canReturn;
         ManualReportButton.Visibility = OpenWorkspaceReport is not null && phase is ("Ended" or "Stopped") ? Visibility.Visible : Visibility.Collapsed;
@@ -419,8 +434,9 @@ public partial class NoiseWindow : Window
         new DateTimeOffset(DraftTime(picker, text)).ToUniversalTime();
     private async void StopClicked(object sender, RoutedEventArgs e)
     {
-        if (StopButton.IsEnabled && _manual is { SessionId: not null } m)
-            await ManualCommandAsync(new("end", m.InstanceId, m.Revision, m.SessionId));
+        if (!StopButton.IsVisible || !StopButton.IsEnabled || StopButton.IsPressed ||
+            StopButton.Target is not ManualStopTarget target || target != CurrentStopTarget()) return;
+        await ManualCommandAsync(target.Command);
     }
     private async Task ManualCommandAsync(ManualStudyCommand command, string? microphone = null)
     {

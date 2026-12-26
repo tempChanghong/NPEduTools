@@ -41,6 +41,51 @@ public sealed partial class ManualStudyTests
         public async Task Ended(){for(int i=0;i<100 && Manual.Status().State!="Ended";i++)await Task.Delay(10);Assert.Equal("Ended",Manual.Status().State);}
         public async ValueTask DisposeAsync(){await Noise.DisposeAsync();await Manual.DisposeAsync();if(Directory.Exists(Folder)){Assert.Equal(Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar),Path.GetDirectoryName(Path.GetFullPath(Folder)));Directory.Delete(Folder,true);}}
     }
+    [Fact]
+    public async Task Cancellation_in_flight_cannot_stop_the_same_session_after_it_starts()
+    {
+        await using var f = new Fixture();
+        var start = f.Time.GetUtcNow().AddMinutes(1);
+        Assert.Equal("Succeeded", f.Start(start, start.AddMinutes(30)).Outcome);
+        var reservation = f.Manual.Status();
+        Assert.Equal("Preparing", reservation.State);
+        var cancel = f.End(reservation);
+
+        // Arrival at the deadline must advance the phase before the version check.
+        f.Time.Ms += 60000;
+        var reply = f.Manual.Handle(cancel);
+        Assert.Equal("Rejected", reply.Outcome);
+        Assert.Equal("MANUAL_STATE_CHANGED", reply.ErrorCode);
+        await f.Active();
+        var running = f.Manual.Status();
+        Assert.Equal(reservation.SessionId, running.SessionId);
+        Assert.True(running.Revision > reservation.Revision);
+        Assert.Equal("Active", running.State);
+        Assert.Equal("Succeeded", f.Manual.Handle(f.End(running)).Outcome);
+        await f.Ended();
+    }
+
+    [Fact]
+    public async Task End_in_flight_cannot_stop_a_replacement_manual_study()
+    {
+        await using var f = new Fixture();
+        Assert.Equal("Succeeded", f.Start().Outcome);
+        await f.Active();
+        var first = f.Manual.Status();
+        var delayed = f.End(first);
+        Assert.Equal("Succeeded", f.Manual.Handle(f.End(first)).Outcome);
+        await f.Ended();
+        Assert.Equal("Succeeded", f.Start().Outcome);
+        await f.Active();
+        var second = f.Manual.Status();
+        Assert.NotEqual(first.SessionId, second.SessionId);
+        Assert.Equal("MANUAL_STATE_CHANGED", f.Manual.Handle(delayed).ErrorCode);
+        Assert.Equal(second, f.Manual.Status());
+        Assert.Equal("Active", f.Noise.Snapshot().State);
+        Assert.Equal("Succeeded", f.Manual.Handle(f.End(second)).Outcome);
+        await f.Ended();
+    }
+
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public async Task Background_manual_study_counts_thresholds_without_display_or_photography(bool reserved)
