@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- ClassIsland.Shared -> CsesSharp 1.0.0 still requests YamlDotNet 16.3.0 (GHSA-r5w3-c3gf-w53h). -->
+    <YamlDotNetVersion>18.1.2</YamlDotNetVersion>
     <Version>1.1.15-e</Version>
     <InformationalVersion Condition="'$(MSBuildProjectName)' == 'NPEduTools.App' Or '$(MSBuildProjectName)' == 'NPEduTools.Host'">v1.1.15e · EVA-02（二号机）</InformationalVersion>
     <NuGetLockFilePath Condition="'$(PackageLockDirectory)' != ''">$(PackageLockDirectory)/$(MSBuildProjectName).lock.json</NuGetLockFilePath>

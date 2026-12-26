@@ -35,13 +35,13 @@
     "sha256": "303E01786B271EB464B3F43D18A375F2F17D37BC708A37C2FDF45B289FB5BFAA"
   },
   {
-    "file": "licenses/YamlDotNet-16.3.0.txt",
-    "url": "https://raw.githubusercontent.com/aaubry/YamlDotNet/ae480660f4fb26f3eb0b41c1d1fcf21c0e9d9e73/LICENSE.txt",
+    "file": "licenses/YamlDotNet-18.1.2.txt",
+    "url": "https://raw.githubusercontent.com/aaubry/YamlDotNet/96e95091cd4f554fe0e6b5adfdd78032aed87272/LICENSE.txt",
     "sha256": "DAEA8B7F1B2BAB48EA12AD50B0CE91634669D99D7DD0CB64AED8DFFEEEF69ED3"
   },
   {
     "file": "licenses/YamlDotNet-libyaml.txt",
-    "url": "https://raw.githubusercontent.com/aaubry/YamlDotNet/ae480660f4fb26f3eb0b41c1d1fcf21c0e9d9e73/LICENSE-libyaml",
+    "url": "https://raw.githubusercontent.com/aaubry/YamlDotNet/96e95091cd4f554fe0e6b5adfdd78032aed87272/LICENSE-libyaml",
     "sha256": "CB65F46DF0D9125BA60862117200EC6631FEF3A8169CD0B4513FFCAD4EF5CB9B"
   },
   {

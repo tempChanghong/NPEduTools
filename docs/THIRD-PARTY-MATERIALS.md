@@ -24,7 +24,7 @@ v1.0.0 内置自行构建的 FFmpeg 9.0.1／ffprobe 与静态 x264；精确源�
 | Microsoft.Extensions 八个 8.0.0 组件 | MIT | 各 NuGet 自带 LICENSE.TXT 及第三方声明；精确名称见 inventory.json |
 | NAudio.Core / Wasapi 2.2.1 | MIT | 上游 v2.2.1 对应提交 `b5d5ff83fd378f046398891fe5cd99426ce44732` 的 license.txt |
 | Newtonsoft.Json 13.0.2 | MIT | NuGet LICENSE.md |
-| YamlDotNet 16.3.0 | MIT | 上游 LICENSE.txt 和 LICENSE-libyaml，两者均保留 |
+| YamlDotNet 18.1.2 | MIT | 上游 LICENSE.txt 和 LICENSE-libyaml，两者均保留 |
 | .NET / WindowsDesktop Runtime 10.0.11 | MIT 及内含第三方声明 | 自包含运行时包的许可证、.NET 第三方声明、WindowsDesktop 对应源码提交的 WPF 声明 |
 
 本项目许可证为 GPL-3.0。ClassIsland 契约库保持独立 DLL，本包不禁止用户为修改、调试这些库进行替换或重新构建；注意保持接口兼容。插件使用宿主已有的组件，不将 ClassIsland 或 ExamAware2 本体打入包中。

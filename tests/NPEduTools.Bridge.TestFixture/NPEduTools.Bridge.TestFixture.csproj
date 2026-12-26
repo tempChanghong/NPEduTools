@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="ClassIsland.PluginSdk" Version="2.1.0.1" ExcludeAssets="runtime;native" />
+    <PackageReference Include="YamlDotNet" Version="$(YamlDotNetVersion)" ExcludeAssets="runtime;native" />
     <Reference Include="ClassIsland"><HintPath>$(ClassIslandBinaryDirectory)/ClassIsland.dll</HintPath><Private>false</Private><ExternallyResolved>true</ExternallyResolved></Reference>
     <None Update="manifest.yml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

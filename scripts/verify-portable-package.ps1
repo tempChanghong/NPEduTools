@@ -81,7 +81,7 @@ if ($manifest.recordingToolsBundled -ne $false) {
 }
 $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $root 'ClassIsland-plugin/NPEduTools.ClassIsland.Bridge.cipx'))
 try {
-    if (@($zip.Entries | Where-Object { $_.FullName -match 'TestFixture|^ClassIsland\.|^Avalonia\.|^dotnetCampus\.|^Newtonsoft\.' }).Count) { throw 'Bridge includes forbidden test or host assemblies.' }
+    if (@($zip.Entries | Where-Object { $_.FullName -match 'TestFixture|^ClassIsland\.|^Avalonia\.|^dotnetCampus\.|^Newtonsoft\.|(?:^|[\\/])YamlDotNet\.dll$' }).Count) { throw 'Bridge includes forbidden test or host assemblies.' }
     if (-not $zip.GetEntry('manifest.yml')) { throw 'Plugin manifest missing.' }
 } finally { $zip.Dispose() }
 if ($manifest.examAwareBridgeVersion) {

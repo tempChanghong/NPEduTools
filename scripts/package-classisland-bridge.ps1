@@ -21,7 +21,7 @@ try {
     foreach ($name in @('manifest.yml','NPEduTools.ClassIsland.Bridge.dll','NPEduTools.ClassIsland.Bridge.Contracts.dll','README.md','LICENSE')) {
         if ($name -notin $entries) { throw "Missing package entry: $name" }
     }
-    if ($entries | Where-Object { $_ -match 'TestFixture|^ClassIsland\.|^Avalonia\.|^dotnetCampus\.|^Newtonsoft\.' }) { throw 'Package contains test controls or host-owned runtime assemblies.' }
+    if ($entries | Where-Object { $_ -match 'TestFixture|^ClassIsland\.|^Avalonia\.|^dotnetCampus\.|^Newtonsoft\.|(?:^|[\\/])YamlDotNet\.dll$' }) { throw 'Package contains test controls or host-owned runtime assemblies.' }
 } finally { $archive.Dispose() }
 $hash = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash
 @{package=$package;sha256=$hash;entries=$entries;checkedAt=[DateTimeOffset]::Now} | ConvertTo-Json -Depth 4 |
