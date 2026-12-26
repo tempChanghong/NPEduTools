@@ -12,6 +12,7 @@ internal static partial class Program
     private static void RunRecordingPlanSaveChecks()
     {
         RunRecordingRuleKindChecks();
+        RunRecordingRuleSubjectChecks();
         RunRecordingMarginsChecks();
         RunRecordingCalendarChecks();
         RunRecordingDatedDeleteChecks();

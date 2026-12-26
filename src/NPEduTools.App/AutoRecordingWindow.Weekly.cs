@@ -10,18 +10,18 @@ public partial class AutoRecordingWindow
     // Keep incomplete text (including invalid times and lesson numbers) out of the executable plan.
     private sealed record RuleDraft(string Name, bool Enabled, bool Fixed, DateTime? From, DateTime? Until,
         string Start, string End, bool UseExclusions, int? Before, int? After, int Weekdays,
-        string Numbers, bool All, Guid[] Subjects, Guid? SubjectProfile = null,
+        string Numbers, bool All, RuleSubjects Subjects,
         string? RejectedFrom = null, string? RejectedUntil = null)
     {
         public static RuleDraft FromRule(RecurringRecordingRule rule) => new(rule.Name, rule.Enabled, rule.IsFixed,
             rule.From?.ToDateTime(TimeOnly.MinValue), rule.Until?.ToDateTime(TimeOnly.MinValue),
             rule.FixedStart?.ToString("HH:mm") ?? "10:00", rule.FixedEnd?.ToString("HH:mm") ?? "10:40",
             rule.UseDefaultExclusions, rule.Filter.BeforeMinutes, rule.Filter.AfterMinutes, rule.Filter.Weekdays,
-            string.Join(",", rule.Filter.LessonNumbers ?? []), rule.Filter.AllSubjects, rule.Filter.SubjectIds ?? []);
+            string.Join(",", rule.Filter.LessonNumbers ?? []), rule.Filter.AllSubjects, RuleSubjects.Saved(rule));
 
         public bool Matches(RuleDraft saved) =>
-            this with { Subjects = saved.Subjects, SubjectProfile = saved.SubjectProfile } == saved &&
-            Subjects.ToHashSet().SetEquals(saved.Subjects);
+            this with { Subjects = saved.Subjects } == saved && Subjects.Profile == saved.Subjects.Profile &&
+            Subjects.Ids.ToHashSet().SetEquals(saved.Subjects.Ids);
     }
 
     private sealed class RuleChoice(RecurringRecordingRule rule, bool dirty) : INotifyPropertyChanged
@@ -53,7 +53,7 @@ public partial class AutoRecordingWindow
             box.Checked += RuleEdited;
             box.Unchecked += RuleEdited;
         }
-        Subjects.SelectionChanged += RuleEdited;
+        Subjects.SelectionChanged += RuleSubjectsChanged;
     }
 
     private void RuleEdited(object? sender, RoutedEventArgs e) => CaptureRuleDraft();
@@ -63,12 +63,10 @@ public partial class AutoRecordingWindow
         if (_setting || RuleList.SelectedItem is not RuleChoice choice) return;
         CancelRuleDeletion();
         ClearPlanFeedback();
-        var selected = Subjects.SelectedItems.Cast<SubjectOption>().Select(s => s.Id).ToArray();
-        var subjectProfile = _ruleDrafts.GetValueOrDefault(choice.Rule.Id)?.SubjectProfile ?? ViewSource?.ProfileId;
         var draft = new RuleDraft(RuleName.Text, RuleEnabled.IsChecked == true, RuleKind.SelectedIndex == 1,
             RuleFrom.SelectedDate, RuleUntil.SelectedDate, RuleStart.Text, RuleEnd.Text, UseExclusions.IsChecked == true,
             LeadMinutes.SelectedItem as int?, TailMinutes.SelectedItem as int?, SelectedWeekdays, Numbers.Text,
-            AllSubjects.IsChecked == true, selected, selected.Length == 0 ? null : subjectProfile,
+            AllSubjects.IsChecked == true, _ruleSubjects,
             _fromInput.Rejected, _untilInput.Rejected);
         bool dirty = !draft.Matches(RuleDraft.FromRule(choice.Rule));
         if (dirty) _ruleDrafts[choice.Rule.Id] = draft;
@@ -123,7 +121,8 @@ public partial class AutoRecordingWindow
                 box.IsChecked = ((fields?.Weekdays ?? 0) & (1 << int.Parse((string)box.Tag))) != 0;
             Numbers.Text = fields?.Numbers ?? "";
             AllSubjects.IsChecked = fields?.All == true;
-            PopulateSubjects(fields?.Subjects ?? []);
+            _ruleSubjects = fields?.Subjects ?? RuleSubjects.Empty;
+            PopulateSubjects();
         }
         finally { _setting = false; }
         RuleEmpty.Visibility = RuleList.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -142,8 +141,7 @@ public partial class AutoRecordingWindow
         FixedRuleFields.Visibility = fixedTime ? Visibility.Visible : Visibility.Collapsed;
         LeadMinutes.IsEnabled = TailMinutes.IsEnabled = AllSubjects.IsEnabled = Numbers.IsEnabled =
             UseExclusions.IsEnabled = available && !fixedTime;
-        SaveMargins.IsEnabled = available && !fixedTime && SelectedRule is { IsFixed: false };
-        Subjects.IsEnabled = available && !fixedTime && AllSubjects.IsChecked != true;
+        UpdateRuleSubjectActions(available, fixedTime);
     }
 
     private void RuleKindChanged(object sender, SelectionChangedEventArgs e)

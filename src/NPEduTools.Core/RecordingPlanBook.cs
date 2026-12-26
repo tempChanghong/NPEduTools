@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using NPEduTools.Contracts;
 
@@ -9,6 +10,10 @@ public sealed record RecurringRecordingRule(Guid Id, string Name, bool Enabled, 
     Guid? ProfileId = null, DateOnly? From = null, DateOnly? Until = null,
     TimeOnly? FixedStart = null, TimeOnly? FixedEnd = null, bool UseDefaultExclusions = true)
 {
+    // Only records the origin of inactive subject IDs. Fixed times never depend on a timetable.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? DormantSubjectProfileId { get; init; }
+
     public bool IsFixed => FixedStart is not null;
     public override string ToString() => $"{(Enabled ? "●" : "○")} {Name} · {(IsFixed ? "固定时段" : "跟随课表")}";
 }

@@ -11,7 +11,6 @@ namespace NPEduTools.App;
 
 public partial class AutoRecordingWindow : Window
 {
-    private sealed record SubjectOption(Guid Id, string Name);
     private sealed record PlanRow(string Key, LessonSlot Lesson, string ClassTime, string CaptureTime, string Status, string SimulationStatus, bool Scheduled, bool Skipped)
     {
         public int Number => Lesson.Number;
@@ -179,23 +178,6 @@ public partial class AutoRecordingWindow : Window
             _preview.Tick(null, [], _clock.Read(Elapsed), Elapsed); Save(); Render();
         }
         finally { _querying = false; }
-    }
-    private void PopulateSubjects(Guid[]? selection = null)
-    {
-        var selected = selection ?? Subjects.SelectedItems.Cast<SubjectOption>().Select(s => s.Id).ToArray();
-        var options = (ViewSource?.Lessons.Select(l => new SubjectOption(l.SubjectId, l.Subject)) ?? [])
-            .Where(s => s.Id != Guid.Empty).DistinctBy(s => s.Id).ToList();
-        foreach (var id in selected.Where(id => options.All(s => s.Id != id))) options.Add(new(id, "当前课表未包含：" + id.ToString("N")[..8]));
-        bool wasSetting = _setting;
-        _setting = true;
-        try
-        {
-            // WPF retains equal items across an ItemsSource change, even when the new rule selects none.
-            Subjects.UnselectAll();
-            Subjects.ItemsSource = SelectedRule is null ? null : options;
-            foreach (var option in options.Where(o => selected.Contains(o.Id))) Subjects.SelectedItems.Add(option);
-        }
-        finally { _setting = wasSetting; }
     }
     private void Save()
     {

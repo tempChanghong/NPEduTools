@@ -86,7 +86,7 @@ public partial class AutoRecordingWindow
     }
     private void SaveMarginsClicked(object sender, RoutedEventArgs e)
     {
-        if (!_writable) return;
+        if (!_writable || !SaveMargins.IsEnabled) return;
         if (SelectedRule is not { IsFixed: false } selected || RuleKind.SelectedIndex != 0)
         { SetPlanFeedback("请选择跟随课表的每周安排；固定时段按填写的起止时间录制。"); return; }
         if (LeadMinutes.SelectedItem is not int before || TailMinutes.SelectedItem is not int after)
@@ -160,27 +160,26 @@ public partial class AutoRecordingWindow
     {
         if (SelectedRule is not { } old) { SetPlanFeedback("请先新建一条规则。"); return; }
         if (!CheckRuleDates()) return;
+        bool fixedTime = RuleKind.SelectedIndex == 1;
+        if (!fixedTime && !CheckRuleSubjects()) return;
         bool applied = ChangeBook(b =>
         {
-            bool fixedTime = RuleKind.SelectedIndex == 1;
-            Guid? profile = old.ProfileId ?? ViewSource?.ProfileId;
-            if (!fixedTime && old.ProfileId is not null && ViewSource is not null && old.ProfileId != ViewSource.ProfileId)
-                throw new InvalidDataException("请切回原档案再修改这条规则，或在当前档案中新建规则。");
-            if (!fixedTime && old.ProfileId is null && _ruleDrafts.GetValueOrDefault(old.Id)?.SubjectProfile is { } origin &&
-                origin != ViewSource?.ProfileId)
-                throw new InvalidDataException("选中的科目来自另一份课表档案。请切回原档案，或清空科目后重新选择。");
+            Guid? profile = _ruleSubjects.Profile ?? CurrentRuleProfile;
             int weekdays = SelectedWeekdays;
             if (!fixedTime && (LeadMinutes.SelectedItem is not int || TailMinutes.SelectedItem is not int))
                 throw new InvalidDataException("请选择课前和课后时长。");
             // Fixed windows use weekdays only. Disabled course drafts must neither
             // block this save nor overwrite the last saved course filters.
+            bool all = AllSubjects.IsChecked == true;
             var filter = fixedTime ? old.Filter with { Weekdays = weekdays } :
                 new RecordingRules((int)LeadMinutes.SelectedItem, (int)TailMinutes.SelectedItem, weekdays,
-                AllSubjects.IsChecked == true, Subjects.SelectedItems.Cast<SubjectOption>().Select(s => s.Id).ToArray(),
+                all, all && (!old.Filter.AllSubjects || _ruleSubjects.Reselecting) ? [] : _ruleSubjects.Ids,
                 ParseLessonNumbers(Numbers.Text));
             if (!fixedTime && !filter.AllSubjects && profile is null && RuleEnabled.IsChecked == true)
                 throw new InvalidDataException("科目筛选需要先连接学校课表；可以先保存停用草稿。");
             var rule = old with { Name = RuleName.Text.Trim(), Enabled = RuleEnabled.IsChecked == true, Filter = filter,
+                DormantSubjectProfileId = fixedTime && old.Filter.SubjectIds is { Length: > 0 }
+                    ? RuleSubjects.Saved(old).Profile : null,
                 ProfileId = fixedTime ? null : profile, From = RuleFrom.SelectedDate is { } from ? DateOnly.FromDateTime(from) : null,
                 Until = RuleUntil.SelectedDate is { } until ? DateOnly.FromDateTime(until) : null,
                 FixedStart = fixedTime ? ParseTime(RuleStart.Text) : null, FixedEnd = fixedTime ? ParseTime(RuleEnd.Text) : null,
