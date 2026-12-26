@@ -121,7 +121,8 @@ internal static partial class Program
                     var draft = page.DraftViewer;
                     draft.Larger.Focus();
                     Press(draft.Larger);
-                    Press(draft.Larger);
+                    if (transition == "Stage") SeatingKey(owner, Key.Enter, Keyboard.PreviewKeyDownEvent);
+                    else Press(draft.Larger);
                     PumpUntil(() => draft.Scroll.ScrollableWidth > 0, "inspection did not zoom");
                     draft.Scroll.ScrollToHorizontalOffset(105);
                     PumpUntil(() => Math.Abs(draft.Scroll.HorizontalOffset - 105) < 2, "inspection did not pan");
@@ -139,6 +140,11 @@ internal static partial class Program
                             draft.ScaleLabel.Text == "200%" && Math.Abs(draft.Scroll.HorizontalOffset - 105) < 3,
                             "same-binding inspection did not recover zoom, pan and focus");
                         Snapshot(owner, "seating-inspection-resumed.png");
+                        SeatingKey(owner, Key.Enter, Keyboard.PreviewKeyDownEvent);
+                        SeatingKey(owner, Key.Enter, Keyboard.PreviewKeyUpEvent);
+                        Assert(draft.ScaleLabel.Text == "200%", "a held key continued zooming after the stage interruption");
+                        KeyPress(draft.Larger, Key.Enter);
+                        Assert(draft.ScaleLabel.Text == "300%", "resumed inspection ignored a fresh press");
                     }
                     else
                     {
@@ -157,6 +163,7 @@ internal static partial class Program
                     Press(page.InspectDraft);
                     PumpUntil(() => page.Inspection.IsVisible && page.DraftViewer.Map.Source is not null, "missing enlarged draft");
                     Assert(page.DraftViewer.Map.Source is System.Windows.Media.Imaging.BitmapSource { PixelWidth: 800 }, "review reopened a replaced file instead of the normalized draft");
+                    CheckSeatingZoomKeys(owner, page.DraftViewer, "draft");
                     KeyOn(page.CloseInspectionButton, Key.Add);
                     PumpUntil(() => page.DraftViewer.Scroll.ScrollableWidth > 0, "draft did not zoom");
                     Snapshot(owner, "seating-inspection.png");
@@ -176,6 +183,7 @@ internal static partial class Program
                     SizeFixtureWindow(owner, new Size(840, 600));
                     Snapshot(owner, "seating-map.png");
                     CheckButtonCenters(owner, surface.SeatingMore, surface.CloseSeating, viewer.Larger);
+                    CheckSeatingZoomKeys(owner, viewer, "map");
                     CheckSeatingGestures(owner, viewer);
                     Press(viewer.Fit);
                     owner.UpdateLayout();
@@ -219,9 +227,19 @@ internal static partial class Program
                     surface.Apply(state, null);
                     surface.ApplySeating("two", 2, SeatFrame(SeatImage(Colors.White)));
                     SizeFixtureWindow(owner, new Size(840, 600));
+                    Assert(viewer.Larger.Focus(), "cannot focus zoom before replacement");
+                    SeatingKey(owner, Key.Enter, Keyboard.PreviewKeyDownEvent);
+                    Assert(viewer.ScaleLabel.Text == "300%", "replacement fixture did not start zooming");
                     Press(surface.ShowNewSeating);
+                    SeatingKey(owner, Key.Enter, Keyboard.PreviewKeyDownEvent);
+                    Assert(viewer.Larger.Focus(), "replacement left the map inaccessible");
+                    SeatingKey(owner, Key.Enter, Keyboard.PreviewKeyDownEvent);
+                    SeatingKey(owner, Key.Enter, Keyboard.PreviewKeyUpEvent);
                     Assert(surface.SeatingRevision == 2 && viewer.ScaleLabel.Text == "100%" && !surface.ShowNewSeating.IsVisible,
-                        "explicit version switch retained zoom or old revision");
+                        "version switch retained zoom, the old revision or an outstanding press");
+                    KeyPress(viewer.Larger, Key.Enter);
+                    Assert(viewer.ScaleLabel.Text == "150%", "new image ignored a fresh Enter");
+                    KeyPress(viewer.Larger, Key.D0);
                     Press(surface.SeatingMore);
                     owner.UpdateLayout();
                     Assert(surface.SeatingMenu.IsVisible && surface.UploadSeating.IsKeyboardFocused && !viewer.IsEnabled, "menu did not isolate the map");
@@ -259,6 +277,61 @@ internal static partial class Program
             lifetime.Cancel();
             try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
         }
+    }
+
+    private static void SeatingKey(Window owner, Key key, RoutedEvent route)
+    {
+        InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(owner)!,
+            Environment.TickCount, key) { RoutedEvent = route });
+        owner.UpdateLayout();
+    }
+
+    private static void CheckSeatingZoomKeys(Window owner, SeatingViewer viewer, string view)
+    {
+        void Hold(Key key, params int[] expected)
+        {
+            try
+            {
+                foreach (int scale in expected)
+                {
+                    SeatingKey(owner, key, Keyboard.PreviewKeyDownEvent);
+                    Assert(viewer.ScaleLabel.Text == $"{scale}%",
+                        $"{view}: held {key} expected {scale}%, got {viewer.ScaleLabel.Text}");
+                }
+            }
+            finally { SeatingKey(owner, key, Keyboard.PreviewKeyUpEvent); }
+        }
+        Assert(viewer.Larger.Focus(), $"{view}: cannot focus zoom in");
+        Hold(Key.Enter, 150, 200, 300, 400, 400, 400, 400);
+        Assert(viewer.Smaller.IsKeyboardFocused && !viewer.Larger.IsEnabled, "zoom limit lost focus");
+        Snapshot(owner, $"seating-{view}-held-maximum.png");
+        Hold(Key.Enter, 300, 200, 150, 100, 100, 100);
+        Assert(viewer.Larger.IsKeyboardFocused && !viewer.Smaller.IsEnabled, "fit lost focus");
+        Hold(Key.Enter, 150);
+        Hold(Key.Enter, 200);
+        Assert(viewer.Fit.Focus(), "cannot focus fit");
+        Hold(Key.Enter, 100, 100, 100);
+        Assert(viewer.Larger.IsKeyboardFocused, "fit did not hand focus to zoom in");
+        Hold(Key.Space, 100, 100, 100);
+        Assert(viewer.ScaleLabel.Text == "150%", $"{view}: Space must activate once on release");
+        Assert(viewer.Fit.Focus(), "cannot focus fit after Space");
+        Hold(Key.Space, 150, 150, 150);
+        Assert(viewer.ScaleLabel.Text == "100%" && viewer.Larger.IsKeyboardFocused, "Space on fit did not reset the zoom");
+        Hold(Key.Add, 150, 200, 300, 400, 400);
+        Hold(Key.Subtract, 300, 200, 150, 100, 100);
+        Hold(Key.OemPlus, 150, 200);
+        double offset = viewer.Scroll.HorizontalOffset;
+        Hold(Key.Right, 200, 200);
+        Assert(viewer.Scroll.HorizontalOffset > offset, $"{view}: arrows no longer pan");
+        Hold(Key.OemMinus, 150);
+        Hold(Key.D0, 100);
+        SeatingKey(owner, Key.Enter, Keyboard.PreviewKeyDownEvent);
+        Assert(viewer.Scroll.Focus() && viewer.Larger.Focus(), "focus round trip failed");
+        SeatingKey(owner, Key.Enter, Keyboard.PreviewKeyDownEvent);
+        SeatingKey(owner, Key.Enter, Keyboard.PreviewKeyUpEvent);
+        Assert(viewer.ScaleLabel.Text == "150%", $"{view}: focus return revived an interrupted press");
+        Hold(Key.NumPad0, 100);
+        Checks.Add($"Seat {view}: held Enter stops at each limit, fresh presses, fit, Space, zoom shortcuts and arrows.");
     }
 
     private static void CheckSeatingGestures(Window owner, SeatingViewer viewer)

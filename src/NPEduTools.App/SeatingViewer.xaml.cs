@@ -14,6 +14,7 @@ public partial class SeatingViewer : UserControl
     private double _startScale, _distance;
     private bool _canTap;
     private (Point Point, int Time)? _lastTap;
+    private (Button Button, Key Key)? _zoomPress;
     private Point Centre => new(Scroll.ActualWidth / 2, Scroll.ActualHeight / 2);
 
     public SeatingViewer()
@@ -21,6 +22,8 @@ public partial class SeatingViewer : UserControl
         InitializeComponent();
         IsEnabledChanged += (_, _) => { if (!IsEnabled) CancelGesture(); };
         IsVisibleChanged += (_, _) => { if (!IsVisible) CancelGesture(); };
+        LostKeyboardFocus += (_, _) => _zoomPress = null;
+        PreviewKeyUp += (_, e) => { if (_zoomPress?.Key == e.Key) _zoomPress = null; };
     }
 
     internal void ShowImage(BitmapSource? source)
@@ -111,6 +114,7 @@ public partial class SeatingViewer : UserControl
 
     private void CancelGesture()
     {
+        _zoomPress = null;
         _touches.Clear();
         _lastTap = null;
         _canTap = false;
@@ -218,7 +222,19 @@ public partial class SeatingViewer : UserControl
 
     private void DoubleTap(Point point) => SetZoom(_scale > 1 ? 1 : 2, ImagePoint(point), point);
 
-    private void ViewerKeys(object sender, KeyEventArgs e) => HandleKey(e);
+    private void ViewerKeys(object sender, KeyEventArgs e)
+    {
+        // At a zoom limit focus moves to the opposite button. Only the button
+        // that received the initial press may act on repeats from that press.
+        if (e.Key is Key.Enter or Key.Space && e.OriginalSource is Button button &&
+            (button == Larger || button == Smaller || button == Fit))
+        {
+            if (!e.IsRepeat) _zoomPress = (button, e.Key);
+            else if (_zoomPress != (button, e.Key)) e.Handled = true;
+            return;
+        }
+        HandleKey(e);
+    }
 
     internal void HandleKey(KeyEventArgs e)
     {
