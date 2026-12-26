@@ -59,10 +59,10 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
             LocalStart = data.Window.Start.DateTime,
             TimeRange = range,
             SummaryPeriod = $"{range}  ·  {duration}",
-            WindowText = $"{StudySchedulePresentation.Span(data.Window)}  ·  {duration}",
+            WindowText = $"{ReportPeriod(data.Window)}  ·  {duration}",
             HasValidSamples = hasSamples,
             TrendData = hasSamples ? data : null,
-            SampledTime = hasSamples ? Duration(data.SampledSeconds) : "—",
+            SampledTime = hasSamples ? SamplingTime(data.SampledSeconds, data.ExpectedSeconds) : "—",
             Coverage = hasSamples ? Percent(100 * data.Coverage) : "—",
             ReminderCount = $"{data.DisciplineReminders} 次",
             Raw = data.Raw.SampledSeconds > 0 ? Channel(data.Raw) : null,
@@ -73,16 +73,31 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
         };
     }
 
+    internal static string TimeFormat(SchoolNoiseWindow window) =>
+        window.Start.Second != 0 || window.End.Second != 0 || StudySchedulePresentation.SameMinute(window)
+            ? "HH:mm:ss" : "HH:mm";
+
+    internal static string ReportPeriod(SchoolNoiseWindow window)
+    {
+        string format = TimeFormat(window);
+        string end = window.Start.Date == window.End.Date ? format : "yyyy-MM-dd " + format;
+        return $"{window.Start:yyyy-MM-dd} {window.Start.ToString(format)}–{window.End.ToString(end)}";
+    }
+
+    internal static string AxisEnd(SchoolNoiseWindow window) =>
+        (window.End.Date - window.Start.Date).Days switch
+        {
+            0 => window.End.ToString(TimeFormat(window)),
+            1 => "次日 " + window.End.ToString(TimeFormat(window)),
+            _ => window.End.ToString("yyyy-MM-dd " + TimeFormat(window))
+        };
+
     private static string SummaryTime(SchoolNoiseWindow window)
     {
-        if (StudySchedulePresentation.SameMinute(window)) return $"{window.Start:HH:mm:ss} – {window.End:HH:mm:ss}";
+        string format = TimeFormat(window);
         var days = (window.End.Date - window.Start.Date).Days;
-        return days switch
-        {
-            0 => $"{window.Start:HH:mm} – {window.End:HH:mm}",
-            1 => $"{window.Start:HH:mm} – 次日 {window.End:HH:mm}",
-            _ => StudySchedulePresentation.Span(window)
-        };
+        if (days is not (0 or 1)) return ReportPeriod(window);
+        return $"{window.Start.ToString(format)} – {AxisEnd(window)}";
     }
 
     private static WorkspaceReportChannel Channel(StudyReportChannel channel) => new(
@@ -96,13 +111,22 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
     private static string Threshold(double exceeded, double classified) => classified > 0
         ? $"{Duration(exceeded)}（判定采样 {Duration(classified)}）" : "无有效判定数据";
 
-    private static string Seconds(double value) => value switch
+    internal static string Seconds(double value) => value switch
     {
         < 0 => "—",
         > 0 and < .01 => "不足 0.01 秒",
         _ when double.IsFinite(value) => $"{value:0.##} 秒",
         _ => "—"
     };
+
+    internal static string SamplingTime(double seconds, double expected, bool secondsOnly = false)
+    {
+        // Compare before converting 60 seconds into one minute.
+        if (seconds > 0 && seconds < expected && expected >= .01 &&
+            Math.Round(seconds, 2) == Math.Round(expected, 2))
+            return "不足 " + (secondsOnly ? Seconds(expected) : Duration(expected));
+        return secondsOnly ? Seconds(seconds) : Duration(seconds);
+    }
 
     internal static string Duration(double seconds)
     {

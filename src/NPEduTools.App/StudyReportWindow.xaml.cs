@@ -45,10 +45,9 @@ public partial class StudyReportWindow : Window
                 Body.ScrollToTop();
             }
             string mode = d.Mode switch { "Manual" => "手动自习", "Exam" => "考试模式", _ => "学校定时自习" };
-            SessionTime.Text = $"{mode} · {StudySchedulePresentation.Span(d.Window)} · {d.ClockSource} 时间";
-            Coverage.Text = d.SampledSeconds > 0 && d.Coverage is >= 0 and <= 1
-                ? d.Coverage is > 0 and < .001 ? "不足 0.1%" : $"{d.Coverage * 100:0.0}%" : "—";
-            Sampled.Text = d.SampledSeconds > 0 ? Duration(d.SampledSeconds) : "—";
+            SessionTime.Text = $"{mode} · {StudyWorkspaceReport.ReportPeriod(d.Window)} · {d.ClockSource} 时间";
+            Coverage.Text = d.SampledSeconds > 0 ? StudyWorkspaceReport.Percent(d.Coverage * 100) : "—";
+            Sampled.Text = d.SampledSeconds > 0 ? StudyWorkspaceReport.SamplingTime(d.SampledSeconds, d.ExpectedSeconds) : "—";
             ReminderCount.Text = d.DisciplineReminders.ToString(CultureInfo.InvariantCulture);
             RawValues.Text = Values(d.Raw);
             RawThresholds.ItemsSource = Thresholds(d.Raw);
@@ -58,7 +57,7 @@ public partial class StudyReportWindow : Window
             EstimatedThresholds.ItemsSource = d.Estimated is { SampledSeconds: > 0 } estimated
                 ? Thresholds(estimated) : [new ThresholdRow("判定数据", "没有有效外部参考数据")];
             EstimatedQuality.Text = d.Estimated is { SampledSeconds: > 0 } ea && d.ExpectedSeconds > 0
-                ? $"有效估算覆盖 {ea.SampledSeconds / d.ExpectedSeconds * 100:0.0}%" : "";
+                ? $"有效估算覆盖 {StudyWorkspaceReport.Percent(100 * ea.SampledSeconds / d.ExpectedSeconds)}" : "";
             EstimatedQuality.Visibility = EstimatedQuality.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             Notes.Text = StudyWorkspaceReport.DetailNotes(d);
             Notes.Visibility = Notes.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -127,7 +126,7 @@ public partial class StudyReportWindow : Window
         StatisticsPanel.SetResourceReference(Border.BorderBrushProperty, RawActive.Visibility == Visibility.Visible ? "TeacherAccentBrush" : "TeacherLineBrush");
         EstimatePanel.SetResourceReference(Border.BorderBrushProperty, estimated ? "TeacherAccentBrush" : "TeacherLineBrush");
         UnitCoverage.Text = estimated && _data is { ExpectedSeconds: > 0 } d
-            ? $"有效估算覆盖 {channel.SampledSeconds / d.ExpectedSeconds * 100:0.0}%（{StudyWorkspaceReport.Duration(channel.SampledSeconds)}）" : "";
+            ? $"有效估算覆盖 {StudyWorkspaceReport.Percent(100 * channel.SampledSeconds / d.ExpectedSeconds)}（{StudyWorkspaceReport.SamplingTime(channel.SampledSeconds, d.ExpectedSeconds)}）" : "";
         UnitCoverage.Visibility = UnitCoverage.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         bool classified = channel.SampledSeconds > 0 && channel.ThresholdSampledSeconds > 0;
         HighCaption.Text = classified ? "高线以上时长" : "高线未判定";

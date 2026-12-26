@@ -3,6 +3,12 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Foreground="{DynamicResource TeacherTextBrush}" Focusable="False" KeyDown="TrendKeys">
  <UserControl.Resources>
+  <DrawingBrush x:Key="SparseHatch" TileMode="Tile" ViewportUnits="Absolute" Viewport="0,0,8,8"
+                ViewboxUnits="Absolute" Viewbox="0,0,8,8">
+   <DrawingBrush.Drawing>
+    <GeometryDrawing Brush="Black" Geometry="M0,8 L3,8 8,3 8,0 Z M0,0 L3,0 0,3 Z"/>
+   </DrawingBrush.Drawing>
+  </DrawingBrush>
   <Style x:Key="Unit" TargetType="RadioButton">
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="MinHeight" Value="48"/>
@@ -42,6 +48,12 @@
        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource TeacherHoverBrush}"/></Trigger>
        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource TeacherTextBrush}"/></Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.7"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False">
+        <Setter Property="Cursor" Value="Arrow"/>
+        <Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}"/>
+        <Setter TargetName="Surface" Property="Background" Value="Transparent"/>
+        <Setter TargetName="Surface" Property="BorderBrush" Value="Transparent"/>
+       </Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
     </Setter.Value>
@@ -58,7 +70,11 @@
    </Border>
    <WrapPanel VerticalAlignment="Center">
     <TextBlock x:Name="TrendTitle" FontSize="18" VerticalAlignment="Center" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level3" Margin="0,0,14,0"/>
-    <TextBlock x:Name="UnitSummary" VerticalAlignment="Center" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap"/>
+    <TextBlock x:Name="UnitSummary" VerticalAlignment="Center" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" Margin="0,0,14,0"/>
+    <DockPanel x:Name="SparseLegend" VerticalAlignment="Center" Visibility="Collapsed">
+     <Rectangle x:Name="SparseKey" Width="24" Height="8" Margin="0,0,6,0" Fill="{DynamicResource TeacherTextBrush}"/>
+     <TextBlock Text="采样不足该段时长的一半" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap"/>
+    </DockPanel>
    </WrapPanel>
   </DockPanel>
   <Border x:Name="Plot" Focusable="True" KeyboardNavigation.IsTabStop="True" BorderThickness="2" CornerRadius="8" Cursor="Hand"

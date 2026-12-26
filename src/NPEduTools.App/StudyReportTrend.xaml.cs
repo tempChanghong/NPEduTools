@@ -84,9 +84,9 @@ public partial class StudyReportTrend : UserControl
         _setting = true;
         try { (_estimated ? Estimate : Raw).IsChecked = true; }
         finally { _setting = false; }
-        string format = data.Window.Start.Second == 0 && data.Window.End.Second == 0 ? "HH:mm" : "HH:mm:ss";
+        string format = StudyWorkspaceReport.TimeFormat(data.Window);
         Start.Text = data.Window.Start.ToString(format);
-        End.Text = (data.Window.Start.Date == data.Window.End.Date ? "" : "次日 ") + data.Window.End.ToString(format);
+        End.Text = StudyWorkspaceReport.AxisEnd(data.Window);
         RenderChannel();
     }
 
@@ -105,7 +105,7 @@ public partial class StudyReportTrend : UserControl
         TrendTitle.Text = "分钟趋势 · " + Unit;
         double sampled = Channel.SampledSeconds;
         UnitSummary.Text = HasSamples(Channel) && Report is { ExpectedSeconds: > 0 } data
-            ? $"有效采样 {StudyWorkspaceReport.Duration(sampled)}（{StudyWorkspaceReport.Percent(100 * sampled / data.ExpectedSeconds)}）"
+            ? $"有效采样 {StudyWorkspaceReport.SamplingTime(sampled, data.ExpectedSeconds)}（{StudyWorkspaceReport.Percent(100 * sampled / data.ExpectedSeconds)}）"
             : "";
         ChannelChanged?.Invoke(Channel, _estimated);
         Draw();
@@ -124,8 +124,10 @@ public partial class StudyReportTrend : UserControl
         Empty.Visibility = inspectable ? Visibility.Collapsed : Visibility.Visible;
         if (!inspectable)
         {
+            SparseLegend.Visibility = Visibility.Collapsed;
             // A summary-only channel may still have a selectable counterpart.
             if (!HasMinutes(_estimated ? data.Raw : data.Estimated, data.ExpectedSeconds)) _minute = null;
+            UpdateNavigation();
             Marker.Visibility = SelectedPoint.Visibility = Visibility.Collapsed;
             TimeTicks.Children.Clear();
             MinuteHeading.Text = Detail.Text = "";
@@ -135,12 +137,14 @@ public partial class StudyReportTrend : UserControl
         }
         AutomationProperties.SetName(Empty, "");
         DrawTimeTicks(data);
-        var points = Channel.Trend.Where(p => IsSample(p, data.ExpectedSeconds) && double.IsFinite(p.Mean ?? double.NaN)).ToArray();
+        var samples = Channel.Trend.Where(p => IsSample(p, data.ExpectedSeconds)).ToArray();
+        var points = samples.Where(p => double.IsFinite(p.Mean ?? double.NaN)).ToArray();
         _hasMeans = points.Length > 0;
         // Without a vertical scale, keep just a touch-sized time axis.
         Chart.MaxHeight = _hasMeans ? double.PositiveInfinity : 48;
         if (_hasMeans) Plot.ClearValue(Border.BackgroundProperty);
         else Plot.SetResourceReference(Border.BackgroundProperty, "TeacherPageBrush");
+        DrawSamplingMarks(samples, data.ExpectedSeconds);
         if (!_hasMeans)
         {
             ShowMinute(_minute);
@@ -170,10 +174,38 @@ public partial class StudyReportTrend : UserControl
         foreach (var p in points)
         {
             double y = Y(p.Mean!.Value);
-            var line = new Line { X1 = X(p.Seconds), X2 = X(p.Seconds + 60), Y1 = y, Y2 = y, StrokeThickness = 4 };
+            var line = new Line { X1 = X(p.Seconds), X2 = X(Math.Min(p.Seconds + 60, data.ExpectedSeconds)), Y1 = y, Y2 = y, StrokeThickness = 4 };
             line.SetResourceReference(Shape.StrokeProperty, "TeacherAccentBrush");
             Chart.Children.Add(line);
         }
+    }
+
+    private void DrawSamplingMarks(StudyReportPoint[] samples, double duration)
+    {
+        // The aggregate says how much was sampled, never where within the minute.
+        bool marked = false, hatched = false;
+        var hatch = (System.Windows.Media.Brush)FindResource("SparseHatch");
+        foreach (var sample in samples)
+        {
+            double end = Math.Min(duration, sample.Seconds + 60);
+            if (sample.SampledSeconds >= (end - sample.Seconds) / 2) continue;
+            marked = true;
+            double left = X(sample.Seconds);
+            var mark = new Rectangle { Width = X(end) - left, Height = 8 };
+            mark.SetResourceReference(Shape.FillProperty, "TeacherTextBrush");
+            // Keep dense minutes visible even when one hatch repeat cannot fit.
+            if (mark.Width >= 8)
+            {
+                mark.OpacityMask = hatch;
+                hatched = true;
+            }
+            Canvas.SetLeft(mark, left);
+            Canvas.SetBottom(mark, 0);
+            Chart.Children.Add(mark);
+        }
+        SparseKey.Width = hatched ? 24 : 4;
+        SparseKey.OpacityMask = hatched ? hatch : null;
+        SparseLegend.Visibility = marked ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void DrawTimeTicks(StudyReportData data)
@@ -186,11 +218,12 @@ public partial class StudyReportTrend : UserControl
         double minutes = data.ExpectedSeconds / 60;
         int step = new[] { 1, 2, 5, 10, 15, 30, 45, 60, 90 }.FirstOrDefault(m => m * intervals >= minutes, 90);
         double start = data.Window.Start.TimeOfDay.TotalMinutes;
+        string format = StudyWorkspaceReport.TimeFormat(data.Window);
         for (double tick = Math.Floor(start / step) * step + step; tick < start + minutes; tick += step)
         {
             double x = PlotWidth * (tick - start) / minutes;
             if (x < 120 || PlotWidth - x < (End.Text.Length > 8 ? 190 : 120)) continue;
-            var label = new TextBlock { Text = data.Window.Start.Date.AddMinutes(tick).ToString("HH:mm"),
+            var label = new TextBlock { Text = data.Window.Start.Date.AddMinutes(tick).ToString(format),
                 Width = 100, TextAlignment = TextAlignment.Center };
             Canvas.SetLeft(label, x - label.Width / 2);
             TimeTicks.Children.Add(label);
@@ -221,6 +254,7 @@ public partial class StudyReportTrend : UserControl
         if (minute is null)
         {
             _minute = null;
+            UpdateNavigation();
             Marker.Visibility = SelectedPoint.Visibility = Visibility.Collapsed;
             MinuteHeading.Text = _hasMeans ? "每分钟能量均值" : "已采样，暂无可显示的分钟均值";
             Detail.Text = "点按时间轴或用左右方向键逐分钟查看";
@@ -229,6 +263,7 @@ public partial class StudyReportTrend : UserControl
         }
         int index = Math.Clamp(minute.Value, 0, _count - 1);
         _minute = index;
+        UpdateNavigation();
         double start = index * 60, end = Math.Min(start + 60, data.ExpectedSeconds);
         var p = SampleAt(Channel, start, end);
         Marker.Visibility = Visibility.Visible;
@@ -265,7 +300,7 @@ public partial class StudyReportTrend : UserControl
                 ? missing : "本分钟没有采样数据";
         }
 
-        string duration = point.SampledSeconds < .01 ? "不足 0.01 秒" : $"{point.SampledSeconds:0.##} 秒";
+        string duration = $"{StudyWorkspaceReport.SamplingTime(point.SampledSeconds, end - start, secondsOnly: true)} / {StudyWorkspaceReport.Seconds(end - start)}";
         string peak = point.Maximum is { } max && double.IsFinite(max) ? $"　{(_estimated ? "最大" : "峰值")} {max:0.0}" : "";
         return point.Mean is { } mean && double.IsFinite(mean)
             ? $"均值 {mean:0.0}{peak}　采样 {duration}"
@@ -275,6 +310,19 @@ public partial class StudyReportTrend : UserControl
     private void UpdateAccessibleReadout()
     {
         Announce(Readout, $"{MinuteHeading.Text}，{Detail.Text}");
+    }
+
+    private void UpdateNavigation()
+    {
+        bool previous = Plot.Focusable && (_minute is null or > 0);
+        bool next = Plot.Focusable && (_minute is null || _minute < _count - 1);
+        bool reset = Plot.Focusable && _minute is not null;
+        // Move focus before disabling the pressed button, so arrow keys keep working.
+        if (!previous && Previous.IsKeyboardFocusWithin || !next && Next.IsKeyboardFocusWithin || !reset && Reset.IsKeyboardFocusWithin)
+            Plot.Focus();
+        Previous.IsEnabled = previous;
+        Next.IsEnabled = next;
+        Reset.IsEnabled = reset;
     }
 
     private static void Announce(TextBlock target, string name)

@@ -18,7 +18,7 @@ internal static partial class Program
             var errors = new List<Exception>();
             try { WorkspaceReportRefreshCheck(); }
             catch (Exception error) { errors.Add(error); }
-            foreach (string scenario in new[] { "estimated-policy", "high-only", "zero-exceedance", "digital-silence", "partial-policy", "fractional-policy", "short-tail" })
+            foreach (string scenario in new[] { "estimated-policy", "high-only", "zero-exceedance", "digital-silence", "partial-policy", "fractional-policy", "short-tail", "sparse-trend" })
             foreach (bool manual in new[] { false, true })
                 try { WorkspaceReportThresholdCheck(scenario, manual); }
                 catch (Exception error) { errors.Add(new InvalidOperationException($"{scenario}/{manual}: {error.Message}", error)); }
@@ -160,6 +160,23 @@ internal static partial class Program
                 Assert(trend.Marker.IsVisible && trend.Readout.Text.Contains("18:40:00") && trend.Detail.Text.Contains("-54.0"),
                     "minute lookup failed inside the main report scroller");
                 Snapshot(main, "teacher-study-report-details.png");
+                KeyPress(trend.Plot, System.Windows.Input.Key.End);
+                Assert(!trend.Next.IsEnabled && trend.Previous.Focus(), "last minute allowed another step");
+                Press(trend.Previous);
+                Assert(trend.Next.Focus(), "next step did not become available");
+                Press(trend.Next);
+                Assert(!trend.Next.IsEnabled && trend.Plot.IsKeyboardFocused, "last step stranded keyboard focus");
+                KeyPress(trend.Plot, System.Windows.Input.Key.Left);
+                Assert(trend.MinuteHeading.Text.StartsWith("19:23:00") && trend.Reset.Focus(), "arrow keys did not work after the last step");
+                Press(trend.Reset);
+                Assert(!trend.Reset.IsEnabled && trend.Plot.IsKeyboardFocused && trend.Next.Focus(), "reset stranded focus");
+                Press(trend.Next);
+                Assert(!trend.Previous.IsEnabled && trend.Next.IsEnabled, "overview did not enter the first minute");
+                Press(trend.Next);
+                Assert(trend.Previous.Focus(), "previous button did not become available");
+                Press(trend.Previous);
+                Assert(!trend.Previous.IsEnabled && trend.Plot.IsKeyboardFocused, "first step stranded keyboard focus");
+                Checks.Add("At either boundary and after reset the disabled control yields focus to the keyboard-accessible chart.");
                 KeyPress(trend.Plot, System.Windows.Input.Key.End);
                 trend.Estimate.IsChecked = true;
                 main.UpdateLayout();
@@ -307,6 +324,12 @@ internal static partial class Program
             policy = policy with { Estimated = new(65, 50) };
             raw.Receive(1, 1, .001, -20, policy); estimate.Receive(1, 1, 1e6, 65, policy);
         }
+        else if (scenario == "sparse-trend")
+        {
+            for (int i = 0; i < 150; i++)
+            for (int s = 1; s <= (i is 25 or 90 ? 1 : 60); s++)
+                raw.Receive(i * 60 + s, 1, .001, -20, policy);
+        }
         else if (scenario == "partial-policy")
         {
             raw.Receive(1, 1, .001, -20, null);
@@ -364,6 +387,23 @@ internal static partial class Program
                 Assert(!details.IsVisible, "sampling details opened before the teacher requested them");
                 OpenDetails(card);
                 main.UpdateLayout();
+                if (scenario == "sparse-trend")
+                {
+                    main.Width = 840;
+                    main.Height = 600;
+                    App.SetTeacherContrast(main.Resources, true);
+                    var trend = (StudyReportTrend)Find(details, "WorkspaceReportTrend");
+                    main.UpdateLayout();
+                    trend.BringIntoView();
+                    main.UpdateLayout();
+                    var marks = trend.Chart.Children.OfType<System.Windows.Shapes.Rectangle>().ToArray();
+                    Assert(marks.Length == 2 && marks.All(m => m.Width is > 1 and < 8 && m.OpacityMask is null &&
+                        m.Fill is SolidColorBrush brush && brush.Color == SystemColors.WindowTextColor) &&
+                        trend.SparseKey.IsVisible && trend.SparseKey.OpacityMask is null &&
+                        trend.FindResource("TeacherPageBrush") is SolidColorBrush background && background.Color == SystemColors.WindowColor,
+                        "high contrast report lost sparse markers or system foreground and background");
+                    Snapshot(main, $"teacher-study-contrast-{manual}.png");
+                }
                 if (scenario == "digital-silence")
                 {
                     var trend = (StudyReportTrend)Find(details, "WorkspaceReportTrend");
@@ -375,7 +415,7 @@ internal static partial class Program
                     Press(trend.Next);
                     main.UpdateLayout();
                     Assert(trend.Plot.Focusable && !trend.SelectedPoint.IsVisible &&
-                        trend.Detail.Text == "已采样 1 秒，暂无均值" && readout?.GetName() == $"{trend.MinuteHeading.Text}，{trend.Detail.Text}",
+                        trend.Detail.Text == "已采样 1 秒 / 60 秒，暂无均值" && readout?.GetName() == $"{trend.MinuteHeading.Text}，{trend.Detail.Text}",
                         "zero energy hid the sampled minute");
                     Snapshot(main, $"teacher-study-no-mean-{manual}.png");
                 }

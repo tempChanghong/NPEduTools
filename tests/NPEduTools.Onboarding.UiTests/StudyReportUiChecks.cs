@@ -75,7 +75,7 @@ internal static partial class Program
             Assert(overview.Contains("提醒触发次数") && !overview.Any(t => t.Contains("已播放") || t.Contains("上传") || t.Contains("评分")),
                 "report summary should show the trigger metric without playback, upload or scoring captions");
             Assert(window.Completion.Text == "本机报告 · 统计完成", "missing completion label");
-            Assert(((TextBlock)window.FindName("Coverage")).Text == "96.0%", "coverage missing");
+            Assert(((TextBlock)window.FindName("Coverage")).Text == "96%", "coverage missing");
             Assert(((TextBlock)window.FindName("ReminderCount")).Text == "4", "discipline count missing");
             Assert(((TextBlock)window.FindName("RawValues")).Text == "-35.0 / -18.0", "raw mean/peak changed");
             Assert(((TextBlock)window.FindName("EstimatedValues")).Text == "57.0 / 78.0", "estimated mean/maximum changed");
@@ -89,7 +89,7 @@ internal static partial class Program
             var statistics = (StackPanel)window.FindName("StatisticsContent");
             SnapshotReportViewport(window, new Size(1920, 1080), "study-report-detailed.png");
             Assert(!window.Details.IsVisible && window.ReportWarning.IsVisible && window.ReportWarning.Text.Contains("参考已失效") &&
-                window.UnitCoverage.Text.Contains("86.7%") && window.HighMinutes.Text == "1" && window.HighSeconds.Text == "0",
+                window.UnitCoverage.Text.Contains("86.67%") && window.HighMinutes.Text == "1" && window.HighSeconds.Text == "0",
                 "primary screen missed estimated coverage, warning or high-threshold duration");
             var glowing = visuals.OfType<UIElement>().Where(v => v.Effect is not null).ToArray();
             Assert(glowing.Length == 2 && glowing.All(v => v == window.FindName("PrimaryMean") || v == window.FindName("PrimaryMaximum")), "report blurs surfaces outside the two clock-style numbers");
@@ -106,7 +106,7 @@ internal static partial class Program
                 Assert(args.Handled, $"report ignored {key}");
             }
             SizeFixtureWindow(window, new Size(1280, 720));
-            CheckButtonCenters(window, window.CloseReport, trend.Next, trend.Previous, trend.Reset);
+            CheckButtonCenters(window, window.CloseReport, trend.Next, trend.Previous);
             Assert(trend.Switch.IsVisible && trend.Estimate.IsChecked == true && window.EstimatedActive.Visibility == Visibility.Visible &&
                 window.RawActive.Visibility == Visibility.Collapsed, "valid reference was not selectable");
             Assert(window.Body.ScrollableHeight < 1, $"standard 720p report hid notes by {window.Body.ScrollableHeight} DIP");
@@ -115,6 +115,7 @@ internal static partial class Program
                 .All(b => b.ActualHeight >= 48 && b.ActualWidth >= 48), "timeline labels or touch targets too small");
             var switchTop = trend.Switch.TranslatePoint(new(), window);
             ReportKey(trend.Plot, Key.Home);
+            CheckButtonCenters(window, trend.Reset);
             Assert(trend.Readout.Text.StartsWith("19:00:00") && trend.Detail.Text.Contains("54.0") && trend.SelectedPoint.IsVisible, "wrong first minute");
             for (int i = 0; i < 70; i++) ReportKey(trend.Plot, Key.Right);
             Assert(trend.Readout.Text.Contains("20:10:00") && trend.Marker.IsVisible, "keyboard did not reach minute 70");
@@ -183,6 +184,7 @@ internal static partial class Program
             SizeFixtureWindow(window, new Size(1280, 720));
             window.Apply(state, TimeSpan.Zero);
             CheckReportMinuteGaps(window, state);
+            CheckReportSampling(window, state);
             window.Apply(state, TimeSpan.Zero);
             Checks.Add("Shared minute chart: raw gaps, estimates, Home/End, step controls, same-session updates, reset and 540 DIP stacked scrolling under fixed close/countdown");
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -211,7 +213,7 @@ internal static partial class Program
                 Estimated = estimated with { SampledSeconds = 239.8, ThresholdSampledSeconds = 239.8, MediumThresholdSampledSeconds = 239.8,
                     MediumSeconds = 179.8, HighSeconds = 119.8, Trend = [] } };
             window.Apply(state with { Data = fractional }, TimeSpan.Zero);
-            Assert(((TextBlock)window.FindName("Sampled")).Text == "4 分 0 秒", "sampled time rounded its seconds to 60 without carrying the minute");
+            Assert(window.Sampled.Text == "3 分 59.8 秒", "sampled time lost its fractional second");
             foreach (var list in new[] { window.RawThresholds, window.EstimatedThresholds })
             {
                 Assert(Threshold(list, "高线以上") == "2 分 0 秒" && Threshold(list, "中线以上") == "3 分 0 秒" &&
@@ -323,28 +325,29 @@ internal static partial class Program
         Press(trend.Next);
         CheckGap("本分钟没有估算值");
         trend.Raw.IsChecked = true;
-        CheckGap("已采样 30 秒，暂无均值");
+        CheckGap("已采样 30 秒 / 60 秒，暂无均值");
         Show(data with { Estimated = estimate with { Trend = [] } });
         trend.Estimate.IsChecked = true;
         window.UpdateLayout();
         Assert(trend.Empty.IsVisible && trend.Empty.Text == "暂无分钟数据" && !trend.Inspector.IsVisible && !trend.Plot.Focusable &&
             System.Windows.Automation.AutomationProperties.GetName(trend.Empty).Contains(trend.Empty.Text), "missing trend treated as a sampled gap");
         trend.Raw.IsChecked = true;
-        CheckGap("已采样 30 秒，暂无均值");
+        CheckGap("已采样 30 秒 / 60 秒，暂无均值");
         Press(trend.Previous);
         CheckGap("本分钟没有原始电平");
         Show(data with { Estimated = null, Raw = raw with { Trend = [new(0, 60, null, -32), new(60, 60, null, null)], EnergyMean = null } });
         CheckGap("本分钟没有采样数据");
         Press(trend.Previous);
-        CheckGap("已采样 60 秒，暂无均值");
+        CheckGap("已采样 60 秒 / 60 秒，暂无均值");
         Press(trend.Previous);
-        CheckGap("已采样 60 秒，暂无均值　峰值 -32.0");
+        CheckGap("已采样 60 秒 / 60 秒，暂无均值　峰值 -32.0");
         Assert(!window.ReportWarning.IsVisible && !trend.Switch.IsVisible && trend.Plot.Focusable &&
             trend.Plot.ActualHeight >= 48 && trend.Chart.Children.Count == 0,
             "unplottable minutes lost inspection or drew a false mean");
         SnapshotReportViewport(window, new Size(540, 840), "study-report-no-means-compact.png");
         Show(data with { Raw = raw with { Trend = [] }, Estimated = estimate with { Trend = [] } });
-        Assert(trend.Empty.IsVisible && !trend.Inspector.IsVisible && trend.Detail.Text == "" && !trend.Marker.IsVisible,
+        Assert(trend.Empty.IsVisible && !trend.Inspector.IsVisible && trend.Detail.Text == "" && !trend.Marker.IsVisible &&
+            !trend.Previous.IsEnabled && !trend.Next.IsEnabled && !trend.Reset.IsEnabled && !trend.SparseLegend.IsVisible,
             "summary-only correction retained a minute");
         Checks.Add("Projected report: gaps, missing detail, no mean, peak-only minutes and accessible readout across unit changes");
     }
