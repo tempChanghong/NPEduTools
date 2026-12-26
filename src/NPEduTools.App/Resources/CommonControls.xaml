@@ -173,17 +173,19 @@
     <Setter Property="FontSize" Value="14" /><Setter Property="MinHeight" Value="46" />
     <Setter Property="Padding" Value="12,8" /><Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" /><Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource TeacherControlLineBrush}" /><Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Validation.ErrorTemplate" Value="{x:Null}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TeacherInputLineBrush}" /><Setter Property="BorderThickness" Value="1" />
     <Setter Property="SelectionBrush" Value="{DynamicResource TeacherSelectedBrush}" /><Setter Property="SelectionOpacity" Value="0.6" />
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="PasswordBox">
-      <Border x:Name="InputSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
-        <ScrollViewer x:Name="PART_ContentHost" />
-      </Border>
+      <Grid>
+        <Border x:Name="InputSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" />
+        <ScrollViewer x:Name="PART_ContentHost" Margin="1" />
+      </Grid>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" /></Trigger>
         <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" /><Setter TargetName="InputSurface" Property="BorderThickness" Value="2" /></Trigger>
-        <Trigger Property="Validation.HasError" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherErrorBrush}" /></Trigger>
-        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="InputSurface" Property="Opacity" Value="0.45" /></Trigger>
+        <Trigger Property="Validation.HasError" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherErrorBrush}" /><Setter TargetName="InputSurface" Property="BorderThickness" Value="2" /></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource TeacherDisabledBrush}" /><Setter TargetName="InputSurface" Property="Background" Value="{DynamicResource TeacherPageBrush}" /><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherDisabledBrush}" /></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
@@ -211,7 +213,8 @@
     <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
     <Setter Property="MinHeight" Value="46" /><Setter Property="FontSize" Value="14" />
     <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" /><Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource TeacherControlLineBrush}" /><Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Validation.ErrorTemplate" Value="{x:Null}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TeacherInputLineBrush}" /><Setter Property="BorderThickness" Value="1" />
     <Setter Property="SelectedDateFormat" Value="Short" /><Setter Property="HorizontalContentAlignment" Value="Stretch" />
     <Setter Property="CalendarStyle" Value="{StaticResource TeacherCalendar}" />
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="DatePicker">
@@ -234,8 +237,8 @@
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" /></Trigger>
         <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" /><Setter TargetName="InputSurface" Property="BorderThickness" Value="2" /></Trigger>
         <Trigger Property="IsDropDownOpen" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" /><Setter TargetName="InputSurface" Property="BorderThickness" Value="2" /></Trigger>
-        <Trigger Property="Validation.HasError" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherErrorBrush}" /></Trigger>
-        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45" /></Trigger>
+        <Trigger Property="Validation.HasError" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherErrorBrush}" /><Setter TargetName="InputSurface" Property="BorderThickness" Value="2" /></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource TeacherDisabledBrush}" /><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherDisabledBrush}" /></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>

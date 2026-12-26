@@ -80,6 +80,13 @@ internal static partial class Program
             Assert(((TextBlock)window.FindName("RawValues")).Text == "-35.0 / -18.0", "raw mean/peak changed");
             Assert(((TextBlock)window.FindName("EstimatedValues")).Text == "57.0 / 78.0", "estimated mean/maximum changed");
             Assert(window.Trend.TrendTitle.Text.Contains("估算 dB(A)"), "trend unit missing");
+            ContrastCycle(window, "report", (paper, ink) =>
+            {
+                Assert(InkColor(window.Background) == paper && InkColor(window.Trend.TrendTitle.Foreground) == ink &&
+                    InkColor(window.SessionTime.Foreground) == ink && InkColor(window.OverviewTitle.Foreground) == ink,
+                    $"Report palette mismatch: {window.Background}, {window.Trend.TrendTitle.Foreground}, {window.SessionTime.Foreground}, {window.OverviewTitle.Foreground}");
+            });
+            Assert(InkColor(window.OverviewTitle.Foreground) == Color.FromRgb(144, 229, 191), "Report projection palette not restored");
             Assert(((TextBlock)window.FindName("OverviewTitle")).Text.Contains("估算 dB(A)") &&
                 ((TextBlock)window.FindName("PrimaryMean")).Text == "57.0" &&
                 ((TextBlock)window.FindName("PrimaryMaximum")).Text == "78.0" &&

@@ -317,9 +317,9 @@ public partial class MainWindow : Window
             _trayPause.Enabled = TouchPowerButton.IsEnabled && _touchState?.Running == true;
             _trayPause.Text = _touchState?.Paused == true ? "继续触摸辅助" : "暂停触摸辅助";
         }
-        TouchStatusDot.Fill = new System.Windows.Media.SolidColorBrush(
-            (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(
-                _touchState?.Error is not null ? "#CD7552" : _touchState?.Running != true ? "#9BA8AD" : _touchState.Paused ? "#C69A4F" : "#147D68"));
+        TouchStatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty,
+            _touchState?.Error is not null ? "TeacherErrorBrush" : _touchState?.Running != true ? "TeacherMutedBrush" :
+            _touchState.Paused ? "TeacherWarningBrush" : "TeacherSuccessBrush");
         RefreshQuick();
     }
 

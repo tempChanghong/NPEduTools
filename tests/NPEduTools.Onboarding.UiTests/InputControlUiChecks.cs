@@ -8,6 +8,8 @@ internal static partial class Program
 {
     private static void RunInputControlChecks()
     {
+        CheckHomeContrast();
+        CheckFieldContrast();
         // Real application resources and native WPF controls; no App startup,
         // device enumeration, production configuration or sensor acquisition.
         var date = new DatePicker { Width = 290, Margin = new Thickness(0, 8, 0, 8) };

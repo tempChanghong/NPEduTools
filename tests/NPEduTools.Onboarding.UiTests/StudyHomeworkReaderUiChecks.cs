@@ -167,6 +167,20 @@ internal static partial class Program
                 Math.Abs(body.ActualWidth - 1776) < 1 && Math.Abs(body.ActualHeight - 792) < 1,
                 "default Fit or reference content dimensions changed");
             Snapshot(window, $"study-reader-{kind}-fit.png");
+            if (!manual)
+            {
+                var page = body.PageIndex;
+                var position = body.Position;
+                var time = surface.Clock.Text;
+                var sheet = Descendants<HomeworkReadingPaper>(body).Single();
+                ContrastCycle(window, "reader", (paper, ink) =>
+                {
+                    Assert(InkColor(reader.Background) == paper && InkColor(surface.Clock.Foreground) == ink &&
+                        InkColor((Brush)sheet.GetValue(HomeworkReadingPaper.ContrastInkProperty)) == ink &&
+                        body.PageIndex == page && body.Position == position && surface.Clock.Text == time, "Theme changed reading state or left stale ink");
+                });
+                Assert(sheet.GetValue(HomeworkReadingPaper.ContrastInkProperty) is null && body.Position == position, "Reader did not restore");
+            }
 
             if (!manual)
             {
@@ -178,9 +192,20 @@ internal static partial class Program
                 state = state with { SchoolNow = state.Window!.Start.AddSeconds(50) };
                 Apply();
                 Assert(back.IsKeyboardFocused && body.Position?.ItemId == "lab", "stage cover did not restore the reader focus and item");
-                var image = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 255, 255, 255, 255 }, 4);
+                var image = BitmapSource.Create(3, 2, 96, 96, PixelFormats.Bgra32, null,
+                    new uint[] { 0xff96ccb2, 0xfff8fbfa, 0xffd8d9fa, 0xfff8fbfa, 0xff96ccb2, 0xfff8fbfa }, 12);
                 surface.ApplySeating("cover", 1, image);
                 Assert(Element<Border>("SeatingOverlay").IsVisible, "automatic seating did not cover the reader");
+                var viewer = surface.SeatingViewer;
+                viewer.RestorePosition(new(2, new(.63, .42)));
+                window.UpdateLayout();
+                var seat = viewer.CapturePosition();
+                ContrastCycle(window, "seating", (paper, ink) =>
+                {
+                    Assert(InkColor(viewer.Background) == paper && InkColor(viewer.GestureHint.Foreground) == ink &&
+                        viewer.Map.Source == image && seat.Scale == 2 && viewer.CapturePosition() == seat, "Theme changed seat map or zoom");
+                });
+                viewer.RestorePosition(new(1, new(.5, .5)));
                 Blocked(escapeClosesSeating: true);
                 Assert(back.IsKeyboardFocused && body.Position?.ItemId == "lab", "seating did not restore reader focus and item");
             }
@@ -236,7 +261,19 @@ internal static partial class Program
                 "picker did not isolate its input or filtered assignment list");
             CheckChoiceRows();
             if (!manual) CheckHomeworkChoiceLabels(surface);
-            if (!manual) Snapshot(window, "study-reader-school-picker.png");
+            if (!manual)
+            {
+                Snapshot(window, "study-reader-school-picker.png");
+                int index = choices.SelectedIndex;
+                ContrastCycle(window, "picker", (paper, _) =>
+                {
+                    var selected = Row(index);
+                    var tile = (Border)selected.Template.FindName("ChoiceSurface", selected);
+                    var labels = Descendants<TextBlock>(selected).Where(t => t.IsVisible).ToArray();
+                    Assert(selected.IsSelected && InkColor(tile.Background) != paper && labels.Length >= 3 &&
+                        labels.All(t => InkColor(t.Foreground) == paper), "Selected assignment lost highlight text");
+                });
+            }
             Press(choices, Key.Escape);
             Assert(reader.IsVisible && !picker.IsVisible && pick.IsKeyboardFocused, "first Escape did not close only the picker");
             Activate(pick);

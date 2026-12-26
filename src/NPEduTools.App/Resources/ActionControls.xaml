@@ -11,6 +11,7 @@
   <SolidColorBrush x:Key="TeacherMutedBrush" Color="#52635A" />
   <SolidColorBrush x:Key="TeacherLineBrush" Color="#DCE3DE" />
   <SolidColorBrush x:Key="TeacherChoiceLineBrush" Color="#75877E" />
+  <SolidColorBrush x:Key="TeacherInputLineBrush" Color="#75877E" />
   <SolidColorBrush x:Key="TeacherControlLineBrush" Color="#AFBDB5" />
   <SolidColorBrush x:Key="TeacherAccentBrush" Color="#116B58" />
   <SolidColorBrush x:Key="TeacherAccentHoverBrush" Color="#0F5748" />

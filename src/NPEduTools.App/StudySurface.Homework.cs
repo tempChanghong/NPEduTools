@@ -265,20 +265,25 @@ public partial class StudySurface
                 _ when _overviewPreparationFailed => "今日作业暂时无法排版",
                 _ => _loadedHomework is null ? "今日作业待同步" : "今日暂无作业"
             };
-            var label = new TextBlock { Text = message, FontSize = OverviewBodySize, Foreground = Muted,
+            var label = new TextBlock { Text = message, FontSize = OverviewBodySize,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "StudyStatusMuted");
             Grid.SetRowSpan(label, 2); Grid.SetColumnSpan(label, page.Wide ? 2 : 3); HomeworkGrid.Children.Add(label); return;
         }
         for (int i = 0; i < page.Items.Count; i++)
         {
             var part = page.Items[i];
             var stack = new StackPanel { Margin = new(0, 0, 32, 10) };
-            stack.Children.Add(new TextBlock { Text = part.Item.Subject + (part.Parts > 1 ? $" · {part.Part}/{part.Parts}" : ""), FontSize = 28,
-                FontWeight = FontWeights.SemiBold, Foreground = Collecting, TextTrimming = TextTrimming.CharacterEllipsis });
+            var heading = new TextBlock { Text = part.Item.Subject + (part.Parts > 1 ? $" · {part.Part}/{part.Parts}" : ""), FontSize = 28,
+                FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+            heading.SetResourceReference(TextBlock.ForegroundProperty, "StudyMint");
+            stack.Children.Add(heading);
             string sources = string.Join(" · ", part.Item.Sources.Select(source => source.Name));
-            stack.Children.Add(new TextBlock { Text = sources, ToolTip = sources, FontSize = 19, Foreground = Muted,
-                TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(0, 3, 0, 7) });
-            stack.Children.Add(new TextBlock { Text = part.Text, FontSize = OverviewBodySize, HorizontalAlignment = HorizontalAlignment.Left, FontWeight = FontWeights.Normal, Foreground = Brushes.White,
+            var attribution = new TextBlock { Text = sources, ToolTip = sources, FontSize = 19,
+                TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(0, 3, 0, 7) };
+            attribution.SetResourceReference(TextBlock.ForegroundProperty, "StudyStatusMuted");
+            stack.Children.Add(attribution);
+            stack.Children.Add(new TextBlock { Text = part.Text, FontSize = OverviewBodySize, HorizontalAlignment = HorizontalAlignment.Left, FontWeight = FontWeights.Normal,
                 TextWrapping = TextWrapping.Wrap, Width = page.Wide ? StudyHomeworkPages.WideWidth : StudyHomeworkPages.CompactWidth });
             Grid.SetColumn(stack, page.Wide ? i : i % 3); Grid.SetRow(stack, page.Wide || page.Tall ? 0 : i / 3);
             if (page.Wide || page.Tall) Grid.SetRowSpan(stack, 2);

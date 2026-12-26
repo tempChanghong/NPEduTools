@@ -88,8 +88,11 @@ public sealed class HomeworkReaderView : Grid
     private void Notify() => ReadingChanged?.Invoke(this, EventArgs.Empty);
     private void Message(string text)
     {
-        EmptyView(); Children.Add(new TextBlock { Text = text, Foreground = HomeworkReadingText.SourceBrush, FontSize = 28,
-            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center });
+        EmptyView();
+        var message = new TextBlock { Text = text, FontSize = 28,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        message.SetResourceReference(TextBlock.ForegroundProperty, "StudyPaperSource");
+        Children.Add(message);
     }
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {

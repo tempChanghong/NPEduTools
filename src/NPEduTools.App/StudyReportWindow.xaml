@@ -3,20 +3,13 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  xmlns:local="clr-namespace:NPEduTools.App"
  Title="自习报告" WindowStyle="None" ResizeMode="NoResize" WindowState="Maximized"
- Background="#0B1311" Foreground="#F4F8F6" Topmost="True" ShowInTaskbar="False"
+ Background="{DynamicResource StudyReportPage}" Foreground="{DynamicResource StudyReportText}" Topmost="True" ShowInTaskbar="False"
  FontFamily="{DynamicResource TeacherFont}" FontSize="16" PreviewKeyDown="ReportKeys">
- <Grid x:Name="ReportRoot" SizeChanged="ReportResized">
+ <Grid x:Name="ReportRoot" Style="{DynamicResource StudyReportPalette}" SizeChanged="ReportResized">
   <Grid.Resources>
-   <SolidColorBrush x:Key="TeacherPageBrush" Color="#0B1311"/>
-   <SolidColorBrush x:Key="TeacherTextBrush" Color="#F4F8F6"/>
-   <SolidColorBrush x:Key="TeacherMutedBrush" Color="#B6C9C0"/>
-   <SolidColorBrush x:Key="TeacherAccentBrush" Color="#90E5BF"/>
-   <SolidColorBrush x:Key="TeacherOnAccentBrush" Color="#0B3023"/>
-   <SolidColorBrush x:Key="TeacherHoverBrush" Color="#29443A"/>
-   <SolidColorBrush x:Key="TeacherLineBrush" Color="#344A41"/>
    <Style x:Key="Panel" TargetType="Border">
-    <Setter Property="Background" Value="#14211D"/>
-    <Setter Property="BorderBrush" Value="#283B33"/>
+    <Setter Property="Background" Value="{DynamicResource StudyReportPanel}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource StudyReportLine}"/>
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="18"/>
     <Setter Property="Padding" Value="22,10"/>
@@ -25,7 +18,7 @@
     <Setter Property="ItemTemplate">
      <Setter.Value>
       <DataTemplate>
-       <Border BorderThickness="0,1,0,0" BorderBrush="{StaticResource TeacherLineBrush}" Padding="0,5">
+       <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource TeacherLineBrush}" Padding="0,5">
         <DockPanel>
          <TextBlock Text="{Binding Label}" Style="{DynamicResource Caption}" Margin="0,0,14,0" VerticalAlignment="Center"/>
          <TextBlock Text="{Binding Value}" TextAlignment="Right" TextWrapping="Wrap" FontWeight="SemiBold"/>
@@ -50,10 +43,10 @@
          <Thumb MinHeight="32">
           <Thumb.Template>
            <ControlTemplate TargetType="Thumb">
-            <Border Background="Transparent"><Border x:Name="Grip" Background="#638779" CornerRadius="4" Margin="6,0,4,0"/></Border>
+            <Border Background="Transparent"><Border x:Name="Grip" Background="{DynamicResource StudyReportGrip}" CornerRadius="4" Margin="6,0,4,0"/></Border>
             <ControlTemplate.Triggers>
-             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{StaticResource TeacherMutedBrush}"/></Trigger>
-             <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="{StaticResource TeacherAccentBrush}"/></Trigger>
+             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource TeacherMutedBrush}"/></Trigger>
+             <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource TeacherAccentBrush}"/></Trigger>
             </ControlTemplate.Triggers>
            </ControlTemplate>
           </Thumb.Template>
@@ -77,7 +70,7 @@
     </Setter.Value></Setter>
    </Style>
    <Style x:Key="Caption" TargetType="TextBlock">
-    <Setter Property="Foreground" Value="{StaticResource TeacherMutedBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}"/>
     <Setter Property="TextWrapping" Value="Wrap"/>
    </Style>
    <Style x:Key="Heading" TargetType="TextBlock">
@@ -89,18 +82,20 @@
     <Setter Property="MinHeight" Value="50"/>
     <Setter Property="MinWidth" Value="132"/>
     <Setter Property="FontSize" Value="17"/>
-    <Setter Property="Foreground" Value="{StaticResource TeacherTextBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Template">
       <Setter.Value>
        <ControlTemplate TargetType="Button">
-        <Border x:Name="Surface" Padding="14,6" Background="#20372E" CornerRadius="12" BorderBrush="#526D61" BorderThickness="2">
+        <Border x:Name="Surface" Padding="14,6" Background="{DynamicResource StudyReportButton}" CornerRadius="12" BorderBrush="{DynamicResource StudyReportButtonLine}" BorderThickness="2">
          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Border>
         <ControlTemplate.Triggers>
-         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#304C40"/></Trigger>
-         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Background" Value="#426454"/></Trigger>
-         <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="White"/></Trigger>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource StudyReportHover}"/></Trigger>
+         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource StudyReportPressed}"/>
+          <Setter TargetName="Surface" Property="RenderTransform"><Setter.Value><TranslateTransform Y="2"/></Setter.Value></Setter>
+         </Trigger>
+         <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource StudyText}"/><Setter TargetName="Surface" Property="BorderThickness" Value="3"/><Setter TargetName="Surface" Property="Margin" Value="-1"/></Trigger>
         </ControlTemplate.Triggers>
        </ControlTemplate>
       </Setter.Value>
@@ -125,17 +120,17 @@
      </StackPanel>
      <Button Style="{StaticResource ReportAction}" x:Name="CloseReport" Content="关闭报告" MinWidth="126" MinHeight="54" VerticalAlignment="Center"
              FontSize="18" FontWeight="SemiBold" Cursor="Hand" ToolTip="关闭报告 (Esc)" Click="CloseReportClicked"
-             Foreground="{StaticResource TeacherTextBrush}"/>
+             Foreground="{DynamicResource TeacherTextBrush}"/>
     </StackPanel>
    </Grid>
    <ScrollViewer x:Name="Body" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
     <StackPanel>
-     <Border Style="{StaticResource Panel}" Background="#163229" BorderBrush="#254B3C">
+     <Border Style="{StaticResource Panel}" Background="{DynamicResource StudyReportHero}" BorderBrush="{DynamicResource StudyReportHeroLine}">
       <StackPanel>
        <WrapPanel x:Name="OverviewLine" Margin="0,0,0,4">
-        <TextBlock x:Name="OverviewTitle" Style="{StaticResource Heading}" Foreground="{StaticResource TeacherAccentBrush}" Margin="0,0,20,0"/>
+        <TextBlock x:Name="OverviewTitle" Style="{StaticResource Heading}" Foreground="{DynamicResource TeacherAccentBrush}" Margin="0,0,20,0"/>
         <TextBlock x:Name="UnitCoverage" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,18,0"/>
-        <TextBlock x:Name="ReportWarning" Foreground="#FFDA91" FontWeight="Medium" VerticalAlignment="Center"
+        <TextBlock x:Name="ReportWarning" Foreground="{DynamicResource StudySeatingWarningText}" FontWeight="Medium" VerticalAlignment="Center"
                    TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
        </WrapPanel>
        <Grid x:Name="HeroMetrics">
@@ -143,10 +138,10 @@
         <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <TextBlock x:Name="PrimaryMean" Style="{StaticResource Hero}" VerticalAlignment="Center"/>
         <TextBlock Grid.Row="1" Text="能量均值" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
-        <Border Grid.Column="1" Grid.RowSpan="2" Background="#406054" Margin="0,10,0,4"/>
+        <Border Grid.Column="1" Grid.RowSpan="2" Background="{DynamicResource StudyReportDivider}" Margin="0,10,0,4"/>
         <TextBlock x:Name="PrimaryMaximum" Grid.Column="2" Style="{StaticResource Hero}" VerticalAlignment="Center"/>
         <TextBlock Grid.Column="2" Grid.Row="1" x:Name="MaximumCaption" Style="{StaticResource Caption}" HorizontalAlignment="Center"/>
-        <Border Grid.Column="3" Grid.RowSpan="2" Background="#406054" Margin="0,10,0,4"/>
+        <Border Grid.Column="3" Grid.RowSpan="2" Background="{DynamicResource StudyReportDivider}" Margin="0,10,0,4"/>
         <Viewbox Grid.Column="4" StretchDirection="DownOnly" Margin="8,0">
          <TextBlock x:Name="HighDuration" FontWeight="SemiBold" AutomationProperties.Name="高线以上时长">
           <Run x:Name="HighMinutes" FontFamily="{Binding FontFamily, ElementName=PrimaryMean}"/><Run x:Name="MinutesUnit" Text=" 分 "/><Run x:Name="HighSeconds" FontFamily="{Binding FontFamily, ElementName=PrimaryMean}"/><Run x:Name="SecondsUnit" Text=" 秒"/>
@@ -186,7 +181,7 @@
         <StackPanel x:Name="StatisticsContent">
         <DockPanel>
          <TextBlock DockPanel.Dock="Right" x:Name="RawActive" Text="当前单位" VerticalAlignment="Center"
-                    Foreground="{StaticResource TeacherAccentBrush}" FontWeight="Medium" Margin="8,0,0,0"/>
+                    Foreground="{DynamicResource TeacherAccentBrush}" FontWeight="Medium" Margin="8,0,0,0"/>
          <TextBlock TextWrapping="Wrap" x:Name="RawTitle" Text="原始电平 · dBFS" Style="{StaticResource Heading}"/>
         </DockPanel>
         <TextBlock x:Name="RawValues" Style="{StaticResource Number}" Margin="0,5,0,0"/>
@@ -199,7 +194,7 @@
         <StackPanel>
         <DockPanel>
          <TextBlock DockPanel.Dock="Right" x:Name="EstimatedActive" Text="当前单位" VerticalAlignment="Center"
-                    Foreground="{StaticResource TeacherAccentBrush}" FontWeight="Medium" Margin="8,0,0,0"/>
+                    Foreground="{DynamicResource TeacherAccentBrush}" FontWeight="Medium" Margin="8,0,0,0"/>
          <TextBlock TextWrapping="Wrap" x:Name="EstimatedTitle" Text="外部参考 · 估算 dB(A)" Style="{StaticResource Heading}"/>
         </DockPanel>
         <TextBlock x:Name="EstimatedValues" Style="{StaticResource Number}" Margin="0,5,0,0"/>

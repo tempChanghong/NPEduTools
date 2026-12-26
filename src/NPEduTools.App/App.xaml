@@ -23,20 +23,23 @@
       <Setter Property="MinHeight" Value="46" />
       <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
       <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource TeacherControlLineBrush}" />
+      <Setter Property="Validation.ErrorTemplate" Value="{x:Null}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource TeacherInputLineBrush}" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="SelectionBrush" Value="{DynamicResource TeacherSelectedBrush}" />
       <Setter Property="SelectionOpacity" Value="0.6" />
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
-        <Border x:Name="InputSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
-          <ScrollViewer x:Name="PART_ContentHost" />
-        </Border>
+        <Grid>
+          <Border x:Name="InputSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" />
+          <ScrollViewer x:Name="PART_ContentHost" Margin="1" />
+        </Grid>
         <ControlTemplate.Triggers>
+          <Trigger Property="TextBoxBase.IsReadOnly" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherControlLineBrush}" /></Trigger>
           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" /></Trigger>
           <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" /><Setter TargetName="InputSurface" Property="BorderThickness" Value="2" /></Trigger>
-          <Trigger Property="Validation.HasError" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherErrorBrush}" /></Trigger>
-          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="InputSurface" Property="Opacity" Value="0.45" /></Trigger>
+          <Trigger Property="Validation.HasError" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherErrorBrush}" /><Setter TargetName="InputSurface" Property="BorderThickness" Value="2" /></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource TeacherDisabledBrush}" /><Setter TargetName="InputSurface" Property="Background" Value="{DynamicResource TeacherPageBrush}" /><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherDisabledBrush}" /></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>

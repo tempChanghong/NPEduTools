@@ -27,6 +27,13 @@
         <Setter Property="Foreground" Value="{DynamicResource TeacherOnAccentBrush}"/>
        </Trigger>
        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource TeacherTextBrush}"/></Trigger>
+       <MultiTrigger>
+        <MultiTrigger.Conditions>
+         <Condition Property="IsKeyboardFocused" Value="True"/>
+         <Condition Property="IsChecked" Value="True"/>
+        </MultiTrigger.Conditions>
+        <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource TeacherOnAccentBrush}"/>
+       </MultiTrigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
     </Setter.Value>

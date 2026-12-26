@@ -58,8 +58,8 @@
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="Surface" TargetType="Border">
-      <Setter Property="Background" Value="White" /><Setter Property="CornerRadius" Value="16" />
-      <Setter Property="BorderBrush" Value="#E5EBE7" /><Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" /><Setter Property="CornerRadius" Value="16" />
+      <Setter Property="BorderBrush" Value="{DynamicResource TeacherLineBrush}" /><Setter Property="BorderThickness" Value="1" />
       <Setter Property="Padding" Value="22" /><Setter Property="Margin" Value="0,0,0,18" />
     </Style>
     <Style x:Key="SettingsCard" TargetType="Border" BasedOn="{StaticResource SettingsGroupSurface}">
@@ -626,27 +626,27 @@
             <Expander Header="设备准备与课堂辅助" FontSize="14" Margin="0,8,0,0"><StackPanel>
             <Border Style="{StaticResource Surface}" Padding="16"><DockPanel>
               <Button x:Name="HomeStudyDevicesButton" DockPanel.Dock="Right" Content="查看设备" Click="WorkspaceDevicesClicked" Style="{StaticResource Quiet}" Margin="12,0,0,0"/>
-              <StackPanel><TextBlock x:Name="WorkspaceReadiness" Text="设备状态待确认" TextWrapping="Wrap"/><TextBlock x:Name="WorkspaceReference" Text="参考状态请在校准页核对" FontSize="12" Foreground="#61786B" TextWrapping="Wrap" Margin="0,6,0,0"/></StackPanel>
+              <StackPanel><TextBlock Foreground="{DynamicResource TeacherTextBrush}" x:Name="WorkspaceReadiness" Text="设备状态待确认" TextWrapping="Wrap"/><TextBlock x:Name="WorkspaceReference" Text="参考状态请在校准页核对" FontSize="12" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap" Margin="0,6,0,0"/></StackPanel>
             </DockPanel></Border>
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="12" /><ColumnDefinition /></Grid.ColumnDefinitions>
               <Border Style="{StaticResource Surface}" Padding="16" Margin="0,0,0,12">
                 <StackPanel>
-                  <TextBlock Text="ClassIsland" FontFamily="{DynamicResource TeacherFont}" FontSize="16" FontWeight="SemiBold" />
-                  <TextBlock Foreground="#526A60" FontSize="13" Margin="0,10,0,4" TextWrapping="Wrap"><Run Text="{Binding Subject, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding State, Mode=OneWay}" /></TextBlock>
-                  <TextBlock Text="{Binding Connection}" Foreground="#718089" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,12" AutomationProperties.AutomationId="Connection" />
-                  <WrapPanel><Button x:Name="StartButton" Content="启动" Padding="14,8" Click="StartClicked" AutomationProperties.AutomationId="StartClassIsland" Margin="0,0,6,0" /><Button Content="连接设置" Style="{StaticResource Quiet}" Click="ConnectionsSettingsClicked" AutomationProperties.AutomationId="OpenConnectionSettings" Padding="10,8" /></WrapPanel>
+                  <TextBlock Foreground="{DynamicResource TeacherTextBrush}" Text="ClassIsland" FontFamily="{DynamicResource TeacherFont}" FontSize="16" FontWeight="SemiBold" />
+                  <TextBlock Foreground="{DynamicResource TeacherMutedBrush}" FontSize="13" Margin="0,10,0,4" TextWrapping="Wrap"><Run Text="{Binding Subject, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding State, Mode=OneWay}" /></TextBlock>
+                  <TextBlock Text="{Binding Connection}" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,12" AutomationProperties.AutomationId="Connection" />
+                  <WrapPanel Margin="0,-3,0,-3"><Button x:Name="StartButton" Content="启动" Padding="14,8" Click="StartClicked" AutomationProperties.AutomationId="StartClassIsland" Margin="0,3,6,3" /><Button Content="连接设置" Margin="0,3" Style="{StaticResource Quiet}" Click="ConnectionsSettingsClicked" AutomationProperties.AutomationId="OpenConnectionSettings" Padding="10,8" /></WrapPanel>
                 </StackPanel>
               </Border>
               <Border Grid.Column="2" Style="{StaticResource Surface}" Padding="16" Margin="0,0,0,12">
                 <StackPanel>
-                  <TextBlock Text="触摸翻页" FontSize="16" FontWeight="SemiBold" />
-                  <TextBlock Text="PowerPoint 动画与幻灯片" Foreground="#718089" FontSize="12" Margin="0,10,0,4" TextWrapping="Wrap" />
+                  <TextBlock Foreground="{DynamicResource TeacherTextBrush}" Text="触摸翻页" FontSize="16" FontWeight="SemiBold" />
+                  <TextBlock Text="PowerPoint 动画与幻灯片" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" Margin="0,10,0,4" TextWrapping="Wrap" />
                   <Grid Margin="0,0,0,12"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
-                    <Ellipse x:Name="TouchStatusDot" Fill="#9BA8AD" Width="6" Height="6" Margin="0,5,8,0" VerticalAlignment="Top" />
-                    <TextBlock x:Name="TouchStatusText" Grid.Column="1" Text="正在连接后台…" Foreground="#718089" FontSize="12" TextWrapping="Wrap" AutomationProperties.AutomationId="TouchStatus" />
+                    <Ellipse x:Name="TouchStatusDot" Fill="{DynamicResource TeacherMutedBrush}" Width="6" Height="6" Margin="0,5,8,0" VerticalAlignment="Top" />
+                    <TextBlock x:Name="TouchStatusText" Grid.Column="1" Text="正在连接后台…" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" TextWrapping="Wrap" AutomationProperties.AutomationId="TouchStatus" />
                   </Grid>
-                  <WrapPanel><Button x:Name="TouchPowerButton" Content="开启辅助" Style="{StaticResource Primary}" Padding="14,8" Margin="0,0,6,0" IsEnabled="False" Click="TouchPowerClicked" AutomationProperties.AutomationId="TouchPower" /><Button x:Name="TouchPauseButton" Content="暂停辅助" Padding="12,8" Click="TouchPauseClicked" Visibility="Collapsed" AutomationProperties.AutomationId="TouchPause" /></WrapPanel>
+                  <WrapPanel Margin="0,-3,0,-3"><Button x:Name="TouchPowerButton" Content="开启辅助" Style="{StaticResource Primary}" Padding="14,8" Margin="0,3,6,3" IsEnabled="False" Click="TouchPowerClicked" AutomationProperties.AutomationId="TouchPower" /><Button x:Name="TouchPauseButton" Margin="0,3" Content="暂停辅助" Padding="12,8" Click="TouchPauseClicked" Visibility="Collapsed" AutomationProperties.AutomationId="TouchPause" /></WrapPanel>
                 </StackPanel>
               </Border>
             </Grid>

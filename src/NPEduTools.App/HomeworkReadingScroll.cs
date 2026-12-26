@@ -18,6 +18,7 @@ internal sealed class HomeworkReadingScroll : FrameworkElement, IScrollInfo
     {
         _lines = lines; _family = family; _dpi = dpi; _scrolled = scrolled;
         _requested = _lines.LineAt(anchor) * _lines.LineHeight;
+        SetResourceReference(HomeworkReadingPaper.ContrastInkProperty, "StudyPaperContrastInk");
         ClipToBounds = true;
         AutomationProperties.SetName(this, "作业正文");
     }
@@ -53,7 +54,7 @@ internal sealed class HomeworkReadingScroll : FrameworkElement, IScrollInfo
         int first = FirstVisibleLine;
         int last = (int)Math.Ceiling((VerticalOffset + ViewportHeight) / _lines.LineHeight);
         using var text = new HomeworkReadingText(_family, _dpi);
-        text.Draw(dc, _lines, new(0, -VerticalOffset), HomeworkReadingText.BodyBrush, first, last);
+        text.Draw(dc, _lines, new(0, -VerticalOffset), (Brush?)GetValue(HomeworkReadingPaper.ContrastInkProperty) ?? HomeworkReadingText.BodyBrush, first, last);
     }
     public void SetVerticalOffset(double offset)
     {

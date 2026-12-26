@@ -39,7 +39,7 @@ public partial class StudySurface : UserControl
         PhotoStorageStatus.Visibility = storageStatus is null ? Visibility.Collapsed : Visibility.Visible;
         CameraIndicator.ToolTip = text;
         AutomationProperties.SetName(CameraIndicator, text);
-        CameraIndicator.BorderBrush = photos?.State is "Capturing" or "Ready" ? Brushes.LightSlateGray : Brushes.DimGray;
+        CameraIndicator.SetResourceReference(Border.BorderBrushProperty, photos?.State is "Capturing" or "Ready" ? "StudyCameraReady" : "StudyCameraIdle");
     }
     private readonly StudyPresentationTimeline _timeline;
     public event Action? RefreshCompleted;
@@ -72,14 +72,6 @@ public partial class StudySurface : UserControl
     private string _edgeBand = "None";
     private SchoolNoiseWindow? _progressWindow;
     private int _progressStep = -1;
-    private static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(187, 192, 196));
-    private static readonly Brush Collecting = FrozenBrush(155, 230, 193);
-    private static readonly Brush MediumEdge = FrozenBrush(255, 177, 48);
-    private static readonly Brush HighEdge = FrozenBrush(229, 43, 58);
-    private static readonly Brush MediumBand = FrozenBrush(255, 215, 139);
-    private static readonly Brush HighBand = FrozenBrush(255, 174, 168);
-    private static readonly Brush MediumBackground = FrozenBrush(66, 49, 23);
-    private static readonly Brush HighBackground = FrozenBrush(82, 32, 36);
 
     public StudySurface(Func<Task> hide, Action manage, bool muted = false, TimeProvider? time = null,
         Func<string, StudyHostState, Task<bool>>? reminderPermission = null,Func<Task>? end=null)
@@ -157,7 +149,7 @@ public partial class StudySurface : UserControl
             manual && state.Manual!.HideSeconds is null ? "临时收起后不自动返回；后台监测与照片策略继续。" :
             "临时收起后，当前 Windows 会话连续无操作达到设定时长才返回；操作其他软件也会重新计时。后台监测与照片策略继续。";
         if (!_clockTimer.IsEnabled || !fresh) RenderClock();
-        PhaseText.Foreground = fresh ? Collecting : Muted;
+        PhaseText.SetResourceReference(TextBlock.ForegroundProperty, fresh ? "StudyMint" : "StudyStatusMuted");
         PhaseText.Text = !fresh
             ? (manual ? "本机状态待同步" : state.PolicyState == "UNAVAILABLE" ? "自习安排待同步" : "学校时间待同步")
             : state.Phase switch { "Preparing" => "准备开始", "Active" => "自习进行中", "Ended" => "本次自习结束", _ => "自习暂停" };
@@ -179,12 +171,12 @@ public partial class StudySurface : UserControl
             state.Execution?.Reason == "MICROPHONE_NOT_CONFIGURED" ? "尚未选择麦克风" :
             state.Execution?.Reason == "MICROPHONE_DISCONNECTED" ? "麦克风已断开 · 等待重连" :
             state.CaptureState switch { "STARTING" or "WAITING_FRESH_SIGNAL" or "ACTIVE" => "正在等待采样", "STOPPING" => "正在停止监测", "STOPPED" => "监测已停止", "FAULTED" => "监测暂不可用", _ => "尚未开始采集" });
-        NoiseStatus.Foreground = capturing ? Collecting : Muted;
+        NoiseStatus.SetResourceReference(TextBlock.ForegroundProperty, capturing ? "StudyMint" : "StudyStatusMuted");
         bool estimated = state.Settings?.Noise.Estimated is not null;
         var calibrationLabel = NoiseCalibrationPresentation.Describe(_calibration, _noise, fresh);
         CalibrationText.Text = calibrationLabel.Text;
         CalibrationBadge.ToolTip = calibrationLabel.Detail;
-        CalibrationText.Foreground = calibrationLabel.Tone switch { "Normal" => Collecting, "Warning" => SyncWarningText, _ => Muted };
+        CalibrationText.SetResourceReference(TextBlock.ForegroundProperty, calibrationLabel.Tone switch { "Normal" => "StudyMint", "Warning" => "StudySyncWarningText", _ => "StudyStatusMuted" });
         bool waitingForReference = fresh && _calibration is { State: "Saved", Method: "ManualReference" or "UsbReferenceBeta" } &&
             (_noise?.Estimate is null || state.Phase == "Preparing" && _noise.Estimate.State == "Stopped");
         NoiseDetail.Text = estimated ? waitingForReference ? "估算 dB(A) · 等待输入核对" :
@@ -227,6 +219,7 @@ public partial class StudySurface : UserControl
     private readonly DispatcherTimer _clockTimer = new(DispatcherPriority.Normal);
     private readonly StudyDisplayClock _displayClock;
 
+    private bool? _clockSynced;
     private void RenderClock()
     {
         if (_paused || _timeline.State is not { } state) return;
@@ -239,7 +232,11 @@ public partial class StudySurface : UserControl
         string text = now?.ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "--:--:--";
         if (Clock.Text != text) Clock.Text = text;
         if (NoticeTime.Text != text) NoticeTime.Text = text;
-        Clock.Foreground = synced ? Brushes.White : Muted;
+        if (_clockSynced != synced)
+        {
+            _clockSynced = synced;
+            Clock.SetResourceReference(TextBlock.ForegroundProperty, synced ? "StudyText" : "StudyStatusMuted");
+        }
         DateSource.Text = now is { } date ? $"{date.ToString("M月d日 dddd", CultureInfo.GetCultureInfo("zh-CN"))} · {source}" : "等待" + source;
 
         bool elapsed = state.Manual is { HasPlannedEnd: false };
@@ -265,22 +262,13 @@ public partial class StudySurface : UserControl
             _clockTimer.Start();
         }
     }
-    private static readonly Brush SyncNormal = FrozenBrush(132, 173, 154);
-    private static readonly Brush SyncWarning = FrozenBrush(209, 162, 101);
-    private static readonly Brush SyncMuted = FrozenBrush(105, 120, 131);
-    private static readonly Brush SyncWarningText = FrozenBrush(199, 177, 146);
-    private static readonly Brush SeatingStatusText = FrozenBrush(195, 215, 204);
-    private static readonly Brush SeatingWarningText = FrozenBrush(255, 218, 145);
-    private static readonly Brush SyncMutedText = FrozenBrush(147, 160, 169);
-    private static Brush FrozenBrush(byte r, byte g, byte b)
-    { var brush = new SolidColorBrush(Color.FromRgb(r, g, b)); brush.Freeze(); return brush; }
     private void RenderConnection(StudyHostState state, bool fresh)
     {
         var label = StudyConnectionPresentation.Describe(state, _connection, fresh);
         SyncText.Text = label.Text; SchoolSync.ToolTip = label.Detail;
-        SyncDot.Fill = label.Tone switch { "Normal" => SyncNormal, "Warning" => SyncWarning, _ => SyncMuted };
-        SeatingConnection.Foreground = label.Tone == "Warning" ? SeatingWarningText : SeatingStatusText;
-        SyncText.Foreground = label.Tone switch { "Normal" => Muted, "Warning" => SyncWarningText, _ => SyncMutedText };
+        SyncDot.SetResourceReference(Shape.FillProperty, label.Tone switch { "Normal" => "StudySyncNormal", "Warning" => "StudySyncWarning", _ => "StudySyncMuted" });
+        SeatingConnection.SetResourceReference(TextBlock.ForegroundProperty, label.Tone == "Warning" ? "StudySeatingWarningText" : "StudySeatingStatusText");
+        SyncText.SetResourceReference(TextBlock.ForegroundProperty, label.Tone switch { "Normal" => "StudyStatusMuted", "Warning" => "StudySyncWarningText", _ => "StudySyncMutedText" });
     }
     private void RenderProgress(StudyHostState state, DateTimeOffset? displayTime)
     {
@@ -335,7 +323,11 @@ public partial class StudySurface : UserControl
             if (point.Seconds < start) continue;
             if (point.Level is not { } level || !double.IsFinite(level) || point.Quality == "Invalid") { line = null; continue; }
             if (line is null || point.Seconds - prior > 1)
-            { line = new() { Stroke = Collecting, StrokeThickness = 3, StrokeLineJoin = PenLineJoin.Round }; TrendCanvas.Children.Add(line); }
+            {
+                line = new() { StrokeThickness = 3, StrokeLineJoin = PenLineJoin.Round };
+                line.SetResourceReference(Shape.StrokeProperty, "StudyMint");
+                TrendCanvas.Children.Add(line);
+            }
             double y = estimated ? (130 - Math.Clamp(level, 30, 130)) / 100 * 48 : -Math.Clamp(level, -100, 0) / 100 * 48;
             line.Points.Add(new((point.Seconds - start) / 60 * 360, y)); prior = point.Seconds;
         }
@@ -368,10 +360,12 @@ public partial class StudySurface : UserControl
         if (_edgeBand == band) return;
         _edgeBand = band;
         ThresholdText.Text = band switch { "High" => "高线以上", "Medium" => "中线以上", _ => "" };
-        ThresholdText.Foreground = band == "High" ? HighBand : MediumBand;
-        ThresholdBadge.Background = band == "High" ? HighBackground : MediumBackground;
+        ThresholdText.SetResourceReference(TextBlock.ForegroundProperty, band == "High" ? "StudyHighBand" : "StudyMediumBand");
+        ThresholdBadge.SetResourceReference(Border.BackgroundProperty, band == "High" ? "StudyHighBackground" : "StudyMediumBackground");
         ThresholdBadge.Visibility = band == "None" ? Visibility.Collapsed : Visibility.Visible;
-        if (band != "None") NoiseEdge.Resources["NoiseEdgeBrush"] = band == "High" ? HighEdge : MediumEdge;
+        if (band != "None")
+            foreach (var edge in NoiseEdge.Children.OfType<Rectangle>())
+                edge.SetResourceReference(Shape.FillProperty, band == "High" ? "StudyHighEdge" : "StudyMediumEdge");
         NoiseEdge.BeginAnimation(OpacityProperty, null);
         NoiseEdge.Visibility = band == "None" ? Visibility.Collapsed : Visibility.Visible;
         NoiseEdge.Opacity = band == "High" ? .85 : .36;
@@ -383,7 +377,11 @@ public partial class StudySurface : UserControl
     {
         DismissNotice(); _shownNotice = kind; int generation = _animationGeneration;
         NoticeTitle.Text = kind switch { "Preparing" => "准备开始", "Active" => "自习开始", "Discipline" => "注意纪律", _ => "自习结束" };
-        StageNotice.Background = new SolidColorBrush(kind switch { "Preparing" => Color.FromArgb(224, 241, 196, 15), "Active" => Color.FromArgb(224, 255, 59, 48), "Discipline" => Color.FromArgb(238, 158, 23, 32), _ => Color.FromArgb(224, 46, 204, 113) });
+        StageNotice.SetResourceReference(Border.BackgroundProperty, kind switch
+        {
+            "Preparing" => "StudyPreparing", "Active" => "StudyActive",
+            "Discipline" => "StudyDiscipline", _ => "StudyNotice"
+        });
         StageNotice.Visibility = Visibility.Visible;
         var intro = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(320)) { FillBehavior = FillBehavior.Stop };
         intro.Completed += (_, _) => { if (generation == _animationGeneration) { NoticeCopy.BeginAnimation(OpacityProperty, null); NoticeCopy.Opacity = 1; } };

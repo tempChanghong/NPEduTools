@@ -114,7 +114,7 @@ public partial class StudySurface
         string separator = _compactSeating && failed && canSwitch ? "\n" : "  ·  ";
         SeatingProgress.Text = hasImage && progress.Length > 0 ? $"{SeatingVersion.Text}{separator}{progress}" :
             hasImage ? SeatingVersion.Text : progress;
-        SeatingProgress.Foreground = failed ? SyncWarning : Collecting;
+        SeatingProgress.SetResourceReference(TextBlock.ForegroundProperty, failed ? "StudySyncWarning" : "StudyMint");
         UpdateSeatingDismissal(allowed && hasImage && SeatingOpen && _seatingAutomatic && !_editingSeating);
         if (!hasImage)
         {

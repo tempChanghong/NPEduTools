@@ -21,7 +21,7 @@ public partial class StudyReportWindow : Window
     {
         InitializeComponent();
         Trend.DockSwitch(UnitSlot);
-        Trend.Switch.Background = (System.Windows.Media.Brush)ReportRoot.FindResource("TeacherHoverBrush");
+        Trend.Switch.SetResourceReference(Border.BackgroundProperty, "TeacherHoverBrush");
         Trend.ChannelChanged += ShowOverview;
         Closing += (_, e) => { if (_shutdown) return; e.Cancel = true; _dismissed = _current; HideDisplay(); };
         _timer.Tick += (_, _) => Countdown();
