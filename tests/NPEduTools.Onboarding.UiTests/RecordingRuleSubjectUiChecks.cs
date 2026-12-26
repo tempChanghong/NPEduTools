@@ -195,6 +195,42 @@ internal static partial class Program
                 Assert(Saved().Filter.AllSubjects && Matches(b), "all-subject rule with no IDs required unnecessary reselection");
             });
             Checks.Add("Weekly profiles: legacy filter needs review even with matching IDs, all subjects remains usable");
+
+            store.Save(book with { Recurring = [fixedRule] });
+            Visit(b, (window, change) =>
+            {
+                window.RuleKind.SelectedIndex = 0;
+                window.UpdateLayout();
+                Tap(window.ReselectSubjects);
+                window.RuleEnabled.IsChecked = false;
+                Tap(window.ApplyRules);
+                Assert(Saved() is { Enabled: false, IsFixed: false, Filter: { AllSubjects: false, SubjectIds.Length: 0 } }
+                    && Saved().ProfileId == b.ProfileId && !Matches(b), "disabled reselection retained A subjects or was blocked");
+                window.RuleEnabled.IsChecked = true;
+                change(null);
+                Tap(window.ApplyRules);
+                Assert(!Saved().Enabled && window.RuleSubjectsError.Text.Contains("加载课表") &&
+                    window.AllSubjects.IsKeyboardFocused, "offline empty filter was enabled or lacked a usable alternative");
+            });
+            Checks.Add("Weekly profiles: disabled reselection may remain empty, offline activation still requires a choice");
+
+            var prior = Enumerable.Range(0, 64).Select(_ => Guid.NewGuid()).ToArray();
+            store.Save(book with { Recurring = [rule with { Filter = new(AllSubjects: true, SubjectIds: prior) }] });
+            Visit(a, (window, _) =>
+            {
+                window.AllSubjects.IsChecked = false;
+                window.Subjects.SelectedItems.Add(window.Subjects.Items[0]);
+                var before = File.ReadAllBytes(path);
+                Tap(window.ApplyRules);
+                Assert(window.RuleSubjectsError.Text.Contains("64") && before.SequenceEqual(File.ReadAllBytes(path)),
+                    "a 65th subject did not point to the filter");
+                window.AllSubjects.IsChecked = true;
+                window.RuleName.Text = "全部课程";
+                Tap(window.ApplyRules);
+                Assert(Saved().Name == "全部课程" && Saved().Filter.SubjectIds!.SequenceEqual(prior) && Matches(a),
+                    "inactive draft subjects blocked the all-subject plan or changed its saved selection");
+            });
+            Checks.Add("Weekly profiles: reject excess subjects at the field and ignore hidden edits in an all-subject plan");
         }
         finally
         {

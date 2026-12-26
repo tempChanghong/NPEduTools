@@ -176,6 +176,19 @@ public sealed class CalendarRecordingPlannerTests
         Assert.True(released[2].Selected);
         Assert.True(Assert.Single(CalendarRecordingPlanner.Build(book, Date.AddDays(1), null)).Selected);
     }
+    [Fact] public void WeeklyErrorsIdentifyTheFieldAndOldEmptyFiltersStayReadable()
+    {
+        var book = RecordingPlanBook.Create();
+        var rule = book.Recurring[0];
+        string? Reason(RecurringRecordingRule candidate) => CalendarRecordingPlanner.Validate(book with { Recurring = [candidate] });
+        Assert.Contains("规则名称", Reason(rule with { Name = "  " }));
+        Assert.Contains("80", Reason(rule with { Name = new string('课', 81) }));
+        Assert.Null(Reason(rule with { Name = new string('课', 80), From = Date, Until = Date }));
+        Assert.Contains("结束日期", Reason(rule with { From = Date, Until = Date.AddDays(-1) }));
+        Assert.Contains("固定时段", Reason(rule with { FixedStart = new(10, 0), FixedEnd = new(10, 0) }));
+        Assert.Null(Reason(rule with { Enabled = true, Filter = new(Weekdays: 0) }));
+        Assert.Null(Reason(rule with { Enabled = true, Filter = new(AllSubjects: false, SubjectIds: []) }));
+    }
     [Fact] public void OvernightAndDuplicateRulesAreRejected()
     {
         var book = RecordingPlanBook.Create();

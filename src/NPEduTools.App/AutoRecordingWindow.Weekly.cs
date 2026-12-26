@@ -61,6 +61,7 @@ public partial class AutoRecordingWindow
     private void CaptureRuleDraft()
     {
         if (_setting || RuleList.SelectedItem is not RuleChoice choice) return;
+        ClearRuleFieldError();
         CancelRuleDeletion();
         ClearPlanFeedback();
         var draft = new RuleDraft(RuleName.Text, RuleEnabled.IsChecked == true, RuleKind.SelectedIndex == 1,
@@ -98,6 +99,7 @@ public partial class AutoRecordingWindow
 
     private void LoadRuleEditor()
     {
+        ClearRuleFieldError();
         CancelRuleDeletion();
         var rule = SelectedRule;
         var draft = rule is null ? null : _ruleDrafts.GetValueOrDefault(rule.Id);

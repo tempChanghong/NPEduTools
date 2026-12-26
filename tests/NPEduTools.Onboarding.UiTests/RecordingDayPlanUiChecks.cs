@@ -9,7 +9,7 @@ using NPEduTools.Core;
 
 internal static partial class Program
 {
-    private enum PlanEditor { Day, Weekly, Policies, Dates }
+    private enum PlanEditor { Day, Weekly, Policies, Dates, Validation }
     private static void RunRecordingDayPlanChecks(PlanEditor editor = PlanEditor.Day)
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -27,6 +27,8 @@ internal static partial class Program
         var second = first with { Id = Guid.NewGuid(), Start = new(17, 0), End = new(17, 40) };
         var weeklyRule = new RecurringRecordingRule(Guid.NewGuid(), "上午课程", true, new(1, 3, LessonNumbers: [2, 3]));
         var conflict = new RecurringRecordingRule(Guid.NewGuid(), "物理课", true, new(4, 6, LessonNumbers: [3]));
+        if (editor == PlanEditor.Validation)
+            conflict = conflict with { Filter = new(Weekdays: 0, AllSubjects: false, SubjectIds: []) };
         var store = new RecordingPlanBookStore(planPath);
         store.Save(RecordingPlanBook.Create() with { Recurring = [weeklyRule, conflict], Dated = [first, second] });
         var type = typeof(AutoRecordingWindow);
@@ -48,6 +50,12 @@ internal static partial class Program
                 if (editor == PlanEditor.Dates)
                 {
                     CheckPlanDates(window, planPath, source);
+                    window.Shutdown();
+                    return;
+                }
+                if (editor == PlanEditor.Validation)
+                {
+                    CheckWeeklyRuleValidation(window, planPath, source);
                     window.Shutdown();
                     return;
                 }

@@ -38,16 +38,27 @@ public sealed record RecordingPlanBook(int Version, RecurringRecordingRule[] Rec
 public static class CalendarRecordingPlanner
 {
     public static string NormalizeSubject(string value) => Regex.Replace(value.Normalize(NormalizationForm.FormKC).Trim(), @"\s*([()])\s*", "$1");
+    public static string? ValidateRuleName(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? "请填写规则名称。" :
+        name.Length > 80 ? "规则名称最多 80 个字符。" : null;
+
     public static string? Validate(RecordingPlanBook book)
     {
         if (book.Version != 1 || book.DefaultExclusionsRevision is < 1 or > 2 || book.Recurring is null or { Length: > 64 } || book.Dated is null or { Length: > 256 } ||
             book.Overrides is null or { Length: > 512 } || book.Days is null or { Length: > 256 } ||
             book.ExcludedNames is null or { Length: > 128 } || book.Subjects is null or { Length: > 1024 }) return "计划格式或数量无效。";
-        if (book.Recurring.Any(r => r is null || r.Id == Guid.Empty || string.IsNullOrWhiteSpace(r.Name) || r.Name.Length > 80 ||
-                r.Filter is null || RecordingPlanner.Validate(r.Filter) is not null || r.From > r.Until ||
-                (r.FixedStart is null) != (r.FixedEnd is null) || r.FixedStart >= r.FixedEnd || r.ProfileId == Guid.Empty ||
-                r.Filter.SubjectIds?.Any(id => id == Guid.Empty) == true) ||
-            book.Recurring.Select(r => r.Id).Distinct().Count() != book.Recurring.Length) return "周期规则无效；固定时段必须在同一天内结束。";
+        var ruleIds = new HashSet<Guid>();
+        foreach (var rule in book.Recurring)
+        {
+            if (rule is null || rule.Id == Guid.Empty || !ruleIds.Add(rule.Id) || rule.Filter is null ||
+                rule.ProfileId == Guid.Empty || rule.Filter.SubjectIds?.Contains(Guid.Empty) == true)
+                return "每周安排的数据无效。";
+            if (ValidateRuleName(rule.Name) is { } nameError) return nameError;
+            if (RecordingPlanner.Validate(rule.Filter) is { } filterError) return filterError;
+            if (rule.From > rule.Until) return "结束日期不能早于生效日期。";
+            if ((rule.FixedStart is null) != (rule.FixedEnd is null) || rule.FixedStart >= rule.FixedEnd)
+                return "固定时段的开始和结束时间必须在同一天，且结束时间晚于开始时间。";
+        }
         if (book.Dated.Any(r => r is null || r.Id == Guid.Empty || string.IsNullOrWhiteSpace(r.Name) || r.Name.Length > 80 || r.End <= r.Start) ||
             book.Dated.Select(r => r.Id).Distinct().Count() != book.Dated.Length) return "指定日期时段无效。";
         if (book.Overrides.Any(o => o is null || o.Id == Guid.Empty || o.ProfileId == Guid.Empty || o.Number is < 1 or > 64 ||

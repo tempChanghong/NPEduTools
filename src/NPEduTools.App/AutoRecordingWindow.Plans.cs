@@ -89,8 +89,8 @@ public partial class AutoRecordingWindow
         if (!_writable || !SaveMargins.IsEnabled) return;
         if (SelectedRule is not { IsFixed: false } selected || RuleKind.SelectedIndex != 0)
         { SetPlanFeedback("请选择跟随课表的每周安排；固定时段按填写的起止时间录制。"); return; }
-        if (LeadMinutes.SelectedItem is not int before || TailMinutes.SelectedItem is not int after)
-        { SetPlanFeedback("请选择课前和课后分钟数。"); return; }
+        if (!CheckRuleMargins()) return;
+        int before = (int)LeadMinutes.SelectedItem, after = (int)TailMinutes.SelectedItem;
         bool saved = ChangeBook(b => b with { Recurring = b.Recurring.Select(r => r.Id == selected.Id
             ? r with { Filter = r.Filter with { BeforeMinutes = before, AfterMinutes = after } } : r).ToArray() },
             $"已保存「{selected.Name}」的时长。课前 {before} 分钟，课后最多 {after} 分钟。");
@@ -100,7 +100,9 @@ public partial class AutoRecordingWindow
             _ruleDrafts.Remove(selected.Id);
         RefreshRuleList(selected.Id);
     }
-    private static TimeOnly ParseTime(string text) => TimeOnly.TryParseExact(text.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+    private static bool TryReadTime(string text, out TimeOnly time) =>
+        TimeOnly.TryParseExact(text.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
+    private static TimeOnly ParseTime(string text) => TryReadTime(text, out var time)
         ? time : throw new InvalidDataException("时间请填写 HH:mm，例如 09:58。");
     private bool ChangeBook(Func<RecordingPlanBook, RecordingPlanBook> change, string message,
         Action<string, bool>? feedback = null, Action? committed = null)
@@ -144,13 +146,13 @@ public partial class AutoRecordingWindow
         RuleName.Focus();
         RuleName.SelectAll();
     }
-    private static int[] ParseLessonNumbers(string text)
+    private static int[]? ParseLessonNumbers(string text)
     {
         var numbers = new HashSet<int>();
         foreach (var part in text.Split([',', '，', ' ', ';', '；'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             if (!int.TryParse(part, out int number) || number is < 1 or > 64)
-                throw new InvalidDataException("节次请填 1 到 64 的数字，多个节次用逗号隔开。");
+                return null;
             numbers.Add(number);
         }
         return numbers.ToArray();
@@ -159,30 +161,27 @@ public partial class AutoRecordingWindow
     private void SaveRecurringRule()
     {
         if (SelectedRule is not { } old) { SetPlanFeedback("请先新建一条规则。"); return; }
-        if (!CheckRuleDates()) return;
+        if (!_writable) return;
         bool fixedTime = RuleKind.SelectedIndex == 1;
-        if (!fixedTime && !CheckRuleSubjects()) return;
+        if (!CheckRuleFields(fixedTime, out var start, out var end, out var numbers)) return;
         bool applied = ChangeBook(b =>
         {
             Guid? profile = _ruleSubjects.Profile ?? CurrentRuleProfile;
             int weekdays = SelectedWeekdays;
-            if (!fixedTime && (LeadMinutes.SelectedItem is not int || TailMinutes.SelectedItem is not int))
-                throw new InvalidDataException("请选择课前和课后时长。");
             // Fixed windows use weekdays only. Disabled course drafts must neither
             // block this save nor overwrite the last saved course filters.
             bool all = AllSubjects.IsChecked == true;
+            // An inactive selection must not carry temporary edits (including excess IDs) into an all-subject plan.
+            var subjects = !all ? _ruleSubjects.Ids : old.Filter.AllSubjects && !_ruleSubjects.Reselecting
+                ? old.Filter.SubjectIds : [];
             var filter = fixedTime ? old.Filter with { Weekdays = weekdays } :
-                new RecordingRules((int)LeadMinutes.SelectedItem, (int)TailMinutes.SelectedItem, weekdays,
-                all, all && (!old.Filter.AllSubjects || _ruleSubjects.Reselecting) ? [] : _ruleSubjects.Ids,
-                ParseLessonNumbers(Numbers.Text));
-            if (!fixedTime && !filter.AllSubjects && profile is null && RuleEnabled.IsChecked == true)
-                throw new InvalidDataException("科目筛选需要先连接学校课表；可以先保存停用草稿。");
+                new RecordingRules((int)LeadMinutes.SelectedItem, (int)TailMinutes.SelectedItem, weekdays, all, subjects, numbers);
             var rule = old with { Name = RuleName.Text.Trim(), Enabled = RuleEnabled.IsChecked == true, Filter = filter,
                 DormantSubjectProfileId = fixedTime && old.Filter.SubjectIds is { Length: > 0 }
                     ? RuleSubjects.Saved(old).Profile : null,
                 ProfileId = fixedTime ? null : profile, From = RuleFrom.SelectedDate is { } from ? DateOnly.FromDateTime(from) : null,
                 Until = RuleUntil.SelectedDate is { } until ? DateOnly.FromDateTime(until) : null,
-                FixedStart = fixedTime ? ParseTime(RuleStart.Text) : null, FixedEnd = fixedTime ? ParseTime(RuleEnd.Text) : null,
+                FixedStart = start, FixedEnd = end,
                 UseDefaultExclusions = fixedTime ? old.UseDefaultExclusions : UseExclusions.IsChecked == true };
             return b with { Recurring = b.Recurring.Select(r => r.Id == rule.Id ? rule : r).ToArray() };
         }, "已保存每周安排。");

@@ -121,11 +121,14 @@ public partial class AutoRecordingWindow
     {
         if (SubjectReviewReason() is not null)
             SetPlanFeedback(_ruleSubjects.Profile.HasValue ? ProfileBlocked : UnknownProfileBlocked);
-        else if (_ruleSubjects.Reselecting && AllSubjects.IsChecked != true && _ruleSubjects.Ids.Length == 0)
-            SetPlanFeedback("请先选择录课科目，或勾选“全部科目”。");
+        else if (RuleEnabled.IsChecked == true && AllSubjects.IsChecked != true && _ruleSubjects.Ids.Length == 0)
+            return RuleFieldError(AllSubjects, RuleSubjectsError, CurrentRuleProfile.HasValue
+                ? "请选择科目，或勾选“全部科目”。" : "请加载课表后选择科目，或勾选“全部科目”。");
+        else if (AllSubjects.IsChecked != true && _ruleSubjects.Ids.Length > 64)
+            return RuleFieldError(AllSubjects, RuleSubjectsError, "最多选择 64 门科目。");
         else return true;
         if (ReselectSubjects.IsVisible) ReselectSubjects.Focus();
-        else if (RuleSubjectChoices.IsVisible) AllSubjects.Focus();
+        else SubjectReview.Focus();
         RuleSubjectPanel.BringIntoView();
         return false;
     }

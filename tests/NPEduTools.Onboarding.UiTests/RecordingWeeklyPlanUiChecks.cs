@@ -56,8 +56,8 @@ internal static partial class Program
         Assert(name.Text == "上午课程（改）" && numbers.Text == "2,待定" && (int)lead.SelectedItem == 9 &&
             monday.IsChecked == false && subjects.SelectedIndex == 0, "switching lost incomplete draft fields");
         Tap("ApplyRules");
-        Assert(restore.IsVisible && feedback.Text.StartsWith("未应用修改") &&
-            feedback.Foreground == window.FindResource("TeacherErrorBrush"), "invalid draft was saved or lost its error state");
+        Assert(restore.IsVisible && window.NumbersError.IsVisible && numbers.IsKeyboardFocused &&
+            window.NumbersError.Foreground == window.FindResource("TeacherErrorBrush"), "invalid draft was saved or lost its error state");
         Field<Expander>("RecordingMarginsDetails").IsExpanded = true;
         Tap("SaveMargins");
         var partial = store.Read().Recurring[0];
