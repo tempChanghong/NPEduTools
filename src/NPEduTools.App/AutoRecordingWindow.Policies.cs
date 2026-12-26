@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using NPEduTools.Core;
 
 namespace NPEduTools.App;
@@ -20,14 +19,6 @@ public partial class AutoRecordingWindow
             RefreshExclusions();
             DraftFeedback(ExclusionsFeedback, SaveExclusions.IsEnabled ? "排除名单尚未保存。" : "");
         };
-        PauseThrough.SelectedDateChanged += (_, _) => PauseEdited();
-        PauseThrough.DateValidationError += (_, _) =>
-            DayFeedback(PauseFeedback, "日期无效，未保存。请用日历选择截止日期。", true);
-        // Typed text can precede SelectedDate until the editor loses focus.
-        PauseThrough.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, args) =>
-        {
-            if (args.OriginalSource is DatePickerTextBox { IsKeyboardFocused: true }) PauseEdited();
-        }), true);
     }
 
     private static void DraftFeedback(TextBlock block, string text)
@@ -60,7 +51,7 @@ public partial class AutoRecordingWindow
 
     private void RefreshPauseActions()
     {
-        bool pending = HasPendingDateText();
+        bool pending = _pauseInput.Pending;
         bool edited = DraftPause != _book.PauseThrough || pending;
         SavePause.IsEnabled = _writable && edited;
         SavePause.Content = !pending && edited && DraftPause is null ? "保存并清除日期" : "保存暂停日期";
@@ -70,18 +61,14 @@ public partial class AutoRecordingWindow
         ReleasePause.Content = _today > _book.PauseThrough ? "清除过期日期" : "解除日期暂停";
     }
 
-    private bool HasPendingDateText()
-    {
-        if (!PauseThrough.IsLoaded || PauseThrough.Template?.FindName("PART_TextBox", PauseThrough) is not DatePickerTextBox input)
-            return false;
-        if (string.IsNullOrWhiteSpace(input.Text)) return DraftPause.HasValue;
-        return !DateTime.TryParse(input.Text, PauseThrough.Language.GetSpecificCulture(), out var date) ||
-            DateOnly.FromDateTime(date) != DraftPause;
-    }
-
     private void PauseEdited()
     {
         RefreshPauseActions();
+        if (_pauseInput.Rejected is not null)
+        {
+            DayFeedback(PauseFeedback, "暂停截止日期无效，未保存。请重新输入或用日历选择。", true);
+            return;
+        }
         DraftFeedback(PauseFeedback, SavePause.IsEnabled ? "暂停日期尚未保存。" : "");
     }
 
@@ -93,8 +80,9 @@ public partial class AutoRecordingWindow
 
     private void ResetPauseClicked(object sender, RoutedEventArgs e)
     {
-        PauseThrough.SelectedDate = _book.PauseThrough?.ToDateTime(TimeOnly.MinValue);
-        PauseThrough.Focus();
+        _pauseInput.Load(_book.PauseThrough?.ToDateTime(TimeOnly.MinValue));
+        PauseEdited();
+        _pauseInput.Focus();
     }
 
     private void ExclusionsClicked(object sender, RoutedEventArgs e)
@@ -112,9 +100,10 @@ public partial class AutoRecordingWindow
     private void PauseThroughClicked(object sender, RoutedEventArgs e)
     {
         if (!SavePause.IsEnabled) return;
-        if (HasPendingDateText())
+        if (_pauseInput.Pending)
         {
-            DayFeedback(PauseFeedback, "请先确认截止日期，或用日历重新选择。", true);
+            if (_pauseInput.Rejected is null) DayFeedback(PauseFeedback, "请按回车确认截止日期，或用日历选择。", true);
+            _pauseInput.Focus(PauseFeedback);
             return;
         }
         if (DraftPause == _book.PauseThrough) return;

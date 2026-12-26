@@ -44,6 +44,7 @@ public partial class AutoRecordingWindow
         { _writable = false; SetPlanFeedback("录课计划无法读取，原文件已保留；修改及试运行已停用。"); }
         if (_writable && _bookStore.Migrated) ShowPlanNotice($"旧规则已备份并导入，暂未启用。新规则默认排除 {RecordingPlanBook.DefaultExcluded.Length} 项科目，请核对原筛选后再启用。");
         else if (_writable && _bookStore.DefaultExclusionsUpdated) ShowPlanNotice("原默认排除科目已补充周测；明确指定录制的科目和单日安排继续有效。请保存设置。");
+        InitializePlanDates();
         InitializePolicyEditors();
         TrackRuleEdits();
         _ready = true;
@@ -158,6 +159,7 @@ public partial class AutoRecordingWindow
     private void SaveRecurringRule()
     {
         if (SelectedRule is not { } old) { SetPlanFeedback("请先新建一条规则。"); return; }
+        if (!CheckRuleDates()) return;
         bool applied = ChangeBook(b =>
         {
             bool fixedTime = RuleKind.SelectedIndex == 1;
@@ -224,7 +226,9 @@ public partial class AutoRecordingWindow
             _viewDate = date;
         }
         _followToday = follow; _forecast = null; _calendarGeneration++;
-        _setting = true; PlanDate.SelectedDate = date.ToDateTime(TimeOnly.MinValue); PlanDate.DisplayDate = date.ToDateTime(TimeOnly.MinValue); _setting = false;
+        _dayInput.Load(date.ToDateTime(TimeOnly.MinValue));
+        PlanDate.DisplayDate = date.ToDateTime(TimeOnly.MinValue);
+        RefreshDateTarget();
         PopulateSubjects(); Render();
         if (_datedViews.Remove(date, out var view) && view.Expanded)
         {
@@ -242,10 +246,24 @@ public partial class AutoRecordingWindow
         TodayButton.Focus();
     }
 
-    private async void PlanDateChanged(object? sender, SelectionChangedEventArgs e)
+    private async void PlanDateChanged()
     {
-        if (!_ready || _setting || PlanDate.SelectedDate is not { } date) return;
-        SetViewDate(DateOnly.FromDateTime(date), DateOnly.FromDateTime(date) == _today);
+        if (!_ready || _setting) return;
+        if (PlanDate.SelectedDate is not { } date)
+        {
+            _dayInput.Load(_viewDate?.ToDateTime(TimeOnly.MinValue));
+            RefreshDateTarget();
+            return;
+        }
+        var target = DateOnly.FromDateTime(date);
+        // A typed selection can coerce DatePicker.DisplayDateEnd past the school horizon.
+        if (_today is { } today && (target < today || target > today.AddDays(30)))
+        {
+            _dayInput.Load(_viewDate?.ToDateTime(TimeOnly.MinValue), PlanDate.Text);
+            RefreshDateTarget();
+            return;
+        }
+        SetViewDate(target, target == _today);
         await ReadCalendarAsync(true);
     }
     private async void RelativeDayClicked(object sender, RoutedEventArgs e)
@@ -300,7 +318,7 @@ public partial class AutoRecordingWindow
 
     private void OnlyExplicitClicked(object sender, RoutedEventArgs e)
     {
-        if (_viewDate is not { } date || ViewSource is not { ProfileId: var profile, Date: var day } ||
+        if (!DayActions.IsEnabled || _viewDate is not { } date || ViewSource is not { ProfileId: var profile, Date: var day } ||
             day != date || profile == Guid.Empty || !_writable) { Render(); return; }
         bool only = OnlyExplicit.IsChecked == true;
         if (!ChangeBook(b => b with { Days = b.Days.Where(d => d.Date != date || d.ProfileId != profile)
@@ -514,7 +532,7 @@ public partial class AutoRecordingWindow
 
     private void ConfirmDatedDeleteClicked(object sender, RoutedEventArgs e)
     {
-        if (!CanEditDated || SelectedSlot is not { } item || _deletingDated != item.Id) return;
+        if (!DayEditors.IsEnabled || !CanEditDated || SelectedSlot is not { } item || _deletingDated != item.Id) return;
         CancelDatedDelete();
         RefreshDatedTarget();
         if (!ChangeBook(b => b with { Dated = b.Dated.Where(d => d.Id != item.Id).ToArray() },

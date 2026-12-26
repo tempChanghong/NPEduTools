@@ -10,7 +10,8 @@ public partial class AutoRecordingWindow
     // Keep incomplete text (including invalid times and lesson numbers) out of the executable plan.
     private sealed record RuleDraft(string Name, bool Enabled, bool Fixed, DateTime? From, DateTime? Until,
         string Start, string End, bool UseExclusions, int? Before, int? After, int Weekdays,
-        string Numbers, bool All, Guid[] Subjects, Guid? SubjectProfile = null)
+        string Numbers, bool All, Guid[] Subjects, Guid? SubjectProfile = null,
+        string? RejectedFrom = null, string? RejectedUntil = null)
     {
         public static RuleDraft FromRule(RecurringRecordingRule rule) => new(rule.Name, rule.Enabled, rule.IsFixed,
             rule.From?.ToDateTime(TimeOnly.MinValue), rule.Until?.ToDateTime(TimeOnly.MinValue),
@@ -53,11 +54,11 @@ public partial class AutoRecordingWindow
             box.Unchecked += RuleEdited;
         }
         Subjects.SelectionChanged += RuleEdited;
-        RuleFrom.SelectedDateChanged += RuleEdited;
-        RuleUntil.SelectedDateChanged += RuleEdited;
     }
 
-    private void RuleEdited(object? sender, RoutedEventArgs e)
+    private void RuleEdited(object? sender, RoutedEventArgs e) => CaptureRuleDraft();
+
+    private void CaptureRuleDraft()
     {
         if (_setting || RuleList.SelectedItem is not RuleChoice choice) return;
         CancelRuleDeletion();
@@ -67,7 +68,8 @@ public partial class AutoRecordingWindow
         var draft = new RuleDraft(RuleName.Text, RuleEnabled.IsChecked == true, RuleKind.SelectedIndex == 1,
             RuleFrom.SelectedDate, RuleUntil.SelectedDate, RuleStart.Text, RuleEnd.Text, UseExclusions.IsChecked == true,
             LeadMinutes.SelectedItem as int?, TailMinutes.SelectedItem as int?, SelectedWeekdays, Numbers.Text,
-            AllSubjects.IsChecked == true, selected, selected.Length == 0 ? null : subjectProfile);
+            AllSubjects.IsChecked == true, selected, selected.Length == 0 ? null : subjectProfile,
+            _fromInput.Rejected, _untilInput.Rejected);
         bool dirty = !draft.Matches(RuleDraft.FromRule(choice.Rule));
         if (dirty) _ruleDrafts[choice.Rule.Id] = draft;
         else _ruleDrafts.Remove(choice.Rule.Id);
@@ -109,8 +111,9 @@ public partial class AutoRecordingWindow
             RuleName.Text = fields?.Name ?? "";
             RuleEnabled.IsChecked = fields?.Enabled == true;
             RuleKind.SelectedIndex = fields is null ? -1 : fields.Fixed ? 1 : 0;
-            RuleFrom.SelectedDate = fields?.From;
-            RuleUntil.SelectedDate = fields?.Until;
+            _fromInput.Load(fields?.From, fields?.RejectedFrom);
+            _untilInput.Load(fields?.Until, fields?.RejectedUntil);
+            ShowRuleDateErrors();
             RuleStart.Text = fields?.Start ?? "";
             RuleEnd.Text = fields?.End ?? "";
             UseExclusions.IsChecked = fields?.UseExclusions == true;

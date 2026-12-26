@@ -19,6 +19,7 @@ internal static partial class Program
         RunRecordingDayPlanChecks();
         RunRecordingDayPlanChecks(PlanEditor.Weekly);
         RunRecordingDayPlanChecks(PlanEditor.Policies);
+        RunRecordingDayPlanChecks(PlanEditor.Dates);
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         string pipe = "NPEduTools.Test.plan-save." + Guid.NewGuid().ToString("N");
         string preferences = StartupPreferencesStore.PathFor(pipe);

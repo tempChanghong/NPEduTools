@@ -9,7 +9,7 @@ using NPEduTools.Core;
 
 internal static partial class Program
 {
-    private enum PlanEditor { Day, Weekly, Policies }
+    private enum PlanEditor { Day, Weekly, Policies, Dates }
     private static void RunRecordingDayPlanChecks(PlanEditor editor = PlanEditor.Day)
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -45,6 +45,12 @@ internal static partial class Program
                 Set("_today", date); Set("_source", source);
                 void Refresh() => type.GetMethod("SetViewDate", flags)!.Invoke(window, [date, true]);
                 Refresh();
+                if (editor == PlanEditor.Dates)
+                {
+                    CheckPlanDates(window, planPath, source);
+                    window.Shutdown();
+                    return;
+                }
                 if (editor == PlanEditor.Weekly)
                 {
                     CheckWeeklyPlanEditor(window, planPath, source, day => { Set("_source", day); Refresh(); });
