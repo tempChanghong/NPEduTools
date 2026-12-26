@@ -20,6 +20,8 @@ internal static partial class Program
         const string savedExecutable = "SecRandomLauncher.exe";
         var savedPath = new TaskCompletionSource<HostRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
         var firstCheck = new TaskCompletionSource<HostRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var laterSave = new TaskCompletionSource<HostRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSave = new TaskCompletionSource<HostResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         var ready = new SecRandomState(savedExecutable, 7, "Ready", DateTimeOffset.Now, null);
         SecRandomState current = new(null, 6, "Unchecked", null, null);
         bool readStatus = true;
@@ -31,7 +33,12 @@ internal static partial class Program
                     "Succeeded", null, "隔离状态", SecRandom: Volatile.Read(ref readStatus) ? Volatile.Read(ref current) : null));
             if (request.Capability == "secrandom.config.set")
             {
-                Assert(request.ExecutablePath == savedExecutable && request.ExpectedRevision == 6, "first configuration saved the wrong path or revision");
+                if (request.ExpectedRevision == 8)
+                {
+                    laterSave.TrySetResult(request);
+                    return releaseSave.Task.WaitAsync(stop.Token);
+                }
+                Assert(request.ExecutablePath == @".\SecRandomLauncher.exe" && request.ExpectedRevision == 6, "first configuration saved the wrong path or revision");
                 Volatile.Write(ref current, ready with { Connection = "Unchecked", CheckedAt = null });
                 savedPath.TrySetResult(request);
                 return Task.FromResult(new HostResponse(Protocol.Version, request.RequestId, "Succeeded", null,
@@ -105,11 +112,11 @@ internal static partial class Program
                 CaptureWindow($"secrandom-first-setup-{width}-{height}.png");
             }
             var draft = (TextBlock)window.FindName("DraftNotice");
-            path.Text = savedExecutable;
+            path.Text = @".\SecRandomLauncher.exe";
             Assert(draft.IsVisible && draft.Text.Contains("保存"), "first setup does not explain that the path needs saving");
             Click(window, "SaveProgramButton");
             PumpUntil(() => savedPath.Task.IsCompleted && check.IsEnabled && !editor.IsVisible, "saving the path did not expose the check as the next step");
-            Assert(!draft.IsVisible && program.Text.Contains(savedExecutable) && !draw.IsEnabled &&
+            Assert(path.Text == savedExecutable && !save.IsEnabled && !draft.IsVisible && program.Text.Contains(savedExecutable) && !draw.IsEnabled &&
                 ReferenceEquals(check.Style, window.FindResource("TeacherPrimary")),
                 "saved path is missing from the configuration card or enabled drawing before an interface check");
             Assert((open.IsVisible && open.IsEnabled) || ((TextBlock)window.FindName("NextActionText")).Text.Contains("启动") ||
@@ -241,6 +248,34 @@ internal static partial class Program
             Checks.Add("First run exposes the path controls; saving moves to explicit interface check, and draw reconciliation preserves an open path draft");
             Checks.Add("Verified setup offers a direct program shortcut; float controls remain separate and expand on demand in compact layout");
             Checks.Add("Late open failures and rejected floating-window commands report in their own section and preserve the confirmed winner");
+
+            var changed = ready with { Revision = 8, ExecutablePath = "other/SecRandomLauncher.exe" };
+            Volatile.Write(ref current, changed);
+            var keep = Button(window, "KeepDraftButton");
+            PumpUntil(() => keep.IsVisible && draft.Text.Contains("后台已更新"), "conflicting draft lost its origin");
+            Click(window, "SaveProgramButton");
+            Assert(!save.IsEnabled && path.Text == "unsaved-second-program.exe" && !laterSave.Task.IsCompleted,
+                "conflict used the latest revision without review");
+            keep.BringIntoView(); window.UpdateLayout();
+            Snapshot(window, "secrandom-path-conflict.png");
+            Click(window, "KeepDraftButton");
+            Assert(save.IsEnabled && path.Text == "unsaved-second-program.exe", "explicitly keeping the draft lost input");
+            Click(window, "SaveProgramButton");
+            PumpUntil(() => laterSave.Task.IsCompleted, "reviewed path was not submitted");
+            var submitted = laterSave.Task.Result;
+            Assert(submitted.ExecutablePath == path.Text && submitted.ExpectedRevision == 8, "reviewed path saved against another base");
+            path.Text = "third/SecRandomLauncher.exe";
+            var normalized = changed with { ExecutablePath = "second/SecRandomLauncher.exe", Revision = 9 };
+            Volatile.Write(ref current, normalized);
+            releaseSave.SetResult(new(Protocol.Version, submitted.RequestId, "Succeeded", null, "已保存", SecRandom: normalized));
+            PumpUntil(() => save.IsEnabled && program.ToolTip as string == normalized.ExecutablePath, "later edit was blocked by its own save");
+            Assert(path.Text == "third/SecRandomLauncher.exe" && editor.IsVisible && draft.IsVisible && !keep.IsVisible &&
+                !configurationFeedback.Text.Contains("已保存"), "saving an earlier edit overwrote or falsely confirmed a newer draft");
+            Volatile.Write(ref current, changed with { Revision = 10 });
+            PumpUntil(() => keep.IsVisible, "second conflict did not return");
+            Click(window, "UseSavedPathButton");
+            Assert(path.Text == changed.ExecutablePath && !save.IsEnabled && !draft.IsVisible, "could not discard the conflicted draft");
+            Checks.Add("Canonical path follows the save response, later input survives, external changes require explicit conflict resolution.");
 
             void CaptureWindow(string file)
             {

@@ -12,7 +12,13 @@ public partial class ExamAwareWindow : Window
 {
     private readonly string _pipe;
     private readonly CancellationTokenSource _lifetime = new();
-    private Func<string, bool> _fileExists = File.Exists;
+    internal ExecutableProbe ProgramProbe { get; set; } = ExecutableProbe.For(File.Exists);
+    private sealed record ProgramCheck(string Path)
+    {
+        internal long CompletedAt;
+        internal bool? Available;
+    }
+    private ProgramCheck? _programCheck;
     private long _revision;
     private long _generation;
     private ExamAwareStatus? _state;
@@ -25,7 +31,12 @@ public partial class ExamAwareWindow : Window
         InitializeComponent();
         DesktopDialogSizing.Attach(this, pipe);
         PageScroll.SizeChanged += (_, e) => UpdatePageLayout(e.NewSize.Width);
-        PageScroll.IsVisibleChanged += (_, _) => { if (!PageScroll.IsVisible) DismissReview(); };
+        PageScroll.IsVisibleChanged += (_, _) =>
+        {
+            if (PageScroll.IsVisible) return;
+            _programCheck = null;
+            DismissReview();
+        };
         PageScroll.PreviewKeyDown += ReviewKeyDown;
         Closing += (_, e) => { if (!_closing) { e.Cancel = true; CancelPlanRead(); Hide(); } };
         Closed += (_, _) => { _closing = true; _lifetime.Cancel(); };
@@ -60,6 +71,8 @@ public partial class ExamAwareWindow : Window
         if (_closing) return;
         _generation++;
         _workspaceAwaitingStatus = true;
+        _programCheck = null;
+        _planPreparation?.ObservePoll(null);
         if (visible) Render(_state);
         else CancelPlanRead();
     }
@@ -86,11 +99,36 @@ public partial class ExamAwareWindow : Window
             ExecutablePath: save ? Executable.Text.Trim() : null,
             ExpectedRevision: expectedRevision ?? (save ? _revision : null), AutoStartEnabled: autoStartEnabled, ExamPlan: plan), deadline.Token);
     }
-    private bool IsMissingLocalExecutable(string? path) =>
-        !string.IsNullOrWhiteSpace(path) &&
-        Path.IsPathRooted(path) &&
-        !path.StartsWith(@"\\", StringComparison.Ordinal) &&
-        !_fileExists(path);
+    private void CheckProgram(ExamAwareStatus? state)
+    {
+        if (_closing || _workspaceAwaitingStatus || !WorkspacePanel.Visible(this) ||
+            state?.ExecutablePath is not { } path || !Path.IsPathRooted(path) || path.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            _programCheck = null;
+            return;
+        }
+
+        var previous = _programCheck;
+        bool same = previous is not null && SamePath(previous.Path, path);
+        if (same && (previous!.CompletedAt == 0 || System.Diagnostics.Stopwatch.GetElapsedTime(previous.CompletedAt).TotalSeconds < 5)) return;
+        // Keep a known result during a periodic refresh, never across a path change or page visit.
+        _programCheck = new(path) { Available = same ? previous!.Available : null };
+        _ = UpdateProgramAsync(_programCheck);
+    }
+
+    private async Task UpdateProgramAsync(ProgramCheck check)
+    {
+        // Even a cached or immediately completed probe must not recursively re-enter Render.
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        if (!ReferenceEquals(_programCheck, check) || _closing) return;
+        bool? available;
+        try { available = await ProgramProbe.CheckAsync(check.Path, _lifetime.Token); }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
+        if (_closing || !WorkspacePanel.Visible(this) || !ReferenceEquals(_programCheck, check)) return;
+        check.Available = available;
+        check.CompletedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+        Render(_state);
+    }
     private void SetBadge(string label, string brushKey)
     {
         BridgeStateLabel.Text = label;
@@ -143,6 +181,12 @@ public partial class ExamAwareWindow : Window
         {
             SetBadge("待登记程序", "TeacherWarningBrush");
             NextActionText.Text = "请选择并保存 ExamAware.exe（Windows 1.x 正式版，最低 1.5.2）。";
+            return;
+        }
+        if (_programCheck is { Available: null } pending)
+        {
+            SetBadge(pending.CompletedAt == 0 ? "正在检查程序位置" : "程序位置待核实", "TeacherMutedBrush");
+            NextActionText.Text = pending.CompletedAt == 0 ? "" : "暂时无法确认程序位置，稍后会自动重试。";
             return;
         }
         if (missingLocal)
@@ -210,15 +254,17 @@ public partial class ExamAwareWindow : Window
         if (state is not null) _protocolMismatch = false;
         _state = state;
         VersionText.Visibility = StepVisibility(!_workspaceAwaitingStatus && state?.AppVersion is not null);
-        bool missingLocal = IsMissingLocalExecutable(state?.ExecutablePath);
+        CheckProgram(state);
+        bool missingLocal = _programCheck?.Available == false;
+        bool pending = _programCheck is { Available: null };
         bool needsExecutable = state is not null && (string.IsNullOrWhiteSpace(state.ExecutablePath) || missingLocal);
         ProgramSummaryText.Visibility = StepVisibility(!string.IsNullOrWhiteSpace(state?.ExecutablePath));
         if (needsExecutable && !_workspaceAwaitingStatus && state is { BridgeState: not "Unavailable" }) _firstSetup = true;
         bool canChange = !_busy && !_workspaceAwaitingStatus && state is { BridgeState: not "Unavailable" };
         RuntimeActions.IsEnabled = Actions.IsEnabled = AutoStartActions.IsEnabled = MaintenanceActions.IsEnabled = canChange;
         BrowseProgramButton.IsEnabled = canChange;
-        PairingActions.IsEnabled = PluginStepBody.IsEnabled = canChange && !needsExecutable;
-        StartButton.IsEnabled = SettingsButton.IsEnabled = state is not null && !needsExecutable;
+        PairingActions.IsEnabled = PluginStepBody.IsEnabled = canChange && !needsExecutable && !pending;
+        StartButton.IsEnabled = SettingsButton.IsEnabled = state is not null && !needsExecutable && !pending;
         RenderOverview(state, missingLocal);
         if (_workspaceAwaitingStatus && state is not null)
         {
@@ -235,7 +281,7 @@ public partial class ExamAwareWindow : Window
         SyncRegisteredPath(state);
         RenderConnectionSteps(state, needsExecutable);
         if (connected && !_workspaceAwaitingStatus) _wasConnected = true;
-        bool ready = !_busy && !_workspaceAwaitingStatus && !needsExecutable && state?.BridgeState == "Connected" &&
+        bool ready = !_busy && !_workspaceAwaitingStatus && !needsExecutable && !pending && state?.BridgeState == "Connected" &&
             state.Quit?.State is not ("Sending" or "AwaitingExit") && state.AutoStartChange?.State != "Sending" && state.PlanOperation?.State != "Sending";
         RenderPlan(state, ready);
         QuitButton.IsEnabled = ready && _planRead is null;
@@ -278,7 +324,11 @@ public partial class ExamAwareWindow : Window
                     {
                         _workspaceAwaitingStatus = false;
                         _protocolMismatch = false;
-                        Render(response.ExamAware);
+                        // Count only completed status reads, never local renders or a submission response.
+                        var status = response.Outcome == "Succeeded" || response.ExamAware?.BridgeState == "Unavailable"
+                            ? response.ExamAware : null;
+                        _planPreparation?.ObservePoll(status);
+                        Render(status);
                     }
                 }
                 catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or TimeoutException or OperationCanceledException or JsonException)
@@ -286,6 +336,7 @@ public partial class ExamAwareWindow : Window
                     if (!_closing && !_busy && generation == _generation)
                     {
                         _workspaceAwaitingStatus = false;
+                        _planPreparation?.ObservePoll(null);
                         _protocolMismatch = ex is InvalidDataException or JsonException;
                         Render(null);
                     }

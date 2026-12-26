@@ -13,6 +13,15 @@ public partial class ExamAwareWindow
     private sealed record PlanPreparation(Guid RequestId, long Revision, string Sha256)
     {
         public bool Confirmed { get; set; }
+        public int UnmatchedPolls { get; set; }
+
+        public void ObservePoll(ExamAwareStatus? status)
+        {
+            if (!Confirmed && status is { BridgeState: "Connected", CanPresent: true } && status.Revision == Revision &&
+                status.PlanOperation?.State != "Sending" && status.PlanOperation?.RequestId != RequestId)
+                UnmatchedPolls = Math.Min(3, UnmatchedPolls + 1);
+            else UnmatchedPolls = 0;
+        }
     }
 
     private sealed record SelectedPlanFile(string Path, long Revision);
@@ -139,7 +148,9 @@ public partial class ExamAwareWindow
                 return "校验回执与本次文件不匹配，请重新校验方案。";
             return "本次校验已失效，请重新校验方案。";
         }
-        return "校验结果待核对，正在查询本次请求。";
+        return selection.UnmatchedPolls >= 3
+            ? "未查到本次校验结果。请重新读取并校验方案。"
+            : "校验结果待核对，正在查询本次请求。";
     }
 
     private async void PreparePlanClicked(object sender, RoutedEventArgs e)

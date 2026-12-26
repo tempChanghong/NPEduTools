@@ -29,6 +29,7 @@ internal static partial class Program
         {
             RunExamAwarePlanRecoveryChecks();
             if (plansOnly) return;
+            RunExamAwareSlowProgramCheck();
             RunExamAwarePathDraftCheck();
             RunEmbeddedExamAwareWorkspaceCheck(); RunExamAwareLayoutAndStatesCheck(); RunExamAwareConfirmationChecks();
             RunExamAwareProtocolChecks(); RunExamAwareQuickChecks(); RunExamAwareOrderingCheck(); RunExamAwareOrderingCheck(true);
@@ -36,11 +37,49 @@ internal static partial class Program
         }
         finally { SynchronizationContext.SetSynchronizationContext(previous); }
     }
+    private static void RunExamAwareSlowProgramCheck()
+    {
+        var window = new ExamAwareWindow("NPEduTools.Test.exam-probe." + Guid.NewGuid().ToString("N"));
+        int slowCalls = 0, fastCalls = 0;
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slow = ReadyExamAware() with { ExecutablePath = @"Z:\Slow\ExamAware.exe" };
+        var current = slow with { ExecutablePath = @"C:\New\ExamAware.exe", Revision = 8 };
+        window.ProgramProbe = new(path =>
+        {
+            if (path == current.ExecutablePath) { Interlocked.Increment(ref fastCalls); return true; }
+            Interlocked.Increment(ref slowCalls);
+            Thread.Sleep(2000);
+            finished.TrySetResult();
+            return false;
+        }) { Timeout = TimeSpan.FromMilliseconds(400) };
+        Exercise(window, owner =>
+        {
+            var badge = (TextBlock)owner.FindName("BridgeStateLabel");
+            var editor = (TextBox)owner.FindName("Executable");
+            ShowExamAware(window, slow);
+            PumpUntil(() => Volatile.Read(ref slowCalls) == 1, "slow program check did not start");
+            Click(window, "ConfigureButton");
+            editor.Text = "local-draft.exe";
+            for (int i = 0; i < 10; i++) ShowExamAware(window, slow);
+            Assert(!finished.Task.IsCompleted && editor.Text == "local-draft.exe" && !Button(window, "PreparePlanButton").IsEnabled,
+                "input blocked on the file system or the unchecked path enabled plan preparation");
+            PumpUntil(() => badge.Text == "程序位置待核实", "timeout reported a missing file");
+            Assert(!finished.Task.IsCompleted && !Button(window, "StartButton").IsEnabled, "timeout enabled launch");
+            ShowExamAware(window, current);
+            PumpUntil(() => Button(window, "PreparePlanButton").IsEnabled, "a stalled drive blocked the replacement path");
+            for (int i = 0; i < 10; i++) ShowExamAware(window, current);
+            PumpUntil(() => finished.Task.IsCompleted, "delayed file probe did not finish");
+            Assert(slowCalls == 1 && fastCalls == 1 && badge.Text == "已连接" && editor.Text == "local-draft.exe",
+                "late path result replaced current state or unchanged polls repeated disk checks");
+            Checks.Add("Two-second ExamAware file probe leaves input responsive, coalesces polls, times out as unknown and cannot replace a new path.");
+            window.Shutdown();
+        });
+    }
+
     private static void RunExamAwarePathDraftCheck()
     {
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var window = new ExamAwareWindow("NPEduTools.Test.exam-path." + Guid.NewGuid().ToString("N"));
-        typeof(ExamAwareWindow).GetField("_fileExists", flags)!.SetValue(window, (Func<string, bool>)(_ => true));
+        window.ProgramProbe = new(_ => true);
         try
         {
             Exercise(window, owner =>
@@ -93,10 +132,9 @@ internal static partial class Program
 
     private static void RunExamAwareLayoutAndStatesCheck()
     {
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         string pipe = "NPEduTools.Test.examaware-layout." + Guid.NewGuid().ToString("N");
         var window = new ExamAwareWindow(pipe);
-        typeof(ExamAwareWindow).GetField("_fileExists", flags)!.SetValue(window, (Func<string, bool>)(_ => false));
+        window.ProgramProbe = new(_ => false);
         try
         {
             Exercise(window, owner =>
@@ -121,6 +159,7 @@ internal static partial class Program
 
                 // 2. Missing local executable on disk (uninstalled/moved path).
                 ShowExamAware(window, unregistered with { ExecutablePath = @"C:\Missing\ExamAware.exe" });
+                PumpUntil(() => Text("BridgeStateLabel") == "程序文件缺失", "local program check did not finish");
                 Assert(Text("BridgeStateLabel").Contains("程序文件缺失") && Text("ProgramSummaryText").Contains("未检测到"),
                     "missing local executable was not distinguished from a valid path");
                 ShowExamAware(window, ReadyExamAware() with { ExecutablePath = @"C:\Missing\ExamAware.exe" });

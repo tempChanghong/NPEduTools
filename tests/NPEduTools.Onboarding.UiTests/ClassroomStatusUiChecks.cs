@@ -41,6 +41,7 @@ internal static partial class Program
                 RunClassroomHomePollChecks();
                 RunClassroomOrderingCheck();
                 RunClassroomOrderingCheck(true);
+                RunSlowClassroomFileCheck();
                 RunClassroomLateSetupCheck();
                 RunClassroomDisconnectedCheck();
                 RunClassroomMissingSnapshotCheck();
@@ -52,6 +53,33 @@ internal static partial class Program
         }
         finally { SynchronizationContext.SetSynchronizationContext(previous); }
     }
+    private static void RunSlowClassroomFileCheck()
+    {
+        int started = 0, completed = 0, inspected = 0;
+        var setup = new ClassroomSetupCheck((capability, _) => Task.FromResult(ClassroomSetupResponse(capability)),
+            _ => { Interlocked.Increment(ref inspected); throw new InvalidOperationException("left page inspected a task"); },
+            _ =>
+            {
+                Interlocked.Increment(ref started);
+                Thread.Sleep(2000);
+                Interlocked.Increment(ref completed);
+                return true;
+            });
+        var window = ClassroomWindow("NPEduTools.Test.mode-probe." + Guid.NewGuid().ToString("N"), setup);
+        Exercise(window, owner =>
+        {
+            ShowClassroom(window, new(1, "Daily"));
+            PumpUntil(() => Volatile.Read(ref started) == 2, "both classroom checks did not start");
+            window.Hide();
+            Assert(Volatile.Read(ref completed) == 0 && !window.IsVisible, "leaving classroom mode waited on slow storage");
+            PumpUntil(() => Volatile.Read(ref completed) == 2, "classroom file checks did not finish");
+            Assert(inspected == 0 && ((ItemsControl)owner.FindName("SetupItems")).Items.Count == 0,
+                "a late setup check updated a hidden page or inspected the old task");
+            Checks.Add("Two-second classroom file probes do not block navigation. Hidden pages ignore late checks.");
+            window.Shutdown();
+        });
+    }
+
     private static void RunClassroomDisconnectedCheck()
     {
         string pipe = "NPEduTools.Test.classroom-ui." + Guid.NewGuid().ToString("N");

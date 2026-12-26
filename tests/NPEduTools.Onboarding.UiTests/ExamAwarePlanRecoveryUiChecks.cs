@@ -70,6 +70,7 @@ internal static partial class Program
                 return state is { PlanOperation.State: "Prepared", PreparedPlan: { } prepared } ? Volatile.Read(ref responseFlavor) switch
                 {
                     "unrelated" => reply with { ExamAware = state with { PlanOperation = state.PlanOperation with { RequestId = unrelated } } },
+                    "empty" => reply with { ExamAware = state with { PlanOperation = null, PreparedPlan = null } },
                     "wrong-digest" => reply with { ExamAware = state with { PreparedPlan = prepared with { Sha256 = wrongHash } } },
                     _ => reply
                 } : reply;
@@ -125,6 +126,18 @@ internal static partial class Program
                 originalOperation.RequestId == request.RequestId && originalPlan.Sha256 == expectedSha,
                 "the real Host did not finish validating the original uploaded bytes");
             Assert(!present.IsEnabled && !Summary().Contains("隔离原编号考试"), "an unrelated success became actionable");
+            var operationText = (TextBlock)exam.FindName("PlanOperationText");
+            var retryMissing = Button(exam, "RetryPlanButton");
+            for (int repaint = 0; repaint < 4; repaint++) ShowExamAware(exam, ViewState());
+            Assert(operationText.Text.Contains("正在查询"), "local repaints exhausted the receipt wait");
+            Volatile.Write(ref responseFlavor, "empty");
+            PumpUntil(() => operationText.Text.Contains("未查到本次校验结果"), "missing receipt remained in an endless query", 9);
+            Assert(retryMissing.IsVisible && retryMissing.IsEnabled && !present.IsEnabled &&
+                Volatile.Read(ref pipeWrites) == 1 && Volatile.Read(ref bridgeWrites) == 1,
+                "missing receipt implicitly resubmitted, blocked retry or enabled presentation");
+            retryMissing.BringIntoView(); main.UpdateLayout();
+            Snapshot(main, "examaware-receipt-missing.png");
+            Checks.Add("Only independent connected status reads count toward a missing exam receipt. Retry stays explicit and presentation stays locked.");
             ShowExamAware(exam, ViewState()! with { BridgeState = "Disconnected", CanPresent = false, PreparedPlan = null });
             Assert(!present.IsEnabled && ((TextBlock)exam.FindName("PlanOperationText")).Text.Contains("待核对"),
                 "a transient bridge loss discarded an unconfirmed request or allowed stale playback");

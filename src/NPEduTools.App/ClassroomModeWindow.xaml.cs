@@ -15,6 +15,7 @@ public partial class ClassroomModeWindow : Window
     private ClassroomModeState? _state;
     private readonly Action _configureClassIsland, _configureAdmin, _configureExamAware;
     private readonly ClassroomSetupCheck _setupCheck;
+    private CancellationTokenSource? _setupVisit;
     private bool _sending, _closing, _setupBusy;
     private bool _workspaceSetupPending, _awaitingVerification;
     private DateTimeOffset? _verificationAfter;
@@ -32,8 +33,18 @@ public partial class ClassroomModeWindow : Window
         _configureClassIsland = configureClassIsland; _configureAdmin = configureAdmin; _configureExamAware = configureExamAware;
         _setupCheck = setupCheck ?? new(ReadSetupAsync, path => AdminClient.RunAsync(
             AdminHelperPath.FromAppDirectory(AppContext.BaseDirectory), "status", path), File.Exists);
-        IsVisibleChanged += async (_, _) => { if (IsVisible) await CheckSetupAsync(); };
-        ModeScroll.IsVisibleChanged += (_, _) => { if (!ModeScroll.IsVisible) DismissReview(); };
+        IsVisibleChanged += async (_, _) =>
+        {
+            if (!IsVisible) return;
+            if (_setupBusy) _workspaceSetupPending = true;
+            else await CheckSetupAsync();
+        };
+        ModeScroll.IsVisibleChanged += (_, _) =>
+        {
+            if (ModeScroll.IsVisible) return;
+            _setupVisit?.Cancel();
+            DismissReview();
+        };
         ModeScroll.PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape || _review is null) return;
@@ -91,7 +102,11 @@ public partial class ClassroomModeWindow : Window
         _workspaceVisit++;
         _generation++;
         _workspaceSetupPending = visible;
-        if (!visible) ModeVerification.Cancel();
+        if (!visible)
+        {
+            _setupVisit?.Cancel();
+            ModeVerification.Cancel();
+        }
         if (visible && !_sending)
         {
             Disconnected("正在重新核实后台状态…");
@@ -430,15 +445,18 @@ public partial class ClassroomModeWindow : Window
     {
         if (_setupBusy || _sending || _closing || _state?.Busy == true) return false;
         long generation = _generation;
+        var before = _state?.Actual;
+        using var visit = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _setupVisit = visit;
         _setupBusy = true; SetupRefresh.IsEnabled = false;
         DailyButton.IsEnabled = ExamButton.IsEnabled = SwitchRunning.IsEnabled = false;
         SetupItems.ItemsSource = null;
         SetupSummary.Text = "正在逐项检查程序位置、管理员任务与桥接…";
         try
         {
-            var report = await _setupCheck.RunAsync(_lifetime.Token);
-            if (_closing) return false;
-            if (generation != _generation)
+            var report = await _setupCheck.RunAsync(visit.Token);
+            if (_closing || visit.IsCancellationRequested) return false;
+            if (generation != _generation || before is not null && before != _state?.Actual)
             {
                 if (_state is not null) SetupSummary.Text = "检查期间状态已改变，请重新检查配置。";
                 return false;
@@ -452,6 +470,7 @@ public partial class ClassroomModeWindow : Window
         catch (OperationCanceledException) { return false; }
         finally
         {
+            _setupVisit = null;
             _setupBusy = false;
             if (!_closing)
             {

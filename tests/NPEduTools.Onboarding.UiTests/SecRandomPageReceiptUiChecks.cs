@@ -177,7 +177,10 @@ internal static partial class Program
                     previousPoll = Volatile.Read(ref staleReads);
                     PumpUntil(() => Volatile.Read(ref staleReads) >= previousPoll + 2 && winner.Text.Length == 0 && feedback.Text.Length == 0,
                         "the former target's last draw reappeared through repeated status after changing the program location");
-                    Checks.Add("A different configured SecRandom location clears the previous winner without mistaking the former target's unchanged status slot for a new draw.");
+                    Assert(((TextBox)owner.FindName("Executable")).Text == "another/SecRandomLauncher.exe" &&
+                        !((TextBlock)owner.FindName("DraftNotice")).IsVisible && !Button(owner, "SaveProgramButton").IsEnabled,
+                        "the untouched path became a draft or could overwrite a later configuration");
+                    Checks.Add("A different configured SecRandom location updates clean input and clears the previous winner without replaying the former target's unchanged slot.");
                 }
                 window.Shutdown();
             });

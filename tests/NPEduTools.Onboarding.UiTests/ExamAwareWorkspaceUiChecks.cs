@@ -70,8 +70,7 @@ internal static partial class Program
                 Click(main, "HomeOpenExamAware", true);
                 var panel = (ContentControl)main.FindName("ExamAwareWorkspaceHost");
                 var exam = (ExamAwareWindow)((WorkspacePanel)panel.Content).Controller;
-                typeof(ExamAwareWindow).GetField("_fileExists", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .SetValue(exam, (Func<string, bool>)(file => file == resolvedPath));
+                exam.ProgramProbe = new(file => file == resolvedPath);
                 var path = (TextBox)exam.FindName("Executable");
                 var steps = (FrameworkElement)exam.FindName("ConnectionSteps");
                 var plans = (Expander)exam.FindName("PlanConfiguration");

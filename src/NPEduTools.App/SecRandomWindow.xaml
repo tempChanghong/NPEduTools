@@ -96,6 +96,10 @@
                   <Button MinHeight="56" x:Name="BrowseProgramButton" Style="{StaticResource TeacherPrimary}" Content="选择程序…" Grid.Column="1" Click="BrowseClicked" Margin="8,0,0,0"
                           AutomationProperties.AutomationId="SecRandomBrowse" />
                 </Grid>
+                <WrapPanel x:Name="PathConflictActions" Visibility="Collapsed" Margin="0,8,0,0">
+                  <Button x:Name="UseSavedPathButton" Style="{StaticResource TeacherButton}" Content="使用后台位置" Click="UseSavedPathClicked" Margin="0,0,8,4" />
+                  <Button x:Name="KeepDraftButton" Style="{StaticResource TeacherQuiet}" Content="保留输入，继续编辑" Click="KeepDraftClicked" Margin="0,0,8,4" />
+                </WrapPanel>
                 <WrapPanel x:Name="ConfigActions" Margin="0,8,0,0">
                   <Button MinHeight="56" x:Name="SaveProgramButton" Style="{StaticResource TeacherButton}" Content="保存位置" IsEnabled="False" Click="SaveClicked" Margin="0,0,8,4" AutomationProperties.AutomationId="SecRandomSave" />
                   <Button MinHeight="56" Style="{StaticResource TeacherQuiet}" Content="查找已登记的程序" ToolTip="读取 SecRandom 的 URL 登记，填入程序位置" Click="DiscoverClicked" Margin="0,0,0,4" AutomationProperties.AutomationId="SecRandomDiscover" />

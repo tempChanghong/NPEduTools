@@ -23,7 +23,11 @@ public partial class SecRandomWindow : Window
     private Guid? _winnerBeforeRejection;
     private Action? _returnToWorkspace;
     private long _generation;
-    private bool _loaded, _busy, _closing, _configurationPresented, _floatToggledByUser, _applyingFloatLayout;
+    private bool _busy, _closing, _configurationPresented, _floatToggledByUser, _applyingFloatLayout;
+    private bool _syncingPath, _pathEdited;
+    private long _pathEditSequence;
+    private long? _pathBaseRevision;
+    private string _basePath = "";
     public SecRandomWindow(string pipe)
     {
         _pipe = pipe; InitializeComponent();
@@ -154,7 +158,7 @@ public partial class SecRandomWindow : Window
                 ProgramConfiguration.IsExpanded = string.IsNullOrWhiteSpace(state.ExecutablePath) || state.Error is not null;
         }
         if (state is not null) _lastKnownState = state;
-        if (!_loaded && state is not null) { Executable.Text = state.ExecutablePath ?? ""; _loaded = true; }
+        if (state is { Error: null }) SyncProgramPath(state);
 
         RefreshView();
     }
@@ -303,14 +307,52 @@ public partial class SecRandomWindow : Window
             needsAttention ? "TeacherWarningBrush" : "TeacherLineBrush");
     }
 
+    private bool SameInput(string? path) => string.Equals(Executable.Text.Trim(), path ?? "", StringComparison.OrdinalIgnoreCase);
+
+    private bool PathConflict => _pathEdited && _state is { Error: null } current &&
+        (_pathBaseRevision != current.Revision || !string.Equals(_basePath, current.ExecutablePath ?? "", StringComparison.OrdinalIgnoreCase));
+
+    private void SyncProgramPath(SecRandomState state, bool adoptRevision = false, bool replaceInput = false)
+    {
+        if (_pathEdited && _pathBaseRevision.HasValue && !adoptRevision && !SameInput(state.ExecutablePath)) return;
+        if (!adoptRevision && _pathBaseRevision != state.Revision) ConfigurationMessage.Text = "";
+        _basePath = state.ExecutablePath ?? "";
+        _pathBaseRevision = state.Revision;
+        if (!replaceInput && _pathEdited && !SameInput(_basePath)) return;
+        _pathEdited = false;
+        if (Executable.Text == _basePath) return;
+        _syncingPath = true;
+        try { Executable.Text = _basePath; }
+        finally { _syncingPath = false; }
+    }
+
+    private void UseSavedPathClicked(object sender, RoutedEventArgs e) => ResolvePathConflict(true);
+    private void KeepDraftClicked(object sender, RoutedEventArgs e) => ResolvePathConflict(false);
+    private void ResolvePathConflict(bool replaceInput)
+    {
+        if (!PathConflict || !PathConflictActions.IsEnabled || _state is not { } current) return;
+        SyncProgramPath(current, adoptRevision: true, replaceInput: replaceInput);
+        ConfigurationMessage.Text = "";
+        RefreshView();
+        Executable.Focus();
+    }
+
     private void UpdateDraftNotice()
     {
         bool uncertain = _drawIntent is { NeedsVerification: true } || _pendingReconciliation is not null;
         string? savedPath = (_state ?? _lastKnownState)?.ExecutablePath;
         string draft = Executable.Text.Trim();
-        bool changed = !uncertain && !string.Equals(draft, savedPath ?? "", StringComparison.OrdinalIgnoreCase);
+        bool changed = !uncertain && _pathEdited;
+        bool conflict = changed && PathConflict;
+        PathConflictActions.Visibility = conflict ? Visibility.Visible : Visibility.Collapsed;
+        PathConflictActions.IsEnabled = !_busy && _state?.Operation?.State != "Running";
+        bool canSave = changed && !conflict && draft.Length > 0 && _state is { Error: null };
+        SaveProgramButton.IsEnabled = canSave;
+        SaveProgramButton.Style = (Style)FindResource(canSave ? "TeacherPrimary" : "TeacherButton");
+        BrowseProgramButton.Style = (Style)FindResource(draft.Length > 0 ? "TeacherButton" : "TeacherPrimary");
         DraftNotice.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
         DraftNotice.Text = !changed ? "" : _state is not { Error: null } ? "当前程序位置待确认，已保留输入内容。" :
+            conflict ? $"后台已更新程序位置。已保留输入，请核对后再保存。当前使用 {(string.IsNullOrWhiteSpace(savedPath) ? "未设置" : savedPath)}" :
             string.IsNullOrWhiteSpace(savedPath) ? "请先保存位置，再检查接口。" :
             ProgramConfiguration.IsExpanded ? $"位置修改尚未保存。当前使用 {savedPath}" : "位置修改尚未保存，仍使用原程序。";
     }
@@ -323,7 +365,7 @@ public partial class SecRandomWindow : Window
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(5));
         return await HostClient.RequestAsync(_pipe, new HostRequest(Protocol.Version, requestId ?? Guid.NewGuid(), capability,
-            ExecutablePath: path, ExpectedRevision: path is not null || command is not null ? _state?.Revision ?? 0 : null,
+            ExecutablePath: path, ExpectedRevision: path is not null ? _pathBaseRevision : command is not null ? _state?.Revision ?? 0 : null,
             OperationId: operationId, SecRandom: command), deadline.Token);
     }
     private async Task PollAsync()
@@ -350,6 +392,8 @@ public partial class SecRandomWindow : Window
     {
         if (_closing || _busy || _state is null || action == "quick-draw" && !DrawButton.IsEnabled) return;
         if ((_pendingReconciliation is not null || _drawIntent is not null) && action is not ("check" or "acknowledge")) return;
+        if (save && (!SaveProgramButton.IsEnabled || PathConflict || !_pathEdited)) return;
+        long submittedEdit = _pathEditSequence;
         string? submittedPath = save ? Executable.Text.Trim() : null;
         var utilityAck = acknowledge is not null && _drawIntent is null ? _pendingReconciliation : null;
         if (utilityAck is not null) _recoveryError = null;
@@ -379,8 +423,13 @@ public partial class SecRandomWindow : Window
                 if (action == "open") _openRequest = response.RequestId;
                 if (action is "show-float" or "hide-float") _floatRequest = response.RequestId;
             }
-            if (save && response.Outcome == "Succeeded" && response.SecRandom?.ExecutablePath is not null && submittedPath == Executable.Text.Trim())
-                ProgramConfiguration.IsExpanded = false;
+            if (save && response.Outcome == "Succeeded" && response.SecRandom is { Error: null, ExecutablePath: not null } saved)
+            {
+                bool unchanged = submittedEdit == _pathEditSequence;
+                _pathEdited = !unchanged;
+                SyncProgramPath(saved, adoptRevision: true, replaceInput: unchanged);
+                if (unchanged) ProgramConfiguration.IsExpanded = false;
+            }
             if (drawRequestId is { } drawId)
             {
                 if (response.Outcome == "Rejected" && MatchingDraw(response, drawId) is null)
@@ -398,7 +447,8 @@ public partial class SecRandomWindow : Window
             }
             else if (utilityAck is not null && response.Outcome != "Succeeded")
                 _recoveryError = (utilityAck.RequestId, response.Message);
-            else feedback.Text = action == "check" && response.Outcome == "Accepted" ? "" : response.Message;
+            else feedback.Text = save && submittedEdit != _pathEditSequence ? "" :
+                action == "check" && response.Outcome == "Accepted" ? "" : response.Message;
             // For acknowledgements, the correlated response confirms the original ID in the command.
             if (action == "acknowledge" && acknowledge is { } id && _drawIntent?.RequestId == id && response.Outcome == "Succeeded")
                 MarkDrawReconciled(id);
@@ -425,11 +475,15 @@ public partial class SecRandomWindow : Window
     private void ExecutableChanged(object sender, TextChangedEventArgs e)
     {
         if (BrowseProgramButton is null || SaveProgramButton is null) return;
+        if (!_syncingPath)
+        {
+            _pathEditSequence++;
+            _pathEdited = !SameInput(_basePath) || PathConflict;
+            if (_state is { Error: null } current && SameInput(current.ExecutablePath))
+                SyncProgramPath(current);
+            ConfigurationMessage.Text = "";
+        }
         UpdateDraftNotice();
-        bool hasInput = !string.IsNullOrWhiteSpace(Executable.Text);
-        BrowseProgramButton.Style = (Style)FindResource(hasInput ? "TeacherButton" : "TeacherPrimary");
-        SaveProgramButton.Style = (Style)FindResource(hasInput ? "TeacherPrimary" : "TeacherButton");
-        SaveProgramButton.IsEnabled = hasInput;
     }
     private void BrowseClicked(object sender, RoutedEventArgs e)
     {
