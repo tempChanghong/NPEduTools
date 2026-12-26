@@ -121,8 +121,8 @@ internal static partial class Program
             trend.Raw.IsChecked = true;
             window.UpdateLayout();
             Assert(window.UnitCoverage.Visibility == Visibility.Collapsed && window.ReportWarning.IsVisible && window.PrimaryMean.Text == "-35.0" && window.MaximumCaption.Text == "数字信号峰值" &&
-                trend.Readout.Text.Contains("20:10:00") && trend.Detail.Text.Contains("无有效采样") &&
-                System.Windows.Automation.AutomationProperties.GetName(trend.Readout) == $"{trend.Readout.Text}，{trend.Detail.Text}" && !trend.SelectedPoint.IsVisible &&
+                trend.Readout.Text.Contains("20:10:00") && trend.Detail.Text.Contains("可切到估算 dB(A)") &&
+                System.Windows.Automation.AutomationProperties.GetName(trend.Readout) == $"{trend.MinuteHeading.Text}，{trend.Detail.Text}" && !trend.SelectedPoint.IsVisible &&
                 trend.TrendTitle.Text.EndsWith("dBFS"), "changing units filled a gap, moved the minute or kept estimated statistics");
             Snapshot(window, "study-report-gap.png");
             double chartHeight = trend.Chart.ActualHeight;
@@ -181,6 +181,8 @@ internal static partial class Program
             Assert(!window.Details.IsVisible && !trend.Marker.IsVisible && trend.Estimate.IsChecked == true && window.Body.VerticalOffset == 0,
                 "new report inherited a selection or scroll offset");
             SizeFixtureWindow(window, new Size(1280, 720));
+            window.Apply(state, TimeSpan.Zero);
+            CheckReportMinuteGaps(window, state);
             window.Apply(state, TimeSpan.Zero);
             Checks.Add("Shared minute chart: raw gaps, estimates, Home/End, step controls, same-session updates, reset and 540 DIP stacked scrolling under fixed close/countdown");
             const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -286,6 +288,67 @@ internal static partial class Program
         finally { window.Shutdown(); }
         RunStudyReportRecoveryCheck(data);
     }
+    private static void CheckReportMinuteGaps(StudyReportWindow window, StudyReportState state)
+    {
+        var trend = window.Trend;
+        var start = state.Data!.Window.Start;
+        var raw = new StudyReportChannel("dBFS", 120, -42, -30, 0, 0, 0,
+            [new(0, 60, -42, -30), new(60, 30, -43, -32), new(180, 30, null, null)]);
+        var estimate = new StudyReportChannel("estimated-dB(A)", 60, 55, 68, 0, 0, 0, [new(0, 60, 55, 68)]);
+        var data = state.Data with { Window = new(start, start.AddMinutes(4)), Raw = raw, Estimated = estimate,
+            ExpectedSeconds = 240, SampledSeconds = 120, Coverage = .5, Notes = [] };
+        void Show(StudyReportData report)
+        {
+            window.Apply(state with { Version = "minute-gaps", Data = report }, TimeSpan.Zero);
+            window.UpdateLayout();
+        }
+        void CheckGap(string expected)
+        {
+            window.UpdateLayout();
+            Assert(trend.Marker.IsVisible && !trend.SelectedPoint.IsVisible && trend.Detail.Text == expected &&
+                System.Windows.Automation.AutomationProperties.GetName(trend.Readout) == $"{trend.MinuteHeading.Text}，{expected}",
+                $"missing or misleading report gap: {trend.Readout.Text} / {trend.Detail.Text}");
+        }
+        Show(data);
+        Press(trend.Next);
+        Press(trend.Next);
+        CheckGap("本分钟没有估算值，可切到 dBFS 查看原始电平");
+        Assert(window.UnitCoverage.Text.Contains("1 分钟"), "projected estimated duration lost");
+        Snapshot(window, "study-report-estimate-gap.png");
+        trend.Raw.IsChecked = true;
+        Assert(trend.Readout.Text.StartsWith("19:01:00") && trend.Detail.Text.Contains("采样 30 秒"), "lost alternate minute");
+        trend.Estimate.IsChecked = true;
+        Press(trend.Next);
+        CheckGap("本分钟没有采样数据");
+        Press(trend.Next);
+        CheckGap("本分钟没有估算值");
+        trend.Raw.IsChecked = true;
+        CheckGap("已采样 30 秒，暂无均值");
+        Show(data with { Estimated = estimate with { Trend = [] } });
+        trend.Estimate.IsChecked = true;
+        window.UpdateLayout();
+        Assert(trend.Empty.IsVisible && trend.Empty.Text == "暂无分钟数据" && !trend.Inspector.IsVisible && !trend.Plot.Focusable &&
+            System.Windows.Automation.AutomationProperties.GetName(trend.Empty).Contains(trend.Empty.Text), "missing trend treated as a sampled gap");
+        trend.Raw.IsChecked = true;
+        CheckGap("已采样 30 秒，暂无均值");
+        Press(trend.Previous);
+        CheckGap("本分钟没有原始电平");
+        Show(data with { Estimated = null, Raw = raw with { Trend = [new(0, 60, null, -32), new(60, 60, null, null)], EnergyMean = null } });
+        CheckGap("本分钟没有采样数据");
+        Press(trend.Previous);
+        CheckGap("已采样 60 秒，暂无均值");
+        Press(trend.Previous);
+        CheckGap("已采样 60 秒，暂无均值　峰值 -32.0");
+        Assert(!window.ReportWarning.IsVisible && !trend.Switch.IsVisible && trend.Plot.Focusable &&
+            trend.Plot.ActualHeight >= 48 && trend.Chart.Children.Count == 0,
+            "unplottable minutes lost inspection or drew a false mean");
+        SnapshotReportViewport(window, new Size(540, 840), "study-report-no-means-compact.png");
+        Show(data with { Raw = raw with { Trend = [] }, Estimated = estimate with { Trend = [] } });
+        Assert(trend.Empty.IsVisible && !trend.Inspector.IsVisible && trend.Detail.Text == "" && !trend.Marker.IsVisible,
+            "summary-only correction retained a minute");
+        Checks.Add("Projected report: gaps, missing detail, no mean, peak-only minutes and accessible readout across unit changes");
+    }
+
     private static void RunStudyReportRecoveryCheck(StudyReportData data)
     {
         var clock = new StudyUiClock(); var source = StudyFixture();

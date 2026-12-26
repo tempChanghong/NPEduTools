@@ -56,10 +56,13 @@
      <RadioButton x:Name="Estimate" Content="估算 dB(A)" Style="{StaticResource Unit}" Checked="UnitChanged"/>
     </StackPanel>
    </Border>
-   <TextBlock x:Name="TrendTitle" FontSize="18" VerticalAlignment="Center" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level3"/>
+   <WrapPanel VerticalAlignment="Center">
+    <TextBlock x:Name="TrendTitle" FontSize="18" VerticalAlignment="Center" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level3" Margin="0,0,14,0"/>
+    <TextBlock x:Name="UnitSummary" VerticalAlignment="Center" Foreground="{DynamicResource TeacherMutedBrush}" TextWrapping="Wrap"/>
+   </WrapPanel>
   </DockPanel>
   <Border x:Name="Plot" Focusable="True" KeyboardNavigation.IsTabStop="True" BorderThickness="2" CornerRadius="8" Cursor="Hand"
-          AutomationProperties.Name="每分钟能量均值，左右方向键查看各分钟，Home 和 End 跳到首尾" MouseLeftButtonUp="SelectMinute">
+          AutomationProperties.Name="分钟采样详情，左右方向键查看各分钟，Home 和 End 跳到首尾" MouseLeftButtonUp="SelectMinute">
    <Border.Style>
     <Style TargetType="Border">
      <Setter Property="BorderBrush" Value="Transparent"/>
@@ -72,10 +75,11 @@
      <Border x:Name="Marker" Width="2" Background="{DynamicResource TeacherTextBrush}" Height="{Binding ActualHeight, ElementName=Chart}" Visibility="Collapsed"/>
      <Ellipse x:Name="SelectedPoint" Width="13" Height="13" Fill="{DynamicResource TeacherAccentBrush}" Stroke="{DynamicResource TeacherPageBrush}" StrokeThickness="2" Visibility="Collapsed"/>
     </Canvas>
-    <TextBlock x:Name="Empty" Text="没有有效趋势数据" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TeacherMutedBrush}"/>
    </Grid>
   </Border>
-  <Grid Margin="46,0,8,8" TextElement.Foreground="{DynamicResource TeacherMutedBrush}">
+  <TextBlock x:Name="Empty" Text="暂无分钟数据" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
+             Foreground="{DynamicResource TeacherMutedBrush}" Margin="0,4,0,4"/>
+  <Grid x:Name="TimeAxis" Margin="46,0,8,8" TextElement.Foreground="{DynamicResource TeacherMutedBrush}">
    <Canvas x:Name="TimeTicks" IsHitTestVisible="False"/>
    <TextBlock x:Name="Start" HorizontalAlignment="Left"/>
    <TextBlock x:Name="End" HorizontalAlignment="Right"/>
@@ -86,10 +90,9 @@
     <Button x:Name="Next" Content="→" Style="{StaticResource Move}" Click="StepClicked" Margin="6,0,0,0" ToolTip="下一分钟" AutomationProperties.Name="下一分钟"/>
     <Button x:Name="Reset" Content="全程" AutomationProperties.Name="取消分钟选择，返回全程" Style="{StaticResource Move}" Click="StepClicked" Margin="6,0,0,0" ToolTip="取消分钟选择 (Esc)"/>
    </StackPanel>
-   <StackPanel VerticalAlignment="Center">
-    <TextBlock x:Name="Readout" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-    <TextBlock x:Name="Detail" TextWrapping="Wrap" Foreground="{DynamicResource TeacherMutedBrush}"/>
-   </StackPanel>
+   <TextBlock x:Name="Readout" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
+    <Run x:Name="MinuteHeading" FontWeight="SemiBold"/><LineBreak/><Run x:Name="Detail" Foreground="{DynamicResource TeacherMutedBrush}"/>
+   </TextBlock>
   </DockPanel>
  </StackPanel>
 </UserControl>

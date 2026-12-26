@@ -65,7 +65,7 @@ public partial class StudyReportWindow : Window
             // Keep important Host notices visible even with the technical breakdown folded.
             var warnings = new List<string>();
             if (d.SampledSeconds <= 0) warnings.Add("未取得有效采样");
-            else if (d.Raw.EnergyMean is null or <= -100) warnings.Add("输入接近静音，请检查麦克风");
+            else if (d.Raw.EnergyMean is <= -100) warnings.Add("输入接近静音，请检查麦克风");
             if (d.Notes.Any(n => n.Contains("参考已失效"))) warnings.Add("参考已失效或不可用");
             if (d.SampledSeconds > 0 && d.Notes.Any(n => n.Contains("采集覆盖不足"))) warnings.Add("采集覆盖不足");
             ReportWarning.Text = string.Join(" · ", warnings);
@@ -90,7 +90,7 @@ public partial class StudyReportWindow : Window
         a is not null && b is not null && a.Unit == b.Unit && a.SampledSeconds == b.SampledSeconds &&
         a.EnergyMean == b.EnergyMean && a.Maximum == b.Maximum && a.ThresholdSampledSeconds == b.ThresholdSampledSeconds &&
         a.MediumThresholdSampledSeconds == b.MediumThresholdSampledSeconds && a.MediumSeconds == b.MediumSeconds &&
-        a.HighSeconds == b.HighSeconds && a.Trend.SequenceEqual(b.Trend);
+        a.HighSeconds == b.HighSeconds && (a.Trend ?? []).SequenceEqual(b.Trend ?? []);
     private static string Number(double? value) => value is { } v && double.IsFinite(v) ? v.ToString("0.0", CultureInfo.InvariantCulture) : "—";
     private static string Values(StudyReportChannel c) => c.SampledSeconds <= 0 ? "— / —" : $"{Number(c.EnergyMean)} / {Number(c.Maximum)}";
     private static string Duration(double seconds)
@@ -127,7 +127,7 @@ public partial class StudyReportWindow : Window
         StatisticsPanel.SetResourceReference(Border.BorderBrushProperty, RawActive.Visibility == Visibility.Visible ? "TeacherAccentBrush" : "TeacherLineBrush");
         EstimatePanel.SetResourceReference(Border.BorderBrushProperty, estimated ? "TeacherAccentBrush" : "TeacherLineBrush");
         UnitCoverage.Text = estimated && _data is { ExpectedSeconds: > 0 } d
-            ? $"有效估算覆盖 {channel.SampledSeconds / d.ExpectedSeconds * 100:0.0}%" : "";
+            ? $"有效估算覆盖 {channel.SampledSeconds / d.ExpectedSeconds * 100:0.0}%（{StudyWorkspaceReport.Duration(channel.SampledSeconds)}）" : "";
         UnitCoverage.Visibility = UnitCoverage.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         bool classified = channel.SampledSeconds > 0 && channel.ThresholdSampledSeconds > 0;
         HighCaption.Text = classified ? "高线以上时长" : "高线未判定";

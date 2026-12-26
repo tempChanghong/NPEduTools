@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
@@ -16,6 +17,7 @@ public partial class StudyReportTrend : UserControl
     private double _axisHigh, _axisStep;
     private bool _setting;
     private bool _estimated;
+    private bool _hasMeans;
     private double PlotWidth => Math.Max(1, Chart.ActualWidth - LeftInset - 6);
     internal event Action<StudyReportChannel, bool>? ChannelChanged;
 
@@ -37,6 +39,8 @@ public partial class StudyReportTrend : UserControl
     {
         TrendHeader.Children.Remove(Switch);
         host.Content = Switch;
+        // The projected report already shows durations beside the overview metrics.
+        UnitSummary.Visibility = Visibility.Collapsed;
     }
 
     internal void Present(StudyReportData data, bool newSession)
@@ -63,9 +67,9 @@ public partial class StudyReportTrend : UserControl
         Visibility = Visibility.Visible;
         _count = data.ExpectedSeconds is > 0 and <= 10801 ? Math.Min(180, (int)Math.Ceiling(data.ExpectedSeconds / 60)) : 0;
         _minute = minute < _count ? minute : null;
-        bool available = data.Estimated is { SampledSeconds: > 0 };
-        Switch.Visibility = available && data.Raw.SampledSeconds > 0 ? Visibility.Visible : Visibility.Collapsed;
-        _estimated = available && (estimated != false || data.Raw.SampledSeconds <= 0);
+        bool available = HasSamples(data.Estimated);
+        Switch.Visibility = available && HasSamples(data.Raw) ? Visibility.Visible : Visibility.Collapsed;
+        _estimated = available && (estimated != false || !HasSamples(data.Raw));
         _setting = true;
         try { (_estimated ? Estimate : Raw).IsChecked = true; }
         finally { _setting = false; }
@@ -88,6 +92,10 @@ public partial class StudyReportTrend : UserControl
     private void RenderChannel()
     {
         TrendTitle.Text = "分钟趋势 · " + Unit;
+        double sampled = Channel.SampledSeconds;
+        UnitSummary.Text = HasSamples(Channel) && Report is { ExpectedSeconds: > 0 } data
+            ? $"有效采样 {StudyWorkspaceReport.Duration(sampled)}（{StudyWorkspaceReport.Percent(100 * sampled / data.ExpectedSeconds)}）"
+            : "";
         ChannelChanged?.Invoke(Channel, _estimated);
         Draw();
     }
@@ -98,17 +106,33 @@ public partial class StudyReportTrend : UserControl
     {
         Chart.Children.Clear();
         if (Report is not { } data) return;
-        DrawTimeTicks(data);
-        var points = (Channel.Trend ?? []).Where(p => p is { SampledSeconds: > 0, Seconds: >= 0, Mean: { } mean }
-            && double.IsFinite(mean) && p.Seconds < data.ExpectedSeconds).ToArray();
-        bool hasTrend = _count > 0 && Channel.SampledSeconds > 0 && points.Length > 0;
-        Plot.Focusable = Plot.IsHitTestVisible = hasTrend;
-        Empty.Visibility = hasTrend ? Visibility.Collapsed : Visibility.Visible;
-        Inspector.Visibility = hasTrend ? Visibility.Visible : Visibility.Collapsed;
-        if (!hasTrend)
+        // A sampled minute can have a duration and peak but no logarithmic mean.
+        bool inspectable = _count > 0 && HasMinutes(Channel, data.ExpectedSeconds);
+        Plot.Focusable = Plot.IsHitTestVisible = inspectable;
+        Plot.Visibility = TimeAxis.Visibility = Inspector.Visibility = inspectable ? Visibility.Visible : Visibility.Collapsed;
+        Empty.Visibility = inspectable ? Visibility.Collapsed : Visibility.Visible;
+        if (!inspectable)
         {
+            // A summary-only channel may still have a selectable counterpart.
+            if (!HasMinutes(_estimated ? data.Raw : data.Estimated, data.ExpectedSeconds)) _minute = null;
             Marker.Visibility = SelectedPoint.Visibility = Visibility.Collapsed;
-            _minute = null;
+            TimeTicks.Children.Clear();
+            MinuteHeading.Text = Detail.Text = "";
+            AutomationProperties.SetName(Readout, "");
+            Announce(Empty, $"{Unit}，{Empty.Text}");
+            return;
+        }
+        AutomationProperties.SetName(Empty, "");
+        DrawTimeTicks(data);
+        var points = Channel.Trend.Where(p => IsSample(p, data.ExpectedSeconds) && double.IsFinite(p.Mean ?? double.NaN)).ToArray();
+        _hasMeans = points.Length > 0;
+        // Without a vertical scale, keep just a touch-sized time axis.
+        Chart.MaxHeight = _hasMeans ? double.PositiveInfinity : 48;
+        if (_hasMeans) Plot.ClearValue(Border.BackgroundProperty);
+        else Plot.SetResourceReference(Border.BackgroundProperty, "TeacherPageBrush");
+        if (!_hasMeans)
+        {
+            ShowMinute(_minute);
             return;
         }
         double low = Math.Floor((points.Min(p => p.Mean!.Value) - 2) / 5) * 5;
@@ -166,6 +190,20 @@ public partial class StudyReportTrend : UserControl
 
     private double X(double seconds) => LeftInset + PlotWidth * Math.Clamp(seconds / Report!.ExpectedSeconds, 0, 1);
 
+    private static bool HasSamples([NotNullWhen(true)] StudyReportChannel? channel) =>
+        channel is { SampledSeconds: > 0 } && double.IsFinite(channel.SampledSeconds);
+
+    private static bool IsSample(StudyReportPoint? point, double duration) =>
+        point is { SampledSeconds: > 0, Seconds: >= 0 } && double.IsFinite(point.SampledSeconds) && point.Seconds < duration;
+
+    private static bool HasMinutes(StudyReportChannel? channel, double duration) =>
+        HasSamples(channel) && channel.Trend?.Any(p => IsSample(p, duration)) == true;
+
+    private static StudyReportPoint? SampleAt(StudyReportChannel? channel, double start, double end) =>
+        HasSamples(channel)
+            ? channel.Trend?.FirstOrDefault(p => IsSample(p, end) && p.Seconds >= start)
+            : null;
+
     private void ShowMinute(int? minute)
     {
         if (Report is not { } data || _count == 0) return;
@@ -173,15 +211,15 @@ public partial class StudyReportTrend : UserControl
         {
             _minute = null;
             Marker.Visibility = SelectedPoint.Visibility = Visibility.Collapsed;
-            Readout.Text = "每分钟能量均值 · 缺失时段留空";
-            Detail.Text = "点按图表或用左右方向键逐分钟查看";
+            MinuteHeading.Text = _hasMeans ? "每分钟能量均值" : "已采样，暂无可显示的分钟均值";
+            Detail.Text = "点按时间轴或用左右方向键逐分钟查看";
             UpdateAccessibleReadout();
             return;
         }
         int index = Math.Clamp(minute.Value, 0, _count - 1);
         _minute = index;
         double start = index * 60, end = Math.Min(start + 60, data.ExpectedSeconds);
-        var p = Channel.Trend.FirstOrDefault(item => item is not null && item.Seconds == start);
+        var p = SampleAt(Channel, start, end);
         Marker.Visibility = Visibility.Visible;
         double x = X((start + end) / 2);
         Canvas.SetLeft(Marker, x - Marker.Width / 2);
@@ -197,26 +235,48 @@ public partial class StudyReportTrend : UserControl
         string firstDay = from.Date == data.Window.Start.Date ? "" : "次日 ";
         string lastDay = from.Date == to.Date ? "" : "次日 ";
         string time = $"{firstDay}{from:HH:mm:ss}–{lastDay}{to:HH:mm:ss}";
-        Readout.Text = time + " · " + Unit;
-        static string Number(double? n) => n is { } v && double.IsFinite(v) ? $"{v:0.0}" : "—";
-        Detail.Text = p is { SampledSeconds: > 0 }
-            ? $"均值 {Number(p.Mean)}　{(_estimated ? "最大" : "峰值")} {Number(p.Maximum)}　采样 {(p.SampledSeconds < .01 ? "不足 0.01" : p.SampledSeconds.ToString("0.##"))} 秒"
-            : "本分钟无有效采样";
+        MinuteHeading.Text = time + " · " + Unit;
+        Detail.Text = MinuteDetail(p, data, start, end);
         UpdateAccessibleReadout();
+    }
+
+    private string MinuteDetail(StudyReportPoint? point, StudyReportData data, double start, double end)
+    {
+        if (point is null)
+        {
+            var other = _estimated ? data.Raw : data.Estimated;
+            var alternate = SampleAt(other, start, end);
+            string missing = _estimated ? "本分钟没有估算值" : "本分钟没有原始电平";
+            if (alternate is not null && (double.IsFinite(alternate.Mean ?? double.NaN) || double.IsFinite(alternate.Maximum ?? double.NaN)))
+                return missing + (_estimated ? "，可切到 dBFS 查看原始电平" : "，可切到估算 dB(A) 查看");
+            // Missing detail in the other channel cannot establish a gap in both.
+            return alternate is not null || HasSamples(other) && !HasMinutes(other, data.ExpectedSeconds)
+                ? missing : "本分钟没有采样数据";
+        }
+
+        string duration = point.SampledSeconds < .01 ? "不足 0.01 秒" : $"{point.SampledSeconds:0.##} 秒";
+        string peak = point.Maximum is { } max && double.IsFinite(max) ? $"　{(_estimated ? "最大" : "峰值")} {max:0.0}" : "";
+        return point.Mean is { } mean && double.IsFinite(mean)
+            ? $"均值 {mean:0.0}{peak}　采样 {duration}"
+            : $"已采样 {duration}，暂无均值{peak}";
     }
 
     private void UpdateAccessibleReadout()
     {
-        string name = $"{Readout.Text}，{Detail.Text}";
-        if (AutomationProperties.GetName(Readout) == name) return;
-        AutomationProperties.SetName(Readout, name);
+        Announce(Readout, $"{MinuteHeading.Text}，{Detail.Text}");
+    }
+
+    private static void Announce(TextBlock target, string name)
+    {
+        if (AutomationProperties.GetName(target) == name) return;
+        AutomationProperties.SetName(target, name);
         if (AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
-            UIElementAutomationPeer.FromElement(Readout)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+            UIElementAutomationPeer.CreatePeerForElement(target)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     internal bool ClearSelection()
     {
-        if (_minute is null) return false;
+        if (_minute is null || !Plot.Focusable) return false;
         ShowMinute(null);
         return true;
     }

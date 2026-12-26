@@ -49,7 +49,7 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
             SummaryPeriod = $"{range}  ·  {duration}",
             WindowText = $"{StudySchedulePresentation.Span(data.Window)}  ·  {duration}",
             HasValidSamples = hasSamples,
-            TrendData = hasSamples && (data.Raw.Trend?.Count > 0 || data.Estimated?.Trend?.Count > 0) ? data : null,
+            TrendData = hasSamples ? data : null,
             SampledTime = hasSamples ? Duration(data.SampledSeconds) : "—",
             Coverage = hasSamples ? Percent(100 * data.Coverage) : "—",
             ReminderCount = $"{data.DisciplineReminders} 次",
@@ -92,7 +92,7 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
         _ => "—"
     };
 
-    private static string Duration(double seconds)
+    internal static string Duration(double seconds)
     {
         if (!double.IsFinite(seconds) || seconds < 60) return Seconds(seconds);
         double rounded = Math.Round(seconds, 2);
@@ -101,7 +101,7 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
         return rest == 0 ? $"{minutes:0} 分钟" : $"{minutes:0} 分 {rest:0.##} 秒";
     }
 
-    private static string Percent(double value) => value switch
+    internal static string Percent(double value) => value switch
     {
         > 0 and < .01 => "不足 0.01%",
         > 99.99 and < 100 => "超过 99.99%",

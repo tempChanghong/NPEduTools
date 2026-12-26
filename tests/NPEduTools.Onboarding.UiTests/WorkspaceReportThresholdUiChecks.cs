@@ -149,6 +149,8 @@ internal static partial class Program
                 main.UpdateLayout();
                 var trend = (StudyReportTrend)Find(details, "WorkspaceReportTrend");
                 Assert(trend.IsVisible && trend.Switch.IsVisible && trend.Estimate.IsChecked == true, "missing estimated chart in main window");
+                Assert(trend.UnitSummary.IsVisible && trend.UnitSummary.Text.Contains("10 分钟") && trend.UnitSummary.Text.Contains("22.22%"),
+                    "estimated coverage used the whole-session sampling time");
                 trend.Raw.IsChecked = true;
                 trend.Plot.BringIntoView();
                 main.UpdateLayout();
@@ -157,6 +159,23 @@ internal static partial class Program
                 Assert(trend.Marker.IsVisible && trend.Readout.Text.Contains("18:40:00") && trend.Detail.Text.Contains("-54.0"),
                     "minute lookup failed inside the main report scroller");
                 Snapshot(main, "teacher-study-report-details.png");
+                KeyPress(trend.Plot, System.Windows.Input.Key.End);
+                trend.Estimate.IsChecked = true;
+                main.UpdateLayout();
+                Assert(trend.Readout.Text.StartsWith("19:24:00") && trend.Detail.Text.Contains("可切到 dBFS") &&
+                    !trend.SelectedPoint.IsVisible && trend.Marker.IsVisible, "raw samples were lost in an estimate gap");
+                InViewport(trend.UnitSummary);
+                InViewport(trend.Readout);
+                Snapshot(main, "teacher-study-report-estimate-gap.png");
+                trend.Raw.IsChecked = true;
+                Assert(trend.Readout.Text.StartsWith("19:24:00") && trend.SelectedPoint.IsVisible && trend.UnitSummary.Text.Contains("94.44%"),
+                    "switching to the raw channel lost its minute or coverage");
+                KeyPress(trend.Plot, System.Windows.Input.Key.Home);
+                for (int i = 0; i < 10; i++) KeyPress(trend.Plot, System.Windows.Input.Key.Right);
+                trend.Estimate.IsChecked = true;
+                Assert(trend.Readout.Text.StartsWith("18:50:00") && trend.Detail.Text == "本分钟没有采样数据" &&
+                    !trend.SelectedPoint.IsVisible, "blank in both channels incorrectly suggested switching");
+                Checks.Add("Workspace report: channel-specific sampling duration, coverage and minute gaps at 840x600");
                 KeyPress(trend.Plot, System.Windows.Input.Key.Escape);
                 Assert(details.IsVisible && !trend.Marker.IsVisible, "Esc dismissed the details before clearing the minute");
                 KeyPress(trend.Plot, System.Windows.Input.Key.Escape);
@@ -234,6 +253,11 @@ internal static partial class Program
                 Snapshot(main, "manual-report-short.png");
                 OpenDetails(manual);
                 Observe("short");
+                main.UpdateLayout();
+                var summaryOnly = (StudyReportTrend)Find(details, "WorkspaceReportTrend");
+                Assert(summaryOnly.Empty.IsVisible && summaryOnly.Empty.Text == "暂无分钟数据" && !summaryOnly.Inspector.IsVisible &&
+                    summaryOnly.UnitSummary.Text.Contains("21.5 秒"), "summary without a trend vanished or claimed missing samples");
+                Snapshot(main, "teacher-study-report-summary-only.png");
                 Assert(details.IsVisible && ((TextBlock)Find(details, "StudyReportDetailsWindow")).Text.Contains("2026-11-19 23:45:00–23:45:23") &&
                     Volatile.Read(ref manualReads) == 6, "an unchanged report lost its open details");
                 var root = (FrameworkElement)main.Content;
@@ -338,6 +362,21 @@ internal static partial class Program
                 Assert(!details.IsVisible, "sampling details opened before the teacher requested them");
                 OpenDetails(card);
                 main.UpdateLayout();
+                if (scenario == "digital-silence")
+                {
+                    var trend = (StudyReportTrend)Find(details, "WorkspaceReportTrend");
+                    Snapshot(main, $"teacher-study-no-mean-overview-{manual}.png");
+                    var readout = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(trend.Readout);
+                    Assert(trend.MinuteHeading.Text == "已采样，暂无可显示的分钟均值" &&
+                        readout?.GetName() == $"{trend.MinuteHeading.Text}，{trend.Detail.Text}",
+                        "sampled minutes labeled as missing data on screen or in the accessible readout");
+                    Press(trend.Next);
+                    main.UpdateLayout();
+                    Assert(trend.Plot.Focusable && !trend.SelectedPoint.IsVisible &&
+                        trend.Detail.Text == "已采样 1 秒，暂无均值" && readout?.GetName() == $"{trend.MinuteHeading.Text}，{trend.Detail.Text}",
+                        "zero energy hid the sampled minute");
+                    Snapshot(main, $"teacher-study-no-mean-{manual}.png");
+                }
                 var visible = VisibleReportText(details);
                 var summary = VisibleReportText(card);
                 Assert(summary.Contains("提醒触发次数") && !summary.Any(t => t.Contains("已播放")),
