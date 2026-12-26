@@ -42,6 +42,7 @@ public sealed partial class StudyWindow
     private long _banjianPermitChecked;
     private long _banjianStarted;
     private bool _banjianEditMode;
+    private Task _banjianClosing = Task.CompletedTask;
     private Process? _borrowedBanjianProcess;
     private nint _borrowedBanjianWindow;
     private bool _borrowedWasTopmost;
@@ -67,6 +68,11 @@ public sealed partial class StudyWindow
     private async Task OpenBanjianAsync()
     {
         if (CurrentBanjianTarget() is not { } target || _banjianOpening is not null) return;
+        if (!_banjianClosing.IsCompleted)
+        {
+            _surface.SetBanjianStatus("班笺正在关闭，请稍后再打开。");
+            return;
+        }
         if (_banjianProcess is { } open)
         {
             nint handle = BanjianWindow(open);
@@ -306,14 +312,14 @@ public sealed partial class StudyWindow
         if (CurrentBanjianTarget() != target ||
             _banjianPlacement is { } placement && GetBanjianPlacement() != placement)
         {
-            if (CloseBanjian()) _surface.SetBanjianStatus("自习状态已更新，班笺已收起，草稿已保存在本机。");
+            if (CloseBanjian()) _surface.SetBanjianStatus("自习状态已更新，已返回自习。");
             return;
         }
         if (_borrowedBanjianWindow != 0)
         {
             if (!BorrowedBanjianAvailable())
             {
-                if (CloseBanjian()) _surface.SetBanjianStatus("班笺已关闭，草稿已保存在本机。");
+                if (CloseBanjian()) _surface.SetBanjianStatus("已返回自习。");
                 Activate();
                 _surface.FocusBanjianEntry();
                 return;
@@ -342,7 +348,7 @@ public sealed partial class StudyWindow
         _banjianPermitChecked = Stopwatch.GetTimestamp();
         bool edit = _banjianEditMode;
         var request = BanjianRequest(target, permit, edit);
-        string message = edit ? "无法核实班笺权限，已收起班笺，草稿已保存在本机。" : "无法核实班笺权限，已收起班笺。";
+        string message = "无法核实班笺权限，已返回自习。";
         try
         {
             var reply = await SendBanjianRequestAsync(request);
@@ -350,9 +356,9 @@ public sealed partial class StudyWindow
                 reply.StudyBanjianPermit == permit && BanjianReplyTarget(reply.Study, edit) == target) return;
             message = reply.ErrorCode switch
             {
-                "CLASSROOM_ACTION_DENIED" => edit ? "学校已禁止在自习中打开班笺，草稿已保存在本机。" : "学校已禁止在自习中打开班笺。",
-                "STUDY_BANJIAN_HOMEWORK_UNAVAILABLE" => "本场作业尚未同步，班笺已收起。",
-                _ => edit ? "自习权限已更新，班笺已收起，草稿已保存在本机。" : "自习权限已更新，班笺已收起。"
+                "CLASSROOM_ACTION_DENIED" => "学校已禁止在自习中打开班笺。",
+                "STUDY_BANJIAN_HOMEWORK_UNAVAILABLE" => "本场作业尚未同步，已返回自习。",
+                _ => "自习权限已更新，已返回自习。"
             };
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or
@@ -397,11 +403,19 @@ public sealed partial class StudyWindow
         }
         CloseBanjian();
         if (!restoreFocus) return;
-        if (edit) _surface.SetBanjianStatus("班笺已关闭，草稿已保存在本机。");
-        else if (exitCode != 0) _surface.SetBanjianStatus("班笺暂时无法打开，可继续使用「放大作业」。");
+        _surface.SetBanjianStatus(BanjianExitStatus(edit, exitCode));
         Activate();
         _surface.FocusBanjianEntry();
     }
+
+    // An exit code describes the process, not whether there was a draft or a successful write.
+    internal static string? BanjianExitStatus(bool edit, int exitCode) => (edit, exitCode) switch
+    {
+        (true, 0) => "班笺已关闭。",
+        (true, _) => "班笺意外退出，请重新打开并检查作业。",
+        (false, 0) => null,
+        _ => "班笺暂时无法打开，可继续使用「放大作业」。"
+    };
 
     private nint BanjianWindow(Process process)
     {
@@ -454,16 +468,17 @@ public sealed partial class StudyWindow
         _banjianProcess = null;
         nint childWindow = process is null ? 0 : BanjianWindow(process);
         _banjianWindow = 0;
-        if (process is not null) CloseBanjianProcess(process, childWindow);
+        if (process is not null) _banjianClosing = CloseBanjianProcessAsync(process, childWindow);
         return wasEdit;
     }
 
-    private static void CloseBanjianProcess(Process process, nint window)
+    internal static Task CloseBanjianProcessAsync(Process process, nint window)
     {
-        // EOF makes --study-edit close its window and flush drafts before it exits.
+        // Withdraw the owned window immediately. EOF requests a flush but carries no receipt.
+        if (window != 0) HideBanjianWindow(window, 0);
         try { process.StandardInput.BaseStream.Dispose(); }
         catch (Exception error) when (error is IOException or InvalidOperationException) { }
-        _ = Task.Run(() =>
+        return Task.Run(() =>
         {
             bool exited = false;
             try { exited = process.WaitForExit(3000); }
@@ -472,7 +487,6 @@ public sealed partial class StudyWindow
             {
                 try
                 {
-                    if (window != 0) HideBanjianWindow(window, 0);
                     process.Kill();
                     process.WaitForExit(1000);
                 }

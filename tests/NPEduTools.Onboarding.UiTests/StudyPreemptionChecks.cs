@@ -4,6 +4,54 @@ using NPEduTools.Contracts;
 
 internal static partial class Program
 {
+    private static void RunBanjianExitChecks()
+    {
+        foreach (string scenario in new[] { "normal", "empty", "write-failed", "timeout", "early" })
+        {
+            var start = new System.Diagnostics.ProcessStartInfo("dotnet")
+            {
+                RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true,
+                ArgumentList = { typeof(Program).Assembly.Location, "--banjian-exit-fixture", scenario }
+            };
+            using var child = System.Diagnostics.Process.Start(start)!;
+            using var watcher = System.Diagnostics.Process.GetProcessById(child.Id);
+            _ = watcher.Handle;
+            if (scenario == "early") Assert(child.WaitForExit(5000), "Fixture exits first");
+            var output = child.StandardOutput.ReadToEndAsync();
+            var closing = StudyWindow.CloseBanjianProcessAsync(child, 0);
+            Assert(closing.Wait(6500) && watcher.WaitForExit(1000), $"Controlled return completes for {scenario}");
+            Assert((output.Result.Trim() == "fixture flushed") == (scenario == "normal"), $"Fixture outcome for {scenario}");
+            int code = watcher.ExitCode;
+            Assert((code == 0) == (scenario is "normal" or "empty" or "write-failed"), $"Exit code for {scenario}");
+            string? status = StudyWindow.BanjianExitStatus(true, code);
+            Assert(code == 0 ? status == "班笺已关闭。" : status?.Contains("检查作业") == true,
+                $"Report only observed closure or abnormal exit for {scenario}");
+            Checks.Add($"Controlled exit ({scenario}): {status}");
+        }
+        Assert(StudyWindow.BanjianExitStatus(false, 0) is null, "Reading needs no save feedback");
+        Checks.Add("Reading needs no save feedback");
+
+        // Borrow a private test window only. Never enumerate or take over a desktop Banjian instance.
+        var study = new StudyWindow("NPEduTools.Test.return." + Guid.NewGuid().ToString("N"), () => { }, muted: true);
+        var desktop = new Window { ShowActivated = false, ShowInTaskbar = false };
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        try
+        {
+            var handle = new System.Windows.Interop.WindowInteropHelper(desktop).EnsureHandle();
+            bool closed = false;
+            desktop.Closed += (_, _) => closed = true;
+            typeof(StudyWindow).GetField("_borrowedBanjianWindow", flags)!.SetValue(study, handle);
+            typeof(StudyWindow).GetField("_borrowedBanjianProcess", flags)!.SetValue(study, System.Diagnostics.Process.GetCurrentProcess());
+            typeof(StudyWindow).GetField("_banjianEditMode", flags)!.SetValue(study, true);
+            study.Shutdown();
+            Assert(!closed && new System.Windows.Interop.WindowInteropHelper(desktop).Handle == handle &&
+                typeof(StudyWindow).GetField("_borrowedBanjianProcess", flags)!.GetValue(study) is null,
+                "Borrowed window survives study shutdown");
+            Checks.Add("Study shutdown releases the borrowed window without closing it");
+        }
+        finally { desktop.Close(); }
+    }
+
     private static void RunStudyPreemptionChecks()
     {
         string pipe = "NPEduTools.Test.study-preemption." + Guid.NewGuid().ToString("N");

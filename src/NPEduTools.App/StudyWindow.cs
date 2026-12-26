@@ -59,7 +59,7 @@ public sealed partial class StudyWindow : Window
         _surface.StageNotice.IsVisibleChanged += (_, _) =>
         {
             if (_surface.StageNotice.IsVisible && CloseBanjian())
-                _surface.SetBanjianStatus("已收起班笺，草稿已保存在本机。");
+                _surface.SetBanjianStatus("已返回自习。");
         };
         _surface.RefreshCompleted += () =>
         {
