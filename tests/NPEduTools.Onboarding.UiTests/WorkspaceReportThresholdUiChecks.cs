@@ -72,7 +72,8 @@ internal static partial class Program
                     Raw = new("dBFS", 21.5, -41, -22, 0, 0, 0, [])
                 };
             if (!school && read == 7) data = null;
-            return new(1, request.RequestId, "Succeeded", null, "", StudyReport: new(Guid.NewGuid(), "fixture", false, "Report", 0, data));
+            return new(1, request.RequestId, "Succeeded", null, "", StudyReport: new(ended.InstanceId,
+                !school && read == 6 ? "short" : "fixture", false, "Report", 0, data));
         }, stop.Token));
         var main = PrivateWorkspace(pipe);
         try
@@ -237,7 +238,7 @@ internal static partial class Program
                 main.UpdateLayout();
                 Assert(((TextBlock)main.FindName("SchoolReportDay")).Text == "2026年11月20日" &&
                     ((TextBlock)main.FindName("ManualReportDay")).IsVisible &&
-                    Bounds(school, scroll).Top < Bounds(manual, scroll).Top && details.TabIndex == 3,
+                    Bounds(school, scroll).Top < Bounds(manual, scroll).Top && details.IsVisible && details.TabIndex == 3,
                     "different days or tab order were lost on refresh");
                 Checks.Add("Summaries group by start day, sort the newest first and keep expanded details next to the selected source.");
                 void Observe(string? version) => WorkspaceCall(main, "ObserveManualReport",
@@ -293,6 +294,7 @@ internal static partial class Program
             main.Close(); stop.Cancel();
             try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
         }
+        WorkspaceReportReadingCheck(schoolData, manualData);
     }
 
     private static void WorkspaceReportThresholdCheck(string scenario, bool manual)

@@ -31,6 +31,7 @@ public partial class MainWindow
     private void InitializeStudyWorkspace()
     {
         InitializeWorkspaceSidebar();
+        WorkspaceReportScroll.ScrollChanged += ReportReadingScrolled;
         Closed += (_, _) =>
         {
             CancelWorkspaceReports();
@@ -72,7 +73,15 @@ public partial class MainWindow
         var next = (identity.InstanceId, identity.Version);
         if (_manualReportIdentity == next) return;
         _manualReportIdentity = next;
-        if (_workspaceOpenReport == WorkspaceManualReport) SelectWorkspaceReportDetails(null);
+        var manual = _pendingReportReading is { Manual: true } pending ? pending.Identity :
+            _workspaceOpenReport == WorkspaceManualReport ? (WorkspaceManualReport.Content as StudyWorkspaceReport)?.Identity : null;
+        if (manual is not null && (manual.InstanceId != identity.InstanceId || manual.Version != identity.Version))
+        {
+            bool returnFocus = WorkspaceReportDetails.IsKeyboardFocusWithin ||
+                _pendingReportReading?.FocusName is not null && WorkspaceReportScroll.IsKeyboardFocused;
+            SelectWorkspaceReportDetails(null);
+            if (returnFocus) WorkspaceManualReport.Focus();
+        }
         // A window hidden at the screen edge may return without another navigation event.
         if (StudyWorkspace.Visibility == Visibility.Visible && WorkspaceReports.Visibility == Visibility.Visible)
             _ = RefreshWorkspaceReportsAsync();
@@ -197,6 +206,7 @@ public partial class MainWindow
 
     private void SelectWorkspaceReportDetails(ContentControl? summary)
     {
+        _pendingReportReading = null;
         var previous = _workspaceOpenReport;
         _workspaceOpenReport = summary;
         if (previous?.Content is StudyWorkspaceReport { IsDetailsOpen: true } old)
@@ -516,12 +526,21 @@ public partial class MainWindow
             source.Focus();
         }, DispatcherPriority.Input);
     }
-    private async void RefreshWorkspaceReportsClicked(object sender, RoutedEventArgs e) => await RefreshWorkspaceReportsAsync();
-    private void CancelWorkspaceReports()
+    private async void RefreshWorkspaceReportsClicked(object sender, RoutedEventArgs e)
+    {
+        WorkspaceRefreshReports.Focus();
+        await RefreshWorkspaceReportsAsync();
+    }
+    private void CancelWorkspaceReports(bool refreshing = false)
     {
         _workspaceReportGeneration++;
         _workspaceReportRead?.Cancel();
         _workspaceReportRead = null; // The owning async operation disposes it after settling.
+        if (!refreshing)
+        {
+            _pendingReportReading = null;
+            if (_workspaceOpenReport is not null) SelectWorkspaceReportDetails(null);
+        }
     }
     private void ArrangeReportGroups()
     {
@@ -549,7 +568,7 @@ public partial class MainWindow
 
     private async Task RefreshWorkspaceReportsAsync()
     {
-        CancelWorkspaceReports();
+        CancelWorkspaceReports(refreshing: true);
         long generation = _workspaceReportGeneration;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _workspaceReportRead = deadline;
@@ -559,6 +578,7 @@ public partial class MainWindow
             // Each source owns its feedback. A broken or slow reply must not
             // hide the other report, and both requests share navigation cancellation.
             const string schoolTitle = "学校定时自习", manualTitle = "手动自习";
+            RememberReportReading();
             WorkspaceSchoolReport.Content = StudyWorkspaceReport.Loading(schoolTitle);
             WorkspaceManualReport.Content = StudyWorkspaceReport.Loading(manualTitle);
             ArrangeReportGroups();
@@ -576,22 +596,7 @@ public partial class MainWindow
             { report = StudyWorkspaceReport.Failed(title); }
             if (!_lifetime.IsCancellationRequested && generation == _workspaceReportGeneration)
             {
-                // A late reply can move either group. Keep the reader's focused summary or details in place.
-                ContentControl? anchor = WorkspaceReportDetails.IsKeyboardFocusWithin ? WorkspaceReportDetails :
-                    WorkspaceManualReport.IsKeyboardFocusWithin ? WorkspaceManualReport :
-                    WorkspaceSchoolReport.IsKeyboardFocusWithin ? WorkspaceSchoolReport : null;
-                double top = anchor?.TranslatePoint(new Point(), WorkspaceReportScroll).Y ?? 0;
-                bool keepPosition = anchor is not null && top + anchor.ActualHeight > 0 && top < WorkspaceReportScroll.ViewportHeight;
-                bool selected = ReferenceEquals(_workspaceOpenReport, target);
-                target.Content = selected && report.HasData ? report with { IsDetailsOpen = true } : report;
-                ArrangeReportGroups();
-                UpdateWorkspaceReportDetails();
-                if (keepPosition)
-                {
-                    WorkspaceReportScroll.UpdateLayout();
-                    double newTop = anchor!.TranslatePoint(new Point(), WorkspaceReportScroll).Y;
-                    WorkspaceReportScroll.ScrollToVerticalOffset(WorkspaceReportScroll.VerticalOffset + newTop - top);
-                }
+                ApplyWorkspaceReport(target, report);
             }
         }
     }

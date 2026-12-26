@@ -21,6 +21,17 @@ public partial class StudyReportTrend : UserControl
     private double PlotWidth => Math.Max(1, Chart.ActualWidth - LeftInset - 6);
     internal event Action<StudyReportChannel, bool>? ChannelChanged;
 
+    internal readonly record struct Reading(int? Minute, bool Estimated);
+    internal Reading CurrentReading => new(_minute, _estimated);
+
+    // The workspace owns the Report binding. Only restore the selection on the new data.
+    internal void RestoreReading(Reading reading)
+    {
+        if (Report is not { } data) return;
+        var channel = reading.Estimated ? data.Estimated : data.Raw;
+        SetReport(HasMinutes(channel, data.ExpectedSeconds) ? reading.Minute : null, reading.Estimated);
+    }
+
     public static readonly DependencyProperty ReportProperty = DependencyProperty.Register(
         nameof(Report), typeof(StudyReportData), typeof(StudyReportTrend),
         new PropertyMetadata(null, (sender, _) => ((StudyReportTrend)sender).SetReport()));

@@ -6,6 +6,15 @@ internal enum WorkspaceReportState { Loading, Empty, Failed, Complete, Partial }
 
 internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState State, string Status)
 {
+    // The school Host rotates InstanceId on scope loss. Manual reports are
+    // restricted to the current binding by the Host and versioned per session.
+    internal sealed record Session(Guid InstanceId, string Version, SchoolNoiseWindow Window, string Mode)
+    {
+        // DateTimeOffset equality alone ignores changes to the displayed local time.
+        public bool Matches(Session? other) => other is not null && this == other &&
+            Window.Start.EqualsExact(other.Window.Start) && Window.End.EqualsExact(other.Window.End);
+    }
+    public Session? Identity { get; private init; }
     public bool HasData => State is WorkspaceReportState.Complete or WorkspaceReportState.Partial;
     public StudyReportData? TrendData { get; private init; }
     public bool HasValidSamples { get; private init; }
@@ -44,6 +53,9 @@ internal sealed record StudyWorkspaceReport(string Title, WorkspaceReportState S
         return new(title, data.Complete ? WorkspaceReportState.Complete : WorkspaceReportState.Partial,
             data.Complete ? "统计完成" : "统计未完成")
         {
+            Identity = report.InstanceId != Guid.Empty && !string.IsNullOrWhiteSpace(report.Version) &&
+                data.Window.End > data.Window.Start && !string.IsNullOrWhiteSpace(data.Mode)
+                ? new(report.InstanceId, report.Version, data.Window, data.Mode) : null,
             LocalStart = data.Window.Start.DateTime,
             TimeRange = range,
             SummaryPeriod = $"{range}  ·  {duration}",
