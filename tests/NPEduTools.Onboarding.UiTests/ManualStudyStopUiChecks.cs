@@ -79,6 +79,20 @@ internal static partial class Program
         button.Click += Count;
         try
         {
+            foreach (var (reason, expectedCause, otherCause) in new[]
+            {
+                ("ScheduledTakeover", "学校定时自习", "切换课堂模式"),
+                ("ClassroomTransition", "切换课堂模式", "学校定时自习")
+            })
+            {
+                Publish(reserved with { State = "Cancelled", Reason = reason });
+                var status = (System.Windows.Controls.TextBlock)panel.FindName("ManualStatus");
+                Assert(status.IsVisible && status.Text.Contains("预约开始时") && status.Text.Contains(expectedCause) &&
+                    !status.Text.Contains(otherCause) && !status.Text.Contains(reason) &&
+                    !button.IsVisible && !Button(panel, "ManualReportButton").IsVisible && probe.Commands.IsEmpty,
+                    $"reservation conflict {reason} lost its cause or offered an action for a running session: {status.Text}");
+            }
+            Checks.Add("Manual reservation at start time: school priority and a classroom transition show distinct causes with no stop, report or command");
             Publish(reserved with { State = "Waiting" });
             Hold();
             Publish(reserved);

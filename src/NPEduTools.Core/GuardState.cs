@@ -121,10 +121,12 @@ public sealed class GuardFiles(string directory)
 
 public sealed class GuardRecoveryPolicy
 {
+    private const double StableSeconds = 30;
     private double _armedAt = double.NegativeInfinity, _due = double.PositiveInfinity;
     private GuardProcess? _host;
     private long _sequence = -1;
     private double _limitedAt = double.PositiveInfinity;
+    private (GuardProcess App, GuardProcess Host, double Since)? _stablePair;
     private int _burst;
     public int Restarts { get; private set; }
     public bool Limited => _burst >= 3;
@@ -133,15 +135,37 @@ public sealed class GuardRecoveryPolicy
         if (lease.Sequence <= 0 || lease.Host is null || lease.Host.Id <= 0 || lease.Host.StartedUtcTicks <= 0) return false;
         if (_host == lease.Host && lease.Sequence <= _sequence) return false; // Old files never renew eligibility.
         _host = lease.Host; _sequence = lease.Sequence;
+        // A heartbeat can revoke capture recovery while a separate managed or
+        // scheduled wake is still pending. MayRestart evaluates both together.
         _armedAt = lease.Armed ? seconds : double.NegativeInfinity;
-        if (!lease.Armed) _due = double.PositiveInfinity;
         return true;
     }
     public bool Armed(double seconds) => seconds >= _armedAt && seconds - _armedAt <= 30;
-    public void Suspend() { _armedAt = double.NegativeInfinity; _due = double.PositiveInfinity; }
+    internal void Disarm() { _armedAt = double.NegativeInfinity; _due = double.PositiveInfinity; }
+    internal void InterruptStability() => _stablePair = null;
+    public void Suspend() { Disarm(); InterruptStability(); }
+
+    internal void ObserveProcesses(GuardProcess? app, GuardProcess? host, double seconds)
+    {
+        // A successful launch can still crash immediately. Only the same pair
+        // surviving the observation window ends a burst, even between lessons.
+        if (_burst == 0 || app is null || host is null) { _stablePair = null; return; }
+        if (_stablePair is not { } pair || pair.App != app || pair.Host != host)
+            _stablePair = (app, host, seconds);
+        else if (seconds - pair.Since >= StableSeconds)
+            ResetBurst();
+    }
+
+    private void ResetBurst()
+    {
+        _stablePair = null;
+        _burst = 0;
+        _limitedAt = double.PositiveInfinity;
+    }
+
     public bool MayRestart(bool processMissing, bool interactive, double seconds, bool scheduledWake = false)
     {
-        if (Limited && seconds - _limitedAt >= 300) { _burst = 0; _limitedAt = double.PositiveInfinity; }
+        if (Limited && seconds - _limitedAt >= 300) ResetBurst();
         if (!processMissing || !interactive || !(Armed(seconds) || scheduledWake) || Limited) { _due = double.PositiveInfinity; return false; }
         if (double.IsPositiveInfinity(_due)) _due = seconds + new[] { 2d, 5d, 15d }[_burst];
         if (_burst == 2 && seconds >= _due) _limitedAt = seconds;

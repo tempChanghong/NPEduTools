@@ -44,7 +44,7 @@ public partial class StudySurface : UserControl
     private readonly StudyPresentationTimeline _timeline;
     public event Action? RefreshCompleted;
     private readonly StudyReminderAudio _audio;
-    private readonly Func<Task> _hide;
+    private readonly Func<Task<bool>> _hide;
     private readonly Func<Task>? _end;
     private bool _endHold;
     private readonly Action _manage;
@@ -83,6 +83,10 @@ public partial class StudySurface : UserControl
 
     public StudySurface(Func<Task> hide, Action manage, bool muted = false, TimeProvider? time = null,
         Func<string, StudyHostState, Task<bool>>? reminderPermission = null,Func<Task>? end=null)
+        : this(async () => { await hide(); return true; }, manage, muted, time, reminderPermission, end) { }
+
+    internal StudySurface(Func<Task<bool>> hide, Action manage, bool muted, TimeProvider? time,
+        Func<string, StudyHostState, Task<bool>>? reminderPermission, Func<Task>? end)
     {
         _hide = hide; _end=end; _manage = manage; _reminderPermission = reminderPermission; _time = time ?? TimeProvider.System; _timeline = new(_time); _audio = new(muted);
         _displayClock = new(_time);
@@ -94,7 +98,7 @@ public partial class StudySurface : UserControl
         _holdTimer.Tick += async (_, _) =>
         {
             if (_holdAt is not { } at) return;
-            if (!_timeline.Fresh || _timeline.State?.Phase != "Active") { CancelHold(); return; }
+            if (!CanHold(_endHold)) { CancelHold(); return; }
             double seconds = _time.GetElapsedTime(at).TotalSeconds;
             var progress = _endHold ? EndHoldProgress : TemporaryHoldProgress;
             var button = _endHold ? EndButton : HoldButton;
@@ -149,7 +153,8 @@ public partial class StudySurface : UserControl
             int seconds when seconds % 60 == 0 => $"长按 2 秒 · 闲置 {seconds / 60} 分钟返回",
             int seconds => $"长按 2 秒 · 闲置 {seconds} 秒返回"
         };
-        HoldButton.ToolTip=manual && state.Manual!.HideSeconds is null ? "临时收起后不自动返回；后台监测与照片策略继续。" :
+        HoldButton.ToolTip = manual && state.Phase == "Preparing" ? "收起展示不会取消预约。到点后按原安排开始。" :
+            manual && state.Manual!.HideSeconds is null ? "临时收起后不自动返回；后台监测与照片策略继续。" :
             "临时收起后，当前 Windows 会话连续无操作达到设定时长才返回；操作其他软件也会重新计时。后台监测与照片策略继续。";
         if (!_clockTimer.IsEnabled || !fresh) RenderClock();
         PhaseText.Foreground = fresh ? Collecting : Muted;
@@ -167,7 +172,8 @@ public partial class StudySurface : UserControl
         bool capturing = fresh && state.Phase == "Active" && state.Execution is { Owner: "Schedule" or "Manual", State: "Active", SignalFresh: true } execution &&
             _noise is { State: "Active" } noise && (execution.Owner=="Schedule" || manual) && execution.SessionId == noise.SessionId &&
             (noise.Quality == "DigitalSilence" || noise.Quality is "Good" or "Clipping" && noise.CurrentDbfs is { } level && double.IsFinite(level));
-        NoiseStatus.Text = !fresh ? "监测状态待确认" : state.Execution?.Owner == "Manual" ? (capturing ? "正在监测" : "当前为手动监测") :
+        NoiseStatus.Text = !fresh ? "监测状态待确认" : manual && state.Phase == "Preparing" ? "尚未开始采集" :
+            state.Execution?.Owner == "Manual" ? (capturing ? "正在监测" : "当前为手动监测") :
             StudySchedulePresentation.JournalProblem(state) ?? (capturing ? "正在监测" :
             state.Settings?.Noise.Enabled == false ? "噪音监测未启用" :
             state.Execution?.Reason == "MICROPHONE_NOT_CONFIGURED" ? "尚未选择麦克风" :
@@ -198,7 +204,7 @@ public partial class StudySurface : UserControl
         if (!capturing || estimated && _noise?.Estimate?.State != "Active") _timeline.CancelDiscipline();
         if (_shownNotice == "Discipline" && _timeline.Notice != "Discipline") _audio.Stop();
         // The reader temporarily disables the whole overview. Do not copy an inherited disabled state.
-        HoldButton.IsEnabled = ManageButton.IsEnabled = fresh && state.Phase == "Active" && !_busy;
+        HoldButton.IsEnabled = ManageButton.IsEnabled = fresh && StudyPresentationTiming.CanHideDisplay(state) && !_busy;
         if (!HoldButton.IsEnabled) CancelHold();
         var notice = _timeline.Notice;
         if (notice != _shownNotice)
@@ -393,14 +399,16 @@ public partial class StudySurface : UserControl
         try { await _end(); }
         finally { _busy = false; if (!_paused) Render(); }
     }
-    public async Task HideAsync()
+    public Task HideAsync() => TryHideAsync();
+
+    private async Task<bool> TryHideAsync()
     {
-        if (_busy || !_timeline.Fresh || _timeline.State?.Phase != "Active") return;
-        _busy = true; HoldButton.IsEnabled = false;
-        try { await _hide(); }
+        if (_busy || _paused || !_timeline.Fresh || !StudyPresentationTiming.CanHideDisplay(_timeline.State)) return false;
+        _busy = true; HoldButton.IsEnabled = ManageButton.IsEnabled = false;
+        try { return await _hide(); }
         finally { _busy = false; if (!_paused) Render(); }
     }
     public void ReturnError(string? message) { _returnError = message; if (!_paused) Render(); }
     private async void ManageClicked(object sender, RoutedEventArgs e)
-    { await HideAsync(); if (_paused) _manage(); }
+    { if (await TryHideAsync() && _paused) _manage(); }
 }

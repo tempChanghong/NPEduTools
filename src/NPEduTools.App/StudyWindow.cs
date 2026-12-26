@@ -52,7 +52,8 @@ public sealed partial class StudyWindow : Window
         ShowInTaskbar = false; Topmost = true; Title = manual?"NPEduTools · 手动自习":"NPEduTools · 学校自习";
         // A pending management hide can settle after shutdown. Do not navigate
         // back into the owning MainWindow once its presentation has been closed.
-        _surface = new(HideAsync, () => { if (_shutdown) return; HideDisplay(); manage(); }, muted, time, AuthorizeReminderAsync,manual?EndAsync:null); Content = _surface;
+        _surface = new(HideAsync, () => { if (!_shutdown) manage(); }, muted, time, AuthorizeReminderAsync, manual ? EndAsync : null);
+        Content = _surface;
         _surface.OpenBanjian = OpenBanjianAsync;
         if (FindBanjianCompanion() is { } companion) _surface.SetBanjianEditMode(companion.SupportsEdit);
         _surface.StageNotice.IsVisibleChanged += (_, _) =>
@@ -209,28 +210,31 @@ public sealed partial class StudyWindow : Window
         catch(Exception e)when(e is IOException or OperationCanceledException or InvalidDataException or JsonException or UnauthorizedAccessException or TimeoutException)
         { if(Current())_surface.ReturnError("结束请求待确认，请核对后台状态；未停止其他会话。"); }
     }
-    private async Task HideAsync()
+    private async Task<bool> HideAsync()
     {
-        if (_state is not { Display: { } display, Window: { } window, Version: { } version }) return;
+        if (_state is not { Display: { } display, Window: { } window, Version: { } version }) return false;
         var id = _hideRequest ??= Guid.NewGuid();
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             var reply = await HostClient.RequestAsync(_pipe, new HostRequest(1, id, _manual?"manual.study.hide":"study.hide", StudyHide: new(display.InstanceId, version, window)), timeout.Token);
-            if (_shutdown || _hideRequest != id || _state?.Display?.InstanceId != display.InstanceId || _state.Window != window || _state.Version != version) return;
-            if (reply.Outcome == "Succeeded" && reply.Study is { Display: { Available: false } confirmation } confirmed &&
+            if (_shutdown || !IsVisible || _hideRequest != id || _state?.Display?.InstanceId != display.InstanceId || _state.Window != window || _state.Version != version) return false;
+            _hideRequest = null;
+            if (reply.Outcome == "Succeeded" && reply.Study is { PolicyState: "APPLIED", ClockReady: true,
+                ProjectionPriority: false, Display: { Selected: true, Available: false } confirmation } confirmed &&
+                StudyPresentationTiming.CanHideDisplay(confirmed) &&
                 confirmation.InstanceId == display.InstanceId && confirmed.Version == version && confirmed.Window == window &&
                 double.IsFinite(confirmation.HiddenRemainingSeconds) && confirmation.HiddenRemainingSeconds>0 &&
                 confirmation.HiddenRemainingSeconds<=(_manual?10801:StudyIdleReturn.DefaultSeconds))
-            { _surface.ReturnError(null); HideDisplay(); }
-            else _surface.ReturnError("后台尚未确认收起期限，请重试；没有停止监测。");
-            if (_hideRequest == id) _hideRequest = null;
+            { _surface.ReturnError(null); HideDisplay(); return true; }
+            _surface.ReturnError("后台尚未确认收起期限，请重试。");
         }
         catch (Exception e) when (e is IOException or InvalidDataException or TimeoutException or OperationCanceledException or JsonException or UnauthorizedAccessException)
         {
             // Retain request id: uncertain transport must not create a renewed hide lease.
             if (!_shutdown && _hideRequest == id && _state?.Display?.InstanceId == display.InstanceId && _state.Window == window && _state.Version == version)
-                _surface.ReturnError("后台连接待恢复，请重试；没有停止监测。");
+                _surface.ReturnError("后台连接待恢复，请重试。");
         }
+        return false;
     }
 }

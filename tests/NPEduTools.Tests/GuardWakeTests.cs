@@ -75,6 +75,125 @@ public sealed class GuardWakeTests : IDisposable
         Assert.True(_guard.Tick(0, true)); Assert.True(_guard.Tick(5000, true));
         Assert.Empty(_processes.Starts); Assert.Equal("Watching", _files.Read<GuardStatus>("status.json")!.Phase);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Unarmed_host_heartbeats_preserve_an_independent_app_wake(bool managed)
+    {
+        var host = new GuardProcess(20, 200);
+        _processes.Alive.Add(host);
+        if (managed) _files.Write("managed-background.json", new GuardManagedBackground(_registration.Generation, true));
+        else Publish(Plan(new GuardWakeWindow(_clock.Utc.AddMinutes(4), _clock.Utc.AddHours(1))));
+
+        for (int second = 0; second <= 5; second++)
+        {
+            _files.Write("lease.json", new GuardLease(_registration.Generation, host, second + 1, false));
+            _guard.Tick(second, true);
+            Assert.Equal(second < 2 ? 0 : 1, _processes.Starts.Count);
+        }
+        Assert.True(Assert.Single(_processes.Starts));
+        Assert.False(_files.Exists("recovery.json"));
+        Assert.NotEqual("Armed", _files.Read<GuardStatus>("status.json")!.Phase);
+    }
+
+    [Fact]
+    public void Withdrawing_an_independent_wake_cancels_its_countdown()
+    {
+        var host = new GuardProcess(20, 200);
+        _processes.Alive.Add(host);
+        _files.Write("lease.json", new GuardLease(_registration.Generation, host, 1, false));
+        Publish(Plan(new GuardWakeWindow(_clock.Utc, _clock.Utc.AddHours(1))));
+        _guard.Tick(0, true);
+        Publish(Plan());
+        _guard.Tick(1, true);
+        _guard.Tick(2, true);
+        Assert.Empty(_processes.Starts);
+    }
+
+    [Fact]
+    public void Stable_pair_between_wake_windows_resets_backoff_but_not_total_attempts()
+    {
+        var host = new GuardProcess(20, 200);
+        _processes.Alive.Add(host);
+        _files.Write("lease.json", new GuardLease(_registration.Generation, host, 1, false));
+        for (int i = 0; i < 3; ++i)
+        {
+            int start = i * 3600;
+            _processes.Alive.RemoveWhere(p => p != host);
+            Publish(Plan(new GuardWakeWindow(_clock.Utc, _clock.Utc.AddHours(1))));
+            _guard.Tick(start, true);
+            _guard.Tick(start + 1, true);
+            Assert.Equal(i, _processes.Starts.Count);
+            _guard.Tick(start + 2, true);
+            Assert.Equal(i + 1, _processes.Starts.Count);
+            Publish(Plan());
+            _guard.Tick(start + 3, true);
+            _guard.Tick(start + 33, true);
+            var status = _files.Read<GuardStatus>("status.json")!;
+            Assert.Equal("Watching", status.Phase);
+            Assert.Equal(i + 1, status.Restarts);
+        }
+        Assert.All(_processes.Starts, app => Assert.True(app));
+    }
+
+    [Fact]
+    public void Brief_restarts_of_the_app_cannot_defeat_the_crash_loop_limit()
+    {
+        var host = new GuardProcess(20, 200);
+        _processes.Alive.Add(host);
+        _files.Write("lease.json", new GuardLease(_registration.Generation, host, 1, false));
+        _files.Write("managed-background.json", new GuardManagedBackground(_registration.Generation, true));
+        int second = 0;
+        foreach (int delay in new[] { 2, 5, 15 })
+        {
+            _processes.Alive.RemoveWhere(p => p != host);
+            _guard.Tick(second, true);
+            _guard.Tick(second + delay - 1, true);
+            int attempts = _processes.Starts.Count;
+            _guard.Tick(second + delay, true);
+            Assert.Equal(attempts + 1, _processes.Starts.Count);
+            _guard.Tick(second + delay + 1, true);
+            second += delay + 2;
+        }
+        _processes.Alive.RemoveWhere(p => p != host);
+        _guard.Tick(second, true);
+        _guard.Tick(second + 60, true);
+        Assert.Equal(3, _processes.Starts.Count);
+        Assert.Equal("RecoveryLimit", _files.Read<GuardStatus>("status.json")!.Phase);
+    }
+
+    [Theory]
+    [InlineData("replacement")]
+    [InlineData("suspend")]
+    [InlineData("session-query")]
+    public void Interrupted_observation_does_not_count_as_a_stable_pair(string interruption)
+    {
+        var host = new GuardProcess(20, 200);
+        _processes.Alive.Add(host);
+        _files.Write("lease.json", new GuardLease(_registration.Generation, host, 1, false));
+        _files.Write("managed-background.json", new GuardManagedBackground(_registration.Generation, true));
+        _guard.Tick(0, true);
+        _guard.Tick(2, true);
+        _guard.Tick(3, true);
+        if (interruption == "replacement")
+        {
+            _processes.Alive.RemoveWhere(p => p != host);
+            var replacement = new GuardProcess(52, 520);
+            _processes.Alive.Add(replacement);
+            _files.Write("registration.json", _registration with { App = replacement });
+        }
+        else if (interruption == "suspend") { _guard.Suspend(); _guard.Resume(); }
+        else { _guard.BeginSessionEnd(); _guard.Tick(22, true); _guard.CancelSessionEnd(); }
+        _guard.Tick(23, true);
+        _guard.Tick(34, true);
+        _processes.Alive.RemoveWhere(p => p != host);
+        _guard.Tick(35, true);
+        _guard.Tick(37, true);
+        Assert.Single(_processes.Starts);
+        _guard.Tick(40, true);
+        Assert.Equal(2, _processes.Starts.Count);
+    }
     [Fact]
     public void Preparation_boundary_wakes_app_and_host_independently_and_end_is_exclusive()
     {

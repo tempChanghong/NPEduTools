@@ -339,7 +339,7 @@ public partial class NoiseWindow : Window
             _returnDisplay.Observe(reply.Study); ShowFeedback(reply.Message);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or TimeoutException or JsonException)
-        { if (!_lifetime.IsCancellationRequested && operation == _uiOperation) { Render(null); ShowFeedback("返回结果待确认，请等待最新状态后重试；后台监测继续。"); } }
+        { if (!_lifetime.IsCancellationRequested && operation == _uiOperation) { Render(null); ShowFeedback("暂时无法确认是否已恢复展示，请等待状态更新后重试。"); } }
         finally { _busy = false; UpdateButtons(); }
     }
     private void DrawTrend()
