@@ -490,8 +490,13 @@
      <!-- Keep the viewport stable while a download fails, retries or finishes. -->
      <Grid Grid.Row="1" Grid.ColumnSpan="3" Margin="4,6,0,0">
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <TextBlock x:Name="SeatingProgress" FontSize="16" Foreground="#A6EAC8"
-          VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+      <StackPanel x:Name="SeatingSummary" VerticalAlignment="Center">
+       <TextBlock x:Name="SeatingProgress" FontSize="16" Foreground="#A6EAC8"
+           VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+       <TextBlock x:Name="SeatingDismissal" FontSize="{Binding FontSize, ElementName=SeatingProgress}"
+           Foreground="#F2F5F2" FontWeight="Medium" VerticalAlignment="Center" Visibility="Collapsed"
+           AutomationProperties.LiveSetting="Polite"/>
+      </StackPanel>
       <local:TargetedActionButton x:Name="RetrySeating" Grid.Column="1" Style="{StaticResource SeatAction}"
           Margin="10,0,0,0" MinWidth="72" Content="重试" Visibility="Collapsed" Click="RetrySeatingClicked"/>
       <local:TargetedActionButton x:Name="ShowNewSeating" Grid.Column="2" Visibility="Collapsed" Style="{StaticResource SeatAction}" Margin="10,0,0,0"

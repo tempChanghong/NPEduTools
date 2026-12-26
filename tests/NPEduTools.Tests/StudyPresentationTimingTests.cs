@@ -33,6 +33,16 @@ public sealed class StudyPresentationTimingTests
         Assert.False(a.WantsImage(s with{Window=new(s.Window!.Start,s.Window.End.AddMinutes(1))}));
         Assert.False(new StudySeatingAutoDisplay().WantsImage(s with{Manual=new(Guid.NewGuid(),1,Guid.NewGuid(),"Preparing",null,null,null,false,null)}));
     }
+    [Fact] public void Seat_hint_and_auto_view_use_the_earlier_of_session_end_and_two_minutes() {
+        var state = State(89, "Active");
+        var window = state.Window!;
+        Assert.Equal(window.Start.AddMinutes(2), StudySeatingAutoDisplay.DismissAt(window));
+        var shortWindow = window with { End = window.Start.AddSeconds(90) };
+        Assert.Equal(shortWindow.End, StudySeatingAutoDisplay.DismissAt(shortWindow));
+        var seat = new StudySeatingAutoDisplay();
+        Assert.True(seat.WantsImage(state with { Window = shortWindow }));
+        Assert.False(seat.WantsImage(state with { Window = shortWindow, SchoolNow = shortWindow.End }));
+    }
     [Fact] public void Completed_auto_seat_does_not_reopen_after_clock_moves_backwards() {
         var s=State(120,"Active");var seat=new StudySeatingAutoDisplay();Assert.False(seat.WantsImage(s));
         Assert.False(seat.WantsImage(s with{SchoolNow=s.Window!.Start.AddSeconds(30)}));

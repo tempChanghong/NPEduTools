@@ -2,6 +2,8 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
+using NPEduTools.Contracts;
+using NPEduTools.Core;
 namespace NPEduTools.App;
 public partial class StudySurface
 {
@@ -17,7 +19,11 @@ public partial class StudySurface
     internal StudySeatingUploadWindow? SeatingController { get; private set; }
     private IInputElement? _seatingReturnFocus;
     private bool SeatingOpen => SeatingOverlay.Visibility == Visibility.Visible;
-    private readonly NPEduTools.Core.StudySeatingAutoDisplay _autoSeating = new();
+    private readonly StudySeatingAutoDisplay _autoSeating = new();
+    private readonly record struct SeatingViewKey(Guid Instance, SchoolNoiseWindow Window, string Mode,
+        string Scope, Guid Epoch, string Version, int Revision, string Hash);
+    private SeatingViewKey? _seatingViewKey;
+    private SeatingViewer.ViewPosition? _seatingPosition;
     public string? SeatingHash => _seatingHash;
     public int SeatingRevision => _seatingRevision;
     public bool SeatingVisible => SeatingOpen && !_editingSeating && _seatingImage is not null && StageNotice.Visibility != Visibility.Visible && FreshRenderAgeMs is not null;
@@ -52,6 +58,7 @@ public partial class StudySurface
 
     public void ClearSeating()
     {
+        ForgetSeatingPosition();
         _download = null;
         _seatingImage = _pendingSeating = null; _seatingHash = _pendingSeatingHash = _seatingScope = null; _seatingRevision = _pendingSeatingRevision = 0;
         SeatingUpdate.Text = "";
@@ -70,9 +77,10 @@ public partial class StudySurface
         if (SeatingOpen && _seatingImage is not null) {
             _pendingSeating = image; _pendingSeatingHash = hash; _pendingSeatingRevision = revision;
         } else {
+            ForgetSeatingPosition();
             DiscardPendingSeating();
             _seatingImage = image; _seatingHash = hash; _seatingRevision = revision;
-            if (SeatingOpen) SeatingViewer.ShowImage(image);
+            if (SeatingOpen) ShowCurrentSeating();
         }
         RenderAutomaticSeating(); RenderSeating(); // A downloaded image opens only inside the initial scheduled seat window.
     }
@@ -103,9 +111,11 @@ public partial class StudySurface
         SeatingVersion.Text = hasImage ? $"当前版本 {_seatingRevision}" : "";
         string progress = _download is not { } read ? "" :
             failed ? $"版本 {read.Revision} 获取失败" : $"正在获取版本 {read.Revision}";
-        SeatingProgress.Text = hasImage && progress.Length > 0 ? $"{SeatingVersion.Text}  ·  {progress}" :
+        string separator = _compactSeating && failed && canSwitch ? "\n" : "  ·  ";
+        SeatingProgress.Text = hasImage && progress.Length > 0 ? $"{SeatingVersion.Text}{separator}{progress}" :
             hasImage ? SeatingVersion.Text : progress;
         SeatingProgress.Foreground = failed ? SyncWarning : Collecting;
+        UpdateSeatingDismissal(allowed && hasImage && SeatingOpen && _seatingAutomatic && !_editingSeating);
         if (!hasImage)
         {
             SeatingEmptyTitle.Text = _download is null ? "暂无可查看的座位表" : failed ? "座位表获取失败" : "正在获取座位表…";
@@ -118,6 +128,48 @@ public partial class StudySurface
         SeatingStatus.Text = _download is not null ? progress : !hasImage ? (allowed ? "可上传" : "暂不可用") :
             _pendingSeating is not null ? $"版本 {_pendingSeatingRevision} 已就绪" : $"版本 {_seatingRevision}";
     }
+    private void UpdateSeatingDismissal(bool automatic)
+    {
+        string text = "";
+        if (automatic && _timeline.State is { Window: { } window, SchoolNow: { } now })
+        {
+            var deadline = StudySeatingAutoDisplay.DismissAt(window);
+            if (now < deadline && deadline - now <= TimeSpan.FromSeconds(30))
+                text = (deadline.Second == 0 ? $"{deadline:HH:mm}" : $"{deadline:HH:mm:ss}") + " 收起座位表";
+        }
+        if (SeatingDismissal.Text == text) return;
+        SeatingDismissal.Text = text;
+        SeatingDismissal.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private SeatingViewKey? CurrentSeatingKey()
+    {
+        // The Host resets the observation epoch on withdrawal or rebinding, even for identical bytes.
+        if (_paused || !_timeline.Fresh || _seatingScope is not { Length: > 0 } scope ||
+            _timeline.State is not { Manual: null, Phase: "Preparing" or "Active", Version: { Length: > 0 } version,
+                Window: { } window, SchoolNow: { } now, Display: { Selected: true, Available: true } display,
+                Seating: { State: "READY", ObservationEpoch: { } epoch, Hash: { Length: > 0 } hash } seat } state ||
+            now >= window.End || display.InstanceId == Guid.Empty || epoch == Guid.Empty ||
+            seat.Version != version || seat.Revision != _seatingRevision || hash != _seatingHash) return null;
+        return new(display.InstanceId, window, state.Mode, scope, epoch, version, seat.Revision, hash);
+    }
+
+    private void ForgetSeatingPosition()
+    {
+        _seatingViewKey = null;
+        _seatingPosition = null;
+    }
+
+    private void ShowCurrentSeating()
+    {
+        var key = CurrentSeatingKey();
+        SeatingViewer.ShowImage(_seatingImage);
+        if (!_seatingAutomatic && key is not null && key == _seatingViewKey && _seatingPosition is { } position)
+            SeatingViewer.RestorePosition(position);
+        _seatingViewKey = key;
+        _seatingPosition = null;
+    }
+
     private void OpenSeatingClicked(object sender, RoutedEventArgs e)
     {
         if (SeatingOpen || !SeatingButton.IsEnabled) return;
@@ -128,8 +180,8 @@ public partial class StudySurface
     {
         if (!ReaderOpen && StudyOverview.IsKeyboardFocusWithin) _seatingReturnFocus = Keyboard.FocusedElement;
         CancelHold();
-        SeatingViewer.ShowImage(_seatingImage);
         SeatingOverlay.Visibility = Visibility.Visible;
+        ShowCurrentSeating();
         UpdateOverviewInput();
         FocusOpenSeating(entering: true);
     }
@@ -141,6 +193,7 @@ public partial class StudySurface
     }
     private void RenderAutomaticSeating()
     {
+        if (_seatingViewKey is not null && _seatingViewKey != CurrentSeatingKey()) ForgetSeatingPosition();
         if (_timeline.State is not { } state) return;
         bool wanted = !_paused && _timeline.Fresh && _autoSeating.WantsImage(state);
         if (state is not { Manual: null, PolicyState: "APPLIED", Phase: "Preparing" or "Active" })
@@ -156,13 +209,22 @@ public partial class StudySurface
     private void CloseSeatingView()
     {
         _seatingAutomatic = false;
+        // Capture only the image that was actually read, before adopting a pending revision.
+        if (SeatingOpen && !_editingSeating && _seatingViewKey is not null && _seatingViewKey == CurrentSeatingKey() &&
+            SeatingViewer.CapturePosition() is { Scale: > 1 } position)
+            _seatingPosition = position;
+        else ForgetSeatingPosition();
         // A downloaded intermediate revision stays opt-in while a newer one is outstanding.
         if (_download is null) PromotePendingSeating();
         HideSeatingOverlay();
     }
     private void PromotePendingSeating()
     {
-        if (_pendingSeating is { } next) { _seatingImage = next; _seatingHash = _pendingSeatingHash; _seatingRevision = _pendingSeatingRevision; }
+        if (_pendingSeating is { } next)
+        {
+            ForgetSeatingPosition();
+            _seatingImage = next; _seatingHash = _pendingSeatingHash; _seatingRevision = _pendingSeatingRevision;
+        }
         DiscardPendingSeating();
     }
     private void DiscardPendingSeating()
@@ -189,6 +251,8 @@ public partial class StudySurface
         _compactSeating = e.NewSize.Width < 800;
         SeatingConnection.FontSize = _compactSeating ? 15 : 16;
         SeatingProgress.FontSize = _compactSeating ? 15 : 16;
+        SeatingSummary.Orientation = _compactSeating ? Orientation.Vertical : Orientation.Horizontal;
+        SeatingDismissal.Margin = new Thickness(_compactSeating ? 0 : 18, 0, 0, 0);
         SeatingTitle.FontSize = _compactSeating ? 19 : 23;
         SeatingClock.FontSize = _compactSeating ? 24 : 34;
         CloseSeating.Width = _compactSeating ? 92 : 114;
@@ -196,6 +260,8 @@ public partial class StudySurface
         header.ColumnDefinitions[2].Width = _compactSeating ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
         // Allow a second line for offline status without shifting the map on reconnect.
         header.RowDefinitions[0].MinHeight = e.NewSize.Width < 540 ? 66 : 50;
+        // Reserve three compact lines for the current version, download failure and deadline.
+        header.RowDefinitions[1].MinHeight = _compactSeating ? 66 : 56;
         UpdateVersionAction();
     }
 
@@ -244,7 +310,7 @@ public partial class StudySurface
         CloseSeatingMenu(false);
         CloseSeating.Focus();
         PromotePendingSeating();
-        SeatingViewer.ShowImage(_seatingImage);
+        ShowCurrentSeating();
         RenderSeating();
     }
 
@@ -260,6 +326,7 @@ public partial class StudySurface
         if (!SeatingOpen || _editingSeating || !UploadSeating.IsEnabled) return;
         _autoSeating.ManualChoice();
         _seatingAutomatic = false;
+        UpdateSeatingDismissal(false);
         if (SeatingController is null)
         {
             var page = new StudySeatingUploadWindow(pipe)

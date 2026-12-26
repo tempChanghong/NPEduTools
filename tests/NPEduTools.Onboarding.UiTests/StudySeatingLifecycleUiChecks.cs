@@ -16,6 +16,7 @@ internal static partial class Program
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Application.Current.Dispatcher));
         try
         {
+            CheckSeatingReading();
             CheckSeatingRevisions(SeatSwitch.BeforeFailure);
             CheckSeatingRevisions(SeatSwitch.DuringRetry);
             CheckSeatingRevisions(SeatSwitch.DuringReplacement);
