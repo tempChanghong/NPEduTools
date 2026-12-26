@@ -270,6 +270,34 @@ internal static partial class Program
                 Choose(exclude);
                 Assert(exclude.IsChecked == true && !preview.Text.Contains("预计录制"), "excluded course looked scheduled");
                 grid.SelectedIndex = 3;
+                var execution = (TextBlock)owner.FindName("DatedState");
+                void Receipt(string? phase)
+                {
+                    Dictionary<string, string> phases = [];
+                    if (phase is not null) phases[$"fixed/{first.Id:N}/{date:yyyy-MM-dd}"] = phase;
+                    var auto = new AutomaticRecordingState(false, Guid.Empty, "模拟后台", null, [],
+                        Ledger: new(date, 4095, 0, 3100000, 3000, phases, true));
+                    clientType.GetMethod("Apply", flags)!.Invoke(client,
+                        [new HostResponse(1, Guid.NewGuid(), "Succeeded", null, "", Recording: new("Idle", ""), Automatic: auto)]);
+                    owner.UpdateLayout();
+                }
+                foreach (var (phase, label) in new[] { ("Recording", "录制中"), ("Recorded", "已录制"), ("Skipped", "已跳过"),
+                    ("Unconfirmed", "核对") })
+                {
+                    Receipt(phase);
+                    Assert(execution.Text.Contains(label) && !start.IsEnabled && !Button(owner, "SaveDated").IsEnabled &&
+                        Button(owner, "AddSeparate").IsEnabled, $"time edit allowed for {phase}");
+                    Assert(Button(owner, "DeleteDated").IsEnabled == (phase != "Recording"), "active recording could be deleted");
+                    if (phase == "Recorded") Capture(Button(owner, "AddSeparate"), "day-recorded-add.png");
+                }
+                Click(owner, "AddSeparate");
+                Assert(start.IsEnabled && Button(owner, "SaveDated").IsEnabled && !Button(owner, "DeleteDated").IsEnabled,
+                    "separate recording did not get its own draft");
+                Click(owner, "CancelDated");
+                grid.SelectedIndex = 3;
+                Receipt(null);
+                Assert(execution.Text.Contains("尚未执行") && start.IsEnabled, "unprocessed lesson is locked");
+                Checks.Add("Dated slots distinguish pending, live, saved, skipped and uncertain receipts beyond recent history. Separate recording starts a new draft.");
                 start.Text = "16:00"; end.Text = "16:40";
                 grid.SelectedIndex = 4;
                 Assert(start.Text == "17:00", "same-name slots shared a draft");

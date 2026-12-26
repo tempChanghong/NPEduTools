@@ -151,8 +151,23 @@ public sealed partial class RecordingService : IAsyncDisposable
         if (request.Capability == "recording.status")
         {
             var reply = Reply(request);
-            return request.Automatic?.Action == RecordingContract.ReadRestoreOptions
-                ? reply with { Automatic = WithRestoreOptions(reply.Automatic!) } : reply;
+            if (request.Automatic?.Action is not (RecordingContract.ReadRestoreOptions or RecordingContract.ReadPlanStatus))
+                return reply;
+            var status = WithRestoreOptions(reply.Automatic!);
+            if (_valid && request.Automatic.Action == RecordingContract.ReadPlanStatus)
+            {
+                var clock = _clock.Read(Elapsed);
+                var info = _ledger.Status(clock.CanStart && clock.Now is { } now && now.AddMilliseconds(clock.AgeMs).Date == now.Date
+                    ? DateOnly.FromDateTime(now.Date) : null);
+                status = status with { Ledger = info };
+                if (JsonSerializer.SerializeToUtf8Bytes(reply with { Automatic = status }, Protocol.Json).Length > Protocol.MaxFrameBytes)
+                {
+                    status = status with { Ledger = info with { FixedPhases = [], Complete = false } };
+                    if (JsonSerializer.SerializeToUtf8Bytes(reply with { Automatic = status }, Protocol.Json).Length > Protocol.MaxFrameBytes)
+                        status = status with { Ledger = null };
+                }
+            }
+            return reply with { Automatic = status };
         }
         if (request.Capability == "recording.automatic" && request.Automatic is { } automatic)
         {
@@ -391,11 +406,25 @@ public sealed partial class RecordingService : IAsyncDisposable
                     case RecordingContract.SetBitrateBudgetAction:
                         SetNextRecordingBudget(command.MaximumMegabytesPerHour);
                         break;
+                    case RecordingContract.ArchiveHistory:
                     case "skip-day":
                     case "resume-day":
+                        if (!_valid) throw new InvalidDataException(_error);
+                        _clock.Accept(_snapshot(), Elapsed, 0);
                         var reading = _clock.Read(Elapsed);
                         if (!reading.CanStart || reading.Now is not { } now) throw new InvalidOperationException("学校时间不可用，不能确定今天。");
-                        _ledger.SkipDate(command.Action == "skip-day" ? DateOnly.FromDateTime(now.Date) : null);
+                        var schoolDate = DateOnly.FromDateTime(now.Date);
+                        if (command.Action != "resume-day" && (command.ExpectedDate != schoolDate ||
+                            now.AddMilliseconds(reading.AgeMs).Date != now.Date))
+                            return new(Protocol.Version, request.RequestId, "Rejected", "SchoolDateChanged",
+                                "学校日期已变化，请重新确认。", Recording: State, Automatic: Automatic);
+                        if (command.Action == RecordingContract.ArchiveHistory)
+                        {
+                            if (State.Active) throw new InvalidOperationException("请在本场录课保存后归档。");
+                            var count = _ledger.Archive(schoolDate);
+                            return Reply(request) with { Message = count == 0 ? "暂无可归档的往日记录。" : $"已归档 {count} 条往日记录，视频和原片保持不变。" };
+                        }
+                        _ledger.SkipDate(command.Action == "skip-day" ? schoolDate : null);
                         if (command.Action == "skip-day") await StopAutomaticAsync("今天不再录制");
                         break;
                     case "skip-next":

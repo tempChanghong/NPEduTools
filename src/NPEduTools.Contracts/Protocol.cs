@@ -333,7 +333,8 @@ public static class Protocol
         else if (request.Recording is not null) return "UnexpectedParameters";
         if (request.Capability == "recording.status" && request.Automatic is { } restoreRead)
         {
-            if (restoreRead.ClientId == Guid.Empty || restoreRead != new AutomaticRecordingCommand(RecordingContract.ReadRestoreOptions, restoreRead.ClientId))
+            if (restoreRead.ClientId == Guid.Empty || restoreRead.Action is not (RecordingContract.ReadRestoreOptions or RecordingContract.ReadPlanStatus) ||
+                restoreRead != new AutomaticRecordingCommand(restoreRead.Action, restoreRead.ClientId))
                 return "UnexpectedParameters";
         }
         else if (request.Capability == "recording.automatic")
@@ -342,8 +343,8 @@ public static class Protocol
                 cmd.Action is not ("enable" or "disable" or "lease" or "skip-day" or "resume-day" or "skip-next" or "skip-upcoming"
                     or RecordingContract.UpdateNextOptions or RecordingContract.CheckNextOptions
                     or "recheck" or RecordingContract.SkipPlannedUpcoming or RecordingContract.SetBitrateBudgetAction
-                    or RecordingContract.RestoreSkippedLesson or RecordingContract.ResumeSkippedDay) ||
-                (cmd.Action == RecordingContract.ResumeSkippedDay) != cmd.ExpectedDate.HasValue ||
+                    or RecordingContract.RestoreSkippedLesson or RecordingContract.ResumeSkippedDay or RecordingContract.ArchiveHistory) ||
+                (cmd.Action is RecordingContract.ResumeSkippedDay or "skip-day" or RecordingContract.ArchiveHistory) != cmd.ExpectedDate.HasValue ||
                 (cmd.Action is "recheck" or RecordingContract.RestoreSkippedLesson ? cmd.SessionId is not { } sessionId || sessionId == Guid.Empty :
                     cmd.Action is not ("disable" or "skip-day") && cmd.SessionId is not null) ||
                 (cmd.Action is RecordingContract.SkipPlannedUpcoming or RecordingContract.RestoreSkippedLesson or RecordingContract.ResumeSkippedDay ? !RecordingContract.IsUpcomingTarget(cmd.ExpectedOccurrence) : cmd.ExpectedOccurrence is not null) ||

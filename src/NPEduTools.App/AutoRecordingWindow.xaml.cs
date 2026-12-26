@@ -15,8 +15,9 @@ public partial class AutoRecordingWindow : Window
     {
         public int Number => Lesson.Number;
         public string Subject => Lesson.Subject;
-        public string CaptureLabel => Skipped ? "已跳过" : !Scheduled ? CaptureTime :
-            Number == 0 && ClassTime == CaptureTime ? "按时段录制" : "录 " + CaptureTime;
+        public string? ExecutionLabel { get; init; }
+        public string CaptureLabel => ExecutionLabel ?? (Skipped ? "已跳过" : !Scheduled ? CaptureTime :
+            Number == 0 && ClassTime == CaptureTime ? "按时段录制" : "录 " + CaptureTime);
     }
     internal Action? WorkspaceReturn { get; init; }
     private Button? _settingsOrigin;
@@ -237,7 +238,8 @@ public partial class AutoRecordingWindow : Window
         var items = viewPlans.Select(p => new PlanRow(p.Key, p.Lesson,
             $"{p.Lesson.Start:HH:mm}–{p.Lesson.End:HH:mm}", p.Conflict ? "暂不录制" : p.Selected ? $"{p.Start:HH:mm}–{p.End:HH:mm}" : "不安排录制",
             DayPlanDescription(p),
-            _preview.State.Active?.Plan.Key == p.Key ? "模拟录制中" : _preview.IsMarked(ViewSource?.ProfileId ?? Guid.Empty, p, viewPlans) ? "已试运行 / 已模拟跳过" : "未模拟", p.Selected && !p.Conflict, _skippedKeys.Contains(p.Key))).ToArray();
+            _preview.State.Active?.Plan.Key == p.Key ? "模拟录制中" : _preview.IsMarked(ViewSource?.ProfileId ?? Guid.Empty, p, viewPlans) ? "已试运行 / 已模拟跳过" : "未模拟", p.Selected && !p.Conflict, _skippedKeys.Contains(p.Key))
+        { ExecutionLabel = p.Fixed && _fixedPhases.TryGetValue(p.Key, out var phase) ? FixedPhaseLabel(phase) : null }).ToArray();
         _refreshingPlans = true;
         try
         {

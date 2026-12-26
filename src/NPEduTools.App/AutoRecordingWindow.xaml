@@ -314,7 +314,13 @@
                       AutomationProperties.AutomationId="AutoDatedEditor">
                 <StackPanel>
                   <TextBlock x:Name="DatedTarget" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="16" AutomationProperties.LiveSetting="Polite"
-                             AutomationProperties.AutomationId="AutoDatedTarget" Margin="0,0,0,10"/>
+                             AutomationProperties.AutomationId="AutoDatedTarget" Margin="0,0,0,4"/>
+                  <DockPanel x:Name="DatedExecution" Margin="0,0,0,8">
+                    <Button x:Name="AddSeparate" DockPanel.Dock="Right" Content="另加一次" Click="NewDatedClicked"
+                            Style="{DynamicResource TeacherButton}" MinHeight="44" Margin="10,0,0,0"/>
+                    <TextBlock x:Name="DatedState" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="15"
+                               Foreground="{DynamicResource TeacherMutedBrush}" AutomationProperties.LiveSetting="Polite"/>
+                  </DockPanel>
                   <WrapPanel>
                     <StackPanel Width="222" Margin="0,0,14,6">
                       <TextBlock Text="录课名称" Margin="0,0,0,4" Foreground="{DynamicResource TeacherMutedBrush}"/>
@@ -696,6 +702,13 @@
                       <Setter Property="Visibility" Value="Collapsed"/>
                     </Style>
                   </StackPanel.Resources>
+                  <DockPanel x:Name="LedgerPanel" Visibility="Collapsed" Margin="0,4,0,2">
+                    <Button x:Name="ArchiveHistory" DockPanel.Dock="Right" Click="ArchiveHistoryClicked" Content="归档往日记录"
+                            Style="{StaticResource TeacherQuiet}" MinHeight="44" Margin="8,0,0,0"
+                            ToolTip="先备份，保留今天、最近 20 条及待恢复记录。不会删除视频。"/>
+                    <TextBlock x:Name="LedgerSummary" Style="{StaticResource HistoryStatus}"/>
+                  </DockPanel>
+                  <TextBlock x:Name="ArchiveFeedback" Style="{StaticResource HistoryStatus}"/>
                   <DockPanel>
                     <Button x:Name="LocateRecheck" DockPanel.Dock="Right" Content="定位" Click="LocateLessonClicked" Style="{StaticResource ResultAction}"/>
                     <TextBlock x:Name="RecheckFeedback" Style="{StaticResource HistoryStatus}" AutomationProperties.AutomationId="RecheckFeedback"/>

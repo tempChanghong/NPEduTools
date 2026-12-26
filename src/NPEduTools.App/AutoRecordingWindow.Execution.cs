@@ -354,10 +354,45 @@ public partial class AutoRecordingWindow
 
     private void RefreshAutomaticControls()
     {
+        if (_ready && DatedOpen) RefreshDatedTarget();
+        RefreshLedger();
         ToggleReal.IsEnabled = !_automaticChanging && _realRecording.StateAvailable && _realRecording.AutomaticAvailable;
         if (RefreshSkippedLessons()) Render();
         else if (_ready && CourseEditor.Visibility == Visibility.Visible && _automaticPlanNote != AutomaticPlanNote())
             RefreshDayOverride();
+    }
+
+    private void RefreshLedger()
+    {
+        var info = _realRecording.AutomaticAvailable ? _realRecording.Automatic.Ledger : null;
+        LedgerPanel.Visibility = info is null ? Visibility.Collapsed : Visibility.Visible;
+        if (info is null) return;
+        var remaining = RecordingContract.LedgerLimit - info.Entries;
+        var bytes = Math.Max(0, RecordingContract.LedgerByteLimit - info.Bytes);
+        var low = remaining <= 1024 || info.Restored >= 3072 || bytes <= 1024 * 1024;
+        LedgerSummary.SetResourceReference(TextBlock.ForegroundProperty, low ? "TeacherWarningBrush" : "TeacherMutedBrush");
+        string hint = info.ArchiveFailed ? "自动归档未完成，请检查存储空间后重试" :
+            info.SchoolDate is null ? "等待学校日期" :
+            _realRecording.State.Active ? "录课保存后可归档" :
+            info.Archivable > 0 ? $"可归档 {info.Archivable} 条，保留视频" : "暂无可归档记录";
+        LedgerSummary.Text = $"记录余量 {remaining} 条 · 剩余 {bytes / 1024d / 1024:F2} MB · {hint}" +
+            (info.Restored >= 3072 ? $" · 撤销记录剩余 {RecordingContract.LedgerLimit - info.Restored} 条" : "");
+        ArchiveHistory.IsEnabled = !_automaticChanging && _realRecording.StateAvailable &&
+            !_realRecording.State.Active && info is { SchoolDate: not null, Archivable: > 0 };
+    }
+
+    private async void ArchiveHistoryClicked(object sender, RoutedEventArgs e)
+    {
+        if (!ArchiveHistory.IsEnabled || _realRecording.Automatic.Ledger?.SchoolDate is not { } date) return;
+        _automaticChanging = true;
+        ArchiveFeedback.Text = "正在备份并归档往日记录…";
+        RefreshAutomaticControls();
+        try
+        {
+            ArchiveFeedback.Text = await _realRecording.SetAutomaticAsync(RecordingContract.ArchiveHistory, expectedDate: date);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException) { ArchiveFeedback.Text = error.Message; }
+        finally { _automaticChanging = false; RefreshAutomaticControls(); }
     }
 
     private sealed record SkipTarget(Guid Owner, UpcomingRecording Lesson, DateOnly? SchoolDate);
@@ -440,6 +475,7 @@ public partial class AutoRecordingWindow
     }
 
     private HashSet<string> _skippedKeys = [];
+    private Dictionary<string, string> _fixedPhases = [];
     private bool RefreshSkippedLessons()
     {
         SkippedLessons.IsEnabled = !_automaticChanging;
@@ -453,7 +489,11 @@ public partial class AutoRecordingWindow
         var keys = _realRecording.AutomaticAvailable && _viewDate == _today
             ? state.Recent.Concat(state.OlderSkips ?? []).Where(e => HasTeacherSkip(e) && e.Date == _today)
                 .Select(e => e.Key).ToHashSet() : [];
-        if (_skippedKeys.SetEquals(keys)) return false;
+        var phases = _realRecording.AutomaticAvailable && state.Ledger is { SchoolDate: { } date } info && date == _viewDate
+            ? info.FixedPhases : [];
+        if (_skippedKeys.SetEquals(keys) && _fixedPhases.Count == phases.Count &&
+            phases.All(pair => _fixedPhases.GetValueOrDefault(pair.Key) == pair.Value)) return false;
+        _fixedPhases = phases;
         _skippedKeys = keys;
         return true;
     }
@@ -517,7 +557,7 @@ public partial class AutoRecordingWindow
             () => source.IsEnabled && !_shutdown && client == _realRecording.Automatic.ClientId &&
                 (action == "disable" ? _realRecording.Automatic.Enabled : !SkippedToday && date == _today),
             () => _realRecording.State, message => SetAutomaticFeedback(message),
-            session => AutomaticActionAsync(action, reviewedSession: session));
+            session => AutomaticActionAsync(action, reviewedSession: session, expectedDate: action == "skip-day" ? date : null));
     }
 
     private async void ToggleRealClicked(object sender, RoutedEventArgs e)

@@ -39,10 +39,13 @@ public sealed record RecordingExecution(string Key, Guid ProfileId, DateOnly Dat
 public sealed record UpcomingRecording(string Subject, DateTimeOffset Start, DateTimeOffset End, string ClockSource = "ClassIsland",
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SkipTarget = null);
 public sealed record RecordingDayResume(string Target, UpcomingRecording? First);
+public sealed record RecordingLedgerStatus(DateOnly? SchoolDate, int Entries, int Restored, int Bytes,
+    int Archivable, Dictionary<string, string> FixedPhases, bool Complete, bool ArchiveFailed = false);
 public sealed record AutomaticRecordingState(bool Enabled, Guid ClientId, string Message, DateOnly? SkipDate,
     RecordingExecution[] Recent, string? Error = null, bool SuspendedByMode = false, UpcomingRecording? Next = null, string NextState = "Unknown",
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecordingDayResume? Resume = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecordingExecution[]? OlderSkips = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecordingExecution[]? OlderSkips = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecordingLedgerStatus? Ledger = null);
 public sealed record RecordingState(string Phase, string Message, double Seconds = 0, long Frames = 0,
     long Bytes = 0, long DroppedFrames = 0, long AudioOverruns = 0, string? OutputFile = null,
     string? RecoveryDirectory = null, string? Error = null, RecorderControl? Control = null)
@@ -61,6 +64,10 @@ public static class RecordingContract
     public const string CheckNextOptions = "check-next-options";
     public const string SetBitrateBudgetAction = "set-bitrate-budget";
     public const string ReadRestoreOptions = "read-restore-options";
+    public const string ReadPlanStatus = "read-plan-status";
+    public const string ArchiveHistory = "archive-history";
+    public const int LedgerLimit = 4096;
+    public const int LedgerByteLimit = 4 * 1024 * 1024;
     public const string RestoreSkippedLesson = "restore-skipped-lesson";
     public const string ResumeSkippedDay = "resume-skipped-day";
     public const string SkipPlannedUpcoming = "skip-planned-upcoming";

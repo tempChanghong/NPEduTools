@@ -151,7 +151,15 @@ public sealed class RecordingSchedulerWaitTests
         Assert.Equal("Succeeded", (await service.HandleAsync(Automatic("enable", fixture.Client, fixture.Options))).Outcome);
         Assert.Equal("Rejected", (await service.HandleAsync(Automatic(RecordingContract.UpdateNextOptions, Guid.NewGuid(), options))).Outcome);
         Assert.Equal("RecordingOptionsDiffer", (await service.HandleAsync(check)).ErrorCode);
-        Assert.Equal("Succeeded", (await service.HandleAsync(Automatic("skip-day", fixture.Client))).Outcome);
+        var skip = Automatic("skip-day", fixture.Client);
+        var today = new DateOnly(2031, 4, 7);
+        Assert.Equal("InvalidAutomaticCommand", Protocol.Validate(skip));
+        var yesterday = skip with { Automatic = skip.Automatic! with { SessionId = Guid.Empty, ExpectedDate = today.AddDays(-1) } };
+        Assert.Null(Protocol.Validate(yesterday));
+        Assert.Equal("SchoolDateChanged", (await service.HandleAsync(yesterday)).ErrorCode);
+        Assert.Null(service.Automatic.SkipDate);
+        var current = skip with { Automatic = skip.Automatic! with { SessionId = Guid.Empty, ExpectedDate = today } };
+        Assert.Equal("Succeeded", (await service.HandleAsync(current)).Outcome);
         var skipped = service.Automatic.SkipDate;
         Assert.NotNull(skipped);
         Assert.Equal("Succeeded", (await service.HandleAsync(update)).Outcome);

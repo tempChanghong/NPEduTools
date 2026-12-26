@@ -52,7 +52,7 @@ internal static partial class Program
                 }
             }
             if (request.Automatic is { Action: not "lease" } && !(request.Capability == "recording.status" &&
-                request.Automatic.Action == RecordingContract.ReadRestoreOptions && Protocol.Validate(request) is null)) throw new InvalidOperationException("quick stop must not change the plan");
+                request.Automatic.Action is RecordingContract.ReadRestoreOptions or RecordingContract.ReadPlanStatus && Protocol.Validate(request) is null)) throw new InvalidOperationException("quick stop must not change the plan");
             return new(Protocol.Version, request.RequestId, "Succeeded", null, "", Recording: Volatile.Read(ref backend), Automatic: automatic);
         }, stop.Token));
 

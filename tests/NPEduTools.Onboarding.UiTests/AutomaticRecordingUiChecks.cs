@@ -131,6 +131,15 @@ internal static partial class Program
                 };
                 var sections = (TabControl)owner.FindName("AutoSections");
                 sections.SelectedIndex = 4;
+                var ledger = new RecordingLedgerStatus(record.Date, 4095, 16, 3100000, 3010, [], true);
+                Show(active with { Recent = [record, failed], Ledger = ledger });
+                window.UpdateLayout();
+                Assert(Button(owner, "ArchiveHistory").IsEnabled && Text("LedgerSummary").Contains("余量 1 条") &&
+                    Text("LedgerSummary").Contains("3010 条"), "capacity or archive action is missing");
+                Snapshot(owner, "recording-ledger-capacity.png");
+                Show(active with { Ledger = ledger with { SchoolDate = null } });
+                Assert(!Button(owner, "ArchiveHistory").IsEnabled, "archive with an unverified date");
+                Checks.Add("Recording history exposes remaining capacity and date-bound archive next to recent recordings");
                 Show(active with { Recent = [record, failed] });
                 var search = (TextBox)owner.FindName("RecordSearch");
                 search.Text = " FIXTURE.MP4 ";

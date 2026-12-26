@@ -376,19 +376,57 @@ public partial class AutoRecordingWindow
     private bool CanEditDated => _writable && DatedOpen && _viewDate.HasValue &&
         (_editingDated is { } id ? SelectedSlot?.Id == id : Plans.SelectedItem is null);
 
+    private static string FixedPhaseLabel(string phase) => phase switch
+    {
+        "Recorded" => "已录制", "Skipped" => "已跳过", "Recording" => "录制中", "Paused" => "已暂停",
+        "Starting" => "准备录制", "Finalizing" => "正在保存", "Missed" => "已错过", "Conflict" => "时段冲突",
+        "Failed" => "录制失败", "Interrupted" => "录制中断", _ => "结果待核对"
+    };
+
+    private string? ExecutionPhase(DatedRecording? slot)
+    {
+        if (slot is null) return null;
+        if (!_realRecording.AutomaticAvailable) return "Unknown";
+        string key = SlotKey(slot.Id, slot.Date);
+        var status = _realRecording.Automatic;
+        var info = status.Ledger;
+        if (info?.SchoolDate == slot.Date && info.FixedPhases.TryGetValue(key, out var phase)) return phase;
+        var recent = status.Recent.FirstOrDefault(e => e.Fixed && e.Key == key);
+        if (recent is not null) return recent.Phase;
+        return info is { Complete: true, SchoolDate: { } date } && date == slot.Date ? null : "Unknown";
+    }
+
     private void RefreshDatedTarget()
     {
         NewDated.IsEnabled = _writable && _viewDate.HasValue && (!DatedOpen || _editingDated.HasValue);
         NewDated.Content = _viewDate is { } date && _datedDrafts.ContainsKey((date, null)) ? "继续添加录课" : "＋ 添加单次录课";
         var item = SelectedSlot;
+        var phase = ExecutionPhase(item);
+        bool locked = phase is not (null or "Unknown");
         DatedTarget.Text = item is null ? $"添加单次录课 · {_viewDate:yyyy-MM-dd}" :
-            $"修改时段 · {item.Name} · {item.Date:yyyy-MM-dd} {item.Start:HH:mm}–{item.End:HH:mm}";
+            $"{(locked ? "单次录课" : "修改时段")} · {item.Name} · {item.Date:yyyy-MM-dd} {item.Start:HH:mm}–{item.End:HH:mm}";
+        bool running = phase is "Starting" or "Recording" or "Paused" or "Finalizing";
+        DatedExecution.Visibility = item is null ? Visibility.Collapsed : Visibility.Visible;
+        AddSeparate.Visibility = locked ? Visibility.Visible : Visibility.Collapsed;
+        AddSeparate.IsEnabled = NewDated.IsEnabled;
+        DatedState.Text = phase switch
+        {
+            null => "尚未执行 · 保存后按新时段安排。",
+            "Unknown" when item?.Date > _today => "保存后按新时段安排，届时按学校时间执行。",
+            "Unknown" => "执行状态待确认。修改时段不会让已处理的录课再次执行。",
+            "Recorded" => "已录制 · 如需再录一次，请添加新时段。",
+            "Skipped" => "已跳过 · 另加一次会保留原来的跳过记录。",
+            _ when running => $"{FixedPhaseLabel(phase)} · 本场时间已锁定。另加一次不会停止本场。",
+            _ => "本场已处理，不会自动重录。请先核对录制记录。"
+        };
+        if (locked && _pickingTime is not null) CloseDatedTime();
+        if (running && _deletingDated is not null) CancelDatedDelete();
         DatedName.IsEnabled = DatedStart.IsEnabled = DatedEnd.IsEnabled = PickStart.IsEnabled = PickEnd.IsEnabled =
-            CanEditDated && _deletingDated is null;
+            CanEditDated && !locked && _deletingDated is null;
         SaveDated.Content = item is null ? "添加录课" : "保存修改";
-        SaveDated.IsEnabled = CanEditDated && _pickingTime is null && _deletingDated is null;
+        SaveDated.IsEnabled = CanEditDated && !locked && _pickingTime is null && _deletingDated is null;
         DeleteDated.Visibility = item is null ? Visibility.Collapsed : Visibility.Visible;
-        DeleteDated.IsEnabled = CanEditDated && item is not null && _pickingTime is null;
+        DeleteDated.IsEnabled = CanEditDated && !running && item is not null && _pickingTime is null;
         ConfirmDatedDelete.IsEnabled = CanEditDated && _deletingDated.HasValue && _deletingDated == item?.Id;
     }
 
@@ -465,6 +503,7 @@ public partial class AutoRecordingWindow
 
     private void SaveDatedClicked(object sender, RoutedEventArgs e)
     {
+        RefreshDatedTarget();
         if (!CanEditDated || !SaveDated.IsEnabled || _viewDate is not { } date) return;
         var editing = _editingDated;
         Guid id = editing ?? Guid.NewGuid();

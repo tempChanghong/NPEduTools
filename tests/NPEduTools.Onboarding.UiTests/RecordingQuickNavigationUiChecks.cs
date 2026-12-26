@@ -61,7 +61,7 @@ internal static partial class Program
         var server = Task.Run(() => WorkspaceProxy(pipe, request =>
         {
             if (request.Recording is not null || request.Automatic?.Action is not (null or "lease") &&
-                !(request.Capability == "recording.status" && request.Automatic.Action == RecordingContract.ReadRestoreOptions &&
+                !(request.Capability == "recording.status" && request.Automatic.Action is RecordingContract.ReadRestoreOptions or RecordingContract.ReadPlanStatus &&
                   Protocol.Validate(request) is null)) Interlocked.Increment(ref mutations);
             var now = new DateTimeOffset(2026, 10, 22, 8, 10, 0, TimeSpan.Zero).Add(elapsed.Elapsed);
             SchoolClockFrame? clock = request.Capability == "classisland.school-clock"

@@ -27,8 +27,16 @@ public partial class QuickAccessWindow
     private bool CanUndo => _skipReceiptAt is { } at && Stopwatch.GetElapsedTime(at).TotalSeconds < 6;
     private bool SkipCoolingDown => _skipReceiptAt is { } at && Stopwatch.GetElapsedTime(at).TotalSeconds < 1.5;
 
+    private DateOnly? _reviewSchoolDate;
     private void UpdateUpcoming(AutomaticRecordingState state, bool available)
     {
+        var date = available ? state.Ledger?.SchoolDate : null;
+        if (_reviewSchoolDate != date && AutomaticReview.IsVisible)
+        {
+            AutomaticReview.Dismiss(restoreFocus: true);
+            SkipFeedback("学校日期已变化，请重新确认。");
+        }
+        _reviewSchoolDate = date;
         var next = available ? HomeRecordingPresentation.ConfirmedNext(state) : null;
         UpcomingTarget? target = next is not null && RecordingContract.IsUpcomingTarget(next.SkipTarget)
             ? new(state.ClientId, next) : null;

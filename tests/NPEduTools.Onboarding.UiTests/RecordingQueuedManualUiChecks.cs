@@ -37,7 +37,7 @@ internal static partial class Program
             type.GetMethod("Apply", flags)!.Invoke(client,
                 [new HostResponse(1, Guid.NewGuid(), "Succeeded", null, "隔离初始状态", Recording: initial, Automatic: automatic)]);
             using var mutation = Server(); var firstRead = Read(mutation);
-            first = ((RecordingClient)client).SetAutomaticAsync("skip-day");
+            first = ((RecordingClient)client).SetAutomaticAsync("skip-day", expectedDate: new(2031, 4, 7));
             PumpUntil(() => firstRead.IsCompleted, "automatic command did not arrive");
             var firstRequest = firstRead.GetAwaiter().GetResult();
             Assert(firstRequest.Automatic?.Action == "skip-day", "unexpected automatic command");
