@@ -91,13 +91,21 @@ public partial class NoiseWindow
         ManualDraftChanged();
     }
 
+    private bool TryReadReturnTime(out int? seconds)
+    {
+        seconds = null;
+        if (NoManualReturn.IsChecked == true) return true;
+        if (!int.TryParse(ManualHideMinutes.Text, out int minutes) || minutes is < 1 or > 180) return false;
+        seconds = minutes * 60;
+        return true;
+    }
+
     private sealed record ReservationDraft(DateTimeOffset? Start = null, DateTimeOffset? End = null,
         int? Hide = null, string? Error = null);
 
-    private ReservationDraft ReadDraft(DateTimeOffset now)
+    private ReservationDraft ReadDraft(DateTimeOffset now, int? hide)
     {
         DateTimeOffset? start = null, end = null;
-        int? hide = null;
         string field = "开始";
         try
         {
@@ -107,15 +115,22 @@ public partial class NoiseWindow
         }
         catch (Exception error) when (error is FormatException or ArgumentException)
         { return new(Error: $"请检查{field}日期和时间，时间格式为 HH:mm。"); }
-        if (NoManualReturn.IsChecked != true)
-        {
-            if (!int.TryParse(ManualHideMinutes.Text, out int minutes) || minutes is < 1 or > 180)
-                return new(Error: "无操作返回时间需在 1–180 分钟内。");
-            hide = minutes * 60;
-        }
         var errorMessage = ManualStudyTiming.Validate(now, start, end, hide);
         if (_leadSeconds is null) errorMessage ??= "无法读取提前时间，请在「设备与连接」的「课堂工具」中重新保存。";
         return new(start, end, hide, errorMessage);
+    }
+
+    private void EditReturnTimeClicked(object sender, RoutedEventArgs e)
+    {
+        if (!EditReturnTime.IsVisible || !ManualHideMinutes.IsEnabled || _busy || _manualResultUnconfirmed) return;
+        ManualReturnSettings.IsExpanded = true;
+        ManualReturnSettings.UpdateLayout();
+        ManualHideMinutes.Focus();
+        ManualHideMinutes.SelectAll();
+        // Focusing the text box requests its own scroll. Reveal the surrounding context last.
+        var target = ManualReturnSettings.ActualHeight + 12 <= ManualPageScroll.ViewportHeight
+            ? (FrameworkElement)ManualReturnSettings : ManualReturnEditor;
+        target.BringIntoView(new Rect(0, 0, target.ActualWidth, target.ActualHeight + 12));
     }
 
     private bool UpdateReservationPreview(bool ready)
@@ -127,16 +142,25 @@ public partial class NoiseWindow
         ChooseTomorrow.IsChecked = selected == today.AddDays(1);
         StartDateProblem.Text = UseStart.IsChecked == true ? _startDate.DateError("开始日期", required: true) : "";
         EndDateProblem.Text = UseEnd.IsChecked == true ? _endDate.DateError("结束日期", required: true) : "";
+        // Polling may refresh the warning, but only the teacher opens the disclosure.
+        bool validReturn = TryReadReturnTime(out int? hide);
+        bool invalidReturn = !validReturn && ManualConfiguration.Visibility == Visibility.Visible;
+        ManualReturnWarning.Text = invalidReturn ? "请检查返回时间" : "";
+        System.Windows.Automation.AutomationProperties.SetName(ManualReturnSettings,
+            invalidReturn ? "临时使用电脑后返回，请检查返回时间" : "临时使用电脑后返回");
+        ManualReturnProblem.Text = invalidReturn ? "请输入 1–180 分钟，或勾选「不自动返回」。" : "";
+        EditReturnTime.Visibility = invalidReturn && ManualConfiguration.IsEnabled && _pickingTime is null
+            ? Visibility.Visible : Visibility.Collapsed;
         if (StartDateProblem.Text.Length > 0 || EndDateProblem.Text.Length > 0)
         {
             ManualTimeHint.Text = ManualDraftSummary.Text = ManualDraftProblem.Text = "";
             return false;
         }
         // The calendar can return focus to the date field after confirming a selection.
-        // Only an unconfirmed date above should suppress the updated preview.
-        var draft = ReadDraft(now);
+        var draft = ReadDraft(now, hide);
+        bool valid = validReturn && _pickingTime is null && draft.Error is null;
         string summary = "", hint = "按 Windows 时间执行，最长 3 小时。学校定时自习优先。";
-        if (ready && _pickingTime is null && draft.Error is null)
+        if (ready && valid)
         {
             if (draft.Start is { } start)
             {
@@ -155,7 +179,7 @@ public partial class NoiseWindow
         ManualTimeHint.Text = hint;
         ManualDraftSummary.Text = summary;
         ManualDraftProblem.Text = ready && _feedbackSource != FeedbackSource.TimeError && _pickingTime is null ? draft.Error ?? "" : "";
-        return draft.Error is null && _pickingTime is null;
+        return valid;
     }
 
     private static string DisplayTiming(DateTimeOffset start, DateTimeOffset now, int lead)

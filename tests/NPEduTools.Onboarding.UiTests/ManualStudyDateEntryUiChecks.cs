@@ -44,7 +44,8 @@ internal static partial class Program
             string before = time.Text;
             Assert(!panel.StartButton.IsEnabled && !earlier.IsEnabled && !later.IsEnabled &&
                 !panel.ManualDraftSummary.IsVisible && panel.ManualDraftSummary.Text == "",
-                $"pending {picker.Name} allowed submission or stepping");
+                $"pending {picker.Name} '{text}' became '{ManualDateEditor(picker).Text}' / '{error.Text}', " +
+                $"save={panel.StartButton.IsEnabled}, earlier={earlier.IsEnabled}, later={later.IsEnabled}, summary='{panel.ManualDraftSummary.Text}'");
             Press(panel.StartButton);
             Press(later);
             Press(earlier);

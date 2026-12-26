@@ -420,8 +420,9 @@ public partial class NoiseWindow : Window
     private async void StartClicked(object sender, RoutedEventArgs e)
     {
         if (!StartButton.IsEnabled || _manual is not { } m || Microphone.SelectedItem is not NoiseDevice device) return;
-        var draft = ReadDraft(ReservationNow());
-        if (_pickingTime is not null || draft.Error is not null) { UpdateButtons(); return; }
+        if (_pickingTime is not null || !TryReadReturnTime(out int? hide)) { UpdateButtons(); return; }
+        var draft = ReadDraft(ReservationNow(), hide);
+        if (draft.Error is not null) { UpdateButtons(); return; }
         await ManualCommandAsync(new("start", m.InstanceId, m.Revision, DeviceId: device.Id, StartUtc: draft.Start, EndUtc: draft.End, HideSeconds: draft.Hide), device.Name);
     }
     private void AdjustTimeClicked(object sender, RoutedEventArgs e)

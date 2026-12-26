@@ -161,7 +161,7 @@ internal static partial class Program
                 endTime.Text = "03:15";
                 Assert(preview.Text.Length == 0, "over-limit draft displayed a valid duration");
                 endTime.Text = "00:15";
-                var idleReturn = Descendants<Expander>(WorkspacePanel.View(panel)!).Single(e => Equals(e.Header, "临时使用电脑后返回"));
+                var idleReturn = panel.ManualReturnSettings;
                 var scroll = (ScrollViewer)panel.FindName("ManualPageScroll");
                 void Resize(int width, int height)
                 {
@@ -184,6 +184,12 @@ internal static partial class Program
                 {
                     Resize(width, height);
                     Snapshot(owner, $"manual-reservation-draft-{width}-{height}.png");
+                    if (width == 760)
+                    {
+                        CheckManualReturnTime(panel, main, InViewport);
+                        Assert(accessChecks == accessBefore && grantRequests == 0 && startRequests == 0 && formalCapture == 0,
+                            "invalid return time reached verification or started a session");
+                    }
                     foreach (var step in new[] { panel.StartEarlier, panel.StartLater, panel.EndEarlier, panel.EndLater,
                         panel.PickStartTime, panel.PickEndTime }) CheckClassroomHits(main, step);
                     foreach (var date in new[] { panel.ManualStartDate, panel.ManualEndDate })

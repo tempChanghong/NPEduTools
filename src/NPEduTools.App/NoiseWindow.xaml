@@ -141,16 +141,37 @@
                 <TextBlock x:Name="ManualTimeHint" Style="{StaticResource ManualStudyHint}" Margin="0,2,0,0" />
               </StackPanel>
             </Border>
-            <Expander Header="临时使用电脑后返回" FontSize="14" Style="{DynamicResource TeacherExpander}" Margin="0,2,0,0"
+            <Expander x:Name="ManualReturnSettings" FontSize="14" Style="{DynamicResource TeacherExpander}" Margin="0,2,0,0"
                       AutomationProperties.AutomationId="ManualReturnSettings">
-              <StackPanel>
+              <Expander.Header>
+                <WrapPanel>
+                  <TextBlock Text="临时使用电脑后返回" TextWrapping="Wrap" Margin="0,0,12,0" />
+                  <TextBlock x:Name="ManualReturnWarning" Foreground="{DynamicResource TeacherErrorBrush}" FontWeight="SemiBold"
+                             AutomationProperties.LiveSetting="Polite">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock" BasedOn="{StaticResource ManualStudyHint}">
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding IsExpanded, RelativeSource={RelativeSource AncestorType=Expander}}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
+                </WrapPanel>
+              </Expander.Header>
+              <StackPanel x:Name="ManualReturnEditor">
                 <WrapPanel>
                   <TextBlock Text="无操作返回（分钟）" VerticalAlignment="Center" Margin="0,0,8,4" />
                   <TextBox x:Name="ManualHideMinutes" Text="10" Width="65" Style="{DynamicResource TeacherInput}" Margin="0,0,12,4"
-                           AutomationProperties.Name="无操作返回时长（分钟）" />
+                           AutomationProperties.Name="无操作返回时长（分钟）"
+                           AutomationProperties.HelpText="{Binding Text, ElementName=ManualReturnProblem}" />
                   <CheckBox x:Name="NoManualReturn" Content="不自动返回" Style="{DynamicResource RecordingCheck}" MinHeight="44"
                             Checked="ManualOptionsChanged" Unchecked="ManualOptionsChanged" VerticalAlignment="Center" />
                 </WrapPanel>
+                <TextBlock x:Name="ManualReturnProblem" Style="{StaticResource ManualStudyHint}" Margin="0,4,0,0"
+                           Foreground="{DynamicResource TeacherErrorBrush}" AutomationProperties.LiveSetting="Polite"
+                           AutomationProperties.AutomationId="ManualReturnProblem" />
                 <TextBlock Text="后台监测继续。操作其他软件也会重新计时。" Style="{StaticResource ManualStudyHint}" Margin="0,4,0,0" />
               </StackPanel>
             </Expander>
@@ -265,6 +286,10 @@
           </local:TargetedActionButton>
         </WrapPanel>
         <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+          <local:TargetedActionButton x:Name="EditReturnTime" Target="{Binding ElementName=ManualHideMinutes}"
+                  Content="修改返回时间" MinHeight="56" HorizontalAlignment="Left" Visibility="Collapsed" Margin="0,0,0,4"
+                  Style="{DynamicResource TeacherButton}" Click="EditReturnTimeClicked"
+                  AutomationProperties.AutomationId="EditReturnTime" />
           <TextBlock x:Name="ManualDraftSummary" FontSize="18" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" TextWrapping="Wrap" Visibility="Collapsed"
                      Foreground="{DynamicResource TeacherAccentBrush}" AutomationProperties.AutomationId="ManualDraftSummary" />
           <TextBlock x:Name="ManualDraftProblem" Style="{StaticResource ManualStudyHint}" Foreground="{DynamicResource TeacherWarningBrush}"
