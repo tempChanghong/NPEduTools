@@ -15,6 +15,7 @@ internal static partial class Program
         string version = new('a', 64), mode = "unavailable";
         var writes = new ConcurrentQueue<HostRequest>();
         int policyReads = 0;
+        string deviceList = "available";
         var manual = new ManualStudyState(Guid.NewGuid(), 1, null, "Idle", null, null, null, false, null);
         var device = new NoiseDevice("synthetic-classroom", "教室麦克风");
         NoiseState Signal(ManualStudyState m) => new(instance, 1, m.State is "Starting" or "Active" ? m.State : "Idle",
@@ -36,7 +37,9 @@ internal static partial class Program
                 case "manual.study.status":
                     reply = Success(); break;
                 case "noise.devices":
-                    reply = Success() with { NoiseDevices = [device] }; break;
+                    var list = Volatile.Read(ref deviceList);
+                    if (list == "disconnected") throw new System.IO.IOException("Device list interrupted");
+                    reply = Success() with { NoiseDevices = list == "empty" ? [] : [device] }; break;
                 case ClassroomActionAccess.ManualStudyStatusCapability:
                     Interlocked.Increment(ref policyReads);
                     reply = rule switch {
@@ -96,6 +99,30 @@ internal static partial class Program
                 ((RadioButton)window.FindName("UseStart")).IsChecked = true;
                 ((DatePicker)window.FindName("ManualStartDate")).SelectedDate = DateTime.Today.AddDays(1);
                 ((TextBox)window.FindName("ManualStartTime")).Text = "09:15";
+                Assert(window.MessageText.IsVisible && Label("MessageText").Contains("学校已禁止"),
+                    "editing the draft erased a school denial");
+                window.ManualDeviceSettings.IsExpanded = true;
+                Volatile.Write(ref deviceList, "empty");
+                Click(window, "RefreshButton");
+                PumpUntil(() => window.RefreshButton.IsEnabled && window.ManualDeviceFeedback.Text.Contains("没有可用麦克风"),
+                    "no device feedback for an empty list");
+                Assert(!start.IsEnabled && window.ManualActionHint.Text.Contains("麦克风") && !window.ManualDraftSummary.IsVisible &&
+                    Label("MessageText").Contains("学校已禁止"), "empty device list lost its blocking hint or replaced the denial");
+                Volatile.Write(ref deviceList, "available");
+                Click(window, "RefreshButton");
+                ExpectEnded();
+                Assert(Label("MessageText").Contains("学校已禁止") && window.ManualDeviceFeedback.Text.Contains("已更新") &&
+                    writes.IsEmpty, "device recovery erased denial or issued a command");
+                Volatile.Write(ref deviceList, "disconnected");
+                Click(window, "RefreshButton");
+                PumpUntil(() => window.ManualDeviceFeedback.IsVisible && window.ManualDeviceFeedback.Text.Contains("无法刷新"),
+                    "interrupted device request left a stale success or no feedback");
+                Volatile.Write(ref deviceList, "available");
+                Click(window, "RefreshButton");
+                PumpUntil(() => window.ManualDeviceFeedback.Text.Contains("已更新") && start.IsEnabled,
+                    "retry did not restore the device list");
+                window.ManualDeviceSettings.IsExpanded = false;
+                Checks.Add("Editing and refreshing preserve policy denial. Missing microphones disable submission until restored");
                 Volatile.Write(ref mode, "both");
                 var verification = window.ManualVerification;
                 void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));

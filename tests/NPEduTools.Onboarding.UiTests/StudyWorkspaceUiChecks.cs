@@ -154,7 +154,8 @@ internal static partial class Program
                     "forward touch adjustment did not restore the next day");
                 endTime.Text = "00:";
                 Click(panel, "EndLater");
-                Assert(endTime.Text == "00:" && !string.IsNullOrEmpty(((TextBlock)panel.FindName("MessageText")).Text),
+                Assert(endTime.Text == "00:" && panel.MessageText.IsVisible && panel.MessageText.Text.Contains("HH:mm") &&
+                    !panel.ManualDraftProblem.IsVisible && !preview.IsVisible,
                     "incomplete time silently changed after touch adjustment");
                 Assert(preview.Text.Length == 0, "incomplete time retained an old duration");
                 endTime.Text = "03:15";
@@ -216,6 +217,9 @@ internal static partial class Program
                 Assert(Volatile.Read(ref accessChecks) == accessBefore && startRequests == previousStarts,
                     "correcting dates submitted a reservation before save");
                 Volatile.Write(ref verifyReservation, 1);
+                CheckManualDraftFeedback(panel, main, future.Date);
+                Assert(grantRequests == 0 && startRequests == previousStarts && manual.Status().State == "Idle" && formalCapture == 0,
+                    "cancelling or editing sent a grant or reservation");
                 var verify = panel.ManualVerification;
                 Click(panel, "StartButton");
                 PumpUntil(() => verify.IsVisible, "manual verification did not appear in the main workspace");
@@ -273,6 +277,16 @@ internal static partial class Program
                     original.EndUtc?.LocalDateTime == future.Date.AddDays(1).AddMinutes(15),
                     "Host accepted dates different from the corrected preview or verification");
                 Snapshot(owner, "manual-reservation-unconfirmed-840-600.png");
+                panel.ManualDeviceSettings.IsExpanded = true;
+                Click(panel, "RefreshButton");
+                PumpUntil(() => panel.RefreshButton.IsEnabled && panel.ManualDeviceFeedback.Text.Contains("已更新"),
+                    "could not refresh devices while awaiting the reservation result");
+                Click(panel, "StartButton");
+                Assert(!panel.ManualConfiguration.IsEnabled && !panel.StartButton.IsEnabled && !preview.IsVisible &&
+                    panel.MessageText.IsVisible && panel.MessageText.Text == uncertain && startRequests == previousStarts + 1,
+                    "a device refresh replaced the pending result or unlocked duplicate submission");
+                panel.ManualDeviceSettings.IsExpanded = false;
+                Checks.Add("A device refresh during lost acknowledgement preserves the pending result and blocks a second request");
                 Invoke("ShowStudyWorkspace", "School");
                 Invoke("ShowStudyWorkspace", "Manual");
                 Assert(((TextBox)panel.FindName("ManualStartTime")).Text == "23:45" &&

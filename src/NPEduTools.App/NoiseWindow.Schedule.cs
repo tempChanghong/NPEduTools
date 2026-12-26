@@ -132,11 +132,11 @@ public partial class NoiseWindow
             ManualTimeHint.Text = ManualDraftSummary.Text = ManualDraftProblem.Text = "";
             return false;
         }
+        // The calendar can return focus to the date field after confirming a selection.
+        // Only an unconfirmed date above should suppress the updated preview.
         var draft = ReadDraft(now);
-        bool editingDate = UseStart.IsChecked == true && ManualStartDate.IsKeyboardFocusWithin ||
-            UseEnd.IsChecked == true && ManualEndDate.IsKeyboardFocusWithin;
         string summary = "", hint = "按 Windows 时间执行，最长 3 小时。学校定时自习优先。";
-        if (ready && !editingDate && _pickingTime is null && draft.Error is null)
+        if (ready && _pickingTime is null && draft.Error is null)
         {
             if (draft.Start is { } start)
             {
@@ -154,7 +154,7 @@ public partial class NoiseWindow
         }
         ManualTimeHint.Text = hint;
         ManualDraftSummary.Text = summary;
-        ManualDraftProblem.Text = ready && _timeValidationMessage is null && _pickingTime is null && !editingDate ? draft.Error ?? "" : "";
+        ManualDraftProblem.Text = ready && _feedbackSource != FeedbackSource.TimeError && _pickingTime is null ? draft.Error ?? "" : "";
         return draft.Error is null && _pickingTime is null;
     }
 

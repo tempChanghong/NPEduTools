@@ -206,7 +206,11 @@
               <StackPanel Margin="0,0,0,8">
                 <TextBlock Text="手动与学校定时自习共用麦克风和校准，学校设备锁定规则继续生效。"
                            Style="{StaticResource ManualStudyHint}" Margin="0,0,0,8" />
-                <TextBlock Text="监测麦克风" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,5" />
+                <WrapPanel Margin="0,0,0,5">
+                  <TextBlock Text="监测麦克风" FontSize="14" FontWeight="SemiBold" Margin="0,0,10,0" />
+                  <TextBlock x:Name="ManualDeviceFeedback" Style="{StaticResource ManualStudyHint}" VerticalAlignment="Center"
+                             AutomationProperties.AutomationId="ManualDeviceFeedback" AutomationProperties.LiveSetting="Polite" />
+                </WrapPanel>
                 <ComboBox x:Name="Microphone" DisplayMemberPath="Name" SelectedValuePath="Id" Style="{DynamicResource SettingsChoice}"
                           MinHeight="44" AutomationProperties.Name="监测麦克风" AutomationProperties.AutomationId="ManualMicrophone" />
                 <WrapPanel Margin="0,8,0,2">
