@@ -110,6 +110,36 @@ public sealed class ClassroomSetupTests
     }
 
     [Fact]
+    public async Task Timed_out_file_checks_keep_their_slots_and_share_inflight_reads()
+    {
+        int count = 0;
+        using var release = new ManualResetEventSlim();
+        var probe = new ExecutableProbe(_ =>
+        {
+            Interlocked.Increment(ref count);
+            return release.Wait(TimeSpan.FromSeconds(5));
+        }) { Timeout = TimeSpan.FromMilliseconds(250) };
+        try
+        {
+            var first = probe.CheckAsync("first.exe", default);
+            var duplicate = probe.CheckAsync("FIRST.exe", default);
+            var second = probe.CheckAsync("second.exe", default);
+            Assert.Null(await first);
+            Assert.Null(await duplicate);
+            Assert.Null(await second);
+            for (int i = 0; i < 32; i++)
+                Assert.Null(await probe.CheckAsync($"another-{i}.exe", default));
+            Assert.Equal(2, Volatile.Read(ref count));
+            var waiting = probe.CheckAsync("first.exe", default);
+            release.Set();
+            Assert.True(await waiting);
+            Assert.Equal(2, Volatile.Read(ref count));
+            Assert.True(await probe.CheckAsync("third.exe", default));
+        }
+        finally { release.Set(); }
+    }
+
+    [Fact]
     public async Task Recheck_reads_changed_paths_instead_of_caching_success()
     {
         var fixture = new Fixture(); var check = fixture.Check;

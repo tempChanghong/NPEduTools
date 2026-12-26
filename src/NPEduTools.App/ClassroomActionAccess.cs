@@ -42,7 +42,7 @@ internal static class ClassroomActionAccess
 
     internal static string Describe(string mode) => mode switch
     {
-        "allow" => "学校允许现场办理，无需验证。",
+        "allow" => "学校允许在本机直接操作。",
         "deny" => "学校已禁止现场办理此操作。",
         "password" => "学校要求使用本班管理口令。",
         "usb" => "学校要求将本班获准的教师 U 盘插入这台大屏。",
@@ -58,10 +58,10 @@ internal static class ClassroomActionAccess
         _ when purpose == "switch-classroom-mode" && state.Protected && state.ClassroomPolicy is { } policy &&
             (policy.StopScheduled != "default" || mode != "default") => policy.StopScheduled == "deny"
                 ? "本场定时监测禁止现场停止，请等本场结束后再切换课堂模式。"
-                : "本场定时监测正在运行。请先到“自习监测”按本场停止权限办理，再切换课堂模式。",
+                : "本场定时监测正在运行。请先到「自习」的「学校定时自习」核对并停止本场监测，再切换课堂模式。",
         "default" when state.Protected && !state.Configured => state.ManagementSource == "School"
             ? "本班管理口令尚未同步或不可用。请在 NPEduConsole 核对本班口令，并检查学校互联。"
-            : "本机管理口令尚未配置。请在无定时监测时到“自习 → 联机校准”设置。",
+            : "本机管理口令尚未配置。请在没有定时监测时打开「自习」的「学校定时自习」，进入「USB 声级计校准 (Beta)」设置管理口令。",
         "password" or "both" when !state.Configured => "本班管理口令尚未同步或不可用，请联系学校管理员。",
         "default" or "allow" or "password" or "usb" or "either" or "both" => null,
         _ => Describe(mode)

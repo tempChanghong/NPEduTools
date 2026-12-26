@@ -109,7 +109,7 @@ internal static class Program
         scroll.ScrollToHome(); Pump();
         var origin = close.TranslatePoint(new Point(), (UIElement)compact.Content);
         Check(origin.Y >= 0 && origin.Y + close.ActualHeight <= ((FrameworkElement)compact.Content).ActualHeight, "close remains in compact viewport");
-        Check(((TextBlock)compact.FindName("NotificationBody")).Text.StartsWith("<b>"), "remote text is literal");
+        Check(((NotificationText)compact.FindName("NotificationBody")).Text.StartsWith("<b>"), "remote text is literal");
         Render(compact, Path.Combine(output, "Compact-long.png"));
         var compactBackdrops = compact.Backdrops.ToArray();
         compact.Close(); Pump(); Check(!compact.DismissedByUser && compactBackdrops.All(w => !w.IsVisible), "programmatic close removes mask without user dismissal");
@@ -121,7 +121,7 @@ internal static class Program
         Check(durable.IsVisible && !durable.DismissedByUser, "failed local persistence keeps dismissal retryable");
         Check(durable.Backdrops.All(w => w.IsVisible && w.Opacity > .99), "save failure keeps backdrop intact");
         durable.InvalidateNotice("此通知已撤回。");
-        Check(((TextBlock)durable.FindName("NotificationBody")).Text == "此通知已撤回。", "withdrawal removes old body");
+        Check(((NotificationText)durable.FindName("NotificationBody")).Text == "此通知已撤回。", "withdrawal removes old body");
         ((Button)durable.FindName("DismissButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
         Check(!durable.IsVisible && !durable.DismissedByUser, "invalidated window close is not a receipt");
         Check(durable.Backdrops.Count == 0, "withdrawn notification close removes mask");

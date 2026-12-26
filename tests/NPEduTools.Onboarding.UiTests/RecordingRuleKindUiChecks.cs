@@ -78,7 +78,7 @@ internal static partial class Program
             byte[] saved = File.ReadAllBytes(planPath);
             numbers.Text = "65"; Click(window, "ApplyRules");
             Assert(File.ReadAllBytes(planPath).SequenceEqual(saved) &&
-                ((TextBlock)window.FindName("ErrorText")).Text.StartsWith("未应用修改："),
+                window.NumbersError.Visibility == Visibility.Visible && window.NumbersError.Text.Contains("1 到 64"),
                 "course mode no longer validates lesson numbers or rejected changes damaged the fixed rule");
             numbers.Text = "3,5"; lead.SelectedItem = 10; tail.SelectedItem = 0;
             Click(window, "ApplyRules");

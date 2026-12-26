@@ -78,11 +78,12 @@ internal static partial class Program
             Checks.Add("OOBE SecRandom: configuration failure can be explicitly skipped and remains marked for later setup");
 
             Click(window, "BackButton"); PumpUntil(() => !Busy(), "revisited SecRandom preparation did not settle");
-            Volatile.Write(ref current, healthy);
+            Volatile.Write(ref current, healthy with { Connection = "Unchecked" });
             Click(window, "NextButton"); SettleManagementEvent(context);
             Assert(saves.Last().Step == "review" && saves.Last().Reviewed!.Contains("secrandom") &&
                 !(saves.Last().Skipped ?? []).Contains("secrandom"), "fresh healthy configuration cannot replace a prior skip");
-            Assert(((TextBlock)window.FindName("SecRandomText")).Text.Contains("不会启动软件") &&
+            Assert(((TextBlock)window.FindName("SecRandomText")).Text.Contains("尚未检查连接") &&
+                ((TextBlock)window.FindName("SecRandomText")).Text.Contains("不会启动软件") &&
                 requests.All(request => request.Capability == "secrandom.status" && request.SecRandom is null),
                 "preparation recovery launched software, probed the upstream or replayed a draw");
             Checks.Add("OOBE SecRandom: a fresh healthy Host read clears the prior skip; preparation remains local and read-only without launching or drawing");

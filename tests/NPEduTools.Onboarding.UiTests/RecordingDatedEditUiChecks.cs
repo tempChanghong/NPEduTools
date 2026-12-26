@@ -53,7 +53,7 @@ internal static partial class Program
                         "before", now, true, true, "隔离学校时间", []);
                     Set("_today", date); Set("_bridgeInstance", bridge); Set("_source", source);
                     type.GetMethod("SetViewDate", flags)!.Invoke(window, [date, true]);
-                    ((Expander)Find(owner, "AutoDatedEditor")).IsExpanded = true; owner.UpdateLayout();
+                    owner.UpdateLayout();
                     var grid = (DataGrid)owner.FindName("Plans");
                     void Select(DatedRecording item) => grid.SelectedItem = grid.Items.Cast<object>().Single(row =>
                         (string)row.GetType().GetProperty("Key")!.GetValue(row)! == $"fixed/{item.Id:N}/{date:yyyy-MM-dd}");

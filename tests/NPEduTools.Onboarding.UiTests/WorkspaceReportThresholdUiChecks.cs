@@ -18,7 +18,7 @@ internal static partial class Program
             var errors = new List<Exception>();
             try { WorkspaceReportRefreshCheck(); }
             catch (Exception error) { errors.Add(error); }
-            foreach (string scenario in new[] { "estimated-policy", "high-only", "zero-exceedance", "digital-silence", "partial-policy", "fractional-policy", "short-tail" })
+            foreach (string scenario in new[] { "estimated-policy", "high-only", "zero-exceedance", "digital-silence", "partial-policy", "fractional-policy", "short-tail", "sparse-trend" })
             foreach (bool manual in new[] { false, true })
                 try { WorkspaceReportThresholdCheck(scenario, manual); }
                 catch (Exception error) { errors.Add(new InvalidOperationException($"{scenario}/{manual}: {error.Message}", error)); }
@@ -31,8 +31,10 @@ internal static partial class Program
     {
         var start = new DateTimeOffset(2026, 11, 19, 18, 40, 0, TimeSpan.FromHours(8));
         var schoolData = new StudyReportData(new(start, start.AddMinutes(45)), 2700, 2550, 2550d / 2700, .15, 100, 2,
-            new("dBFS", 2550, -51.4, -22.1, 2500, 30, 4, [], 2490),
-            new("estimated-dB(A)", 600, 49.6, 67.3, 600, 12, 3, [], 600), true, ["估算有效采样共 10 分钟。"]);
+            new("dBFS", 2550, -51.4, -22.1, 2500, 30, 4,
+                Enumerable.Range(0, 45).Where(i => i is not (10 or 11)).Select(i => new StudyReportPoint(i * 60, 60, -54 + Math.Sin(i / 3d) * 6, -22.1)).ToArray(), 2490),
+            new("estimated-dB(A)", 600, 49.6, 67.3, 600, 12, 3,
+                Enumerable.Range(0, 10).Select(i => new StudyReportPoint(i * 60, 60, 48 + Math.Sin(i / 2d) * 4, 67.3)).ToArray(), 600), true, ["估算有效采样共 10 分钟。"]);
         var manualStart = start.AddHours(5).AddMinutes(5);
         var manualData = schoolData with
         {
@@ -58,9 +60,20 @@ internal static partial class Program
             int read = school ? Interlocked.Increment(ref schoolReads) : Interlocked.Increment(ref manualReads);
             if (school && read == 1) await initialSchool.Task.WaitAsync(stop.Token);
             if (read == 2) { await oldRefresh.Task.WaitAsync(stop.Token); Interlocked.Increment(ref oldReplies); }
-            if (school && read >= 4 || !school && read == 3) return new(1, request.RequestId, "Rejected", "UNSUPPORTED", "");
+            if (school && read == 4 || !school && read == 3) return new(1, request.RequestId, "Rejected", "UNSUPPORTED", "");
             var data = read == 3 ? null : school ? schoolData : manualData;
-            return new(1, request.RequestId, "Succeeded", null, "", StudyReport: new(Guid.NewGuid(), "fixture", false, "Report", 0, data));
+            if (school && read == 5)
+                data = schoolData with { Window = new(start.AddDays(1), start.AddDays(1).AddMinutes(45)) };
+            if (!school && read == 6)
+                data = manualData with
+                {
+                    Window = new(manualStart, manualStart.AddSeconds(23)), ExpectedSeconds = 23,
+                    SampledSeconds = 21.5, Coverage = 21.5 / 23, Complete = true, Notes = [],
+                    Raw = new("dBFS", 21.5, -41, -22, 0, 0, 0, [])
+                };
+            if (!school && read == 7) data = null;
+            return new(1, request.RequestId, "Succeeded", null, "", StudyReport: new(ended.InstanceId,
+                !school && read == 6 ? "short" : "fixture", false, "Report", 0, data));
         }, stop.Token));
         var main = PrivateWorkspace(pipe);
         try
@@ -111,7 +124,7 @@ internal static partial class Program
                 Assert(manual.IsKeyboardFocused && !details.IsVisible, "closing details did not return to the original summary");
                 AssertFocusedBorder(manual);
 
-                foreach (var (width, height, name) in new[] { (1040, 760, "teacher-study-reports.png"), (840, 600, "teacher-study-reports-narrow.png") })
+                foreach (var (width, height, name) in new[] { (1040, FixtureWideHeight, "teacher-study-reports.png"), (840, 600, "teacher-study-reports-narrow.png") })
                 {
                     main.Width = width; main.Height = height;
                     scroll.ScrollToTop();
@@ -125,14 +138,73 @@ internal static partial class Program
                     InViewport((Button)Find(manual, "StudyReportSamplingDetails"));
                     Snapshot(main, name);
                 }
+                Assert(Bounds(manual, scroll).Top < Bounds(school, scroll).Top &&
+                    ((TextBlock)main.FindName("ManualReportDay")).IsVisible && !((TextBlock)main.FindName("SchoolReportDay")).IsVisible &&
+                    manualView.TimeRange == "23:45 – 次日 00:15", "recent reports lost ordering, shared date or next-day label");
+                OpenDetails(manual);
+                main.UpdateLayout();
+                Assert(Bounds(details, scroll).Top >= Bounds(manual, scroll).Bottom - 1 &&
+                    Bounds(details, scroll).Bottom <= Bounds(school, scroll).Top + 1, "details were detached from the first summary");
+                Press((Button)Find(details, "WorkspaceCloseReportDetails"));
                 OpenDetails(school);
                 main.UpdateLayout();
+                var trend = (StudyReportTrend)Find(details, "WorkspaceReportTrend");
+                Assert(trend.IsVisible && trend.Switch.IsVisible && trend.Estimate.IsChecked == true, "missing estimated chart in main window");
+                Assert(trend.UnitSummary.IsVisible && trend.UnitSummary.Text.Contains("10 分钟") && trend.UnitSummary.Text.Contains("22.22%"),
+                    "estimated coverage used the whole-session sampling time");
+                trend.Raw.IsChecked = true;
+                trend.Plot.BringIntoView();
+                main.UpdateLayout();
+                Assert(trend.Plot.Focus(), "minute chart was not keyboard accessible");
+                KeyPress(trend.Plot, System.Windows.Input.Key.Right);
+                Assert(trend.Marker.IsVisible && trend.Readout.Text.Contains("18:40:00") && trend.Detail.Text.Contains("-54.0"),
+                    "minute lookup failed inside the main report scroller");
                 Snapshot(main, "teacher-study-report-details.png");
+                KeyPress(trend.Plot, System.Windows.Input.Key.End);
+                Assert(!trend.Next.IsEnabled && trend.Previous.Focus(), "last minute allowed another step");
+                Press(trend.Previous);
+                Assert(trend.Next.Focus(), "next step did not become available");
+                Press(trend.Next);
+                Assert(!trend.Next.IsEnabled && trend.Plot.IsKeyboardFocused, "last step stranded keyboard focus");
+                KeyPress(trend.Plot, System.Windows.Input.Key.Left);
+                Assert(trend.MinuteHeading.Text.StartsWith("19:23:00") && trend.Reset.Focus(), "arrow keys did not work after the last step");
+                Press(trend.Reset);
+                Assert(!trend.Reset.IsEnabled && trend.Plot.IsKeyboardFocused && trend.Next.Focus(), "reset stranded focus");
+                Press(trend.Next);
+                Assert(!trend.Previous.IsEnabled && trend.Next.IsEnabled, "overview did not enter the first minute");
+                Press(trend.Next);
+                Assert(trend.Previous.Focus(), "previous button did not become available");
+                Press(trend.Previous);
+                Assert(!trend.Previous.IsEnabled && trend.Plot.IsKeyboardFocused, "first step stranded keyboard focus");
+                Checks.Add("At either boundary and after reset the disabled control yields focus to the keyboard-accessible chart.");
+                KeyPress(trend.Plot, System.Windows.Input.Key.End);
+                trend.Estimate.IsChecked = true;
+                main.UpdateLayout();
+                Assert(trend.Readout.Text.StartsWith("19:24:00") && trend.Detail.Text.Contains("可切到 dBFS") &&
+                    !trend.SelectedPoint.IsVisible && trend.Marker.IsVisible, "raw samples were lost in an estimate gap");
+                InViewport(trend.UnitSummary);
+                InViewport(trend.Readout);
+                Snapshot(main, "teacher-study-report-estimate-gap.png");
+                trend.Raw.IsChecked = true;
+                Assert(trend.Readout.Text.StartsWith("19:24:00") && trend.SelectedPoint.IsVisible && trend.UnitSummary.Text.Contains("94.44%"),
+                    "switching to the raw channel lost its minute or coverage");
+                KeyPress(trend.Plot, System.Windows.Input.Key.Home);
+                for (int i = 0; i < 10; i++) KeyPress(trend.Plot, System.Windows.Input.Key.Right);
+                trend.Estimate.IsChecked = true;
+                Assert(trend.Readout.Text.StartsWith("18:50:00") && trend.Detail.Text == "本分钟没有采样数据" &&
+                    !trend.SelectedPoint.IsVisible, "blank in both channels incorrectly suggested switching");
+                Checks.Add("Workspace report: channel-specific sampling duration, coverage and minute gaps at 840x600");
+                KeyPress(trend.Plot, System.Windows.Input.Key.Escape);
+                Assert(details.IsVisible && !trend.Marker.IsVisible, "Esc dismissed the details before clearing the minute");
+                KeyPress(trend.Plot, System.Windows.Input.Key.Escape);
+                Assert(!details.IsVisible && school.IsKeyboardFocused, "closing the details did not restore the summary");
+                OpenDetails(school);
+                main.UpdateLayout();
                 Assert(details.Content is StudyWorkspaceReport { Title: "学校定时自习" } && !((StudyWorkspaceReport)manual.Content).IsDetailsOpen,
                     "the opened details did not switch to the school report");
                 double detailTop = Bounds(details, scroll).Top;
-                double manualBottom = Bounds(manual, scroll).Bottom;
-                Assert(detailTop >= manualBottom - 1, $"the opened details do not follow both summaries ({detailTop:F2} versus {manualBottom:F2})");
+                double schoolBottom = Bounds(school, scroll).Bottom;
+                Assert(detailTop >= schoolBottom - 1, $"the opened details do not follow the school summary ({detailTop:F2} versus {schoolBottom:F2})");
                 var detailText = VisibleReportText(details);
                 Assert(detailText.Any(t => t.Contains("ClassIsland")) && detailText.Contains("4 秒（判定采样 41 分 40 秒）") &&
                     detailText.Any(t => t.Contains("学校定时自习 · 采样详情")) && detailText.Any(t => t.Contains("2026-11-19 18:40")),
@@ -176,7 +248,45 @@ internal static partial class Program
                 OpenDetails(manual);
                 Assert(details.IsVisible && details.Content is StudyWorkspaceReport { Title: "手动自习" },
                     "a failed school report blocked the successful manual report's details");
-                Checks.Add("Local study reports in the 1040x760/840x600 main window: first-screen summaries, one scoped details panel, last field reachable, zero samples distinct, actual manual entry keeps focus and reading position after delayed school arrival, another source may fail independently, and stale refresh cannot restore data.");
+                school.MaxWidth = double.PositiveInfinity;
+                Click(main, "WorkspaceRefreshReports");
+                PumpUntil(() => school.Content is StudyWorkspaceReport { State: WorkspaceReportState.Complete } &&
+                    manual.Content is StudyWorkspaceReport { State: WorkspaceReportState.Partial }, "both days did not refresh");
+                main.UpdateLayout();
+                Assert(((TextBlock)main.FindName("SchoolReportDay")).Text == "2026年11月20日" &&
+                    ((TextBlock)main.FindName("ManualReportDay")).IsVisible &&
+                    Bounds(school, scroll).Top < Bounds(manual, scroll).Top && details.IsVisible && details.TabIndex == 3,
+                    "different days or tab order were lost on refresh");
+                Checks.Add("Summaries group by start day, sort the newest first and keep expanded details next to the selected source.");
+                void Observe(string? version) => WorkspaceCall(main, "ObserveManualReport",
+                    new StudyReportState(ended.InstanceId, version, false, "Manual", 0, null));
+                Observe("short");
+                PumpUntil(() => manual.Content is StudyWorkspaceReport { State: WorkspaceReportState.Complete },
+                    "an open report page did not pick up the next session");
+                scroll.ScrollToTop();
+                main.UpdateLayout();
+                Assert(!details.IsVisible && ((TextBlock)Find(manual, "StudyReportWindowText")).Text ==
+                    "23:45:00 – 23:45:23  ·  场次时长 23 秒" &&
+                    ((TextBlock)Find(manual, "StudyReportSampledTime")).Text == "21.5 秒", "short session lost seconds or mixed up sampled time");
+                Snapshot(main, "manual-report-short.png");
+                OpenDetails(manual);
+                Observe("short");
+                main.UpdateLayout();
+                var summaryOnly = (StudyReportTrend)Find(details, "WorkspaceReportTrend");
+                Assert(summaryOnly.Empty.IsVisible && summaryOnly.Empty.Text == "暂无分钟数据" && !summaryOnly.Inspector.IsVisible &&
+                    summaryOnly.UnitSummary.Text.Contains("21.5 秒"), "summary without a trend vanished or claimed missing samples");
+                Snapshot(main, "teacher-study-report-summary-only.png");
+                Assert(details.IsVisible && ((TextBlock)Find(details, "StudyReportDetailsWindow")).Text.Contains("2026-11-19 23:45:00–23:45:23") &&
+                    Volatile.Read(ref manualReads) == 6, "an unchanged report lost its open details");
+                var root = (FrameworkElement)main.Content;
+                root.Visibility = Visibility.Hidden;
+                Observe(null);
+                Assert(details.Content is null && manual.Content is StudyWorkspaceReport { HasData: false },
+                    "a change of class retained old details while the workspace was hidden");
+                root.Visibility = Visibility.Visible;
+                PumpUntil(() => manual.Content is StudyWorkspaceReport { State: WorkspaceReportState.Empty }, "old summary survived a class change");
+                Checks.Add("Short sessions retain seconds and separate sampling time. The same report stays open across bookings and scope loss clears it.");
+                Checks.Add($"Local study reports in the 1040x{FixtureWideHeight}/840x600 main window: first-screen summaries, one scoped details panel, last field reachable, zero samples distinct, actual manual entry keeps focus and reading position after delayed school arrival, another source may fail independently, and stale refresh cannot restore data.");
                 owner.Close();
 
                 void InViewport(FrameworkElement item)
@@ -201,6 +311,7 @@ internal static partial class Program
             main.Close(); stop.Cancel();
             try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
         }
+        WorkspaceReportReadingCheck(schoolData, manualData);
     }
 
     private static void WorkspaceReportThresholdCheck(string scenario, bool manual)
@@ -212,6 +323,12 @@ internal static partial class Program
         {
             policy = policy with { Estimated = new(65, 50) };
             raw.Receive(1, 1, .001, -20, policy); estimate.Receive(1, 1, 1e6, 65, policy);
+        }
+        else if (scenario == "sparse-trend")
+        {
+            for (int i = 0; i < 150; i++)
+            for (int s = 1; s <= (i is 25 or 90 ? 1 : 60); s++)
+                raw.Receive(i * 60 + s, 1, .001, -20, policy);
         }
         else if (scenario == "partial-policy")
         {
@@ -270,8 +387,42 @@ internal static partial class Program
                 Assert(!details.IsVisible, "sampling details opened before the teacher requested them");
                 OpenDetails(card);
                 main.UpdateLayout();
+                if (scenario == "sparse-trend")
+                {
+                    main.Width = 840;
+                    main.Height = 600;
+                    App.SetTeacherContrast(main.Resources, true);
+                    var trend = (StudyReportTrend)Find(details, "WorkspaceReportTrend");
+                    main.UpdateLayout();
+                    trend.BringIntoView();
+                    main.UpdateLayout();
+                    var marks = trend.Chart.Children.OfType<System.Windows.Shapes.Rectangle>().ToArray();
+                    Assert(marks.Length == 2 && marks.All(m => m.Width is > 1 and < 8 && m.OpacityMask is null &&
+                        m.Fill is SolidColorBrush brush && brush.Color == SystemColors.WindowTextColor) &&
+                        trend.SparseKey.IsVisible && trend.SparseKey.OpacityMask is null &&
+                        trend.FindResource("TeacherPageBrush") is SolidColorBrush background && background.Color == SystemColors.WindowColor,
+                        "high contrast report lost sparse markers or system foreground and background");
+                    Snapshot(main, $"teacher-study-contrast-{manual}.png");
+                }
+                if (scenario == "digital-silence")
+                {
+                    var trend = (StudyReportTrend)Find(details, "WorkspaceReportTrend");
+                    Snapshot(main, $"teacher-study-no-mean-overview-{manual}.png");
+                    var readout = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(trend.Readout);
+                    Assert(trend.MinuteHeading.Text == "已采样，暂无可显示的分钟均值" &&
+                        readout?.GetName() == $"{trend.MinuteHeading.Text}，{trend.Detail.Text}",
+                        "sampled minutes labeled as missing data on screen or in the accessible readout");
+                    Press(trend.Next);
+                    main.UpdateLayout();
+                    Assert(trend.Plot.Focusable && !trend.SelectedPoint.IsVisible &&
+                        trend.Detail.Text == "已采样 1 秒 / 60 秒，暂无均值" && readout?.GetName() == $"{trend.MinuteHeading.Text}，{trend.Detail.Text}",
+                        "zero energy hid the sampled minute");
+                    Snapshot(main, $"teacher-study-no-mean-{manual}.png");
+                }
                 var visible = VisibleReportText(details);
                 var summary = VisibleReportText(card);
+                Assert(summary.Contains("提醒触发次数") && !summary.Any(t => t.Contains("已播放")),
+                    "workspace should label reminders once as triggers");
                 Assert(visible.Contains(levels.HighThreshold) && visible.Any(t => t.Contains("dBFS")) &&
                     visible.Any(t => t.Contains("dB(A)")) == (report.Estimated is not null) &&
                     summary.Contains(report.ReminderCount) && summary.Contains(report.Coverage) &&

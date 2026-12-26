@@ -53,7 +53,7 @@ internal static partial class Program
             quick.SetDensity(.9);
             quick.ShowEntry();
             quick.OpenPanel();
-            Click(quick, "ShortcutsTab");
+            Click(quick, "RailShortcuts");
             PumpUntil(() => HasForeground(quick), "the real desktop shortcut panel did not take focus");
             quick.UpdateLayout();
             var rail = new WindowInteropHelper(quick).Handle;
@@ -71,28 +71,48 @@ internal static partial class Program
             quick.UpdateLayout();
             Assert(ReadQuickTestRect(rail, out var before), "could not read the shortcut panel bounds");
             var work = System.Windows.Forms.Screen.FromHandle(rail).WorkingArea;
-            int width = Math.Min(470, before.Right - before.Left), height = Math.Min(600, work.Height);
-            int top = Math.Clamp(before.Top, work.Top, work.Bottom - height);
-            Assert(ResizeQuickTestWindow(rail, 0, before.Right - width, top, width, height, 0x14),
-                "could not cap the panel at the short native work area");
-            // Position fixes the two grid columns to the current monitor work area.
-            // Mirror that narrower panel column for this temporary HWND cap.
+            double dpi = VisualTreeHelper.GetDpi(quick).DpiScaleX;
+            // Force a single column even on a 96 DPI desktop where 470 px would fit both.
+            int width = Math.Min(Math.Min(470, (int)(330 * dpi)), before.Right - before.Left);
+            int height = Math.Min(600, work.Height);
+            // The native window now spans the work area. Constrain the visible frame
+            // without moving the WISP touch receiver or clipping the footer outside it.
+            var frame = (Grid)quick.FindName("SidebarFrame");
+            var offset = (TranslateTransform)frame.RenderTransform;
+            offset.X += frame.Width - width / dpi;
+            offset.Y = 0;
+            frame.Width = width / dpi;
+            frame.Height = height / dpi;
             var workspaceColumn = (ColumnDefinition)quick.FindName("LeftColumn");
-            double pixelsPerLayoutUnit = VisualTreeHelper.GetDpi(quick).DpiScaleX * .8;
+            double pixelsPerLayoutUnit = dpi * .8;
             workspaceColumn.Width = new GridLength(workspaceColumn.Width.Value - (before.Right - before.Left - width) / pixelsPerLayoutUnit);
             quick.UpdateLayout();
             Assert(FindQuickGrid(shortcutItems).Columns == 1, "the narrow native panel did not switch to a single column");
+            Assert(ReadQuickTestRect(rail, out var native) && native.Equals(before) &&
+                RelativeBounds(panel, quick).Bottom * dpi <= height + 1,
+                "the compact frame moved the input receiver or clipped the panel");
+            Snapshot(quick, "01-shortcuts-compact.png");
             var firstLocation = first.PointToScreen(new Point());
             var firstSize = RelativeBounds(first, quick);
             Assert(firstSize.Width >= 43.5 && firstSize.Height >= 43.5 && scroll.ScrollableHeight > 100,
                 "the compact card is too small or the 24-item list does not overflow");
+            // Let Windows register the injected device on a neutral part of the
+            // header. The actual card must still open exactly once on its first tap.
+            var title = panel.PointToScreen(new Point(32, 30));
+            var contact = new CursorPoint { X = (int)title.X, Y = (int)title.Y };
+            PumpUntil(() => WindowFromPoint(contact) == rail, "the shortcut header is obscured");
+            SendTouch(down, contact);
+            try { Pause(145); }
+            finally { SendTouch(up, contact); }
+            Pause(480);
+            Assert(openCount == 0 && panel.IsVisible, "touching the title opened a shortcut");
             Touch(first);
-            PumpUntil(() => repair.IsVisible && repair.IsEnabled && status.Text.Contains("文件缺失"),
+            PumpUntil(() => repair.IsVisible && repair.IsEnabled && status.Text.Contains("暂时无法读取文件"),
                 "opening the first missing item did not offer a repair");
             var panelBounds = RelativeBounds(panel, quick);
             var repairBounds = RelativeBounds(repair, quick);
             Assert(panelBounds.Contains(RelativeBounds(status, quick)) && panelBounds.Contains(repairBounds) &&
-                repairBounds.Height >= 43.5 && panelBounds.Contains(RelativeBounds(Button(quick, "ShortcutsFooter"), quick)),
+                repairBounds.Height >= 43.5 && panelBounds.Contains(RelativeBounds(Button(quick, "ManageShortcutsButton"), quick)),
                 "the opening error and edit action were below the visible first screen");
             Assert(first.PointToScreen(new Point()) == firstLocation && scroll.VerticalOffset == 0 && openCount == 1,
                 "the feedback moved the first card, scrolled the list or opened twice");
@@ -116,6 +136,8 @@ internal static partial class Program
             PumpUntil(() => scroll.VerticalOffset > 15, "touch did not scroll from the shortcut card");
             Assert(openCount == 1 && panel.IsVisible, "touch scrolling opened a different item or folded the panel");
 
+            // Wait for touch inertia before positioning the last card for the mouse.
+            Pause(1900);
             scroll.ScrollToEnd();
             PumpUntil(() => Math.Abs(scroll.ScrollableHeight - scroll.VerticalOffset) < .5, "could not reach the last shortcut");
             quick.UpdateLayout();
@@ -134,8 +156,18 @@ internal static partial class Program
                 "repair retargeted another same-named item or used another native window");
             string revised = Path.Combine(_output, "已修正练习-B.txt");
             File.WriteAllText(revised, "isolated class handout");
-            target.Text = revised;
+            int requests = 0;
+            editor.SaveRequested += _ => requests++;
+            target.Text = "练习-B.txt";
             Click(main, "ShortcutSave", true);
+            Assert(target.IsKeyboardFocused && editor.TargetError.IsVisible && requests == 0, "repair accepted a relative path");
+            editor.ApplyPickedFile(revised);
+            main.UpdateLayout();
+            Assert(!editor.TargetError.IsVisible && requests == 0, "reselection left stale feedback or saved automatically");
+            Touch(editor.SaveButton);
+            PumpUntil(() => !editor.IsVisible, "touch did not finish the repaired shortcut");
+            Assert(requests == 1, "one touch did not submit exactly once");
+            Checks.Add("Edge repair clears the invalid path after file selection and a single injected touch submits once.");
             var saved = catalog.Read();
             Assert(saved.Length == items.Length && saved[..^1].SequenceEqual(items[..^1]) && saved[^1] == items[^1] with { Target = revised },
                 "repair changed the item ID, its position or the identically named shortcut");
@@ -145,10 +177,10 @@ internal static partial class Program
             var revision = typeof(QuickAccessWindow).GetProperty("ShortcutViewRevision", flags)!;
             var handoff = typeof(QuickAccessWindow).GetMethod("CompleteShortcutHandoff", flags)!;
             object oldView = revision.GetValue(quick)!;
-            Click(quick, "ToolsTab");
+            Click(quick, "RailTools");
             handoff.Invoke(quick, [oldView]);
             Assert(panel.IsVisible && HasForeground(quick), "a delayed handoff from shortcuts folded the newly selected classroom tab");
-            Click(quick, "ShortcutsTab");
+            Click(quick, "RailShortcuts");
             handoff.Invoke(quick, [revision.GetValue(quick)]);
             PumpUntil(() => !panel.IsVisible && HasForeground(main), "handoff with no newly focused window did not restore the prior focus");
             Checks.Add("A delayed handoff left the newly selected tab open. A handoff with no new foreground restored the original window.");
@@ -189,7 +221,7 @@ internal static partial class Program
             void ReopenAtTop(ShortcutEntry firstVisible)
             {
                 quick.OpenPanel();
-                Click(quick, "ShortcutsTab");
+                Click(quick, "RailShortcuts");
                 scroll.ScrollToTop();
                 PumpUntil(() => scroll.VerticalOffset < .5 && HasForeground(quick) && Button(quick, firstVisible.OpenId, automation: true).IsEnabled,
                     "could not return to the original shortcut list");
@@ -199,9 +231,11 @@ internal static partial class Program
             void Touch(Button button)
             {
                 var center = ScreenCenter(button);
-                Assert(WindowFromPoint(center) == rail && HasForeground(quick), "the shortcut control was obscured or outside the window");
+                var owner = Window.GetWindow(button)!;
+                Assert(WindowFromPoint(center) == new WindowInteropHelper(owner).Handle && HasForeground(owner),
+                    "the shortcut control was obscured or outside the window");
                 SendTouch(down, center);
-                try { Pause(47); }
+                try { Pause(130); }
                 finally { SendTouch(up, center); }
             }
 

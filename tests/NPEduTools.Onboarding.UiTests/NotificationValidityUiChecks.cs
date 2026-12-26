@@ -87,23 +87,25 @@ internal static partial class Program
                     Assert((long)Field("_lastNotificationRead")! == verifiedAt,
                         "successful list polling incorrectly renewed the unverified notice body deadline");
                     Assert(presentation.Invalidated == expired, "body verification ignored the existing 60-second grace period");
-                    var body = (TextBlock)presentation.FindName("NotificationBody");
-                    Assert(expired ? !body.Text.Contains(notice.Content) && body.Text.Contains("无法核对") : body.Text == notice.Content,
+                    var body = (NotificationText)presentation.FindName("NotificationBody");
+                    Assert(expired ? !body.Text.Contains(notice.Content) && body.Text.Contains("自动重试") : body.Text == notice.Content,
                         "body was not hidden after expiry or was hidden within the existing grace period");
                     Assert(!presentation.DismissedByUser && presentation.Notification.Body == notice.Content &&
                         ReferenceEquals(Field("_shownNotice"), notice), "validity failure dismissed a notice or changed its stored presentation data");
                     if (server.IsConnected) server.Disconnect(); read = Read("poll");
                     PumpUntil(() => read.IsCompleted, "validity polling did not resume"); Reply(read.GetAwaiter().GetResult());
-                    if (!expired)
-                    {
-                        server.Disconnect(); read = Read("get");
-                        PumpUntil(() => read.IsCompleted, "fresh exact-version body check did not resume"); Reply(read.GetAwaiter().GetResult());
-                    }
+                    server.Disconnect(); read = Read("get");
+                    PumpUntil(() => read.IsCompleted, "fresh exact-version body check did not resume");
+                    if (expired)
+                        Assert(presentation.AwaitingVerification && presentation.Title.StartsWith("暂时无法核对通知") &&
+                            !body.Text.Contains(notice.Content) && !((TextBlock)presentation.FindName("NotificationSource")).Text.Contains(notice.Source),
+                            "a list alone restored stale content or temporary failure was labeled as withdrawal");
+                    Reply(read.GetAwaiter().GetResult());
                     PumpUntil(() => !Reading(), "recovered validity check did not settle");
-                    Assert((long)Field("_lastNotificationRead")! > verifiedAt && presentation.Invalidated == expired,
-                        "valid recovery did not renew its deadline or silently restored invalidated body text");
-                    Assert(body.Text.Contains(notice.Content) == !expired && !presentation.IsVisible &&
-                        requests.Count == (expired ? 3 : 4) && requests.Select(r => r.RequestId).Distinct().Count() == requests.Count,
+                    Assert((long)Field("_lastNotificationRead")! > verifiedAt && !presentation.Invalidated &&
+                        presentation.Title.Contains(notice.Title), "valid recovery did not restore the exact notice");
+                    Assert(body.Text == notice.Content && !presentation.IsVisible &&
+                        requests.Count == 4 && requests.Select(r => r.RequestId).Distinct().Count() == requests.Count,
                         "recovery redisplayed stale content, opened a popup or sent extra receipts");
                     Checks.Add($"Notice validity {invalid}/{(expired ? "expired" : "within grace")}: list success does not renew failed body verification; valid exact-version recovery respects invalidation without receipts");
                 }

@@ -169,6 +169,8 @@ internal static partial class Program
                     Threshold = new(session, "High", Guid.NewGuid()) };
                 var noise = new NoiseState(instance, 1, "Active", "synthetic", "fixture", "合成麦克风", null,
                     -35, "Good", new(600, 600, 1, -60, -40, 0, 100), [], SessionId: session);
+                // Exercise both queues. A late join skips the stage, and an active stage suppresses discipline.
+                surface.Apply(state with { SchoolNow = start, Threshold = null }, noise);
                 surface.Apply(state, noise);
                 Assert(((ICollection)SoakField(surface, "_disciplineOrder")).Count <= 128, "discipline FIFO exceeded capacity");
                 Assert(((HashSet<Guid>)SoakField(surface, "_disciplineAttempts")).Count <= 128, "discipline set exceeded capacity");

@@ -1,0 +1,72 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Decorative only. These drawings shrink into the space left by each action. -->
+  <DrawingImage x:Key="HomeBookArt">
+    <DrawingImage.Drawing>
+      <DrawingGroup>
+        <GeometryDrawing Brush="Transparent" Geometry="M0 0 H142 V72 H0Z" />
+        <GeometryDrawing Brush="#408BB18F" Geometry="M0 62 Q28 42 68 51 Q110 61 142 26 V72 H0Z" />
+        <GeometryDrawing Brush="#A2E7BE" Geometry="M16 15 Q47 11 71 26 Q97 11 126 15 L132 61 Q103 57 71 69 Q40 57 10 61Z" />
+        <GeometryDrawing Brush="#338D77" Geometry="M19 13 Q48 11 71 24 Q98 10 123 12 L128 57 Q99 55 71 66 Q42 55 14 57Z" />
+        <GeometryDrawing Brush="#E5FFF2" Geometry="M24 7 Q50 5 71 20 L71 62 Q48 48 19 51Z" />
+        <GeometryDrawing Brush="#B8EDD2" Geometry="M71 20 Q90 6 118 7 L123 51 Q93 49 71 62Z" />
+        <GeometryDrawing Brush="#80CBA5" Geometry="M33 19 Q51 20 62 28 V31 Q51 23 33 22Z M32 27 Q50 28 61 36 V39 Q50 31 32 30Z M31 35 Q42 36 50 39 V42 Q42 39 31 38Z" />
+        <GeometryDrawing Brush="#318773" Geometry="M84 13 Q89 11 94 10 L96 35 L90 32 L85 39Z" />
+        <GeometryDrawing Brush="#FFF1BC" Geometry="M101 42 L121 5 Q123 1 127 3 L130 5 Q133 7 131 11 L110 47 L99 54Z" />
+        <GeometryDrawing Brush="#F6C675" Geometry="M107 44 L128 5 L131 7 L110 47Z" />
+        <GeometryDrawing Brush="#15574A" Geometry="M99 54 L100 48 L104 51Z M101 42 L111 47 L110 49 L100 44Z" />
+      </DrawingGroup>
+    </DrawingImage.Drawing>
+  </DrawingImage>
+  <DrawingImage x:Key="HomeCameraArt">
+    <DrawingImage.Drawing>
+      <DrawingGroup>
+        <GeometryDrawing Brush="Transparent" Geometry="M0 0 H142 V72 H0Z" />
+        <GeometryDrawing Brush="#E1F4EB" Geometry="M5 62 Q21 24 55 27 C100 32 107 -9 129 14 Q142 27 135 62Z" />
+        <GeometryDrawing Brush="#B3DFC9" Geometry="M5 62 H137 V65 H5Z M23 56 V41 H26 V56Z M16 56 V47 H19 V56Z M9 56 V51 H12 V56Z" />
+        <GeometryDrawing Brush="#246E60" Geometry="M46 20 V13 Q46 6 53 6 H78 Q85 6 85 13 V20 H80 V13 Q80 11 78 11 H53 Q51 11 51 13 V20Z M91 30 L119 17 Q123 15 123 20 V55 Q123 60 119 58 L91 45Z" />
+        <GeometryDrawing Brush="#57AD90" Geometry="M98 31 L116 23 V52 L98 44Z" />
+        <GeometryDrawing Brush="#147D68" Geometry="M31 26 Q31 16 41 16 H89 Q99 16 99 26 V50 Q99 60 89 60 H41 Q31 60 31 50Z" />
+        <GeometryDrawing Brush="#1C604D" Geometry="M31 47 Q57 57 99 35 V50 Q99 60 89 60 H41 Q31 60 31 50Z" />
+        <GeometryDrawing Brush="#F1FFF8" Geometry="M58 27 Q58 25 60 26 L77 36 Q80 38 77 40 L60 50 Q58 51 58 49Z" />
+        <GeometryDrawing Brush="#95DFBE" Geometry="M39 23 H50 V26 H39Z M105 13 L109 4 L112 5 L108 14Z M114 14 L122 8 L124 11 L116 16Z" />
+      </DrawingGroup>
+    </DrawingImage.Drawing>
+  </DrawingImage>
+  <Style x:Key="HomeArt" TargetType="Image">
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="HorizontalAlignment" Value="Right" />
+    <Setter Property="Stretch" Value="Uniform" />
+    <Setter Property="MaxHeight" Value="64" />
+    <Setter Property="Margin" Value="10,-4,0,-4" />
+    <Setter Property="Visibility" Value="{DynamicResource HomeArtVisibility}" />
+  </Style>
+  <Style x:Key="HomeTaskSurface" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TeacherShellLineBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="{DynamicResource WorkspacePanelRadius}" />
+    <Setter Property="Padding" Value="18,16" />
+    <Setter Property="Margin" Value="0,0,12,10" />
+  </Style>
+  <Style x:Key="HomeTaskTitle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource TeacherHeadingFont}" />
+    <Setter Property="FontSize" Value="22" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="AutomationProperties.HeadingLevel" Value="Level2" />
+  </Style>
+  <Style x:Key="HomeDetail" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="Foreground" Value="{DynamicResource TeacherMutedBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style x:Key="HomeSection" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{DynamicResource TeacherHeadingFont}" />
+    <Setter Property="FontSize" Value="19" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
+    <Setter Property="Margin" Value="0,0,0,8" />
+  </Style>
+</ResourceDictionary>

@@ -17,7 +17,7 @@ public partial class MainWindow
     private long? _quickProjectionAt;
     private bool NotificationPresentationActive => _notificationOpening || _schoolNotification is not null || _notificationPreview is not null;
     private bool CommonStudyPresentationBlocked => _exitBusy || _exitWarning is { IsVisible: true } || NotificationPresentationActive ||
-        _onboardingWindow?.IsVisible == true || RuntimeOperationFile.PriorityRequested || !NotificationDesktopAvailable();
+        OnboardingHost.IsVisible || AgreementReaderHost.IsVisible || RuntimeOperationFile.PriorityRequested || !NotificationDesktopAvailable();
     private bool SchoolStudyPresentationBlocked => IsStudyPresentationBlocked();
     private bool HasBlockingNoiseManagementDialog(StudyWindow? targetStudy) =>
         Application.Current.Windows.OfType<NoiseManagementDialog>()
@@ -92,9 +92,9 @@ public partial class MainWindow
         static bool Visible(Window? window) => window is { IsVisible: true } && window.WindowState != WindowState.Minimized;
         bool study = Visible(_studyWindow) || Visible(_manualStudyWindow) || Visible(_studyReportWindow) || Visible(_exitWarning);
         bool noticeNeedsResponse = _schoolNotification?.RequiresResponse == true || _notificationPreview?.RequiresResponse == true;
-        string? reason = noticeNeedsResponse ? "请先处理学校通知，处理后可打开侧边栏。"
-            : study ? "自习界面正在显示，结束后可打开侧边栏。"
-            : projector ? "正在投屏，结束后可打开侧边栏。"
+        string? reason = noticeNeedsResponse ? "请先处理学校通知，处理后可打开快捷面板。"
+            : study ? "自习界面正在显示，结束后可打开快捷面板。"
+            : projector ? "正在投屏，结束后可打开快捷面板。"
             : null;
         bool reasonChanged = _quickAvoidanceReason != reason;
         _quickAvoidanceReason = reason;
@@ -108,6 +108,47 @@ public partial class MainWindow
         window.StateChanged += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, UpdateQuickPresentationVisibility);
         return window;
     }
+    internal static QuickStudyReturn? QuickStudyTarget(HostResponse school, HostResponse? manual)
+    {
+        if (school.Outcome != "Succeeded" || school.Study is null || school.Study.ProjectionPriority) return null;
+        bool scheduled = SchoolStudyTakesPriority(school);
+        var state = scheduled ? school.Study : manual?.Study;
+        if (!StudyDisplayReturn.CanReturn(state)) return null;
+        Guid? session = null;
+        if (!scheduled)
+        {
+            if (manual is not { Outcome: "Succeeded", ManualStudy: { SessionId: { } id, State: "Active" or "Preparing" } }
+                || id == Guid.Empty || state!.Manual?.SessionId != id) return null;
+            session = id;
+        }
+        return new(new(state!.Display!.InstanceId, state.Version!, state.Window!), session);
+    }
+
+    internal async Task<string?> ReturnQuickStudyAsync(QuickStudyReturn target)
+    {
+        const string changed = "自习状态已变化，请重新查看。";
+        if (IsStudyPresentationBlocked()) return changed;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(4));
+        try
+        {
+            // Recheck both ownership and the hidden display. A scheduled lesson can take
+            // over while the teacher is using the desktop, even before the next UI poll.
+            long started = Stopwatch.GetTimestamp();
+            var manual = target.ManualSession is null ? null :
+                await HostClient.RequestAsync(_pipe, "manual.study.status", deadline.Token);
+            var school = await HostClient.RequestAsync(_pipe, "study.status", deadline.Token);
+            if (QuickStudyTarget(school, manual) != target || IsStudyPresentationBlocked() ||
+                Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(1.5) ||
+                _quick?.CanReturnToStudy(target) != true) return changed;
+            var request = new HostRequest(Protocol.Version, Guid.NewGuid(),
+                manual is null ? "study.show" : "manual.study.show", StudyHide: target.Display);
+            var reply = await HostClient.RequestAsync(_pipe, request, deadline.Token);
+            return reply.Outcome == "Succeeded" ? null : reply.Message;
+        }
+        catch (Exception e) when (IsManagementError(e)) { return "暂时无法确认展示状态，请稍后重试。"; }
+    }
+
     private async Task NoiseDisplayPollAsync()
     {
         var calibrationRead = new NoiseCalibrationRead();
@@ -149,6 +190,8 @@ public partial class MainWindow
                 var manualAge=Stopwatch.GetElapsedTime(manualAt);
                 bool manualFresh = manual.Outcome == "Succeeded" && manualAge < TimeSpan.FromSeconds(3.5);
                 UpdateWorkspaceManual(manualFresh ? manual.ManualStudy : null);
+                if (manualFresh && manual.StudyReport is { } identity) ObserveManualReport(identity);
+                _quick?.UpdateStudyReturn(QuickStudyTarget(studyResponse, manual), studyRequestAt);
                 ObserveHomeHomework(_homeManualDisplay, manualFresh ? manual : null);
                 ReconcileExistingManualDisplay(manual, manualAge, studyResponse.StudyPhotos);
                 if (SchoolStudyTakesPriority(studyResponse)) _manualStudyWindow?.HideDisplay();
@@ -194,7 +237,7 @@ public partial class MainWindow
                 else _manualStudyWindow?.HideDisplay();
                 if (studyResponse.Study is not { Display.Selected: true, PolicyState: "APPLIED", Seating.State: "READY" }) _studyWindow?.InvalidateSeating();
                 bool blocked = _exitBusy || NotificationPresentationActive ||
-                    IsActive || _noiseWindow?.IsVisible == true || _onboardingWindow?.IsVisible == true ||
+                    IsActive || _noiseWindow?.IsVisible == true || OnboardingHost.IsVisible || AgreementReaderHost.IsVisible ||
                     Application.Current.Windows.OfType<Window>().Any(w => w is not ScheduledNoiseWindow && w is not StudyWindow && w is not StudyReportWindow && w.IsVisible && w.IsActive);
                 if (studyResponse.Outcome == "Succeeded" && studyResponse.Study?.Display?.Selected == true)
                 {
@@ -202,7 +245,7 @@ public partial class MainWindow
                     // Ordinary App/settings windows use the same bounded hide lease. Only real
                     // priority operations may defer display after its expiry; an open noise page cannot renew it.
                     bool studyBlocked = SchoolLinkWithdrawn(studyResponse) || studyResponse.Study.ProjectionPriority || _exitBusy || _exitWarning is {IsVisible:true} || NotificationPresentationActive ||
-                        _onboardingWindow?.IsVisible == true || HasBlockingNoiseManagementDialog(_studyWindow);
+                        OnboardingHost.IsVisible || AgreementReaderHost.IsVisible || HasBlockingNoiseManagementDialog(_studyWindow);
                     await UpdateStudyReportAsync(studyBlocked);
                     if (_studyReportWindow?.IsVisible == true) { _studyWindow?.HideDisplay(); continue; }
                     studyRoundTrip = Stopwatch.GetElapsedTime(studyRequestAt);
@@ -266,6 +309,7 @@ public partial class MainWindow
             }
             catch (Exception e) when (IsManagementError(e))
             {
+                _quick?.UpdateStudyReturn(null, 0);
                 UpdateStudyHome(null); UpdateWorkspaceManual(null); UpdateWorkspaceReadiness(null, null);
                 ObserveHomeHomework(_homeManualDisplay, null); ObserveHomeSchool(null);
                 _scheduledNoiseWindow?.Hide(); RetainConfirmedSchoolDisplay();

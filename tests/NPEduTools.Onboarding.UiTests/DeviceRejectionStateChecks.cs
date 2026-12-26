@@ -80,7 +80,15 @@ internal static partial class Program
                 Volatile.Write(ref phase, 2);
                 read = picker.RefreshAsync(); PumpUntil(() => read.IsCompleted, "device reconciliation stalled"); read.GetAwaiter().GetResult();
                 Assert(mutations == 1, "read-only reconciliation replayed a rejected mutation");
-                Assert(mic.SelectedValue as string == "mic-two" && cam.SelectedValue as string == "cam-two", "refresh erased the draft after rejection");
+                // The rejection alone cannot retire a draft. Only a fresh combined read can
+                // confirm a new service instance or a school policy that no longer allows it.
+                bool keepMic = !currentCamera.Locked && recoveredNoise.InstanceId == initialNoise.InstanceId;
+                bool keepCam = !currentCamera.Locked && currentCamera.InstanceId == initialCamera.InstanceId;
+                bool MatchesCurrentPolicy() => Equals(mic.SelectedValue, keepMic ? "mic-two" : "mic-one") &&
+                    Equals(cam.SelectedValue, keepCam ? "cam-two" : "cam-one") &&
+                    ((Button)picker.FindName("RestoreMicrophone")).IsVisible == keepMic &&
+                    ((Button)picker.FindName("RestoreCamera")).IsVisible == keepCam;
+                Assert(MatchesCurrentPolicy(), "refresh kept an invalid draft or lost an independently valid one");
                 Assert(saveMic.IsEnabled == (code != "EQUIPMENT_LOCKED") && saveCam.IsEnabled == (code != "EQUIPMENT_LOCKED"),
                     "recovery did not use the current school lock");
                 Assert(((StackPanel)picker.FindName("EquipmentLockPanel")).Visibility == (code == "EQUIPMENT_LOCKED" ? Visibility.Visible : Visibility.Collapsed),
@@ -89,15 +97,14 @@ internal static partial class Program
                 var ready = picker.CheckReadyAsync(); PumpUntil(() => ready.IsCompleted, "OOBE readiness reconciliation stalled");
                 Assert(ready.GetAwaiter().GetResult() == (code == "EQUIPMENT_LOCKED"),
                     "school-locked valid preferences cannot complete OOBE, or an editable unsaved draft was falsely confirmed");
-                Assert(mutations == 1 && mic.SelectedValue as string == "mic-two" && cam.SelectedValue as string == "cam-two",
-                    "OOBE reconciliation replayed save or erased the read-only draft");
+                Assert(mutations == 1 && MatchesCurrentPolicy(), "OOBE replayed a save or restored a retired draft");
                 if (code == "EQUIPMENT_LOCKED")
                 {
                     Volatile.Write(ref phase, 3);
                     ready = picker.CheckReadyAsync(); PumpUntil(() => ready.IsCompleted, "locked unplugged microphone read stalled");
                     Assert(!ready.GetAwaiter().GetResult() && mutations == 1, "school lock let an unavailable saved microphone complete OOBE");
                 }
-                Checks.Add(scenario + ": actual picker/private pipe rejects stale editability, preserves draft, reconciles current lock read-only and does not replay save or start sensors");
+                Checks.Add(scenario + ": actual picker/private pipe rejects stale editability, keeps only authorized same-instance drafts after refresh and does not replay save or start sensors");
                 owner.Close();
             });
         }

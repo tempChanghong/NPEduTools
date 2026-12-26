@@ -60,6 +60,38 @@ public sealed class CalendarRecordingPlannerTests
         book = book with { Overrides = [Override(after: 1)] };
         plan = Assert.Single(CalendarRecordingPlanner.Build(book, Date, Day())); Assert.False(plan.Conflict); Assert.Equal(Start.AddMinutes(41), plan.End);
     }
+    [Fact] public void DayMarginsUseOnlyDistinctEligibleSavedCourseRules()
+    {
+        var day = Day();
+        var first = new RecurringRecordingRule(Guid.NewGuid(), "本节", true, new(1, 3));
+        var other = first with { Id = Guid.NewGuid(), Filter = new(4, 6) };
+        var book = RecordingPlanBook.Create() with { Recurring = [
+            first, first with { Id = Guid.NewGuid() }, other with { Enabled = false },
+            other with { Id = Guid.NewGuid(), ProfileId = Guid.NewGuid() },
+            other with { Id = Guid.NewGuid(), From = Date.AddDays(1) },
+            other with { Id = Guid.NewGuid(), FixedStart = new(8, 0), FixedEnd = new(9, 0) },
+            other with { Id = Guid.NewGuid(), Filter = new(5, 7, LessonNumbers: [2]) }
+        ] };
+        Assert.Equal((1, 3), Assert.Single(CalendarRecordingPlanner.DayMarginOptions(book, day, day.Lessons[0])));
+        Assert.Empty(CalendarRecordingPlanner.DayMarginOptions(book, day, Day("体育").Lessons[0]));
+        book = book with { Recurring = [first, other], Days = [new(Date, Profile, true)] };
+        Assert.Equal(new[] { (1, 3), (4, 6) }, CalendarRecordingPlanner.DayMarginOptions(book, day, day.Lessons[0]));
+    }
+
+    [Fact] public void SavedDayMarginsFollowOverlappingSubjectChangeButNotMovedLessonsOrExclusions()
+    {
+        var day = Day("物理");
+        var book = RecordingPlanBook.Create() with { Overrides = [Override(after: 9)] };
+        Assert.Equal((2, 9), Assert.Single(CalendarRecordingPlanner.DayMarginOptions(book, day, day.Lessons[0])));
+        var plan = Assert.Single(CalendarRecordingPlanner.Build(book, Date, day));
+        Assert.True(plan.Selected);
+        Assert.Contains("数学 → 物理", plan.Reason);
+        var moved = day.Lessons[0] with { Start = Start.AddHours(1), End = Start.AddHours(2) };
+        Assert.Equal((2, 5), Assert.Single(CalendarRecordingPlanner.DayMarginOptions(book, day, moved)));
+        book = book with { Recurring = [], Overrides = [Override("Exclude")] };
+        Assert.Empty(CalendarRecordingPlanner.DayMarginOptions(book, day, day.Lessons[0]));
+    }
+
     [Fact] public void MovedOrMissingCourseDoesNotSilentlyRetargetDateOverride()
     {
         var book = RecordingPlanBook.Create() with { Overrides = [Override()] };
@@ -125,6 +157,37 @@ public sealed class CalendarRecordingPlannerTests
         var preview = new RecordingPreview(); preview.SkipPlan(Guid.Empty, p, Start);
         var shifted = book with { Dated = [book.Dated[0] with { Start = new(11, 0), End = new(11, 40) }] };
         var next = Assert.Single(CalendarRecordingPlanner.Build(shifted, Date, null)); Assert.True(preview.IsMarked(Guid.Empty, next));
+    }
+    [Fact] public void DatePauseExplainsBothFixedTypesButManualOnlyBlocksJustTheWeeklySlot()
+    {
+        var book = RecordingPlanBook.Create() with
+        {
+            Recurring = [new(Guid.NewGuid(), "每周", true, new(), FixedStart: new(12, 0), FixedEnd: new(12, 30))],
+            Dated = [new(Guid.NewGuid(), "单次", Date, new(14, 0), new(14, 30))],
+            Days = [new(Date, Profile, true)],
+            PauseThrough = Date
+        };
+        var paused = CalendarRecordingPlanner.Build(book, Date, Day());
+        Assert.Equal(3, paused.Length);
+        Assert.All(paused, p => { Assert.False(p.Selected); Assert.Contains("2031-04-07", p.Reason); });
+        var released = CalendarRecordingPlanner.Build(book with { PauseThrough = null }, Date, Day());
+        Assert.False(released[1].Selected);
+        Assert.Equal("本日仅执行明确安排", released[1].Reason);
+        Assert.True(released[2].Selected);
+        Assert.True(Assert.Single(CalendarRecordingPlanner.Build(book, Date.AddDays(1), null)).Selected);
+    }
+    [Fact] public void WeeklyErrorsIdentifyTheFieldAndOldEmptyFiltersStayReadable()
+    {
+        var book = RecordingPlanBook.Create();
+        var rule = book.Recurring[0];
+        string? Reason(RecurringRecordingRule candidate) => CalendarRecordingPlanner.Validate(book with { Recurring = [candidate] });
+        Assert.Contains("规则名称", Reason(rule with { Name = "  " }));
+        Assert.Contains("80", Reason(rule with { Name = new string('课', 81) }));
+        Assert.Null(Reason(rule with { Name = new string('课', 80), From = Date, Until = Date }));
+        Assert.Contains("结束日期", Reason(rule with { From = Date, Until = Date.AddDays(-1) }));
+        Assert.Contains("固定时段", Reason(rule with { FixedStart = new(10, 0), FixedEnd = new(10, 0) }));
+        Assert.Null(Reason(rule with { Enabled = true, Filter = new(Weekdays: 0) }));
+        Assert.Null(Reason(rule with { Enabled = true, Filter = new(AllSubjects: false, SubjectIds: []) }));
     }
     [Fact] public void OvernightAndDuplicateRulesAreRejected()
     {

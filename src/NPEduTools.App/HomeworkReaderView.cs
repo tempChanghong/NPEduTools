@@ -10,6 +10,9 @@ namespace NPEduTools.App;
 
 public sealed class HomeworkReaderView : Grid
 {
+    // One immutable homework snapshot only. A bookmark never holds the snapshot, text or layout.
+    internal sealed record Bookmark(HomeworkReadingPosition Position, IReadOnlyDictionary<string, int> Offsets);
+    private readonly Dictionary<string, int> _offsets = new(StringComparer.Ordinal);
     private readonly record struct Metrics(Size Size, string Family, double Dpi);
     private readonly SemaphoreSlim _worker = new(1);
     private readonly Dictionary<HomeworkReadingLayout, ReadingPlan> _plans = [];
@@ -21,7 +24,10 @@ public sealed class HomeworkReaderView : Grid
     private HomeworkReadingPaper? _paper;
     private HomeworkReadingScroll? _scroll;
     public HomeworkReadingPosition? Position { get; private set; }
+    internal Bookmark? CaptureBookmark() => Position is { } current
+        ? new(current, new Dictionary<string, int>(_offsets, StringComparer.Ordinal)) : null;
     public int PageIndex { get; private set; }
+    internal bool HasReadingPlan => _plan is not null;
     public int PageCount => _plan?.Pages.Count ?? 0;
     public bool IsDense => _mode == HomeworkReadingLayout.OnePage && _plan?.Pages.FirstOrDefault() is { } sheet && sheet.Font * sheet.Scale < 36;
     public bool IsLayingOut { get; private set; }
@@ -40,9 +46,20 @@ public sealed class HomeworkReaderView : Grid
         if (Focusable && IsEnabled && !IsKeyboardFocusWithin) Focus();
     }
     public void Show(StudyHomeworkSnapshot snapshot, HomeworkReadingLayout layout, HomeworkReadingPosition? position = null)
+        => Show(snapshot, layout, position, null);
+
+    internal void Show(StudyHomeworkSnapshot snapshot, HomeworkReadingLayout layout, HomeworkReadingPosition? position, Bookmark? bookmark)
     {
         bool changed = !ReferenceEquals(_snapshot, snapshot);
-        var anchor = HomeworkReadingPositionResolver.Resolve(_snapshot, snapshot, position ?? Position);
+        var anchor = HomeworkReadingPositionResolver.Resolve(_snapshot, snapshot, bookmark?.Position ?? position ?? Position);
+        if (changed || position is not null)
+        {
+            _offsets.Clear();
+            if (bookmark is not null)
+                foreach (var (id, offset) in bookmark.Offsets) _offsets[id] = offset;
+            // A new preview can follow the same item, but its revision starts at the beginning.
+            if (bookmark is null && position is null && anchor is { } first) anchor = first with { Offset = 0 };
+        }
         if (changed || layout != _mode)
         {
             CancelPending(); _plan = null; PageIndex = 0;
@@ -55,6 +72,7 @@ public sealed class HomeworkReaderView : Grid
     public void Clear()
     {
         CancelPending();
+        _offsets.Clear();
         _plans.Clear(); _snapshot = null; _plan = null; Position = null; PageIndex = 0; IsLayingOut = false;
         EmptyView(); Notify();
     }
@@ -70,8 +88,11 @@ public sealed class HomeworkReaderView : Grid
     private void Notify() => ReadingChanged?.Invoke(this, EventArgs.Empty);
     private void Message(string text)
     {
-        EmptyView(); Children.Add(new TextBlock { Text = text, Foreground = HomeworkReadingText.SourceBrush, FontSize = 28,
-            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center });
+        EmptyView();
+        var message = new TextBlock { Text = text, FontSize = 28,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        message.SetResourceReference(TextBlock.ForegroundProperty, "StudyPaperSource");
+        Children.Add(message);
     }
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
@@ -137,9 +158,26 @@ public sealed class HomeworkReaderView : Grid
     }
     public void SelectItem(string id)
     {
-        if (_snapshot is null || !_snapshot.Items.Any(item => item.Id == id && StudyHomeworkPages.IsDisplayable(item))) return;
-        Position = new(id, 0); GoToAnchor();
+        if (Position?.ItemId == id || _snapshot is null ||
+            !_snapshot.Items.Any(item => item.Id == id && StudyHomeworkPages.IsDisplayable(item))) return;
+        MoveTo(new(id, _offsets.GetValueOrDefault(id)));
+        GoToAnchor();
     }
+
+    private void MoveTo(HomeworkReadingPosition next)
+    {
+        if (Position is { } previous && previous.ItemId != next.ItemId)
+            _offsets[previous.ItemId] = previous.Offset;
+        Position = next;
+    }
+
+    private HomeworkReadingPosition SlicePosition(ReadingSlice slice)
+    {
+        string id = slice.Work.Item.Id;
+        int offset = _offsets.GetValueOrDefault(id);
+        return new(id, offset >= slice.Start && offset < slice.End ? offset : slice.Start);
+    }
+
     public void ChangePage(int delta)
     {
         if (_plan is null || PageCount == 0) return;
@@ -147,7 +185,9 @@ public sealed class HomeworkReaderView : Grid
         if (page == PageIndex) return;
         PageIndex = page;
         var first = _plan.Pages[page].Cells[0].Card.Slice;
-        Position = new(first.Work.Item.Id, first.Start); Paint();
+        // Fit navigation must always land on the requested page, even for a split assignment.
+        MoveTo(_mode == HomeworkReadingLayout.EachItem ? SlicePosition(first) : new(first.Work.Item.Id, first.Start));
+        Paint();
     }
     public void ScrollItem(int direction)
     {
@@ -165,19 +205,25 @@ public sealed class HomeworkReaderView : Grid
         if (_plan is null || PageCount == 0) { Notify(); return; }
         var sheet = _plan.Pages[PageIndex];
         var page = new Grid { Width = _metrics.Size.Width, Height = _metrics.Size.Height, ClipToBounds = true };
-        _paper = new(sheet, _mode, _metrics.Family, _metrics.Dpi, slice =>
+        HomeworkReadingPaper? paper = null;
+        _paper = paper = new(sheet, _mode, _metrics.Family, _metrics.Dpi, slice =>
         {
-            if (Position?.ItemId != slice.Work.Item.Id || Position.Value.Offset < slice.Start || Position.Value.Offset >= slice.End)
-                Position = new(slice.Work.Item.Id, slice.Start);
-            if (_paper is not null) { _paper.SelectedId = Position.Value.ItemId; _paper.InvalidateVisual(); }
+            if (!ReferenceEquals(_paper, paper)) return;
+            if (Position?.ItemId != slice.Work.Item.Id)
+                MoveTo(SlicePosition(slice));
+            else if (Position.Value.Offset < slice.Start || Position.Value.Offset >= slice.End)
+                MoveTo(new(slice.Work.Item.Id, slice.Start));
+            if (_paper is not null) { _paper.SelectedId = slice.Work.Item.Id; _paper.InvalidateVisual(); }
             Notify();
         }) { SelectedId = Position?.ItemId };
-        page.Children.Add(_paper);
+        page.Children.Add(paper);
         if (_mode == HomeworkReadingLayout.EachItem)
         {
             var card = sheet.Cells[0].Card;
-            _scroll = new(card.Body, _metrics.Family, _metrics.Dpi, Position?.Offset ?? 0, offset =>
+            HomeworkReadingScroll? scroll = null;
+            _scroll = scroll = new(card.Body, _metrics.Family, _metrics.Dpi, Position?.Offset ?? 0, offset =>
             {
+                if (!ReferenceEquals(_scroll, scroll)) return;
                 Position = new(card.Slice.Work.Item.Id, offset); Notify();
             });
             var viewer = new ScrollViewer { Content = _scroll, CanContentScroll = true, PanningMode = PanningMode.VerticalOnly,

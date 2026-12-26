@@ -19,7 +19,10 @@ public partial class NoiseWindow : Window
     private bool _closing, _busy, _connected;
     private bool _manualResultUnconfirmed;
     private ManualStudyCommand? _pendingManualCommand;
-    private string? _timeValidationMessage;
+    private enum FeedbackSource { General, VerificationCancelled, TimeError, Unconfirmed }
+    private FeedbackSource _feedbackSource;
+    private bool _adjustingTime;
+    private readonly DatePickerInput _startDate, _endDate;
     private long _uiOperation;
     private readonly NoiseCalibrationRead _calibrationRead = new();
     internal Action? OpenWorkspaceDevices { get; init; }
@@ -31,18 +34,26 @@ public partial class NoiseWindow : Window
         InitializeComponent();
         ManualPageScroll.SizeChanged += (_, args) => ArrangeManualPage(args.NewSize.Width);
         ManualStartDate.SelectedDate = ManualEndDate.SelectedDate = DateTime.Today;
+        _startDate = new(ManualStartDate, ManualDraftChanged, () => DateEdited(true));
+        _endDate = new(ManualEndDate, ManualDraftChanged, () => DateEdited(false));
+        ReadManualLead();
         DesktopDialogSizing.Attach(this, pipe);
         Closing += (_, args) => { if (!_closing) { args.Cancel = true; Hide(); } };
         IsVisibleChanged += (_, _) =>
         {
-            if (!IsVisible && !WorkspacePanel.Embedded(this)) WorkspaceVisibilityChanged(false);
+            if (!WorkspacePanel.Embedded(this)) WorkspaceVisibilityChanged(IsVisible);
         };
         Closed += (_, _) => _lifetime.Cancel();
-        Microphone.SelectionChanged += (_, _) => UpdateButtons();
-        ManualConfiguration.AddHandler(System.Windows.Controls.Primitives.TextBoxBase.TextChangedEvent,
-            new TextChangedEventHandler((_, _) => ClearTimeValidationMessage()));
-        ManualStartDate.SelectedDateChanged += (_, _) => ClearTimeValidationMessage();
-        ManualEndDate.SelectedDateChanged += (_, _) => ClearTimeValidationMessage();
+        Microphone.SelectionChanged += (_, _) =>
+        {
+            ManualDeviceFeedback.Text = "";
+            UpdateButtons();
+        };
+        ManualStartTime.TextChanged += (_, _) => TimeEdited(ManualStartTime);
+        ManualEndTime.TextChanged += (_, _) => TimeEdited(ManualEndTime);
+        ManualHideMinutes.TextChanged += (_, _) => ManualDraftChanged();
+        ManualStartDate.IsKeyboardFocusWithinChanged += (_, _) => UpdateButtons();
+        ManualEndDate.IsKeyboardFocusWithinChanged += (_, _) => UpdateButtons();
         TrendCanvas.IsVisibleChanged += (_, _) => DrawTrend();
         ManualOptionsChanged(this, new RoutedEventArgs());
         _ = PollAsync();
@@ -53,16 +64,22 @@ public partial class NoiseWindow : Window
         // The main window scales its content on compact displays, which can inflate the
         // layout width seen by this scroll viewer. Use the window width as a second limit.
         bool wide = ManualConfiguration.Visibility == Visibility.Visible &&
-            width >= 760 && WorkspacePanel.DialogOwner(this).ActualWidth >= 930;
-        ManualSideColumn.Width = new GridLength(wide ? 276 : 0);
+            width >= 785 && WorkspacePanel.DialogOwner(this).ActualWidth >= 930;
+        ManualSideColumn.Width = new GridLength(wide ? 238 : 0);
         Grid.SetColumn(ManualSidePanel, wide ? 1 : 0);
         ManualSidePanel.Margin = wide ? new Thickness(10, 0, 0, 0) : new Thickness();
-        Grid.SetRow(ManualConfiguration, wide ? 1 : 2);
+        Grid.SetRow(ManualSidePanel, wide ? 1 : 2);
     }
     internal void WorkspaceVisibilityChanged(bool visible)
     {
         if (_lifetime.IsCancellationRequested) return;
         _uiOperation++;
+        if (!visible)
+        {
+            ManualDeviceFeedback.Text = "";
+            ManualVerification.Cancel();
+        }
+        else ReadManualLead();
         Render(null); // A hidden snapshot cannot become a fresh execution fact on return.
     }
     private async Task<HostResponse> RequestAsync(string capability, NoiseCommand? command = null)
@@ -106,20 +123,20 @@ public partial class NoiseWindow : Window
                     if (_manual is not null && signalFresh && response.Noise is not null && _manualResultUnconfirmed)
                     {
                         _manualResultUnconfirmed = false;
-                        if (MessageText.Text == UnconfirmedManualResult) MessageText.Text = "";
+                        if (_feedbackSource == FeedbackSource.Unconfirmed) ShowFeedback("");
                     }
                     RenderWithCalibration(signalFresh ? response.Noise : null, signalFresh ? response.NoiseCalibrationStatus : null);
                     if (!signalFresh)
                     {
                         StateText.Text = "状态读取较慢，当前监测状态未知。";
                         DisplayStatusText.Text = "展示状态待确认；等待后台最新状态。";
-                        SummaryText.Text = "尚未取得新鲜状态，暂不展示旧统计；不能据此判断后台监测已停止。";
+                        SummaryText.Text = "正在更新监测状态。请勿重复启动。";
                     }
                     if (signalFresh && response.Noise is not null)
                         DisplayStatusText.Text = response.NoiseDisplay is { } display
                             ? display.Message + (display.ErrorCode is { } code ? $"（{code}）" : "")
                             : "当前后台不支持原生备用展示，请更新并重启后台。";
-                    if (response.Outcome == "Rejected" && !_manualResultUnconfirmed) MessageText.Text = response.Message;
+                    if (response.Outcome == "Rejected" && !_manualResultUnconfirmed) ShowFeedback(response.Message);
                 }
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or TimeoutException or OperationCanceledException or JsonException)
@@ -135,18 +152,43 @@ public partial class NoiseWindow : Window
         // One available microphone is unambiguous; enumeration itself never starts capture.
         if (Microphone.SelectedIndex < 0 && choices.Count == 1) Microphone.SelectedIndex = 0;
     }
+    // The same Host command cancels a reservation or ends a running study.
+    // A press may survive a poll, but never a change of action or session.
+    private sealed record ManualStopTarget(ManualStudyCommand Command, bool CancelReservation);
+    private bool IsReservation => _manual?.State is "Waiting" or "Preparing";
+    private bool IsStoppable => IsReservation || _manual?.State is "Starting" or "Active";
+
+    private ManualStopTarget? CurrentStopTarget()
+    {
+        if (!_connected || _busy || _manualResultUnconfirmed || !IsStoppable || _manual is not { SessionId: not null } m)
+            return null;
+        return new(new("end", m.InstanceId, m.Revision, m.SessionId), IsReservation);
+    }
+
     private void UpdateButtons()
     {
         string? phase = _manual?.State;
-        bool reservation = phase is "Waiting" or "Preparing";
-        bool live = reservation || phase is "Starting" or "Active" or "Stopping";
+        bool reservation = IsReservation;
+        bool live = IsStoppable || phase == "Stopping";
         bool canArrange = phase is "Idle" or "Cancelled" or "Interrupted" or "Ended" or "Stopped";
         bool captureBusy = _state?.State is "Starting" or "Active" or "Stopping";
         bool needsDevice = _connected && canArrange && !captureBusy && Microphone.SelectedItem is not NoiseDevice;
         bool canReturn = live && _returnDisplay.Available;
 
-        ManualHeading.Text = ManualStudyPresentation.Heading(_manual);
-        ManualStatus.Text = ManualStudyPresentation.Details(_manual);
+        bool planning = canArrange && !_manualResultUnconfirmed;
+        bool booking = UseStart.IsChecked == true;
+        ManualHeading.Text = planning ? (booking ? "预约手动自习" : "开始手动自习") : ManualStudyPresentation.Heading(_manual);
+        ManualStateGlyph.Text = reservation || planning && booking ? "\uE787" : "\uE736";
+        ManualStatus.Text = planning ? ManualStudyPresentation.LastResult(_manual!) : ManualStudyPresentation.Details(_manual);
+        ManualStatus.FontSize = planning ? 13 : 15;
+        if (live && phase != "Stopping" && _manual is { StartUtc: { } start, EndUtc: { } end } session &&
+            (end - start).TotalMinutes is > 0 and <= 180)
+        {
+            ManualPeriodLabel.Text = session.HasPlannedEnd ? "计划时长" : "最长时长";
+            ManualPeriodValue.Text = $"{Math.Ceiling((end - start).TotalMinutes)} 分钟";
+            ManualPeriod.Visibility = Visibility.Visible;
+        }
+        else ManualPeriod.Visibility = Visibility.Collapsed;
         if (_state?.State == "Idle")
             StateText.Text = !live && Microphone.SelectedItem is NoiseDevice selected ? $"监测麦克风　{selected.Name}" : "";
         var configurationVisibility = live ? Visibility.Collapsed : Visibility.Visible;
@@ -155,17 +197,23 @@ public partial class NoiseWindow : Window
             ManualConfiguration.Visibility = configurationVisibility;
             ArrangeManualPage(ManualPageScroll.ActualWidth);
         }
-        ManualConfiguration.IsEnabled = !_busy;
+        ManualConfiguration.IsEnabled = !_busy && !_manualResultUnconfirmed;
+        ReservationDays.Visibility = planning && (booking || UseEnd.IsChecked == true) ? Visibility.Visible : Visibility.Collapsed;
+        ReservationDays.IsEnabled = !_busy && !_manualResultUnconfirmed && _pickingTime is null;
+        if (planning && !_busy) RefreshReservationDate(ReservationNow().LocalDateTime.Date);
+        if (live) HideTimePicker();
+        StartEarlier.IsEnabled = StartLater.IsEnabled = !_manualResultUnconfirmed && _startDate.ConfirmedDate.HasValue;
+        EndEarlier.IsEnabled = EndLater.IsEnabled = !_manualResultUnconfirmed && _endDate.ConfirmedDate.HasValue;
         StartButton.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
         StartButton.Content = UseStart.IsChecked == true ? "保存预约" : "开始自习";
-        if (_pendingManualCommand is { Action: "start" } pending)
-            StartButton.Content = pending.StartUtc.HasValue ? "正在保存预约…" : "正在启动…";
-        StartButton.IsEnabled = _connected && !_busy && !_manualResultUnconfirmed && canArrange && !captureBusy && !needsDevice;
+        bool ready = _connected && !_busy && planning && !captureBusy && !needsDevice;
+        bool valid = UpdateReservationPreview(ready);
+        StartButton.IsEnabled = ready && valid;
+        var stopTarget = CurrentStopTarget();
+        StopButton.SetTarget(stopTarget);
         StopButton.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Content = reservation ? "取消预约" : "结束手动自习";
-        if (_pendingManualCommand?.Action == "end" || phase == "Stopping")
-            StopButton.Content = reservation ? "正在取消预约…" : "正在结束…";
-        StopButton.IsEnabled = _connected && !_busy && !_manualResultUnconfirmed && live && phase != "Stopping" && _manual?.SessionId is not null;
+        StopButton.IsEnabled = stopTarget is not null;
         ReturnStudyButton.Visibility = canReturn ? Visibility.Visible : Visibility.Collapsed;
         ReturnStudyButton.IsEnabled = _connected && !_busy && canReturn;
         ManualReportButton.Visibility = OpenWorkspaceReport is not null && phase is ("Ended" or "Stopped") ? Visibility.Visible : Visibility.Collapsed;
@@ -174,29 +222,53 @@ public partial class NoiseWindow : Window
         ManualCalibrationLink.Visibility = OpenWorkspaceCalibration is null ? Visibility.Collapsed : Visibility.Visible;
         ManualChooseDevice.Visibility = needsDevice ? Visibility.Visible : Visibility.Collapsed;
         string hint = "";
-        if (!canArrange && !live && !_manualResultUnconfirmed) hint = "等待后台确认会话状态。";
+        if (_pendingManualCommand is { Action: "start" } pending)
+            hint = pending.StartUtc.HasValue ? "正在提交预约…" : "正在启动自习…";
+        else if (_pendingManualCommand?.Action == "end" || phase == "Stopping")
+            hint = reservation ? "正在取消预约…" : "正在结束自习…";
+        else if (!canArrange && !live && !_manualResultUnconfirmed) hint = "等待后台确认会话状态。";
         else if (needsDevice) hint = Microphone.HasItems ? "开始前请选择麦克风。" : "未找到可用麦克风，请连接设备后刷新。";
         else if (canArrange && captureBusy) hint = "采集设备正在使用中。";
         ManualActionHint.Text = hint;
-        if (_manualResultUnconfirmed && !_busy) MessageText.Text = UnconfirmedManualResult;
+        if (_manualResultUnconfirmed && !_busy) ShowFeedback(UnconfirmedManualResult, FeedbackSource.Unconfirmed);
         Microphone.IsEnabled = !_busy && !captureBusy && !live;
         RefreshButton.IsEnabled = !_busy && !captureBusy;
-        SaveDeviceButton.IsEnabled = StartButton.IsEnabled;
+        SaveDeviceButton.IsEnabled = ready;
+        UpdateDraftVisibility();
     }
     private void ManualOptionsChanged(object sender, RoutedEventArgs e)
     {
         if (ManualActionHint is null || StopButton is null) return;
-        ClearTimeValidationMessage();
+        HideTimePicker();
+        ClearEditedDraftFeedback();
         StartFields.Visibility = UseStart.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         EndFields.Visibility = UseEnd.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ManualHideMinutes.IsEnabled = NoManualReturn.IsChecked != true;
         UpdateButtons();
     }
-    private void ClearTimeValidationMessage()
+    private void UpdateDraftVisibility() =>
+        ManualDraftSummary.Visibility = StartButton.IsEnabled && ManualDraftSummary.Text.Length > 0 &&
+            MessageText.Text.Length == 0 && ManualActionHint.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    private void ManualDraftChanged()
     {
-        if (_timeValidationMessage is null) return;
-        if (MessageText.Text == _timeValidationMessage) MessageText.Text = "";
-        _timeValidationMessage = null;
+        if (_adjustingTime) return;
+        ClearEditedDraftFeedback();
+        UpdateButtons();
+    }
+
+    private void ShowFeedback(string message, FeedbackSource source = FeedbackSource.General)
+    {
+        _feedbackSource = source;
+        MessageText.Text = message;
+        UpdateDraftVisibility();
+    }
+
+    private void ClearEditedDraftFeedback()
+    {
+        // Only messages about the previous draft expire when the teacher edits it.
+        if (_feedbackSource is FeedbackSource.VerificationCancelled or FeedbackSource.TimeError)
+            ShowFeedback("");
     }
     private void Render(NoiseState? state) => RenderWithCalibration(state, null);
     private void RenderWithCalibration(NoiseState? state, NoiseCalibrationStatus? calibration)
@@ -204,6 +276,7 @@ public partial class NoiseWindow : Window
         var label = NoiseCalibrationPresentation.Describe(calibration, state);
         CalibrationStatus.Text = label.Text; CalibrationStatus.ToolTip = label.Detail;
         CalibrationStatus.SetResourceReference(TextBlock.ForegroundProperty, label.Tone == "Warning" ? "TeacherWarningBrush" : "TeacherMutedBrush");
+        if (_connected && state is null) ManualDeviceFeedback.Text = "";
         _connected = state is not null;
         if (state is null)
         {
@@ -214,11 +287,11 @@ public partial class NoiseWindow : Window
             DisplayStatusText.Text = "网页与备用展示状态未知，等待后台重新连接。";
             LevelText.Text = "—"; LevelBar.Value = -100; QualityText.Text = "未知";
             LevelHintText.Text = "";
-            StateHintText.Text = "旧读数不代表当前状态。恢复连接后可查询或停止，请勿重复启动。";
+            StateHintText.Text = "恢复连接后可查询或停止监测，请勿重复启动。";
             StateHintText.Visibility = _manualResultUnconfirmed ? Visibility.Collapsed : Visibility.Visible;
-            if (!_manualResultUnconfirmed) MessageText.Text = "";
+            if (!_manualResultUnconfirmed) ShowFeedback("");
             SummaryTitle.Text = "监测统计（状态未知）";
-            SummaryText.Text = "后台连接中断，暂不展示旧统计。恢复连接后重新读取；不能据此判断监测已经停止。";
+            SummaryText.Text = "暂时无法确认监测是否已停止。连接恢复后将更新统计。";
             EstimateText.Text = "估算状态待确认";
             TrendCanvas.Children.Clear(); UpdateButtons();
             return;
@@ -263,10 +336,10 @@ public partial class NoiseWindow : Window
         {
             var reply = await HostClient.RequestAsync(_pipe, request, deadline.Token);
             if (_lifetime.IsCancellationRequested || operation != _uiOperation) return;
-            _returnDisplay.Observe(reply.Study); MessageText.Text = reply.Message;
+            _returnDisplay.Observe(reply.Study); ShowFeedback(reply.Message);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or TimeoutException or JsonException)
-        { if (!_lifetime.IsCancellationRequested && operation == _uiOperation) { Render(null); MessageText.Text = "返回结果待确认，请等待最新状态后重试；后台监测继续。"; } }
+        { if (!_lifetime.IsCancellationRequested && operation == _uiOperation) { Render(null); ShowFeedback("暂时无法确认是否已恢复展示，请等待状态更新后重试。"); } }
         finally { _busy = false; UpdateButtons(); }
     }
     private void DrawTrend()
@@ -291,27 +364,40 @@ public partial class NoiseWindow : Window
         }
     }
     private void TrendSizeChanged(object sender, SizeChangedEventArgs e) { if (_connected) DrawTrend(); }
-    private async Task RunAsync(string capability, NoiseCommand? command = null)
+    private void ShowDeviceFeedback(string message, bool warning = false)
+    {
+        ManualDeviceFeedback.SetResourceReference(TextBlock.ForegroundProperty,
+            warning ? "TeacherWarningBrush" : "TeacherMutedBrush");
+        ManualDeviceFeedback.Text = message;
+    }
+
+    private async Task RunDeviceActionAsync(NoiseCommand? command = null)
     {
         if (_busy) return;
+        bool refresh = command is null;
+        ManualDeviceFeedback.Text = "";
         _busy = true; long operation = ++_uiOperation; UpdateButtons();
         try
         {
-            var response = await RequestAsync(capability, command);
+            var response = await RequestAsync(refresh ? "noise.devices" : "noise.command", command);
             if (_lifetime.IsCancellationRequested || operation != _uiOperation) return;
-            if (response.NoiseDevices is not null)
-            {
-                SetDevices(response.NoiseDevices);
-                MessageText.Text = response.NoiseDevices.Count == 0 ? "没有可用麦克风，请连接后刷新。" : "设备列表已更新。";
-            }
-            else MessageText.Text = response.Message;
+            if (response.NoiseDevices is { } devices) SetDevices(devices);
             Render(response.Noise);
+            if (response.Outcome != "Succeeded") ShowDeviceFeedback(response.Message, warning: true);
+            else if (refresh && response.NoiseDevices is null) ShowDeviceFeedback("未收到麦克风列表，请重新刷新。", warning: true);
+            else if (refresh && response.NoiseDevices is { Count: 0 }) ShowDeviceFeedback("没有可用麦克风，请连接后刷新。", warning: true);
+            else ShowDeviceFeedback(refresh ? "设备列表已更新。" : "已保存麦克风。");
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or TimeoutException or OperationCanceledException or JsonException)
-        { if (!_lifetime.IsCancellationRequested && operation == _uiOperation) Render(null); }
+        {
+            if (_lifetime.IsCancellationRequested || operation != _uiOperation) return;
+            Render(null);
+            ShowDeviceFeedback(refresh ? "无法刷新麦克风列表，请检查后台连接后重试。" :
+                "无法确认麦克风是否已保存，请刷新设备。", warning: true);
+        }
         finally { _busy = false; UpdateButtons(); }
     }
-    private async void RefreshClicked(object sender, RoutedEventArgs e) => await RunAsync("noise.devices");
+    private async void RefreshClicked(object sender, RoutedEventArgs e) => await RunDeviceActionAsync();
     private void ChooseManualDeviceClicked(object sender, RoutedEventArgs e)
     {
         ManualDeviceSettings.IsExpanded = true;
@@ -329,49 +415,68 @@ public partial class NoiseWindow : Window
     private async void SaveDeviceClicked(object sender, RoutedEventArgs e)
     {
         if (_state is { } state && Microphone.SelectedItem is NoiseDevice device)
-            await RunAsync("noise.command", new("select", state.InstanceId, state.Revision, device.Id));
+            await RunDeviceActionAsync(new("select", state.InstanceId, state.Revision, device.Id));
     }
     private async void StartClicked(object sender, RoutedEventArgs e)
     {
         if (!StartButton.IsEnabled || _manual is not { } m || Microphone.SelectedItem is not NoiseDevice device) return;
-        DateTimeOffset? start = null, end = null;
-        int? hideSeconds = null;
+        if (_pickingTime is not null || !TryReadReturnTime(out int? hide)) { UpdateButtons(); return; }
+        var draft = ReadDraft(ReservationNow(), hide);
+        if (draft.Error is not null) { UpdateButtons(); return; }
+        await ManualCommandAsync(new("start", m.InstanceId, m.Revision, DeviceId: device.Id, StartUtc: draft.Start, EndUtc: draft.End, HideSeconds: draft.Hide), device.Name);
+    }
+    private void AdjustTimeClicked(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _manualResultUnconfirmed) return;
+        bool start = sender == StartEarlier || sender == StartLater;
+        var picker = start ? _startDate : _endDate;
+        if ((start ? UseStart : UseEnd).IsChecked != true || picker.ConfirmedDate is null) return;
+        HideTimePicker();
+        var field = start ? ManualStartTime : ManualEndTime;
         try
         {
-            if (UseStart.IsChecked == true) start = ReadLocalTime(ManualStartDate, ManualStartTime.Text);
-            if (UseEnd.IsChecked == true) end = ReadLocalTime(ManualEndDate, ManualEndTime.Text);
-            if (NoManualReturn.IsChecked != true)
+            // Edit the wall time on the form. Crossing midnight changes only the selected endpoint.
+            var adjusted = DraftTime(picker, field.Text).AddMinutes(sender == StartEarlier || sender == EndEarlier ? -5 : 5);
+            _adjustingTime = true;
+            try
             {
-                if (!int.TryParse(ManualHideMinutes.Text, out int minutes) || minutes is < 1 or > 180) throw new FormatException();
-                hideSeconds = minutes * 60;
+                picker.Load(adjusted.Date);
+                field.Text = adjusted.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
             }
+            finally { _adjustingTime = false; }
+            DateEdited(start);
         }
-        catch (Exception error) when (error is FormatException or ArgumentException)
+        catch (Exception error) when (error is FormatException or ArgumentOutOfRangeException)
         {
-            _timeValidationMessage = MessageText.Text = "请选择有效日期，时间填写为 HH:mm，返回时长为 1–180 分钟。";
-            return;
+            ShowFeedback("请检查日期，并按 HH:mm 填写时间。", FeedbackSource.TimeError);
+            UpdateButtons();
+            field.Focus();
         }
-        await ManualCommandAsync(new("start", m.InstanceId, m.Revision, DeviceId: device.Id, StartUtc: start, EndUtc: end, HideSeconds: hideSeconds));
     }
-    private static DateTimeOffset ReadLocalTime(DatePicker picker, string text)
+
+    private static DateTime DraftTime(DatePickerInput picker, string text)
     {
-        if (picker.SelectedDate is not { } date || !TimeSpan.TryParseExact(text.Trim(), @"hh\:mm", System.Globalization.CultureInfo.InvariantCulture, out var time))
+        if (picker.ConfirmedDate is not { } date || !TimeSpan.TryParseExact(text.Trim(), @"hh\:mm", System.Globalization.CultureInfo.InvariantCulture, out var time))
             throw new FormatException();
-        return new DateTimeOffset(DateTime.SpecifyKind(date.Date + time, DateTimeKind.Local)).ToUniversalTime();
+        return DateTime.SpecifyKind(date.Date + time, DateTimeKind.Local);
     }
+
+    private static DateTimeOffset ReadLocalTime(DatePickerInput picker, string text) =>
+        new DateTimeOffset(DraftTime(picker, text)).ToUniversalTime();
     private async void StopClicked(object sender, RoutedEventArgs e)
     {
-        if (StopButton.IsEnabled && _manual is { SessionId: not null } m)
-            await ManualCommandAsync(new("end", m.InstanceId, m.Revision, m.SessionId));
+        if (!StopButton.IsVisible || !StopButton.IsEnabled || StopButton.IsPressed ||
+            StopButton.Target is not ManualStopTarget target || target != CurrentStopTarget()) return;
+        await ManualCommandAsync(target.Command);
     }
-    private async Task ManualCommandAsync(ManualStudyCommand command)
+    private async Task ManualCommandAsync(ManualStudyCommand command, string? microphone = null)
     {
         if (_busy) return;
         _busy = true;
         long operation = ++_uiOperation;
         bool Current() => !_lifetime.IsCancellationRequested && operation == _uiOperation && WorkspacePanel.Visible(this);
-        _timeValidationMessage = null;
-        MessageText.Text = command.Action == "start" ? "正在核对发起手动自习的权限…" : "";
+        bool restoreStartFocus = false;
+        ShowFeedback(command.Action == "start" ? "正在核对发起手动自习的权限…" : "");
         _returnDisplay.Observe(null);
         UpdateButtons();
         try
@@ -381,18 +486,30 @@ public partial class NoiseWindow : Window
             {
                 string? blocked = null;
                 var authorized = await NoiseManagementDialog.AuthorizeAsync(WorkspacePanel.DialogOwner(this), _pipe, request,
-                    reportBlocked: message => blocked = message, stillCurrent: Current);
+                    reportBlocked: message => blocked = message, stillCurrent: Current,
+                    verifyInWorkspace: (prepared, state, mode) => ManualVerification.VerifyAsync(ManualPageScroll, _pipe, prepared, state, mode,
+                        command.StartUtc.HasValue ? "预约手动自习" : "开始手动自习",
+                        ManualStudyPresentation.StartSummary(command), $"采集设备　{microphone}"));
                 if (!Current()) return;
                 if (authorized is null)
                 {
-                    MessageText.Text = blocked ?? (command.StartUtc.HasValue ? "预约未提交。" : "本次开始请求未提交。");
+                    restoreStartFocus = blocked is null;
+                    if (blocked is not null) ShowFeedback(blocked);
+                    else ShowFeedback(command.StartUtc.HasValue ? "预约未提交。" : "本次开始请求未提交。",
+                        FeedbackSource.VerificationCancelled);
+                    return;
+                }
+                // A passcode prompt can outlast a short reservation. Recheck the exact authorized times.
+                if (ManualStudyTiming.Validate(ReservationNow(), command.StartUtc, command.EndUtc, command.HideSeconds) is not null)
+                {
+                    ShowFeedback("");
                     return;
                 }
                 request = authorized;
             }
             _pendingManualCommand = command;
             UpdateButtons();
-            MessageText.Text = "";
+            ShowFeedback("");
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             deadline.CancelAfter(5000);
             _manualResultUnconfirmed = true;
@@ -407,15 +524,15 @@ public partial class NoiseWindow : Window
             if (reply.ManualStudy is not null) _manual = reply.ManualStudy;
             if (reply.Noise is not null) Render(reply.Noise);
             // Successful commands already have a phase, time and reason in the session panel.
-            MessageText.Text = reply.Outcome == "Succeeded" && reply.ManualStudy is not null ? "" : reply.Message;
-            _timeValidationMessage = reply.ErrorCode == "MANUAL_TIME_INVALID" ? reply.Message : null;
+            ShowFeedback(reply.Outcome == "Succeeded" && reply.ManualStudy is not null ? "" : reply.Message,
+                reply.ErrorCode == "MANUAL_TIME_INVALID" ? FeedbackSource.TimeError : FeedbackSource.General);
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or TimeoutException or JsonException or OperationCanceledException)
         {
             if (Current())
             {
                 Render(null);
-                if (!_manualResultUnconfirmed) MessageText.Text = "无法核实发起权限。请检查后台连接后重新提交。";
+                if (!_manualResultUnconfirmed) ShowFeedback("无法核实发起权限。请检查后台连接后重新提交。");
             }
         }
         finally
@@ -423,12 +540,13 @@ public partial class NoiseWindow : Window
             _pendingManualCommand = null;
             _busy = false;
             UpdateButtons();
+            if (restoreStartFocus && Current() && StartButton.IsEnabled) StartButton.Focus();
         }
     }
     private async void ManagementClicked(object sender, RoutedEventArgs e)
     {
-        try { await NoiseManagementDialog.ConfigureAsync(WorkspacePanel.DialogOwner(this), _pipe); }
+        try { await ManagementEditor.EditAsync(_pipe, ManualPageScroll, ConfigureManagement); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or TimeoutException or OperationCanceledException or JsonException)
-        { MessageText.Text = "无法读取后台管理设置，请重试。"; }
+        { ShowFeedback("无法读取后台管理设置，请重试。"); }
     }
 }

@@ -7,6 +7,7 @@ using NPEduTools.Contracts;
 namespace NPEduTools.App;
 
 internal enum SidebarStopPhase { Requesting, Saving, Saved, Failed, Unconfirmed, Rejected }
+internal enum AutomaticReadState { Pending, Available, Unavailable }
 internal sealed record SidebarStop(RecorderControl Target, SidebarStopPhase Phase, long RequestedAt);
 
 /// <summary>UI client only. Host owns the recorder; no capture process is owned by the WPF dispatcher.</summary>
@@ -25,7 +26,9 @@ internal sealed class RecordingClient : IAsyncDisposable
     public RecordingState State { get; private set; } = new("Idle", "准备录制");
     public bool StateAvailable { get; private set; }
     internal SidebarStop? StopFromSidebar { get; private set; }
-    public bool AutomaticAvailable { get; private set; }
+    internal AutomaticReadState AutomaticRead { get; private set; }
+    public bool AutomaticAvailable => AutomaticRead == AutomaticReadState.Available;
+    private volatile bool _legacyPlanStatus;
     public AutomaticRecordingState Automatic { get; private set; } = new(false, Guid.Empty, "自动录制未启用", null, []);
     internal bool AutomaticRestartNeedsEnable { get; private set; }
     public event Action<RecordingState>? Changed;
@@ -60,12 +63,20 @@ internal sealed class RecordingClient : IAsyncDisposable
     {
         try
         {
+            string? statusAction = RecordingContract.ReadPlanStatus;
             while (!_lifetime.IsCancellationRequested)
             {
                 long generation = _generation;
                 try
                 {
-                    var response = await RequestAsync("recording.status");
+                    var response = await RequestAsync("recording.status", statusAction is null ? null : new(statusAction, _client));
+                    // Downgrade read-only status requests only. Mutations must keep every reviewed field.
+                    while (statusAction is not null && response.ErrorCode == "UnexpectedParameters")
+                    {
+                        _legacyPlanStatus = true;
+                        statusAction = statusAction == RecordingContract.ReadPlanStatus ? RecordingContract.ReadRestoreOptions : null;
+                        response = await RequestAsync("recording.status", statusAction is null ? null : new(statusAction, _client));
+                    }
                     if (response.Outcome != "Succeeded" || response.Recording is null || response.Automatic is null)
                         throw new InvalidDataException("后台未返回完整的录课状态。");
                     await _dispatcher.InvokeAsync(() => { if (!_closing && !_sending && generation == _generation) Apply(response); },
@@ -119,7 +130,8 @@ internal sealed class RecordingClient : IAsyncDisposable
     }
     private void MarkUnavailable(RecordingState? previous = null, string? error = null)
     {
-        StateAvailable = false; AutomaticAvailable = false;
+        StateAvailable = false;
+        AutomaticRead = AutomaticReadState.Unavailable;
         if (StopFromSidebar is { Phase: SidebarStopPhase.Requesting } stop &&
             stop.Target.Matches((previous ?? State).Control))
             StopFromSidebar = stop with { Phase = SidebarStopPhase.Unconfirmed };
@@ -150,13 +162,14 @@ internal sealed class RecordingClient : IAsyncDisposable
                 else AutomaticRestartNeedsEnable = false;
                 _lastConfirmedAutomaticOwned = auto.Enabled && auto.ClientId == _client;
             }
-            AutomaticAvailable = true;
+            AutomaticRead = AutomaticReadState.Available;
             Automatic = auto;
+            if (!auto.Enabled && response.Outcome == "Succeeded") SetNextSettingsIssue(null);
             AutomaticChanged?.Invoke(auto);
         }
         else
         {
-            AutomaticAvailable = false;
+            AutomaticRead = AutomaticReadState.Unavailable;
             AutomaticChanged?.Invoke(Automatic with { Message = "后台未确认自动录课状态", Error = "等待完整状态回执。" });
         }
         if (response.Recording is not { } state)
@@ -295,26 +308,44 @@ internal sealed class RecordingClient : IAsyncDisposable
         }
         return null;
     }
-    public async Task SetAutomaticAsync(string action, RecordingOptions? options = null, string? expectedOccurrence = null)
+    public async Task<string> SetAutomaticAsync(string action, RecordingOptions? options = null, string? expectedOccurrence = null, Guid? reviewedSession = null, DateOnly? expectedDate = null)
     {
-        if (_closing) return;
+        if (_closing) return "";
+        if (action == "skip-day")
+        {
+            // Bind before queuing behind another command, including the no-active-session case.
+            if (_legacyPlanStatus) throw new InvalidOperationException("请更新录课后台后再跳过今天的录课。");
+            expectedDate ??= Automatic.Ledger?.SchoolDate;
+            if (expectedDate is null) throw new InvalidOperationException("请等待后台确认学校日期后再跳过。");
+        }
         await _commands.WaitAsync(_lifetime.Token);
         try
         {
-            if (_closing) return;
+            if (_closing) return "";
             _generation++; _sending = true;
-            var response = await RequestAsync("recording.automatic", automatic: new(action, _client, options, expectedOccurrence));
-            if (_closing) return;
+            var response = await RequestAsync("recording.automatic", automatic: new(action, _client, options, expectedOccurrence, SessionId: reviewedSession, ExpectedDate: expectedDate));
+            if (action == "skip-day" && response.ErrorCode == "InvalidAutomaticCommand")
+                throw new InvalidOperationException("请更新录课后台后再跳过今天的录课。");
+            bool restoring = action is RecordingContract.RestoreSkippedLesson or RecordingContract.ResumeSkippedDay;
+            if (restoring && response.ErrorCode is "InvalidAutomaticCommand" or "InvalidRequest")
+                throw new InvalidOperationException("当前后台不支持恢复，请更新录课后台。");
+            if (reviewedSession.HasValue && response.ErrorCode == "InvalidAutomaticCommand")
+                throw new InvalidOperationException("后台不支持核对当前录课，请更新后台后再操作。");
+            if (_closing) return "";
             if (action == RecordingContract.SkipPlannedUpcoming && response.ErrorCode == "InvalidAutomaticCommand")
                 throw new InvalidOperationException("旧服务不支持定点跳过，本次未跳过。");
             if (response.Automatic is null)
                 throw new InvalidDataException("后台未返回自动录课状态；" + response.Message);
             Apply(response);
             if (response.Outcome != "Succeeded") throw new InvalidOperationException(response.Message);
+            if ((action == RecordingContract.ResumeSkippedDay && response.Automatic.SkipDate == expectedDate) ||
+                (action == RecordingContract.RestoreSkippedLesson && response.Automatic.Recent.Any(e => e.SessionId == reviewedSession)))
+                throw new InvalidDataException("恢复结果与后台安排不一致。");
+            return response.Message;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or OperationCanceledException or TimeoutException or JsonException or UnauthorizedAccessException)
         {
-            string message = "自动录课操作未确认；" + error.Message;
+            string message = "暂时无法确认操作结果。请先核对自动录课安排和本场状态。";
             if (!_closing) MarkUnavailable(error: message);
             // The Host may have applied the command. Reconcile through polling, never replay it here.
             throw new IOException(message, error);
@@ -353,6 +384,40 @@ internal sealed class RecordingClient : IAsyncDisposable
             throw new IOException(message, error);
         }
     }
+    // The protocol rejects unknown JSON fields. New actions use the existing Options
+    // payload, so older Hosts can reject them without breaking ordinary status polling.
+    internal string? NextSettingsIssue { get; private set; }
+    internal event Action? NextSettingsChanged;
+    internal void SetNextSettingsIssue(string? issue)
+    {
+        if (NextSettingsIssue == issue) return;
+        NextSettingsIssue = issue;
+        NextSettingsChanged?.Invoke();
+    }
+
+    internal async Task<string?> SyncAutomaticOptionsAsync(RecordingOptions options, bool checkOnly)
+    {
+        const string unknown = "自动录课尚未确认新设置，请重新核对。";
+        if (_closing || !AutomaticAvailable) return unknown;
+        if (!Automatic.Enabled || Automatic.ClientId != _client) return "自动录课管理状态已变化，请重新核对。";
+        try
+        {
+            string action = checkOnly ? RecordingContract.CheckNextOptions : RecordingContract.UpdateNextOptions;
+            var response = await RequestAsync("recording.automatic", new(action, _client, options));
+            // Do not publish a stale recording snapshot over a newer pause/stop/poll.
+            if (response.ErrorCode is "InvalidAutomaticCommand" or "InvalidRequest")
+                return "当前后台不支持同步，重新开启自动录课后才会使用新设置。";
+            if (response.ErrorCode == "RecordingOptionsDiffer")
+                return "自动录课仍使用其他设置，请重新保存录制设置。";
+            if (response.Outcome == "Rejected") return "自动录课未确认新设置。" + response.Message;
+            return response.Outcome == "Succeeded" && response.Automatic is { Enabled: true } accepted &&
+                accepted.ClientId == _client && AutomaticAvailable && Automatic.Enabled && Automatic.ClientId == _client
+                ? null : unknown;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or OperationCanceledException or TimeoutException or JsonException or UnauthorizedAccessException or ObjectDisposedException)
+        { return unknown; }
+    }
+
     internal async Task<string?> UpdateAutomaticRecordingBudgetAsync(int maximumMegabytesPerHour)
     {
         const string unconfirmed = "自动录课尚未确认新档位，请重新连接后再保存一次。";

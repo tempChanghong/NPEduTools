@@ -13,6 +13,7 @@ public partial class AgreementsWindow : Window
     private readonly IReadOnlyList<AgreementDefinition> _agreements;
     private readonly AgreementAcceptanceStore _store;
     private readonly bool _required;
+    private Action? _returnToPage;
     public AgreementsWindow(string endpoint, bool required = true)
     {
         _required = required;
@@ -42,15 +43,50 @@ public partial class AgreementsWindow : Window
         ShowDocument(_agreements[0]);
         AcceptanceChanged(this, new RoutedEventArgs());
     }
+    internal void SetWorkspaceReturn(string label, Action returnTo)
+    {
+        if (_required) throw new InvalidOperationException("首次协议确认不能用作只读页面。");
+        _returnToPage = returnTo;
+        AgreementRoot.Margin = new Thickness(4, 0, 4, 0);
+        WorkspaceBack.Content = "← " + label;
+        WorkspaceBack.Visibility = Visibility.Visible;
+        DeclineButton.Visibility = Visibility.Collapsed;
+        AcceptApp.Visibility = AcceptService.Visibility = AcceptPrivacy.Visibility = Visibility.Collapsed;
+        AcceptanceArea.Margin = new Thickness();
+        if (ErrorText.Text.Length == 0) ErrorText.Visibility = Visibility.Collapsed;
+        Introduction.Text = "可离线阅读三份协议与开源许可证。查看正文不会修改本机的确认记录。";
+        ReadingSurface.Padding = new Thickness(10);
+        foreach (var button in DocumentList.Children.OfType<Button>().Where(b => b.Tag is string))
+        {
+            button.MinHeight = 56;
+            button.Margin = new Thickness(0, 0, 0, 6);
+        }
+        SelectDocument(_agreements[0].Id);
+    }
+
+    private void SelectDocument(string id)
+    {
+        foreach (var button in DocumentList.Children.OfType<Button>().Where(b => b.Tag is string))
+        {
+            bool selected = Equals(button.Tag, id);
+            button.Style = (Style)FindResource(selected ? "TeacherPrimary" : "TeacherQuiet");
+            System.Windows.Automation.AutomationProperties.SetItemStatus(button, selected ? "正在阅读" : "");
+        }
+    }
+
     private void AcceptanceChanged(object sender, RoutedEventArgs e)
     {
         if (ContinueButton is null) return;
         ContinueButton.IsEnabled = _required && AcceptApp.IsChecked == true && AcceptService.IsChecked == true && AcceptPrivacy.IsChecked == true;
     }
     private void ReadClicked(object sender, RoutedEventArgs e)
-    { if (sender is Button { Tag: string id }) ShowDocument(id == "gpl-3.0" ? AgreementCatalog.License : _agreements.Single(a => a.Id == id)); }
+    {
+        if (sender is not Button { Tag: string id }) return;
+        ShowDocument(id == "gpl-3.0" ? AgreementCatalog.License : _agreements.Single(a => a.Id == id));
+    }
     private void ShowDocument(AgreementDefinition agreement)
     {
+        SelectDocument(agreement.Id);
         DocumentVersion.Text = agreement.Id == "gpl-3.0"
             ? "GNU GPL · 第三版\n保障许可证授予的使用、修改及再分发权利，不另行要求服务同意。"
             : $"协议版本 {AgreementDefinition.Version}\n生效：{DateOnly.ParseExact(AgreementDefinition.EffectiveDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).ToString("yyyy年M月d日", System.Globalization.CultureInfo.InvariantCulture)}";
@@ -94,11 +130,16 @@ public partial class AgreementsWindow : Window
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         { ErrorText.Text = "确认记录未保存，尚未进入应用。请检查配置目录权限后重试，也可以退出。"; }
     }
-    private void DeclineClicked(object sender, RoutedEventArgs e) { if (_required) DialogResult = false; else Close(); }
+    private void DeclineClicked(object sender, RoutedEventArgs e)
+    {
+        if (_required) DialogResult = false;
+        else if (_returnToPage is { } back) back();
+        else Close();
+    }
     private void WebsiteClicked(object sender, RoutedEventArgs e)
     {
         try { using var process = Process.Start(new ProcessStartInfo("https://novark.ink") { UseShellExecute = true }); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        { ErrorText.Text = "无法打开浏览器，请手动访问 https://novark.ink 。"; }
+        { ErrorText.Visibility = Visibility.Visible; ErrorText.Text = "无法打开浏览器，请手动访问 https://novark.ink 。"; }
     }
 }

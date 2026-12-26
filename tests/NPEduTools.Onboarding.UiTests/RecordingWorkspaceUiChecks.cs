@@ -35,7 +35,10 @@ internal static partial class Program
         var revisedUpcoming = new UpcomingRecording("阅读", start.AddMinutes(56), start.AddMinutes(101), SkipTarget: new string('B', 64));
         var elapsed = Stopwatch.StartNew();
         int sequence = 0, probes = 0;
-        bool offline = false;
+        bool offline = false, verifyStart = false;
+        var grantReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var protection = new NoiseProtectionState(false, true, Guid.NewGuid(), null, ManagementSource: "School",
+            ClassroomPolicy: new(new string('e', 64), "deny", "deny", StartManualRecording: "both"));
         var server = Task.Run(async () =>
         {
             try
@@ -48,11 +51,21 @@ internal static partial class Program
                     var request = await Protocol.ReadAsync<HostRequest>(channel, stop.Token);
                     if (request.Capability == ClassroomActionAccess.ManualRecordingStatusCapability)
                     {
-                        await Protocol.WriteAsync(channel, new HostResponse(1, request.RequestId, "Rejected", "UnknownCapability", "Older fixture Host"), stop.Token);
+                        var access = Volatile.Read(ref verifyStart)
+                            ? new HostResponse(1, request.RequestId, "Succeeded", null, "", NoiseProtection: protection)
+                            : new HostResponse(1, request.RequestId, "Rejected", "UnknownCapability", "Older fixture Host");
+                        await Protocol.WriteAsync(channel, access, stop.Token);
                         continue;
                     }
                     requests.Enqueue(request);
                     Assert(Protocol.Validate(request) is null, "workspace sent invalid protocol parameters");
+                    if (request is { Capability: "noise.management.command", NoiseManagement.Purpose: "start-manual-recording" })
+                    {
+                        await grantReady.Task.WaitAsync(stop.Token);
+                        await Protocol.WriteAsync(channel, new HostResponse(1, request.RequestId, "Succeeded", null, "",
+                            NoiseProtection: protection with { Ticket = Guid.NewGuid() }), stop.Token);
+                        continue;
+                    }
                     if (Volatile.Read(ref offline)) continue;
                     SchoolClockFrame? frame = null;
                     DayForecast? forecast = null;
@@ -76,14 +89,14 @@ internal static partial class Program
                         if (command.Action != "start") Assert(state.Control?.Matches(command.Control) == true, "command lost session fence");
                         state = command.Action switch
                         {
-                            "start" => new("Recording", "隔离后台正在录制", Seconds: 42, Control: new("Manual", Guid.NewGuid(), "", 0, 0)),
+                            "start" => new("Recording", "隔离后台正在录制", Seconds: 42, Frames: 336, Bytes: 11_200_000, Control: new("Manual", Guid.NewGuid(), "", 0, 0)),
                             "pause" => state with { Phase = "Paused", Message = "隔离后台暂停" },
                             "resume" => state with { Phase = "Recording", Message = "隔离后台继续" },
                             "stop" => state with { Phase = "Saved", Message = "隔离后台已保存", OutputFile = Path.Combine(_output, "synthetic.mp4") },
                             _ => state
                         };
                     }
-                    else if (request.Automatic is { } autoCommand && autoCommand.Action is not "lease")
+                    else if (request.Capability == "recording.automatic" && request.Automatic is { } autoCommand && autoCommand.Action is not "lease")
                     {
                         automatic = automatic with { Enabled = autoCommand.Action == "enable" || automatic.Enabled && autoCommand.Action != "disable", ClientId = autoCommand.ClientId };
                         if (autoCommand.Action == "enable") automatic = automatic with
@@ -116,7 +129,7 @@ internal static partial class Program
         {
             probes++;
             return Task.FromResult(new RecordingEnvironment(true, null, [new("fixture", "隔离大屏", 0, 0, 2560, 1440, true)],
-                [new("fixture-mic", "隔离麦克风")], [new("fixture-speaker", "隔离扬声器")]));
+                [new("fixture-mic", "隔离麦克风", true)], [new("fixture-speaker", "隔离扬声器", true)]));
         };
         typeof(MainWindow).GetField("_recordingProbe", flags)!.SetValue(main, probe);
         Invoke("InitializeRecording");
@@ -141,7 +154,59 @@ internal static partial class Program
                 PumpUntil(() => Button(manual, "RecordStart").IsEnabled, "embedded device probe did not populate options");
                 Assert(probes == 1 && !manual.IsVisible && ((FrameworkElement)main.FindName("RecordingWorkspace")).IsVisible,
                     "recording opened another window or did not load embedded controller");
+                main.UpdateLayout();
+                foreach (string field in new[] { "ReadyDisplay", "ReadySpeaker", "ReadyMicrophone", "ReadyFormat", "ReadyDirectory" })
+                    Reachable(main, (FrameworkElement)manual.FindName(field));
                 Snapshot(main, "recording-workspace-immediate.png");
+                var initialSize = (main.Width, main.Height);
+                SizeFixtureWindow(main, new Size(840, 600));
+                main.UpdateLayout();
+                Reachable(main, Button(manual, "RecordStart"));
+                Reachable(main, Button(manual, "EditSettings"));
+                var sourceScroll = (ScrollViewer)manual.FindName("RecordingBodyScroll");
+                var directory = (TextBlock)manual.FindName("ReadyDirectory");
+                Assert(directory.IsVisible && directory.TranslatePoint(new Point(0, directory.ActualHeight), sourceScroll).Y <= sourceScroll.ActualHeight + 1,
+                    "the selected output folder is outside the first screen");
+                CheckButtonCenters(main, manual.RecordStart, manual.EditSettings);
+                Snapshot(main, "recording-ready-840x600.png");
+                Volatile.Write(ref verifyStart, true);
+                var verify = manual.StartVerification;
+                Click(manual, "RecordStart");
+                PumpUntil(() => verify.IsVisible, "manual recording did not reach embedded verification");
+                main.UpdateLayout();
+                Assert(Window.GetWindow(verify) == main && !manual.IsVisible && !sourceScroll.IsVisible &&
+                    !manual.RecordingCommandBar.IsVisible && verify.ManagementTarget.Text.Contains("隔离大屏") &&
+                    verify.TargetDetail.Text.Contains("隔离麦克风") && verify.TargetDetail.Text.Contains("隔离扬声器"),
+                    "verification left the workspace or omitted resolved recording sources");
+                Reachable(main, verify.ManagementPassword);
+                Reachable(main, verify.CancelManagement);
+                Reachable(main, verify.SubmitManagement);
+                CheckButtonCenters(main, verify.CancelManagement, verify.SubmitManagement);
+                Snapshot(main, "recording-start-verify-840x600.png");
+                verify.ManagementPassword.Password = "discard-on-leave";
+                Click(main, "RecordingPlanTab");
+                Assert(!verify.IsVisible && verify.ManagementPassword.Password.Length == 0, "leaving retained the password");
+                Click(main, "RecordingManualTab");
+                PumpUntil(() => sourceScroll.IsVisible && manual.RecordStart.IsEnabled, "manual recording remained locked");
+                CheckButtonCenters(main, manual.RecordStart);
+                Assert(!requests.Any(r => r.NoiseManagement is not null || r.Recording is not null), "leaving sent a grant or recording");
+                Click(manual, "RecordStart");
+                PumpUntil(() => verify.IsVisible, "return did not permit a fresh verification");
+                verify.ManagementPassword.Password = "isolated-verification";
+                verify.SubmitManagement.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => requests.Any(r => r.NoiseManagement is not null), "missing manual recording grant");
+                Click(main, "HomeNav");
+                grantReady.SetResult();
+                Volatile.Write(ref verifyStart, false);
+                Click(main, "RecordingNav");
+                PumpUntil(() => sourceScroll.IsVisible && manual.RecordStart.IsEnabled, "late grant kept the page locked");
+                Assert(!verify.IsVisible && !state.Active && verify.ManagementPassword.Password.Length == 0 &&
+                    requests.Single(r => r.NoiseManagement is not null).NoiseManagement?.RecordingTarget?.Options is
+                        { SpeakerId: "fixture-speaker", MicrophoneId: "fixture-mic" } &&
+                    !requests.Any(r => r.Recording is not null), "a late grant started recording or lost the pinned endpoints");
+                Checks.Add("Manual recording verification in the main window shows pinned sources and clears credentials on leave. A delayed grant cannot start recording.");
+                (main.Width, main.Height) = initialSize;
+                main.UpdateLayout();
                 Click(main, "SettingsNav");
                 Click(main, "TeachingSettingsTab"); main.UpdateLayout();
                 var teaching = (FrameworkElement)main.FindName("TeachingSettingsPanel");
@@ -154,12 +219,14 @@ internal static partial class Program
                 typeof(MainWindow).GetField("_onboarding", flags)!.SetValue(main,
                     new OnboardingState(Features: OnboardingFeatures.Recording, Step: "recording"));
                 Invoke("ShowOnboarding");
-                var wizard = Application.Current.Windows.OfType<OnboardingWindow>().Single();
+                var wizard = Field<OnboardingWindow>("_onboardingWindow");
                 try
                 {
-                    Click(wizard, "OobeRecordingSettings", true); main.UpdateLayout();
-                    Assert(((FrameworkElement)manual.FindName("RecordingSettings")).IsVisible,
-                        "wizard recording settings shortcut did not open the editor");
+                    main.UpdateLayout();
+                    Click(main, "OobeRecordingSettings", true); main.UpdateLayout();
+                    Assert(((FrameworkElement)manual.FindName("RecordingSettings")).IsVisible && Button(main, "ResumeOnboarding").IsVisible &&
+                        !wizard.IsVisible && Window.GetWindow((FrameworkElement)wizard.FindName("OnboardingRoot")) == main,
+                        "wizard recording settings shortcut lost the embedded editor or setup return");
                 }
                 finally { wizard.Close(); }
                 Click(manual, "ReturnRecordingSettings");
@@ -173,15 +240,48 @@ internal static partial class Program
                 Checks.Add("Actual recording folder button: a blank editable directory gives feedback without launching anything or mutating the recording session");
                 Click(main, "RecordingPlanTab");
                 CheckRecordingSettingsRoundTrip(main, plan, manual, grid, date);
+                var baseline = RecordingWindow.ReadSavedOptions(pipe)!;
+                var planSettings = (Button)Find(planContent(plan), "AutoRecordingSettings");
+                planSettings.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                var editedPath = Path.Combine(_output, "after-school");
+                manual.OutputDirectory.Text = editedPath;
+                manual.MicrophoneSound.IsChecked = false;
+                Click(manual, "ReturnRecordingSettings");
                 Click(main, "RecordingManualTab");
+                main.UpdateLayout();
+                Assert(manual.ReadyDirectory.Text == baseline.OutputDirectory && manual.ReadyMicrophone.Text != "关闭" &&
+                    manual.DraftStatus.IsVisible && Equals(manual.EditSettings.Content, "继续编辑"),
+                    "unsaved plan settings leaked into the manual summary");
+                Snapshot(main, "recording-parked-draft.png");
                 Click(manual, "RecordStart");
                 PumpUntil(() => state.Active && Button(manual, "RecordStop").IsEnabled, "synthetic recording did not start");
+                Assert(requests.Single(q => q.Recording?.Action == "start").Recording!.Options == baseline &&
+                    RecordingWindow.ReadSavedOptions(pipe) == baseline, "one-click start persisted or used the parked draft");
+                Checks.Add("Returning from plan settings parks the draft; summary and one-click start both keep the saved microphone and folder");
                 Assert(((FrameworkElement)manual.FindName("RecordingSettings")).Visibility == Visibility.Collapsed,
                     "live recording still displays setup form");
-                int mutations = requests.Count(r => r.Recording is not null || r.Automatic?.Action is not (null or "lease"));
+                int mutations = requests.Count(r => r.Recording is not null || r.Capability == "recording.automatic" && r.Automatic?.Action != "lease");
                 Click(main, "RecordingPlanTab");
+                var stopFromPlan = Button(plan, "StopCurrent");
+                var priorSize = new Size(main.Width, main.Height);
+                SizeFixtureWindow(main, new Size(760, 520));
+                main.UpdateLayout();
+                Reachable(main, stopFromPlan);
+                Assert(((TextBlock)plan.FindName("StopTarget")).Text == "手动录课" &&
+                    System.Windows.Automation.AutomationProperties.GetName(stopFromPlan).Contains("手动录课") &&
+                    !RelativeBounds(stopFromPlan, main).IntersectsWith(RelativeBounds(Button(plan, "ToggleReal"), main)),
+                    "manual stop did not identify its target separately from the automatic master switch");
+                CheckSchoolDays(main, plan);
+                Snapshot(main, "automatic-manual-stop-760-520.png");
+                Click(plan, "StopCurrent");
+                var planStopReview = (WorkspaceReview)plan.FindName("AutomaticReview");
+                Assert(planStopReview.IsVisible && planStopReview.Detail.Text.Contains("无法续录"), "wrong stop confirmation for manual recording");
+                planStopReview.CancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                SizeFixtureWindow(main, priorSize);
+                main.UpdateLayout();
+                Checks.Add("Manual recording stop is identified on the plan, reachable at 760x520 and cancellable without changing the schedule.");
                 CheckRecordingPlanScroll((DataGrid)plan.FindName("Plans"));
-                Assert(state.Active && requests.Count(r => r.Recording is not null || r.Automatic?.Action is not (null or "lease")) == mutations,
+                Assert(state.Active && requests.Count(r => r.Recording is not null || r.Capability == "recording.automatic" && r.Automatic?.Action != "lease") == mutations,
                     "switching to schedule mutated recording state");
                 Click(main, "RecordingRecordsTab");
                 Assert(state.Active && ((TabControl)plan.FindName("AutoSections")).SelectedIndex == 4,
@@ -189,13 +289,14 @@ internal static partial class Program
                 Invoke("HomeNavClicked", main, new RoutedEventArgs());
                 Click(main, "RecordingHomeButton");
                 Assert(state.Active && ((FrameworkElement)main.FindName("RecordingManualHost")).IsVisible, "homepage active recording action opened setup or ended session");
-                Assert(requests.Count(r => r.Recording is not null || r.Automatic?.Action is not (null or "lease")) == mutations, "homepage manager button mutated recording");
+                Assert(requests.Count(r => r.Recording is not null || r.Capability == "recording.automatic" && r.Automatic?.Action != "lease") == mutations, "homepage manager button mutated recording");
                 Invoke("SettingsNavClicked", main, new RoutedEventArgs());
-                Assert(state.Active && requests.Count(r => r.Recording is not null || r.Automatic?.Action is not (null or "lease")) == mutations,
+                Assert(state.Active && requests.Count(r => r.Recording is not null || r.Capability == "recording.automatic" && r.Automatic?.Action != "lease") == mutations,
                     "home/settings navigation stopped or disabled recording");
                 Click(main, "RecordingNav");
                 Assert(ReferenceEquals(manual, Field<RecordingWindow>("_recordingWindow")) && probes == 1, "navigation duplicated controller or reset devices");
                 Click(manual, "RecordPause"); PumpUntil(() => state.Phase == "Paused" && Button(manual, "RecordPause").Content.ToString() == "继续录制", "pause receipt not shown");
+                Snapshot(main, "recording-workspace-paused.png");
                 Click(manual, "RecordPause");
                 PumpUntil(() => state.Phase == "Recording" && Button(manual, "RecordPause") is { IsEnabled: true, Content: "暂停" } &&
                     Button(manual, "RecordStop").IsEnabled, "resume did not reconcile the live controls");
@@ -208,19 +309,26 @@ internal static partial class Program
                 root.LayoutTransform = new ScaleTransform(.8, .8);
                 main.UpdateLayout();
                 var body = (ScrollViewer)manual.FindName("RecordingBodyScroll");
+                Assert(!manual.StartVerification.VerificationScroll.IsVisible, $"empty verification scroll blocks live controls: {manual.StartVerification.Visibility} / {manual.StartVerification.VerificationScroll.Visibility}");
                 body.ScrollToBottom(); main.UpdateLayout();
-                foreach (string name in new[] { "RecordPause", "RecordStop" })
+                foreach (string name in new[] { "RecordPause", "RecordStop", "RecordingManualTab", "RecordingPlanTab", "RecordingRecordsTab" })
                 {
-                    var button = Button(manual, name);
+                    var button = name.EndsWith("Tab") ? Button(main, name) : Button(manual, name);
                     Reachable(main, button);
                     var target = button.TransformToAncestor(main).TransformBounds(new Rect(button.RenderSize));
-                    var at = button.TranslatePoint(new Point(button.ActualWidth / 2, button.ActualHeight / 2), main);
                     Assert(target.Height >= 43.99 && target.Width >= 43.99, $"{name} has a {target.Size} DIP target at compact density");
-                    var hit = main.InputHitTest(at);
-                    Assert(hit is DependencyObject visual && (ReferenceEquals(visual, button) || button.IsAncestorOf(visual)),
-                        $"{name} centre hit {hit?.GetType().Name ?? "nothing"} outside the scrolled recording body");
+                    CheckButtonCenters(main, button);
                 }
+                var details = (Expander)manual.FindName("RecordingStatistics");
+                var timer = (TextBlock)manual.FindName("LiveRecordingClock");
+                Assert(!details.IsExpanded && timer.IsVisible && timer.Text == "00:00:42", "live recording did not prioritize the timer");
+                Reachable(main, timer);
                 Snapshot(main, "recording-workspace-live-760x520.png");
+                details.IsExpanded = true;
+                main.UpdateLayout();
+                CheckButtonCenters(main, manual.RecordPause, manual.RecordStop);
+                Snapshot(main, "recording-details-760x520.png");
+                details.IsExpanded = false;
                 main.Width = fullWidth; main.Height = fullHeight; main.MinWidth = minWidth; main.MinHeight = minHeight;
                 root.LayoutTransform = fullScale;
                 Checks.Add("Ready-to-use recording controls stay in the footer after scrolling at 760x520 and 80-percent content density, with 44-DIP hit targets");
@@ -237,7 +345,84 @@ internal static partial class Program
                 var wide = WideFixtureViewport();
                 CaptureRecordingPlanFirstScreen(main, plan, (int)wide.Width, (int)wide.Height, $"automatic-upcoming-{wide.Width}-{wide.Height}.png");
                 CaptureRecordingPlanFirstScreen(main, plan, 840, 600, "automatic-upcoming-840-600.png");
-                Click(plan, "RealSkip");
+                var skip = Button(plan, "RealSkip");
+                var overview = (TextBlock)plan.FindName("NextPlanOverview");
+                void KeyInput(Key key, bool down)
+                {
+                    var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(skip)!, 0, key)
+                        { RoutedEvent = down ? Keyboard.PreviewKeyDownEvent : Keyboard.PreviewKeyUpEvent };
+                    skip.RaiseEvent(args);
+                    if (args.Handled) return;
+                    args.RoutedEvent = down ? Keyboard.KeyDownEvent : Keyboard.KeyUpEvent;
+                    skip.RaiseEvent(args);
+                }
+                void Hold(Key key)
+                {
+                    skip.Focus();
+                    KeyInput(key, true);
+                    Assert(skip.IsPressed, "skip was not held");
+                }
+                void ExpectNoSkip(Key key)
+                {
+                    KeyInput(key, false);
+                    Assert(!skip.IsPressed && Button(plan, "ToggleReal").IsEnabled &&
+                        !requests.Any(r => r.Automatic?.Action == RecordingContract.SkipPlannedUpcoming),
+                        "a cancelled press submitted a skip");
+                }
+                void Publish(UpcomingRecording published)
+                {
+                    automatic = automatic with { Next = published };
+                    PumpUntil(() => skip.IsEnabled && overview.Text.Contains(published.Subject) &&
+                        ((TextBlock)plan.FindName("NextPlanTime")).Text.Contains(published.Start.ToString("HH:mm")),
+                        "replacement lesson did not render");
+                }
+                Hold(Key.Space);
+                Publish(revisedUpcoming);
+                ExpectNoSkip(Key.Space);
+                Assert(((TextBlock)plan.FindName("AutomaticFeedbackText")).Text.Contains("未跳过"),
+                    "changed lesson was not explained");
+                Snapshot(main, "automatic-skip-changed.png");
+                Publish(upcoming);
+                Hold(Key.Enter);
+                Publish(revisedUpcoming with { Subject = upcoming.Subject });
+                Publish(upcoming);
+                ExpectNoSkip(Key.Enter);
+                Hold(Key.Space);
+                Button(plan, "ToggleReal").Focus();
+                ExpectNoSkip(Key.Space);
+                Hold(Key.Space);
+                Volatile.Write(ref offline, true);
+                PumpUntil(() => !skip.IsEnabled, "lost connection retained a skip target");
+                Volatile.Write(ref offline, false);
+                PumpUntil(() => skip.IsEnabled, "restored connection did not refresh skip");
+                ExpectNoSkip(Key.Space);
+                PumpUntil(() => Button(plan, "TomorrowButton").IsEnabled, "school clock did not recover");
+                Hold(Key.Space);
+                Click(plan, "TomorrowButton");
+                main.UpdateLayout();
+                var todayAction = Button(plan, "ReturnToToday");
+                Assert(todayAction.IsVisible && !skip.IsVisible && !Button(plan, "RealSkipDay").IsVisible &&
+                    overview.Text.Contains("今天") && overview.Text.Contains("08:00"), $"tomorrow lost context: return={todayAction.IsVisible} skip={skip.IsVisible} day={Button(plan, "RealSkipDay").IsVisible} text={overview.Text}");
+                CheckButtonCenters(main, todayAction);
+                Snapshot(main, "automatic-tomorrow.png");
+                var savedSize = (main.Width, main.Height);
+                SizeFixtureWindow(main, new Size(840, 600));
+                main.UpdateLayout();
+                Reachable(main, todayAction);
+                CheckButtonCenters(main, todayAction);
+                Snapshot(main, "automatic-tomorrow-840-600.png");
+                (main.Width, main.Height) = savedSize;
+                main.UpdateLayout();
+                Click(plan, "ReturnToToday"); main.UpdateLayout();
+                ExpectNoSkip(Key.Space);
+                Assert(!requests.Any(r => r.Automatic?.Action is "skip-day" or RecordingContract.ResumeSkippedDay),
+                    "date navigation mutated the day");
+                Checks.Add("Zero skip requests on held Space A to B, Enter same-subject A to B to A, focus loss, reconnect and browsing tomorrow");
+                Hold(Key.Space);
+                int polls = requests.Count(r => r.Capability == "recording.status");
+                PumpUntil(() => requests.Count(r => r.Capability == "recording.status") >= polls + 2, "stable poll stalled");
+                Assert(skip.IsPressed, "ordinary polls cancelled the original press");
+                KeyInput(Key.Space, false);
                 PumpUntil(() => requests.Any(r => r.Automatic?.Action == RecordingContract.SkipPlannedUpcoming &&
                     r.Automatic.ExpectedOccurrence == upcoming.SkipTarget), "skip action did not send the displayed occurrence");
                 PumpUntil(() => Button(plan, "RealSkip").IsEnabled &&
@@ -245,7 +430,8 @@ internal static partial class Program
                     ((TextBlock)plan.FindName("AutomaticFeedbackText")).Text.Contains("课表已变"), "changed schedule did not show the replacement and rejection");
                 Assert(requests.Count(r => r.Automatic?.Action == RecordingContract.SkipPlannedUpcoming) == 1,
                     "a stale rejection implicitly skipped the replacement occurrence");
-                Click(plan, "RealSkip");
+                var peer = new System.Windows.Automation.Peers.ButtonAutomationPeer(skip);
+                ((System.Windows.Automation.Provider.IInvokeProvider)peer).Invoke();
                 Assert(state.Active && !requests.Any(r => r.Recording?.Action == "stop"), "skip upcoming ended active recording");
                 PumpUntil(() => Button(plan, "ToggleReal").IsEnabled && !Button(plan, "RealSkip").IsVisible &&
                     ((TextBlock)plan.FindName("AutomaticFeedbackText")).Text.Contains("已跳过"), "skip receipt did not retire stale action");
@@ -256,6 +442,7 @@ internal static partial class Program
                 CheckRecordingDayOverride(main, plan, grid, plansPath);
                 Assert(!automatic.Enabled && requests.Count(r => r.Automatic?.Action == "enable") == 1,
                     "saving daily arrangement enabled recording");
+                Checks.Add("Stable Space release and a separate accessibility Invoke each send exactly the intended occurrence");
                 Checks.Add("Embedded actual controllers/private pipe: synthetic probe, start/pause/resume, page navigation keeps session and shared client; day save does not enable, skip upcoming does not stop current");
                 Snapshot(main, "recording-workspace-today.png");
                 Volatile.Write(ref offline, true);
@@ -270,11 +457,27 @@ internal static partial class Program
                 PumpUntil(Available, "fresh polling did not recover controls", 8);
                 Click(main, "RecordingManualTab");
                 Click(manual, "RecordStop");
+                var stopReview = (WorkspaceReview)manual.FindName("StopReview");
+                Assert(state.Active && stopReview.IsVisible, "manual stop bypassed review");
+                Snapshot(main, "manual-stop-review.png");
+                stopReview.CancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Assert(state.Active && Button(manual, "RecordStop").IsVisible, "cancel ended the recording");
+                Click(manual, "RecordStop");
+                stopReview.AcceptButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 PumpUntil(() => state.Phase == "Saved" && !Button(manual, "RecordStop").IsVisible, "bound stop did not reconcile both views");
+                Click(manual, "EditSettings");
+                Assert(manual.OutputDirectory.Text == editedPath && manual.MicrophoneSound.IsChecked == false &&
+                    Equals(manual.RecordStart.Content, "保存并开始录制") && !manual.EchoHint.IsVisible,
+                    "start/stop lost the parked draft or misrepresented start as temporary");
+                Click(manual, "ResetDraft");
+                Assert(manual.OutputDirectory.Text == baseline.OutputDirectory && manual.MicrophoneSound.IsChecked == true &&
+                    !manual.ResetDraft.IsVisible && Equals(manual.RecordStart.Content, "开始录制"), "reverting did not restore saved selections");
+                Click(manual, "ReturnRecordingSettings");
                 Invoke("HomeNavClicked", main, new RoutedEventArgs());
                 Click(main, "RecordingHomeButton");
                 Assert(((Button)main.FindName("RecordingRecordsTab")).Tag as string == "active", "saved result did not route from the homepage to history");
                 Assert(((TextBlock)plan.FindName("LatestRecordingPath")).Text.EndsWith("synthetic.mp4"), "records omitted recent manual result");
+                Assert(((TextBlock)plan.FindName("LatestRecordingTitle")).Text == "synthetic.mp4", "the saved file name was lost in the full path");
                 Snapshot(main, "recording-workspace-records.png");
                 foreach (var size in new[] { new Size(1280, 700), new Size(1024, 700), new Size(1024, 540), new Size(840, 580), new Size(760, 520) })
                 {
@@ -288,8 +491,16 @@ internal static partial class Program
                     Reachable(main, Button(plan, "ToggleReal"));
                     var scroll = (ScrollViewer)plan.FindName("DayScroll");
                     Assert(scroll.ViewportHeight >= 100, "compact day page has no usable scroll viewport");
+                    // The school schedule polls independently of recording state after reconnect.
+                    PumpUntil(() => grid.IsVisible && grid.Items.Count == 4 && Button(plan, "TomorrowButton").IsEnabled,
+                        "school schedule did not recover after reconnect", 8);
                     scroll.ScrollToBottom(); main.UpdateLayout();
-                    var include = (Button)Find(planContent(plan), "AutoInclude"); include.BringIntoView(); main.UpdateLayout(); Reachable(main, include);
+                    grid.SelectedIndex = 0;
+                    main.UpdateLayout(); // Measure the newly opened course editor before scrolling to it.
+                    var include = (RadioButton)Find(planContent(plan), "AutoInclude");
+                    include.BringIntoView();
+                    main.UpdateLayout();
+                    Reachable(main, include);
                     Snapshot(main, $"recording-workspace-{size.Width}-{size.Height}.png");
                 }
                 Assert(state.Phase == "Saved" && requests.Count(r => r.Recording?.Action == "start") == 1,
@@ -335,8 +546,15 @@ internal static partial class Program
         PumpUntil(() => grid.ItemContainerGenerator.ContainerFromIndex(2) is DataGridRow,
             "three plan rows were not realized in the initial viewport");
         Reachable(main, (FrameworkElement)plan.FindName("PlanDate"));
+        CheckSchoolDays(main, plan);
         Reachable(main, Button(plan, "ToggleReal"));
-        if (Button(plan, "RealSkip").IsVisible) Reachable(main, Button(plan, "RealSkip"));
+        if (Button(plan, "RealSkip").IsVisible)
+        {
+            var skip = Button(plan, "RealSkip");
+            Reachable(main, skip);
+            Assert(skip.Style == skip.FindResource("TeacherPrimary") && RelativeBounds(skip, main).Height >= 43.99 &&
+                ((TextBlock)plan.FindName("NextPlanTime")).Text.Contains("ClassIsland"), "upcoming skip lost its primary style, target or school time");
+        }
         foreach (string id in new[] { "MinimizeWindow", "MaximizeRestoreWindow", "CloseWindow" })
             Reachable(main, (FrameworkElement)Find(main, id));
         Assert(Math.Abs(main.ActualWidth - width) < 1 && Math.Abs(main.ActualHeight - height) < 1 && day.VerticalOffset == 0,
@@ -367,8 +585,8 @@ internal static partial class Program
         var expectedDate = date.AddDays(1).ToDateTime(TimeOnly.MinValue);
         Assert(datePicker.SelectedDate == expectedDate, "test failed to choose tomorrow");
         grid.SelectedIndex = 2;
-        var editor = (Expander)Find(planContent(plan), "AutoDatedEditor");
-        editor.IsExpanded = true;
+        var editor = (Border)Find(planContent(plan), "AutoDatedEditor");
+        Click(plan, "NewDated");
         var draft = (TextBox)plan.FindName("DatedName");
         draft.Text = "明天的临时草稿";
         var scroll = (ScrollViewer)plan.FindName("DayScroll");
@@ -385,15 +603,15 @@ internal static partial class Program
         Click(manual, "ReturnRecordingSettings");
         PumpUntil(() => settings.IsKeyboardFocused && Math.Abs(scroll.VerticalOffset - offset) < 2,
             "return did not restore the origin focus and reading position");
-        Assert(datePicker.SelectedDate == expectedDate && grid.SelectedIndex == 2 && editor.IsExpanded && draft.Text == "明天的临时草稿",
+        Assert(datePicker.SelectedDate == expectedDate && grid.SelectedItem is null && editor.IsVisible && draft.Text == "明天的临时草稿",
             "return reset the date, selected course or unsaved time slot");
         Snapshot(main, "automatic-settings-return-840-600.png");
-        editor.IsExpanded = false;
+        Click(plan, "CancelDated");
         Click(plan, "TodayButton");
         PumpUntil(() => datePicker.SelectedDate == date.ToDateTime(TimeOnly.MinValue), "return test did not reset fixture date");
         (main.Width, main.Height) = original;
         main.UpdateLayout();
-        Checks.Add("Actual same-window recording settings save and return preserves tomorrow, selected course, scroll offset, initiating focus and unsaved fixed time slot");
+        Checks.Add("Actual same-window recording settings save and return preserves tomorrow, new-slot mode, scroll offset, initiating focus and unsaved fixed time slot");
     }
 
     private static void CheckRecordingDayOverride(MainWindow main, AutoRecordingWindow plan, DataGrid grid, string plansPath)
@@ -401,25 +619,55 @@ internal static partial class Program
         grid.SelectedIndex = 1;
         main.UpdateLayout();
         var feedback = (TextBlock)plan.FindName("DayOverrideFeedback");
-        var action = (Button)Find(planContent(plan), "AutoExclude");
+        var action = (RadioButton)Find(planContent(plan), "AutoExclude");
         var bytes = File.ReadAllBytes(plansPath);
         using (new FileStream(plansPath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
+            action.IsChecked = true;
             action.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-            Assert(feedback.Text.Contains("未应用修改") && grid.SelectedIndex == 1 && File.ReadAllBytes(plansPath).SequenceEqual(bytes),
+            Assert(action.IsChecked == false && feedback.Text.Contains("未应用修改") && grid.SelectedIndex == 1 && File.ReadAllBytes(plansPath).SequenceEqual(bytes),
                 "locked plan did not show inline failure or disturbed the saved plan and selection");
         }
         action.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         var saved = new RecordingPlanBookStore(plansPath).Read().Overrides;
-        Assert(feedback.Text.Contains("语文 · 已保存当天不录") && saved is [{ Number: 2, Mode: "Exclude" }],
-            "retry did not save the selected course or show its inline receipt");
-        feedback.BringIntoView();
+        var preview = (TextBlock)plan.FindName("DayPreview");
+        Assert(feedback.Text.Length == 0 && preview.Text.Contains("当天不录") && action.IsChecked == true &&
+            ((TextBlock)plan.FindName("DayCourse")).Text.Contains("语文") && saved is [{ Number: 2, Mode: "Exclude" }],
+            "retry did not save the selected course or show its effective plan in place of the error");
+        preview.BringIntoView();
         main.UpdateLayout();
-        Reachable(main, feedback);
+        Reachable(main, preview);
         Snapshot(main, "automatic-day-override.png");
         grid.SelectedIndex = 2;
-        Assert(feedback.Text.Length == 0, "the previous course receipt followed the new selection");
+        Assert(feedback.Text.Length == 0 && !preview.Text.Contains("当天不录"), "the previous course result followed the new selection");
         Checks.Add("Plan file lock fails in place and keeps the original chosen course; retry commits only that course and its feedback disappears when another course is selected");
+
+        var today = plan.PlanDate.SelectedDate!.Value;
+        plan.SubjectTab.IsSelected = true;
+        plan.PauseThrough.SelectedDate = today;
+        Click(plan, "SavePause");
+        plan.AutoSections.SelectedIndex = 0;
+        grid.SelectedIndex = 1;
+        main.UpdateLayout();
+        var paused = File.ReadAllBytes(plansPath);
+        Assert(plan.ViewCoursePause.IsVisible && preview.Text.Contains("这节课不录"), "embedded pause status missing");
+        Click(plan, "ViewCoursePause");
+        main.UpdateLayout();
+        Reachable(main, plan.BackToDay);
+        Reachable(main, plan.ReleasePause);
+        Snapshot(main, "workspace-pause-review.png");
+        Click(plan, "BackToDay");
+        main.UpdateLayout();
+        Assert(grid.SelectedIndex == 1 && plan.PlanDate.SelectedDate == today && action.IsChecked == true &&
+            paused.SequenceEqual(File.ReadAllBytes(plansPath)), "viewing the pause changed the current date, course or persisted plan");
+        Click(plan, "ViewCoursePause");
+        Click(plan, "ReleasePause");
+        Click(plan, "BackToDay");
+        main.UpdateLayout();
+        Assert(grid.SelectedIndex == 1 && preview.Text.Contains("当天不录") && !plan.ViewCoursePause.IsVisible,
+            "releasing the pause erased the selected day's explicit exclusion");
+        Checks.Add("Embedded pause review is read-only and returns to the original day and course. Release preserves explicit exclusions.");
+        grid.SelectedIndex = 2;
     }
 
     private static void CheckRecordingPlanScroll(DataGrid plans)
@@ -449,7 +697,7 @@ internal static partial class Program
         var point = element.TranslatePoint(new Point(), main);
         var end = element.TranslatePoint(new Point(element.ActualWidth, element.ActualHeight), main);
         Assert(element.IsVisible && element.ActualHeight > 0 && point.X >= 0 && point.Y >= 0 && end.X <= main.ActualWidth + 1 && end.Y <= main.ActualHeight + 1,
-            element.Name + " clipped at " + main.Width + "x" + main.Height);
+            $"{element.Name} clipped at {main.Width}x{main.Height}: visible={element.IsVisible}, bounds={point}–{end}");
     }
 }
 

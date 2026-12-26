@@ -15,6 +15,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        UpdateContrast();
+        SystemParameters.StaticPropertyChanged += SystemSettingsChanged;
+        Closed += (_, _) => SystemParameters.StaticPropertyChanged -= SystemSettingsChanged;
         _assist.StatusChanged += status => Dispatcher.BeginInvoke(() =>
         {
             StatusText.Text = status.Error ?? status.State;
@@ -22,6 +25,24 @@ public partial class MainWindow : Window
         });
         Loaded += (_, _) => _running = RunAsync();
         Closing += OnClosing;
+    }
+    private ResourceDictionary? _contrast;
+    private void SystemSettingsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SystemParameters.HighContrast)) Dispatcher.InvokeAsync(UpdateContrast);
+    }
+    private void UpdateContrast()
+    {
+        if (SystemParameters.HighContrast && _contrast is null)
+        {
+            _contrast = new ResourceDictionary { Source = new Uri("/NPEduTools.PowerPoint.Assist;component/Resources/ActionControls.HighContrast.xaml", UriKind.Relative) };
+            Resources.MergedDictionaries.Add(_contrast);
+        }
+        else if (!SystemParameters.HighContrast && _contrast is not null)
+        {
+            Resources.MergedDictionaries.Remove(_contrast);
+            _contrast = null;
+        }
     }
     private static ProcessStartInfo StartWorker()
     {
@@ -35,7 +56,12 @@ public partial class MainWindow : Window
     private async Task RunAsync()
     {
         try { await Task.Run(() => _assist.RunAsync(StartWorker, _stop.Token)); }
-        catch (Exception error) { StatusText.Text = $"辅助已停止：{error.GetType().Name}"; ToggleButton.IsEnabled = false; }
+        catch (Exception error)
+        {
+            Trace.TraceError("PowerPoint touch assist stopped: {0}", error);
+            StatusText.Text = "触摸翻页已停止。请重新打开辅助程序。";
+            ToggleButton.IsEnabled = false;
+        }
     }
     private void ToggleClicked(object sender, RoutedEventArgs e)
     { _assist.Enabled = !_assist.Enabled; ToggleButton.Content = _assist.Enabled ? "暂停辅助" : "继续辅助"; }

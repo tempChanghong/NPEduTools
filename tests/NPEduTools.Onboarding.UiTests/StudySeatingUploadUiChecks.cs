@@ -34,8 +34,15 @@ internal static partial class Program
             Assert(button.IsEnabled && overlay.Visibility==Visibility.Collapsed,"empty seat cannot be opened manually or auto-opened");
             surface.ClearSeating();Assert(button.IsEnabled,"unpublished/withdrawn metadata disabled first-upload entry");
             button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));Assert(overlay.Visibility==Visibility.Visible,"button did not open empty seat");
-            ((Button)surface.FindName("UploadSeating")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));Assert(selected==1,"upload event not explicit");
-            surface.ApplySeating(draft.Hash,1,draft.Preview);Assert(((Image)surface.FindName("SeatingImage")).Source is not null,"first image did not fill already-open placeholder");
+            Assert(surface.FirstSeating.IsVisible && !surface.SeatingMore.IsVisible, "empty view must expose only the first upload");
+            surface.FirstSeating.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert(selected == 1, "upload event not explicit");
+            surface.ApplySeating(draft.Hash,1,draft.Preview);Assert(surface.SeatingViewer.Map.Source is not null,"first image did not fill already-open placeholder");
+            Assert(!surface.UploadSeating.IsVisible && surface.SeatingMore.IsVisible, "replace action bypassed the menu");
+            surface.SeatingMore.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert(surface.UploadSeating.IsVisible && !surface.FirstSeating.IsVisible, "replacement entry did not replace first upload");
+            surface.UploadSeating.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Assert(selected == 2, "replacement entry did not request a new draft");
             surface.Suspend();Assert(overlay.Visibility==Visibility.Collapsed,"hide retained seat overlay");
             surface.Apply(state with {Manual=new(Guid.NewGuid(),0,null,"Active",null,null,null,false,600)},null);
             Assert(button.Visibility==Visibility.Collapsed && !((Button)surface.FindName("UploadSeating")).IsEnabled,"manual study exposed seating upload");
@@ -122,13 +129,13 @@ internal static partial class Program
 
                     void WaitForScope(StudySeatingUploadState scope) =>
                         PumpUntil(() => refresh.IsEnabled && info.Text.Contains(scope.ClassName) &&
-                            info.Text.Contains($"版本 {scope.Revision}"), "upload Ready scope did not arrive");
+                            info.Text.Contains(scope.Revision == 0 ? "尚未上传座位表" : $"版本 {scope.Revision}"), "upload Ready scope did not arrive");
                     void Recheck(StudySeatingUploadState scope)
                     {
                         Click(window, "RefreshScope");
                         WaitForScope(scope);
-                        Assert(save.IsVisible && save.IsEnabled && save.Content is string label && label.Contains("覆盖") &&
-                            label.Contains($"版本 {scope.Revision}"), "Ready scope did not offer confirmation to overwrite");
+                        Assert(save.IsVisible && save.IsEnabled && Equals(save.Content, "确认替换") &&
+                            ((TextBlock)window.FindName("ResultText")).Text.Contains($"替换{scope.ClassName}的座位表（当前版本 {scope.Revision}）"), "Ready scope did not offer confirmation to overwrite");
                     }
                     void LoadDraft(bool scopeReady = true)
                     {
@@ -140,7 +147,7 @@ internal static partial class Program
                     void WaitForRetry(StudySeatingUploadState submitted)
                     {
                         PumpUntil(() => save.IsEnabled, "uncertain upload did not settle");
-                        Assert(heading.IsVisible && heading.Text == "等待确认" && save.IsVisible && Equals(save.Content, "重试确认") &&
+                        Assert(heading.IsVisible && heading.Text == "上传结果待确认" && save.IsVisible && Equals(save.Content, "重试本次上传") &&
                             !choose.IsEnabled && !refresh.IsEnabled, "uncertain upload did not expose a dedicated retry state");
                         Assert(info.Text.Contains(submitted.ClassName) && info.Text.Contains($"提交时版本 {submitted.Revision}") &&
                             !info.Text.Contains("当前版本"), "uncertain upload did not label the submitted revision as historical");

@@ -41,6 +41,8 @@ if (recovery is not null)
     }
     catch (Exception error) when (error is not OutOfMemoryException)
     {
+        if (args[0] == "--recover-partial" && error is RecordingRecovery.Failure failure)
+            Console.WriteLine(JsonSerializer.Serialize(failure.Receipt, RecordingContract.Json));
         Console.Error.WriteLine("恢复失败，原始片段已保留：" + error.Message);
         return 4;
     }

@@ -8,6 +8,7 @@ public static class NoiseCalibrationStatusContract
 {
     public static string? BaseCapability(string capability) => capability switch
     {
+        "study.status.clock" => "study.status.photos",
         // New seating generation metadata is opt-in; includes existing photo/calibration status.
         "study.status.seating-epoch" => "study.status.photos",
         "study.status.calibration" => "study.status.photos",

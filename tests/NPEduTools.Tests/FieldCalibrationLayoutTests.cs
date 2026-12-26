@@ -46,7 +46,7 @@ public sealed class FieldCalibrationLayoutTests
             Assert.DoesNotContain(secret, System.Text.Json.JsonSerializer.Serialize(result, Protocol.Json));
             for (int i = 0; i < 4; i++) Verify("wrong-password");
             Assert.Equal("MANAGEMENT_RATE_LIMITED", Verify(secret).ErrorCode);
-            Assert.Contains("一分钟", CalibrationAccess.Message("MANAGEMENT_RATE_LIMITED", "", result.NoiseProtection));
+            Assert.Contains("1 分钟", CalibrationAccess.Message("MANAGEMENT_RATE_LIMITED", "", result.NoiseProtection));
             // Reloading uses the school latch, not the retired local password.
             var reloaded = new NoiseManagementStore(folder);
             Assert.Null(reloaded.VerifyCalibration(secret));

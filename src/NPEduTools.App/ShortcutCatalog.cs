@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -8,9 +9,41 @@ namespace NPEduTools.App;
 public sealed record ShortcutEntry(Guid Id, string Name, string Kind, string Target)
 {
     [JsonIgnore] public string KindLabel => Kind switch { "app" => "应用", "file" => "文件", _ => "网址" };
-    [JsonIgnore] public string Glyph => Kind switch { "app" => "\uECAA", "file" => "\uE8A5", _ => "\uE774" };
-    [JsonIgnore] public string Tint => Kind switch { "app" => "#EEEAF8", "file" => "#FFF0E8", _ => "#E7F4F0" };
-    [JsonIgnore] public string Ink => Kind switch { "app" => "#7968A3", "file" => "#BC724C", _ => "#147D68" };
+    [JsonIgnore] public string IconKind => Kind != "file" ? Kind : Path.GetExtension(Target).ToLowerInvariant() switch
+    {
+        ".ppt" or ".pptx" or ".pptm" or ".pps" or ".ppsx" => "PPT",
+        ".pdf" => "PDF",
+        ".xls" or ".xlsx" or ".xlsm" => "XLS",
+        ".doc" or ".docx" or ".docm" => "DOC",
+        ".mp4" or ".mkv" or ".mov" or ".avi" or ".wmv" or ".webm" or ".m4v" => "video",
+        ".mp3" or ".m4a" or ".wav" or ".aac" or ".ogg" or ".wma" or ".flac" => "audio",
+        _ => "file"
+    };
+    [JsonIgnore] public string Glyph => IconKind switch
+    {
+        "app" => "\uECAA", "url" => "\uE774", "video" => "\uE714", "audio" => "\uE8D6",
+        "PPT" or "PDF" or "XLS" or "DOC" => IconKind,
+        _ => "\uE8A5"
+    };
+
+    // Keep custom names intact. Only move an automatically repeated extension to the caption.
+    [JsonIgnore] public string DisplayName => Kind != "url" &&
+        Name.Equals(Path.GetFileName(Target), StringComparison.OrdinalIgnoreCase) &&
+        Path.GetFileNameWithoutExtension(Name) is { Length: > 0 } stem ? stem : Name;
+
+    [JsonIgnore] public string Caption
+    {
+        get
+        {
+            if (Kind == "url") return CompactTarget;
+            if (!DisplayName.Equals(Path.GetFileNameWithoutExtension(Target), StringComparison.OrdinalIgnoreCase))
+                return CompactTarget;
+            string extension = Path.GetExtension(Target).TrimStart('.');
+            string type = Kind == "app" || extension.Length is 0 or > 8 ? KindLabel : extension.ToUpperInvariant();
+            string? folder = Path.GetFileName(Path.GetDirectoryName(Target));
+            return string.IsNullOrEmpty(folder) ? type : $"{type} · {folder}";
+        }
+    }
     [JsonIgnore] public string OpenId => "ShortcutOpen_" + Id.ToString("N");
     [JsonIgnore] public string Tip => Name + "\n" + Target;
     [JsonIgnore] public string CompactTarget
@@ -21,6 +54,12 @@ public sealed record ShortcutEntry(Guid Id, string Name, string Kind, string Tar
                 return url.Authority + (url.AbsolutePath == "/" ? "" : url.AbsolutePath);
 
             string name = Path.GetFileName(Target);
+            // Preserve distinguishing suffixes such as lesson numbers and extensions in narrow rows.
+            if (name.Length > 22)
+            {
+                var parts = StringInfo.ParseCombiningCharacters(name);
+                if (parts.Length > 22) name = name[..parts[8]] + "…" + name[parts[^11]..];
+            }
             string? folder = Path.GetFileName(Path.GetDirectoryName(Target));
             return string.IsNullOrEmpty(folder) ? name : $"{name} · {folder}";
         }
@@ -69,28 +108,49 @@ public sealed class ShortcutCatalog(string path)
         foreach (var item in items) Normalize(item);
     }
 
-    public static ShortcutEntry Normalize(ShortcutEntry entry)
+    public static ShortcutEntry Normalize(ShortcutEntry entry) =>
+        NormalizeDraft(entry, out var nameError, out var targetError) ?? throw new InvalidDataException(nameError ?? targetError);
+
+    internal static ShortcutEntry? NormalizeDraft(ShortcutEntry entry, out string? nameError, out string? targetError)
     {
-        string name = entry.Name?.Trim() ?? "", target = entry.Target?.Trim() ?? "";
-        if (entry.Id == Guid.Empty || name.Length is < 1 or > 40 || name.Any(char.IsControl))
-            throw new InvalidDataException("请填写 1–40 个字符的名称。");
-        if (target.Length is < 1 or > 2048 || target.Any(char.IsControl)) throw new InvalidDataException("请填写有效的路径或网址。");
-        if (entry.Kind == "url")
+        if (entry.Id == Guid.Empty) throw new InvalidDataException("快捷项缺少标识。");
+        if (entry.Kind is not ("app" or "file" or "url")) throw new InvalidDataException("请选择应用、文件或网址。");
+        nameError = NameError(entry.Name);
+        targetError = null;
+        if (nameError is not null) return null;
+        targetError = CheckTarget(entry.Kind, entry.Target, true, out string target);
+        if (targetError is not null) return null;
+        return entry with { Name = entry.Name.Trim(), Target = target };
+    }
+
+    internal static string? NameError(string? value)
+    {
+        string name = value?.Trim() ?? "";
+        return name.Length is < 1 or > 40 || name.Any(char.IsControl) ? "请填写 1–40 个字符的名称。" : null;
+    }
+
+    internal static string? TargetError(string kind, string value) => CheckTarget(kind, value, false, out _);
+
+    private static string? CheckTarget(string kind, string? value, bool normalize, out string target)
+    {
+        target = value?.Trim() ?? "";
+        if (target.Length is < 1 or > 2048 || target.Any(char.IsControl)) return "请填写有效的路径或网址。";
+        if (kind == "url")
         {
             if (!Uri.TryCreate(target, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http") || string.IsNullOrEmpty(uri.Host))
-                throw new InvalidDataException("网址需要以 https:// 或 http:// 开头。");
-            target = uri.AbsoluteUri;
+                return "请输入以 https:// 或 http:// 开头的完整网址。";
+            if (normalize) target = uri.AbsoluteUri;
         }
-        else if (entry.Kind is "app" or "file")
+        else
         {
             if (!Path.IsPathFullyQualified(target) || target.IndexOfAny(['"', '<', '>', '|', '*', '?']) >= 0)
-                throw new InvalidDataException("请选择文件，或填写完整的文件路径。");
-            target = Path.GetFullPath(target);
-            if (entry.Kind == "app" && Path.GetExtension(target).ToLowerInvariant() is not (".exe" or ".lnk"))
-                throw new InvalidDataException("应用请选择 .exe 程序或 .lnk 快捷方式。");
+                return "请选择文件，或填写完整的文件路径。";
+            // Full path expansion can access the file system on Windows. Only do it at commit/load time.
+            if (normalize) target = Path.GetFullPath(target);
+            if (kind == "app" && Path.GetExtension(target).ToLowerInvariant() is not (".exe" or ".lnk"))
+                return "请选择 .exe 或 .lnk 文件，或将类型改为“文件”。";
         }
-        else throw new InvalidDataException("请选择应用、文件或网址。");
-        return entry with { Name = name, Target = target };
+        return null;
     }
 
     public static ProcessStartInfo PrepareLaunch(ShortcutEntry entry)

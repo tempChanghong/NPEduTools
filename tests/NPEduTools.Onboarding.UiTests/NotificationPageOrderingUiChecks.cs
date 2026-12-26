@@ -104,17 +104,14 @@ internal static partial class Program
                     PumpUntil(() => read.IsCompleted, "newly selected page request did not arrive"); request = read.GetAwaiter().GetResult();
                     Assert(request.Notification!.Offset == expectedOffset, "next poll ignored the user's selected page");
                     Reply(request, Page(35, expectedOffset));
-                    if (valid)
-                    {
-                        server.Disconnect(); read = Read("get");
-                        PumpUntil(() => read.IsCompleted, "fresh-page body verification did not arrive");
-                        Reply(read.GetAwaiter().GetResult(), new(scope, "ONLINE", "隔离正文核对", 1, [], Current: notice, CanPresent: true));
-                    }
+                    server.Disconnect(); read = Read("get");
+                    PumpUntil(() => read.IsCompleted, "fresh-page body verification did not arrive");
+                    Reply(read.GetAwaiter().GetResult(), new(scope, "ONLINE", "隔离正文核对", 1, [], Current: notice, CanPresent: true));
                     PumpUntil(() => !Reading(), "fresh selected page did not settle");
                     Assert(items.Items.Count == 10 && ((NpepNoticeSummary)items.Items[0]).PublicationId == "notice-" + expectedOffset &&
                         Field("_inboxScope") as string == scope && Button(owner, "NotificationNext").IsEnabled &&
                         Button(owner, "NotificationPrevious").IsEnabled == (expectedOffset > 0), "fresh response did not render the selected page");
-                    Assert(requests.Count == (valid ? 5 : 3) && requests.Select(r => r.RequestId).Distinct().Count() == requests.Count,
+                    Assert(requests.Count == (valid ? 5 : 4) && requests.Select(r => r.RequestId).Distinct().Count() == requests.Count,
                         "navigation repeated requests or sent receipts");
                     Checks.Add($"Page ordering {response}/previous={previousClicks}: late replies preserve page selection and loading state; shown-body verification remains active; the next poll restores the selected rows");
                 }

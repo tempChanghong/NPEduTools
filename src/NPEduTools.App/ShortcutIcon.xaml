@@ -1,0 +1,63 @@
+<UserControl x:Class="NPEduTools.App.ShortcutIcon"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Focusable="False" IsHitTestVisible="False" IsTabStop="False">
+  <Viewbox>
+    <Grid Width="44" Height="44">
+      <Border x:Name="TypeTile" CornerRadius="11">
+        <Border.Style>
+          <Style TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource ShortcutFileFill}" />
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource ShortcutFileInk}" />
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding IconKind}" Value="app">
+                <Setter Property="Background" Value="{DynamicResource ShortcutAppFill}" />
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource ShortcutAppInk}" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding IconKind}" Value="PDF">
+                <Setter Property="Background" Value="{DynamicResource ShortcutPdfFill}" />
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource ShortcutPdfInk}" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding IconKind}" Value="DOC">
+                <Setter Property="Background" Value="{DynamicResource ShortcutDocFill}" />
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource ShortcutDocInk}" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding IconKind}" Value="XLS">
+                <Setter Property="Background" Value="{DynamicResource ShortcutWebFill}" />
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource TeacherAccentBrush}" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding IconKind}" Value="url">
+                <Setter Property="Background" Value="{DynamicResource ShortcutWebFill}" />
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource TeacherAccentBrush}" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding IconKind}" Value="video">
+                <Setter Property="Background" Value="{DynamicResource ShortcutAppFill}" />
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource ShortcutAppInk}" />
+              </DataTrigger>
+              <DataTrigger Binding="{Binding IconKind}" Value="audio">
+                <Setter Property="Background" Value="{DynamicResource ShortcutDocFill}" />
+                <Setter Property="TextElement.Foreground" Value="{DynamicResource ShortcutDocInk}" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </Border.Style>
+        <TextBlock x:Name="TypeGlyph" Text="{Binding Glyph}" VerticalAlignment="Center" HorizontalAlignment="Center">
+          <TextBlock.Style>
+            <Style TargetType="TextBlock">
+              <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+              <Setter Property="FontSize" Value="22" />
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding Glyph.Length}" Value="3">
+                  <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
+                  <Setter Property="FontWeight" Value="Bold" />
+                  <Setter Property="FontSize" Value="16" />
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </TextBlock.Style>
+        </TextBlock>
+      </Border>
+      <Image x:Name="NativeIcon" RenderOptions.BitmapScalingMode="HighQuality" />
+    </Grid>
+  </Viewbox>
+</UserControl>

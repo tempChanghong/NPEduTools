@@ -13,7 +13,10 @@ public partial class MainWindow
     private void OpenSecRandomClicked(object sender, RoutedEventArgs e) => ShowSecRandomFrom(sender as FrameworkElement);
     private void ShowSecRandom() => ShowSecRandomFrom();
 
-    private void ShowSecRandomFrom(FrameworkElement? anchor = null, Action? returnTo = null, Action? origin = null)
+    private void ShowSecRandomFrom(FrameworkElement? anchor = null, Action? returnTo = null, Action? origin = null) =>
+        NavigateFromCalibration("课堂点名", anchor, () => EnterSecRandomWorkspace(anchor, returnTo, origin));
+
+    private void EnterSecRandomWorkspace(FrameworkElement? anchor, Action? returnTo, Action? origin)
     {
         if (_lifetime.IsCancellationRequested) return;
         if (SecRandomWorkspaceHost.Visibility == Visibility.Visible)
@@ -21,7 +24,6 @@ public partial class MainWindow
             RestoreWindow();
             return;
         }
-        if (!ConfirmLeaveWorkspaceCalibration("课堂点名")) return;
 
         var previousPage = origin ?? CaptureWorkspaceOrigin();
         bool keepCalibration = WorkspaceCalibration.Visibility == Visibility.Visible || ExamAwareWorkspaceHost.Visibility == Visibility.Visible ||
@@ -77,9 +79,26 @@ public partial class MainWindow
 
     private Task<SidebarDrawReceipt> QuickDrawSecRandomAsync() => GetSecRandomController().QuickDrawFromSidebarAsync();
 
-    private async Task VerifySidebarDrawAsync()
+    private Task VerifySidebarDrawAsync()
     {
-        ShowSecRandom();
-        if (SecRandomWorkspaceHost.IsVisible) await GetSecRandomController().VerifySidebarDrawAsync();
+        if (_quick is not { PendingDrawId: { } id } quick || _secRandomWindow is not { } page)
+            return Task.CompletedTask;
+
+        bool Current() => !_lifetime.IsCancellationRequested && _quick == quick && _secRandomWindow == page &&
+            quick.PendingDrawId == id && page.PendingDrawId == id;
+
+        if (!Current()) return Task.CompletedTask;
+        return NavigateFromCalibrationAsync("课堂点名", null, () =>
+        {
+            if (!Current()) return Task.CompletedTask;
+            EnterSecRandomWorkspace(null, null, null);
+            if (!Current()) return Task.CompletedTask;
+            if (SecRandomWorkspaceHost.IsVisible) return page.VerifySidebarDrawAsync();
+            quick.RestorePendingDraw(id);
+            return Task.CompletedTask;
+        }, () =>
+        {
+            if (Current()) quick.RestorePendingDraw(id);
+        });
     }
 }

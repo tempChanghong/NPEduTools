@@ -122,7 +122,7 @@ public sealed class StudyPhotoService : INpepStudyPhotos, IAsyncDisposable
             bool accepted = c is not null && Granted(c) && c.State.Settings!.Photos.CaptureOnExit && Start(c, "ExitAttempt", request.RequestId);
             if(!accepted)ExitResult(request.RequestId,"Suppressed");
             return new(1, request.RequestId, accepted ? "Succeeded" : "Suppressed", null,
-                accepted ? "退出意图已受理；尚不代表照片已拍摄或上传。" : "本次未触发照片；退出仍需管理验证。", StudyPhotos: Snapshot());
+                accepted ? "已收到退出请求，照片拍摄和上传结果待确认。" : "本次未触发照片；退出仍需管理验证。", StudyPhotos: Snapshot());
         }
     }
     public HostResponse RecoveryIntent(Guid eventId)

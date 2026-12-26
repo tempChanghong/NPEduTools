@@ -31,7 +31,7 @@ public partial class OnboardingWindow
                 detail = $"ClassIsland：{(path.Outcome == "Succeeded" && path.Launch is { StorageWarning: null } launch ? Program(launch.Settings.ExecutablePath) : "暂时无法读取配置")}\n" +
                     $"ExamAware2：{(exam.Outcome == "Succeeded" && exam.ExamAware is { } state ? Program(state.ExecutablePath) : "暂时无法读取配置")}\n" +
                     $"考试看板桥接：{(exam.Outcome == "Succeeded" && exam.ExamAware?.BridgeState == "Connected" ? "已连接；具体权限请在考试看板查看" : "尚未确认连接")}\n" +
-                    "程序位置不代表完整环境已就绪。请在课堂模式中运行“首次配置检查”，核实管理员任务与桥接权限。";
+                    "请在「课堂模式」运行「首次配置检查」，核实管理员任务与桥接权限。";
             }
             else
             {
@@ -63,7 +63,11 @@ public partial class OnboardingWindow
     private void SchoolClicked(object sender, RoutedEventArgs e) => _actions.School();
     private void NoiseClicked(object sender, RoutedEventArgs e) => _actions.Noise();
     private void SecRandomClicked(object sender, RoutedEventArgs e) => _actions.SecRandom();
-    private void AgreementsClicked(object sender, RoutedEventArgs e) => new AgreementsWindow(_endpoint, false) { Owner = this }.ShowDialog();
+    private void AgreementsClicked(object sender, RoutedEventArgs e)
+    {
+        if (WorkspacePanel.DialogOwner(this) is MainWindow main) main.ShowAgreementReader(sender as FrameworkElement);
+        else new AgreementsWindow(_endpoint, false) { Owner = this }.ShowDialog();
+    }
     private async Task<bool> CheckSecRandomPreparationAsync()
     {
         if (_preparationBusy || _lifetime.IsCancellationRequested) return false;
@@ -83,9 +87,16 @@ public partial class OnboardingWindow
                 return false;
             }
             bool configured = !string.IsNullOrWhiteSpace(state.ExecutablePath) && File.Exists(state.ExecutablePath);
+            string connection = state.Connection switch
+            {
+                "Ready" => "已连接到 SecRandom",
+                "Unavailable" => "暂时无法连接到 SecRandom",
+                "Unchecked" => "尚未检查连接",
+                _ => "连接状态待确认"
+            };
             SecRandomText.Text = configured
-                ? $"程序位置已保存，文件可访问。\n接口：{state!.Connection}。本步不会启动软件、读取名单或执行抽取。\n请在点名页核对 SecRandom V3 接口及名单；侧栏“抽”按钮会执行真实闪抽。"
-                : "尚未保存可访问的 SecRandom 程序位置。请打开点名配置，从 URL 登记查找或浏览选择程序，再保存；也可跳过。";
+                ? $"程序位置已保存，文件可访问。\n{connection}。本步不会启动软件、读取名单或执行抽取。\n请在点名页核对连接和名单。屏边「闪抽」会抽取一人。"
+                : "尚未保存可访问的 SecRandom 程序位置。请打开点名配置，选择「查找已登记的程序」或浏览选择程序，再保存；也可跳过。";
             if (!configured) ErrorText.Text = "请保存 SecRandom 程序位置，或选择“跳过此项”。";
             else ErrorText.Text = "";
             return configured;

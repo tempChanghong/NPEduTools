@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using NPEduTools.Core;
 
 namespace NPEduTools.App;
 
@@ -11,10 +12,13 @@ public partial class StudySurface
     private bool _holdMouse;
     private Key? _holdKey;
 
+    private bool CanHold(bool ending) => !_busy && !_paused && !ReaderOpen && _timeline.Fresh &&
+        (ending ? _timeline.State?.Phase == "Active" && _end is not null && EndButton.IsEnabled
+            : StudyPresentationTiming.CanHideDisplay(_timeline.State));
+
     private bool TryBeginHold(bool ending)
     {
-        if (_busy || ReaderOpen || !_timeline.Fresh || _timeline.State?.Phase != "Active" || _holdAt is not null ||
-            ending && (_end is null || !EndButton.IsEnabled)) return false;
+        if (_holdAt is not null || !CanHold(ending)) return false;
         // A second pointer/key must not adopt the first gesture's elapsed time or target.
         _holdOwner = ending ? EndButton : HoldButton;
         _endHold = ending; _holdAt = _time.GetTimestamp();

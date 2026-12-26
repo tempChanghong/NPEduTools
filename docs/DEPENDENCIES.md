@@ -5,6 +5,8 @@
 | 依赖 | 固定版本 | 用途 |
 | --- | --- | --- |
 | .NET SDK | 10.0.400 | 编译、运行和测试 |
+| [MiSans](../src/NPEduTools.App/Assets/Fonts/MiSans/SOURCE.md) | 4.009 | 中文正文与标题。构建时从小米原始压缩包提取两个字重，见[开发指南](DEVELOPMENT.md) |
+| [Inter](../src/NPEduTools.App/Assets/Fonts/Inter/SOURCE.md) | 4.1 | 英文与普通数字，内嵌四个字重 |
 | ClassIsland.Shared.IPC | 2.1.0.1 | 官方远程课程服务契约及客户端 |
 | ClassIsland.PluginSdk | 2.1.0.1 | P0 桥接插件编译与打包，目标 net8.0；LGPL-3.0-only |
 | YamlDotNet | 18.1.2 | 在 ClassIsland 相关项目中覆盖 CsesSharp 的传递依赖。桥接插件沿用宿主运行库，升级 NPEduTools 不会替换 ClassIsland 自带的版本。 |

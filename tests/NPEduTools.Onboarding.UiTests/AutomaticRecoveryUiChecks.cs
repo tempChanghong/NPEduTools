@@ -142,7 +142,7 @@ internal static partial class Program
             }
             var reply = Reply();
             var action = (Task)typeof(AutoRecordingWindow).GetMethod("AutomaticActionAsync", flags)!
-                .Invoke(window, ["disable", null, null])!;
+                .Invoke(window, ["disable", null, null, Guid.Empty, null])!;
             Assert(!Button(window, "ToggleReal").IsEnabled && !Button(window, "RealSkip").IsEnabled && !Button(window, "RealSkipDay").IsEnabled,
                 "pending automatic command leaves another schedule mutation available");
             PumpUntil(() => action.IsCompleted && reply.IsCompleted, "automatic operation did not settle");
@@ -152,7 +152,7 @@ internal static partial class Program
             if (scenario is "dropped" or "missing" or "mismatch")
             {
                 Assert(!Available() && Text("RealStatus").Contains("连接中断"), scenario + ": uncertain automatic receipt leaves a confirmed live status");
-                Assert(Text("AutomaticFeedbackText").Contains("未确认"), scenario + ": missing uncertainty feedback");
+                Assert(Text("AutomaticFeedbackText").Contains("无法确认操作结果"), scenario + ": missing uncertainty feedback");
                 Assert((AutomaticRecordingState)clientType.GetProperty("Automatic")!.GetValue(client)! == enabled,
                     "uncertain receipt discarded the last automatic snapshot");
                 Assert(((RecordingState)clientType.GetProperty("State")!.GetValue(client)!).Control == active.Control,

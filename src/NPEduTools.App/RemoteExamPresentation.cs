@@ -3,6 +3,7 @@ using NPEduTools.Contracts;
 namespace NPEduTools.App;
 
 public enum RemoteExamLocalAction { CheckEnvironment, InspectCurrent, EndPause }
+public enum RemoteClassroomMode { Unverified, Daily, Exam }
 public sealed record RemoteExamFeedback(string Title, string Message, string NextAction, string Details);
 public sealed record RemoteExamHistoryItem(string Title, string Step, string Message, string NextAction,
     string LocallyEnded, string Details);
@@ -17,7 +18,7 @@ public static class RemoteExamPresentation
         string target = entry.Target switch { "Exam" => "进入考试", "Daily" => "返回日常", _ => "目标模式待核实" };
         string outcome = entry.Outcome switch
         {
-            "SUCCEEDED" => "切换成功（历史回执）", "REJECTED" => "请求未执行", "PARTIAL" => "切换未完成",
+            "SUCCEEDED" => "切换成功", "REJECTED" => "请求未执行", "PARTIAL" => "切换未完成",
             "UNKNOWN" => "结果未知", "CHECKING" => "正在检查", "RUNNING" => "正在执行",
             "WAITING_LOCAL" => "等待现场处理", "RECEIVED" => "请求已收到", _ => "结果待核实"
         };
@@ -25,16 +26,16 @@ public static class RemoteExamPresentation
         bool terminalFailure = entry.Outcome is "PARTIAL" or "REJECTED" or "UNKNOWN";
         string message = entry.Outcome switch
         {
-            "SUCCEEDED" => "执行时已核实目标环境；这条回执不代表软件此刻仍处于该状态。",
+            "SUCCEEDED" => "执行时已核实目标环境。",
             "PARTIAL" => "本次切换没有全部完成，部分软件或自启动设置可能已改变。" + reason.Message,
             "REJECTED" => reason.Message,
             "UNKNOWN" => "未能确认本次操作的最终结果。" + reason.Message,
-            "CHECKING" or "RUNNING" or "RECEIVED" => "请求尚未完成，请等待执行回执；不要把受理当作切换成功。",
+            "CHECKING" or "RUNNING" or "RECEIVED" => "请求尚未完成。",
             "WAITING_LOCAL" => reason.Message,
             _ => "收到未识别的结果，不能确认切换成功。"
         };
         string next = terminalFailure || entry.Outcome == "WAITING_LOCAL" ? reason.NextAction :
-            entry.Outcome == "SUCCEEDED" ? "需要确认当前环境时，点击“核实当前考试状态”或“检查考试环境”。" :
+            entry.Outcome == "SUCCEEDED" ? "" :
             entry.Outcome is "CHECKING" or "RUNNING" or "RECEIVED" ? "等待刷新；此处不会自动重发操作。" :
             "先刷新并核实当前环境，再由学校明确发起新的请求；此处不会自动重试。";
         string ended = entry.LocallyEndedAt is { } time
@@ -55,29 +56,60 @@ public static class RemoteExamPresentation
             return action switch
             {
                 RemoteExamLocalAction.EndPause => new("已解除远程录课暂停",
-                    "仅解除这次远程录课暂停，没有切换软件或修改自启动，也没有清除历史。",
-                    "自动录课仍按原开关、计划和课堂模式判断；这不等同于返回日常模式。", details),
-                RemoteExamLocalAction.InspectCurrent => new("当前考试状态已核实",
-                    "本次只核查当前环境，没有执行软件切换。",
-                    "考试结束后，先完整返回日常，再按需要解除远程录课暂停。", details),
-                _ => new("本机检查通过", "本次只检查权限、程序位置和软件连接，没有执行切换或修改自启动。",
-                    "检查通过不等于已进入考试模式；远程切换仍需学校明确请求。", details)
+                    "本次没有切换软件或修改自启动，也没有清除历史。",
+                    "", details),
+                RemoteExamLocalAction.InspectCurrent => new("本机环境检查通过", "", "", details),
+                _ => new("本机环境检查通过", "本次只检查权限、程序位置和软件连接，没有执行切换或修改自启动。",
+                    "远程切换需由学校发起。", details)
             };
         }
         if (succeeded || reply.Outcome is not ("Rejected" or "Failed"))
-            return new("操作结果待核实", "尚未取得可确认的最终状态，不能认定操作成功。",
-                "先刷新并核实当前状态；不要根据这一回执重复操作。此处不会自动重发。", details);
+            return new("操作结果待核实", "尚未收到明确的执行结果。",
+                "请先刷新核实，暂勿重复操作。系统不会自动重发。", details);
         var reason = Explain(reply.ErrorCode);
-        return new(action == RemoteExamLocalAction.EndPause ? "未能确认暂停已解除" : "本机检查未通过",
-            reason.Message, reason.NextAction, details);
+        string title = action == RemoteExamLocalAction.EndPause ? "未能确认暂停已解除" : "本机环境检查未通过";
+        return new(title, reason.Message, reason.NextAction, details);
     }
 
-    public static string Runtime(RemoteExamStatus? state) => state is null
-        ? "当前远程录课暂停状态未知，请等待后台连接恢复。"
-        : state.StorageError is not null
-            ? "考试记录暂时不可用，录课保护仍保留。请先处理存储故障。"
-            : state.AutomaticPaused ? "当前远程录课已暂停，原计划保留。"
-            : "当前没有远程录课暂停；是否开始录课仍取决于原开关、计划及课堂模式。";
+    public static string Runtime(RemoteExamStatus? state) => state switch
+    {
+        null => "远程录课暂停状态未知",
+        { StorageError: not null } => "考试记录不可用，录课保护仍保留",
+        { AutomaticPaused: true } => "学校已暂停自动录课",
+        _ => "学校未暂停自动录课"
+    };
+
+    // Local classroom mode and the school's pause are independent. Neither history nor preflight proves a switch.
+    public static RemoteClassroomMode Mode(ClassroomModeState? state) => state switch
+    {
+        { Phase: "Idle", Recovery: null, Runtime: null, MatchesMode: true } => (state.Mode, state.AutomaticPaused) switch
+        {
+            ("Daily", false) => RemoteClassroomMode.Daily,
+            ("Exam", true) => RemoteClassroomMode.Exam,
+            _ => RemoteClassroomMode.Unverified
+        },
+        _ => RemoteClassroomMode.Unverified
+    };
+
+    public static string Guidance(RemoteExamStatus? state, bool inspected, RemoteClassroomMode mode) => state switch
+    {
+        null => "等待后台重新连接，或检查本机环境。",
+        { StorageError: not null } => "请先处理存储故障，再检查本机环境。",
+        { AutomaticPaused: false } when mode == RemoteClassroomMode.Exam => "本机仍处于考试模式，自动录课继续暂停。",
+        { AutomaticPaused: false } => "是否开始录课取决于原开关、计划及课堂模式。",
+        _ when state.PauseOperationId.GetValueOrDefault() == Guid.Empty => "未取得暂停请求编号，请重新检查本机环境。",
+        _ when mode == RemoteClassroomMode.Exam => "考试模式也会暂停录课。考试结束后，请在「课堂模式」切回日常。",
+        _ when mode == RemoteClassroomMode.Unverified && inspected => "检查不会切换模式。请核对本机的课堂模式后再解除暂停。",
+        _ when inspected => "原计划已保留。确认考试结束后，可解除本次暂停。",
+        _ => "原计划已保留。解除暂停前，请先检查本机环境。"
+    };
+
+    public static string PauseNotice(RemoteClassroomMode mode) => (mode switch
+    {
+        RemoteClassroomMode.Exam => "本机仍处于考试模式。要恢复录课，请先切回日常。",
+        RemoteClassroomMode.Unverified => "本机课堂模式待核对。若考试模式仍在生效，请先切回日常。",
+        _ => ""
+    }) + "若当前课程符合录制条件，解除后可能立即开始录制。";
 
     public static string RuntimeDetails(RemoteExamStatus? state) => state is null ? "" :
         $"当前暂停请求编号：{state.PauseOperationId?.ToString() ?? "无"}\n状态版本：{state.RuntimeRevision}\n存储错误：{state.StorageError ?? "无"}";

@@ -149,6 +149,12 @@ public sealed class StudySettingsTests
         {
             var status = await HostClient.RequestAsync(pipe, "study.status", lifetime.Token);
             Assert.True(status.Study!.Display!.Selected); Assert.True(status.Study.Display.Available);
+            Assert.Null(status.Study.ClockSample);
+            var legacy = await HostClient.RequestAsync(pipe, "study.status.seating-epoch", lifetime.Token);
+            Assert.DoesNotContain("clockSample", JsonSerializer.Serialize(legacy, Protocol.Json));
+            var modern = await HostClient.RequestAsync(pipe, "study.status.clock", lifetime.Token);
+            Assert.Equal(status.Study.SchoolNow, modern.Study!.SchoolNow);
+            Assert.True(modern.Study.ClockSample is { Sequence: > 0, AgeMs: 0 });
             var cue = new HostRequest(1, Guid.NewGuid(), "study.reminder", StudyReminder: new(status.Study.Display.InstanceId, status.Study.Version!, status.Study.Window!, "Active"));
             Assert.Equal("Succeeded", (await HostClient.RequestAsync(pipe, cue, lifetime.Token)).Outcome);
             Assert.Equal("Suppressed", (await HostClient.RequestAsync(pipe, cue with { RequestId = Guid.NewGuid() }, lifetime.Token)).Outcome);

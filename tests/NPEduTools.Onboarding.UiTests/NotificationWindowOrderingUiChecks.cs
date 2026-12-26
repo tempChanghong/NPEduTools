@@ -87,7 +87,7 @@ internal static partial class Program
                     string currentMessage = message.Text;
                     var currentItems = items.ItemsSource;
                     if (response == "disconnected") server.Disconnect();
-                    else Reply(request, response == "withdrawn" ? List(oldScope, oldNotice) : Body(oldScope, oldNotice), response == "version");
+                    else Reply(request, response == "withdrawn" ? List(oldScope, oldNotice) with { CanPresent = true } : Body(oldScope, oldNotice), response == "version");
                     PumpUntil(() => !Reading(), "old window verification did not settle");
                     var target = replaced ? freshWindow : oldWindow;
                     Assert(target.Invalidated == (!replaced && response == "withdrawn"), "an old window's verification invalidated the replacement window");

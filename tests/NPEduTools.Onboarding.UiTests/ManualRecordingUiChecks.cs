@@ -52,15 +52,26 @@ internal static partial class Program
                 {
                     string Text(string name) => ((TextBlock)owner.FindName(name)).Text;
                     Assert(probes == 1 && Button(owner, "RecordStart").IsEnabled, "synthetic device environment did not load");
-                    Show(active with { Frames = 100, Bytes = 1048576 });
+                    Show(active with { Frames = 100, Bytes = 1048576, DroppedFrames = 2, AudioOverruns = 1 });
+                    var details = (Expander)owner.FindName("RecordingStatistics");
+                    var warning = (FrameworkElement)owner.FindName("CaptureWarning");
+                    Assert(!details.IsExpanded && warning.IsVisible && Text("CaptureWarningText").Contains("丢帧") &&
+                        Text("CaptureWarningText").Contains("音频缓冲异常"), "capture issues were hidden with the metrics");
+                    details.IsExpanded = true;
+                    owner.UpdateLayout();
+                    Assert(((FrameworkElement)owner.FindName("RecordedFrames")).IsVisible && Text("RecordedFrames") == "100" &&
+                        Text("RecordedSize") == 1.048576.ToString("F1") && Text("DroppedFrames") == "2" && Text("AudioOverruns") == "1",
+                        "confirmed statistics do not match the current recording snapshot");
                     Assert(Text("RecordingClock") == "00:02:00" && Text("RecordingPhase") == "录制中", "confirmed recording does not render");
                     Assert(Text("RecordingPhaseMark") == "●", "recording indicator missing");
                     Show(active with { Phase = "Paused" });
+                    Assert(!warning.IsVisible && details.IsExpanded, "clean snapshot retained a warning or reset expanded details");
                     Assert(Text("RecordingPhaseMark") == "Ⅱ" && Text("RecordingPhase") == "已暂停", "paused and recording have the same indicator");
                     var unavailable = type.GetMethod("MarkUnavailable", BindingFlags.Instance | BindingFlags.NonPublic)!;
                     unavailable.Invoke(client, [null, null]);
                     Assert(Text("RecordingClock") == "—" && Text("RecordingPhase") == "状态未知", "unknown window retains live clock or phase");
-                    Assert(!Text("RecordingMetrics").Contains("100") && Text("RecordingMetrics").Contains("旧时长"), "unknown window retains live metrics");
+                    Assert(!details.IsExpanded && !details.IsVisible && !warning.IsVisible && Text("RecordedFrames") == "" &&
+                        Text("RecordedSize") == "" && Text("DroppedFrames") == "" && Text("AudioOverruns") == "" && Text("RecordingMetrics").Contains("统计待更新"), "unknown window retains live metrics");
                     Assert(!Button(owner, "RecordStart").IsEnabled && !Button(owner, "RecordPause").IsEnabled && !Button(owner, "RecordStop").IsEnabled, "unknown window still enables commands");
                     owner.Width = 540; owner.Height = 630;
                     Snapshot(owner, "manual-disconnected-minimum.png");

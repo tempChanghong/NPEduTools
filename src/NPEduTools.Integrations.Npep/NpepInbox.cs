@@ -12,6 +12,7 @@ internal sealed record NoticeReceipt(string EventId, string PublicationId, long 
 internal sealed record NoticeProgress(bool Displayed = false, bool Dismissed = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? ExpiresAt = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? AbsentSince = null);
+internal sealed class NotificationCapacityException() : IOException("Notification store full.");
 internal sealed class InboxData
 {
     public string Scope { get; set; } = "";
@@ -80,11 +81,11 @@ internal sealed class NpepInbox
         byte[] clear = JsonSerializer.SerializeToUtf8Bytes(next, Protocol.Json), encrypted;
         try
         {
-            if (clear.Length > MaximumStoreBytes || next.Outbox.Count > 5000) throw new IOException("Notification store full.");
+            if (clear.Length > MaximumStoreBytes || next.Outbox.Count > 5000) throw new NotificationCapacityException();
             encrypted = NpepVault.Protect(clear, true);
         }
         finally { CryptographicOperations.ZeroMemory(clear); }
-        if (encrypted.Length > MaximumStoreBytes) throw new IOException("Notification store full.");
+        if (encrypted.Length > MaximumStoreBytes) throw new NotificationCapacityException();
         string temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -105,7 +106,7 @@ internal sealed class NpepInbox
     internal bool MatchesScope(string scope)
     { lock (_sync) return _data.Scope == scope; }
 
-    internal void Apply(string scope, NpepNotificationSnapshot snapshot)
+    internal void Apply(string scope, NpepNotificationSnapshot snapshot, long? fetchedAt = null)
     {
         lock (_sync)
         {
@@ -149,7 +150,7 @@ internal sealed class NpepInbox
             changed |= PruneExpired(next, visible, snapshot.ServerTime);
             // Unchanged polling snapshots only refresh the clock, not the encrypted file.
             if (changed) { next.LastChangedAt = snapshot.SnapshotTime; Commit(next); }
-            _serverTime = snapshot.ServerTime; _snapshotTime = snapshot.SnapshotTime; _clockAt = Stopwatch.GetTimestamp(); _fresh = true;
+            _serverTime = snapshot.ServerTime; _snapshotTime = snapshot.SnapshotTime; _clockAt = fetchedAt ?? Stopwatch.GetTimestamp(); _fresh = true;
             _connection = "ONLINE"; _message = "通知已同步；关闭弹窗的次要通知可从列表主动查看。";
         }
     }

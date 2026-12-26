@@ -52,6 +52,7 @@ public sealed class NoiseCalibrationStatusTests
     }
     [Theory]
     [InlineData("study.status.calibration", "study.status.photos")]
+    [InlineData("study.status.clock", "study.status.photos")]
     [InlineData("study.status.seating-epoch", "study.status.photos")]
     [InlineData("manual.study.status.calibration", "manual.study.status")]
     [InlineData("noise.status.calibration", "noise.status")]
@@ -102,16 +103,17 @@ public sealed class NoiseCalibrationStatusTests
         bool modern = false;
         Task<HostResponse> Send(HostRequest request) {
             calls.Add(request.Capability);
-            return Task.FromResult(request.Capability == "study.status.seating-epoch" && !modern
+            return Task.FromResult(request.Capability == "study.status.clock" || request.Capability == "study.status.seating-epoch" && !modern
                 ? new HostResponse(1, request.RequestId, "Rejected", "UnknownCapability", "old host")
                 : new HostResponse(1, request.RequestId, "Succeeded", null, "normal", NoiseCalibrationStatus: Status("Uncalibrated")));
         }
         var request = new HostRequest(1, Guid.NewGuid(), "study.status.photos");
         Assert.NotNull((await reader.RequestAsync(request, Send)).NoiseCalibrationStatus);
         await reader.RequestAsync(request, Send);
-        Assert.Equal(new[] { "study.status.seating-epoch", "study.status.calibration", "study.status.calibration" }, calls);
+        Assert.Equal(new[] { "study.status.clock", "study.status.seating-epoch", "study.status.calibration", "study.status.calibration" }, calls);
         modern = true; clock.Ms = 60000;
         await reader.RequestAsync(request, Send);
+        Assert.Equal("study.status.clock", calls[^2]);
         Assert.Equal("study.status.seating-epoch", calls[^1]);
     }
 }

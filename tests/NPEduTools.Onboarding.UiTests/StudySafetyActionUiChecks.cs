@@ -3,7 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Threading;
+using System.Windows.Input;
 using NPEduTools.App;
 using NPEduTools.Contracts;
 
@@ -11,8 +11,8 @@ internal static partial class Program
 {
     private static void RunScheduledStopSafetyChecks()
     {
-        foreach (string scenario in new[] { "School", "Legacy", "Cancel", "Changed", "ChangedAtCredential", "WrongWindow", "LostReply", "Manual", "LegacyReadFailed",
-            "PolicyDeny", "PolicyAllow", "PolicyPassword", "PolicyUsb", "EitherPassword", "EitherUsb", "Both", "BothUsbMissing", "PolicyChanged", "PolicyUnavailable" })
+        foreach (string scenario in new[] { "School", "Legacy", "Cancel", "CancelPending", "Changed", "ChangedAtCredential", "WrongWindow", "LostReply", "Manual", "LegacyReadFailed",
+            "PolicyDeny", "PolicyAllow", "PolicyPassword", "PolicyUsb", "EitherPassword", "EitherUsb", "EitherNoPassword", "Both", "BothUsbMissing", "PolicyChanged", "PolicyUnavailable" })
             RunScheduledStopSafetyCheck(scenario);
     }
 
@@ -35,13 +35,14 @@ internal static partial class Program
         string? mode = scenario switch
         {
             "PolicyDeny" => "deny", "PolicyAllow" => "allow", "PolicyPassword" => "password", "PolicyUsb" => "usb",
-            "EitherPassword" or "EitherUsb" => "either", "Both" or "BothUsbMissing" or "PolicyChanged" => "both", _ => null
+            "EitherPassword" or "EitherUsb" or "EitherNoPassword" => "either", "Both" or "BothUsbMissing" or "PolicyChanged" => "both", _ => null
         };
         var policy = mode is null ? null : new ClassroomActionPolicyState(new string('a', 64), mode, "deny");
-        var protection = new NoiseProtectionState(true, scenario != "PolicyUsb", instance, session,
+        var protection = new NoiseProtectionState(true, scenario is not ("PolicyUsb" or "EitherNoPassword"), instance, session,
             ManagementSource: legacy ? "Local" : "School", ClassroomPolicy: policy);
         using var end = new CancellationTokenSource();
         var writes = new ConcurrentQueue<HostRequest>();
+        var delayedGrant = new TaskCompletionSource<HostResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         int revision = 4, legacyReads = 0, stopped = 0, scheduleChanged = 0, policyChanged = 0;
         var server = Task.Run(() => WorkspaceProxy(pipe, request =>
         {
@@ -72,6 +73,7 @@ internal static partial class Program
                     return Task.FromResult(Answer(auth: protection));
                 case "noise.management.command":
                     writes.Enqueue(request);
+                    if (scenario == "CancelPending") return delayedGrant.Task;
                     if (scenario == "BothUsbMissing")
                         return Task.FromResult(new HostResponse(1, request.RequestId, "Rejected", "CLASSROOM_USB_REQUIRED", "USB absent"));
                     return Task.FromResult(Answer(auth: protection with { Ticket = ticket }));
@@ -88,49 +90,15 @@ internal static partial class Program
             }
         }, end.Token));
         var window = new StudyMonitoringWindow(pipe, () => { });
-        var type = typeof(MainWindow).Assembly.GetType("NPEduTools.App.NoiseManagementDialog")!;
-        bool sawConfirmation = false, submittedCredential = false, sawMissingUsb = false;
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
-        timer.Tick += (_, _) =>
+        var review = (WorkspaceReview)window.FindName("StopReview");
+        var verification = (WorkspaceVerification)window.FindName("StopVerification");
+        var secret = (PasswordBox)verification.FindName("ManagementPassword");
+        bool submittedCredential = false;
+        void Press(Button button)
         {
-            if (Application.Current.Windows.OfType<StudyActionConfirmation>().FirstOrDefault(d => d.IsVisible) is { } confirmation)
-            {
-                sawConfirmation = Button(confirmation, "CancelAction").IsDefault &&
-                    ((TextBlock)confirmation.FindName("EffectText")).Text.Contains("后台保持运行");
-                if (scenario == "School") Snapshot(confirmation, "school-scheduled-stop-confirmation.png");
-                if (scenario == "Cancel") confirmation.Close();
-                else
-                {
-                    if (scenario == "Changed") Interlocked.Increment(ref revision);
-                    if (scenario == "PolicyChanged") Interlocked.Exchange(ref policyChanged, 1);
-                    Click(confirmation, "ConfirmAction");
-                }
-            }
-            if (Application.Current.Windows.Cast<Window>().FirstOrDefault(d => d.GetType() == type && d.IsVisible) is not { } dialog) return;
-            if (!submittedCredential)
-            {
-                submittedCredential = true;
-                if (scenario == "ChangedAtCredential") Interlocked.Exchange(ref scheduleChanged, 1);
-                var secret = (PasswordBox)type.GetField("_old", WorkspaceFlags)!.GetValue(dialog)!;
-                if (scenario == "EitherUsb")
-                {
-                    secret.Password = "discard-on-factor-switch";
-                    ExitVisuals(dialog).OfType<RadioButton>().Single(button => Equals(button.Content, "使用教师 U 盘")).IsChecked = true;
-                    Assert(!secret.IsVisible && secret.Password.Length == 0, "choosing USB must clear and hide the alternative password");
-                }
-                bool usbOnly = scenario is "PolicyUsb" or "EitherUsb";
-                Assert(secret.IsVisible != usbOnly, "wrong credential input for " + scenario);
-                if (!usbOnly) secret.Password = "isolated-demo-credential";
-                if (scenario == "Both") Snapshot(dialog, "scheduled-stop-password-and-usb.png");
-                if (scenario == "EitherUsb") Snapshot(dialog, "scheduled-stop-either-usb.png");
-                ((Button)type.GetField("_submit", WorkspaceFlags)!.GetValue(dialog)!).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-            }
-            else if (scenario == "BothUsbMissing" && ExitVisuals(dialog).OfType<TextBlock>().Any(text => text.Text.Contains("未检测到本班获准")))
-            {
-                sawMissingUsb = true;
-                dialog.Close();
-            }
-        };
+            button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            window.UpdateLayout();
+        }
         try
         {
             Exercise(window, _ =>
@@ -155,21 +123,70 @@ internal static partial class Program
                 else
                 {
                     PumpUntil(() => button.IsVisible && button.IsEnabled, "scheduled stop unavailable for a matching current window");
-                    timer.Start();
                     Click(window, "StopScheduledButton");
+                    window.UpdateLayout();
+                    Assert(review.IsVisible && Window.GetWindow(review) == window && !button.IsVisible &&
+                        FocusManager.GetFocusedElement(window) == review.CancelButton && review.Notice.Text.Contains("后台保持运行"),
+                        "stop must explain the scope inline and initially focus continuing to monitor");
+                    if (scenario == "School") Snapshot(window, "school-scheduled-stop-confirmation.png");
+                    if (scenario == "Changed") Interlocked.Increment(ref revision);
+                    if (scenario == "PolicyChanged") Interlocked.Exchange(ref policyChanged, 1);
+                    Press(scenario == "Cancel" ? review.CancelButton : review.AcceptButton);
+                    if (scenario == "CancelPending")
+                        Assert(window.StopProgress.IsVisible && !button.IsVisible, "overview flashed during authorization checks");
+                    Press(review.AcceptButton); // A queued second click cannot submit again.
+                    if (scenario is not ("Cancel" or "Changed" or "PolicyChanged" or "PolicyAllow"))
+                    {
+                        PumpUntil(() => verification.IsVisible, "inline verification not presented for " + scenario);
+                        Assert(Window.GetWindow(verification) == window && !button.IsVisible,
+                            "verification escaped the current page or left footer actions active");
+                        if (scenario == "ChangedAtCredential") Interlocked.Exchange(ref scheduleChanged, 1);
+                        if (scenario == "EitherUsb")
+                        {
+                            secret.Password = "discard-on-factor-switch";
+                            verification.UsbChoice.IsChecked = true;
+                            Assert(!secret.IsVisible && secret.Password.Length == 0, "switch to USB retained a password");
+                        }
+                        if (scenario == "EitherNoPassword")
+                            Assert(verification.UsbChoice.IsChecked == true && !verification.PasswordChoice.IsEnabled,
+                                "an unavailable password was selected");
+                        bool usbOnly = scenario is "PolicyUsb" or "EitherUsb" or "EitherNoPassword";
+                        Assert(secret.IsVisible != usbOnly && verification.UsbHint.IsVisible ==
+                            (usbOnly || scenario is "Both" or "BothUsbMissing"), "incorrect factors for " + scenario);
+                        if (scenario == "Both") Snapshot(window, "scheduled-stop-password-and-usb.png");
+                        if (scenario == "EitherUsb") Snapshot(window, "scheduled-stop-either-usb.png");
+                        if (!usbOnly) secret.Password = "isolated-demo-credential";
+                        submittedCredential = true;
+                        Press(verification.SubmitManagement);
+                        Press(verification.SubmitManagement);
+                        Assert(secret.Password.Length == 0, "submitted secret remained in the editor");
+                        if (scenario == "CancelPending")
+                        {
+                            PumpUntil(() => !writes.IsEmpty, "verification was never requested");
+                            Press(verification.CancelManagement);
+                            delayedGrant.SetResult(new(1, writes.Single().RequestId, "Succeeded", null, "Delayed grant",
+                                NoiseProtection: protection with { Ticket = ticket }));
+                            PumpUntil(() => button.IsEnabled && button.IsVisible, "cancelled verification did not restore actions");
+                        }
+                        if (scenario == "BothUsbMissing")
+                        {
+                            PumpUntil(() => verification.ManagementError.Text.Contains("未检测到本班获准"), "missing USB not reported");
+                            Press(verification.CancelManagement);
+                        }
+                    }
                     if (scenario == "Cancel")
                         PumpUntil(() => button.IsEnabled, "cancelled stop did not return to the current scene");
                     else
                     {
                         string expected = scenario switch { "Changed" or "ChangedAtCredential" or "PolicyChanged" => "已变化",
-                            "LostReply" => "结果待确认", "BothUsbMissing" => "未取得", _ => "已受理" };
+                            "LostReply" => "结果待确认", "BothUsbMissing" or "CancelPending" => "未取得", _ => "已受理" };
                         PumpUntil(() => notice.Text?.Contains(expected) == true, "scheduled stop did not show the expected evidence: " + scenario);
                     }
-                    Assert(sawConfirmation, "stop must explain the scope and default to cancel");
+                    Assert(!review.IsVisible && !verification.IsVisible, "review remained visible after decision");
                     if (scenario is "Changed" or "Cancel" or "PolicyChanged") Assert(writes.IsEmpty, "stale or cancelled target sent a write");
-                    else if (scenario == "BothUsbMissing")
-                        Assert(sawMissingUsb && writes.Count == 1 && writes.Single().NoiseManagement?.Secret == "isolated-demo-credential",
-                            "one factor alone granted stop or triggered a new submission");
+                    else if (scenario is "BothUsbMissing" or "CancelPending")
+                        Assert(writes.Count == 1 && writes.Single().NoiseManagement?.Secret == "isolated-demo-credential",
+                            "cancelled or incomplete verification triggered a stop or duplicate submission");
                     else if (scenario == "ChangedAtCredential")
                         Assert(writes.Count == 1 && writes.TryPeek(out var grantRequest) && grantRequest.NoiseManagement is { Purpose: "stop" },
                             "a new window adopted the same session after confirmation, but the original stop was dispatched");
@@ -180,7 +197,7 @@ internal static partial class Program
                             grant.SessionId == session && grant.InstanceId == instance && sent[1].Noise == new NoiseCommand("stop", instance, 4) &&
                             sent[1].NoiseAuthorization == ticket && sent[1].Capability == "noise.command", "stop escaped its original authorization or was replayed");
                         Assert(sent[0].NoiseManagement!.ClassroomPolicyVersion == policy?.Version &&
-                            (sent[0].NoiseManagement!.Secret is null) == (scenario is "PolicyAllow" or "PolicyUsb" or "EitherUsb") &&
+                            (sent[0].NoiseManagement!.Secret is null) == (scenario is "PolicyAllow" or "PolicyUsb" or "EitherUsb" or "EitherNoPassword") &&
                             submittedCredential == (scenario != "PolicyAllow"), "wrong factor or scoped proof for " + scenario);
                         Assert(!notice.Text.Contains("已停止") && notice.Text.Contains("19:00–21:30"),
                             "receipt claimed that actual capture had ended or lost its original window");
@@ -195,7 +212,8 @@ internal static partial class Program
         }
         finally
         {
-            timer.Stop(); end.Cancel();
+            delayedGrant.TrySetCanceled();
+            end.Cancel();
             try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) when (end.IsCancellationRequested) { }
         }
     }

@@ -9,6 +9,9 @@ using NPEduTools.App;
 
 internal static partial class Program
 {
+    // Leave the same desktop clearance as MainWindow.ApplyDensity.
+    private static int FixtureWideHeight => Math.Clamp((int)SystemParameters.WorkArea.Height - 16, 600, 760);
+
     private static Size WideFixtureViewport()
     {
         // The native window cannot exceed the runner's desktop bounds. Keep a

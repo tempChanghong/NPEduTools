@@ -7,7 +7,16 @@ public partial class MainWindow
     private NpepConnectionSession? _schoolConnection;
     private NpepConnectionSession SchoolConnectionSession => _schoolConnection ??= new(
         (request, token) => HostClient.RequestAsync(_pipe, request, token), _lifetime.Token,
-        request => NoiseManagementDialog.AuthorizeAsync(this, _pipe, request));
+        AuthorizeSchoolActionAsync);
+
+    private Task<HostRequest?> AuthorizeSchoolActionAsync(HostRequest request)
+    {
+        var view = SettingsSchoolConnection.IsVisible ? SettingsSchoolConnection : _onboardingWindow?.SchoolConnection;
+        return view is { IsVisible: true } && ReferenceEquals(view.DataContext, _schoolConnection)
+            ? view.AuthorizeActionAsync(_pipe, request, _lifetime.Token)
+            : Task.FromResult<HostRequest?>(null);
+    }
+
     private void InitializeNpepConnection() => SettingsSchoolConnection.Bind(SchoolConnectionSession);
     private Task RefreshNpepAsync() => SchoolConnectionSession.RefreshAsync();
     private async Task NpepPollAsync()

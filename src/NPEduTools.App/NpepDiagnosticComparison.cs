@@ -66,7 +66,7 @@ public static class NpepDiagnosticComparison
         string? localOrigin = Origin(Text(connection, "origin")), schoolOrigin = Origin(Text(school, "backendOrigin"));
         if (localOrigin is null || schoolOrigin is null)
         {
-            Add("ORIGIN_UNAVAILABLE", "缺少有效的服务地址。请检查当前服务提供商，并让管理员重新导出学校摘要。");
+            Add("ORIGIN_UNAVAILABLE", "缺少有效的服务地址。请检查当前学校服务地址，并让管理员重新导出学校摘要。");
             return Finish("资料不足，暂时无法核对服务");
         }
         if (!string.Equals(localOrigin, schoolOrigin, StringComparison.OrdinalIgnoreCase))
@@ -107,7 +107,7 @@ public static class NpepDiagnosticComparison
             Add("CLASS_MISMATCH", "同一大屏编号的班级归属不同。请管理员核对大屏绑定和历史登记。");
             return Finish("无法对照：班级归属不一致");
         }
-        Add("BINDING_MATCHED", "服务、学校、班级和大屏编号匹配；这不等于核实了物理电脑、部署代际或当前授权。");
+        Add("BINDING_MATCHED", "服务、学校、班级和大屏编号匹配。请另行核实实际电脑、部署代际和当前授权。");
         if (At(item, "lastSeenAt") is { } received)
             Add("SCHOOL_RECEIVED_AT", "学校最近收到该登记的上报：" + received.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture) + "。");
         string? state = Text(item, "state");
@@ -116,15 +116,15 @@ public static class NpepDiagnosticComparison
             Add("REGISTRATION_INACTIVE", "学校摘要显示撤销、过期或绑定失效。先让管理员核对登记与授权，保留现有配置；不自动重新配对。");
             return Finish("找到对应绑定，但学校登记需要核对");
         }
-        if (state != "ACTIVE") Add("AUTHORIZATION_UNKNOWN", "学校登记状态未知，不能据此确认授权仍有效。");
+        if (state != "ACTIVE") Add("AUTHORIZATION_UNKNOWN", "学校登记状态未知，授权待确认。");
         if (Text(connection, "transport") is "OFFLINE" or "UNAVAILABLE")
             Add("LOCAL_TRANSPORT_UNAVAILABLE", "本机当前未确认连接。检查网络及服务状态，等待重试后重新对照。");
         if (Boolean(connection, "reportingPaused") == true || Text(connection, "transport") is "PAUSED" or "STOPPED" or "DISABLED")
-            Add("LOCAL_REPORTING_PAUSED", "本机上报已暂停或停止，学校保留的观测不会代表后续变化。核对暂停原因后再恢复。");
+            Add("LOCAL_REPORTING_PAUSED", "本机上报已暂停或停止。请核对原因后再恢复。");
         if (Text(connection, "error") == "TLS_VALIDATION_FAILED")
             Add("TLS_VALIDATION_FAILED", "本机记录了 TLS 验证失败。核对 Windows 时间、证书和服务地址；后台仍会重试，不应关闭证书校验。");
         if (Text(item, "connectivity") != "ONLINE")
-            Add("SCHOOL_NOT_RECENTLY_ONLINE", "学校没有近期在线观测。失联不代表软件已经退出；检查后台和网络后刷新学校概览。");
+            Add("SCHOOL_NOT_RECENTLY_ONLINE", "学校近期未收到在线状态。请检查后台和网络，再刷新学校概览。");
         var local = desktop["localCache"] as JsonObject;
         var status = item["status"] as JsonObject;
         if (Boolean(local, "available") != true || status is null)
@@ -134,7 +134,7 @@ public static class NpepDiagnosticComparison
             string? mode = Text(local, "mode") switch { "Daily" => "DAILY", "Exam" => "EXAM", "Unconfigured" => "UNCONFIGURED", _ => null };
             string? remoteMode = Allowed(Text(status, "mode"), "DAILY EXAM UNCONFIGURED");
             if (mode is null || remoteMode is null) Add("MODE_UNKNOWN", "至少一端模式未知。先在大屏核实模式，再刷新学校概览。");
-            else if (mode != remoteMode) Add("MODE_OBSERVATIONS_DIFFER", "两端观测到的模式不同。可能是缓存或上报延迟；核实当前模式并重新导出，不能据此判定切换失败。");
+            else if (mode != remoteMode) Add("MODE_OBSERVATIONS_DIFFER", "两端记录的模式不同，可能有上报延迟。请核实当前模式并重新导出。");
             else Add("MODE_OBSERVATIONS_AGREE", "两端模式观测一致，仅表示这两份记录一致。");
             if (remoteMode == "DAILY" && Text(status["classIsland"] as JsonObject, "connection") is "DISCONNECTED" or "UNKNOWN")
                 Add("CLASSISLAND_NEEDS_REVIEW", "学校观测到日常模式下课程桥接未就绪。到大屏核对 ClassIsland 与时间桥接；考试看板断开在日常模式下不单独算异常。");

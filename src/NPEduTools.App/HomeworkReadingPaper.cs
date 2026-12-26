@@ -8,6 +8,11 @@ namespace NPEduTools.App;
 
 internal sealed class HomeworkReadingPaper : FrameworkElement
 {
+    // Only the high-contrast dictionary supplies this override. Invalidate paint, never pagination.
+    internal static readonly DependencyProperty ContrastInkProperty = DependencyProperty.RegisterAttached(
+        "ContrastInk", typeof(Brush), typeof(HomeworkReadingPaper),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
     private static readonly Brush CardBrush = HomeworkReadingText.MakeBrush(24, 34, 28);
     private static readonly Pen Edge = MakePen(53, 69, 58, 1.5);
     private static readonly Pen SelectedEdge = MakePen(142, 202, 164, 2.5);
@@ -21,6 +26,7 @@ internal sealed class HomeworkReadingPaper : FrameworkElement
     internal HomeworkReadingPaper(ReadingSheet sheet, HomeworkReadingLayout mode, string family, double dpi, Action<ReadingSlice> select)
     {
         _sheet = sheet; _mode = mode; _family = family; _dpi = dpi; _select = select;
+        SetResourceReference(ContrastInkProperty, "StudyPaperContrastInk");
         ClipToBounds = true;
         AutomationProperties.SetName(this, string.Join("、", sheet.Cells.Select(c => c.Card.Slice.Work.Item.Subject)));
     }
@@ -32,8 +38,10 @@ internal sealed class HomeworkReadingPaper : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        if (_sheet.Preview is { } image)
-            dc.DrawImage(image, new Rect(RenderSize));
+        var ink = (Brush?)GetValue(ContrastInkProperty);
+        var edge = ink is null ? Edge : new Pen(ink, 1.5);
+        var selectedEdge = ink is null ? SelectedEdge : new Pen(ink, 4);
+        var fill = ink is null ? CardBrush : (Brush)FindResource("StudyReader");
         dc.PushTransform(new ScaleTransform(_sheet.Scale, _sheet.Scale));
         using var text = _sheet.Preview is null ? new HomeworkReadingText(_family, _dpi) : null;
         foreach (var cell in _sheet.Cells)
@@ -43,20 +51,29 @@ internal sealed class HomeworkReadingPaper : FrameworkElement
             if (_mode != HomeworkReadingLayout.EachItem)
             {
                 bool selected = card.Slice.Work.Item.Id == SelectedId;
-                if (text is not null || selected)
-                    Plate(dc, bounds, _sheet.Font, selected ? SelectedEdge : Edge, text is not null ? CardBrush : null);
+                Plate(dc, bounds, _sheet.Font, selected ? selectedEdge : edge, fill);
             }
             if (text is null) continue;
             var origin = new Point(bounds.X + head.Pad, bounds.Y + head.Pad);
             dc.PushTransform(new TranslateTransform(origin.X, origin.Y));
             dc.PushTransform(new ScaleTransform(head.Scale, head.Scale));
-            text.Draw(dc, head.Subject, new(), HomeworkReadingText.HeadingBrush);
-            text.Draw(dc, head.Sources, SourceOrigin(head), HomeworkReadingText.SourceBrush);
+            text.Draw(dc, head.Subject, new(), ink ?? HomeworkReadingText.HeadingBrush);
+            text.Draw(dc, head.Sources, SourceOrigin(head), ink ?? HomeworkReadingText.SourceBrush);
             dc.Pop(); dc.Pop();
             if (_mode != HomeworkReadingLayout.EachItem)
-                text.Draw(dc, card.Body, new(bounds.X + head.Pad, bounds.Y + head.BodyTop), HomeworkReadingText.BodyBrush);
+                text.Draw(dc, card.Body, new(bounds.X + head.Pad, bounds.Y + head.BodyTop), ink ?? HomeworkReadingText.BodyBrush);
         }
         dc.Pop();
+        if (_sheet.Preview is not { } image) return;
+
+        // Dense previews contain only glyphs. Reuse their alpha on a theme change, even for 2 MiB jobs.
+        if (ink is null) dc.DrawImage(image, new Rect(RenderSize));
+        else
+        {
+            dc.PushOpacityMask(new ImageBrush(image));
+            dc.DrawRectangle(ink, null, new Rect(RenderSize));
+            dc.Pop();
+        }
     }
 
     private static Point SourceOrigin(ReadingHeader head) => head.Inline
@@ -86,13 +103,6 @@ internal sealed class HomeworkReadingPaper : FrameworkElement
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(viewport.Width * resolution), (int)Math.Ceiling(viewport.Height * resolution),
             96 * resolution, 96 * resolution, PixelFormats.Pbgra32);
         var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
-        {
-            dc.PushTransform(new ScaleTransform(sheet.Scale, sheet.Scale));
-            foreach (var cell in sheet.Cells) Plate(dc, cell.Bounds, sheet.Font, Edge, CardBrush);
-            dc.Pop();
-        }
-        bitmap.Render(visual);
         DrawingContext? batch = null;
         int lineCount = 0, charCount = 0;
         try

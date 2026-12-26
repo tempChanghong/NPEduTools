@@ -34,6 +34,70 @@ public sealed class NoiseFieldReferenceTests
             "range"=>second with {MeterEvidence=second.MeterEvidence! with {Range=1}},_=>second};
         Assert.False(NoiseReferenceCalibration.Evaluate(d with {Samples=[first,second]}).Ready);
     }
+    private static NoiseReferenceDraft Classroom(double difference = 0) =>
+        Draft(difference) with { Workflow = "Classroom", StabilityDb = 0, CheckToleranceDb = 0 };
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(3, false)]
+    [InlineData(3.01, false)]
+    [InlineData(5, false)]
+    [InlineData(5.01, true)]
+    [InlineData(-8, true)]
+    [InlineData(14, true)]
+    public void Classroom_uses_both_corrections_without_halving_the_disagreement(double difference, bool warning)
+    {
+        var draft = Classroom(difference);
+        var first = draft.Samples[0] with { MinimumDbfs = -70, MaximumDbfs = -15, ReferenceMinimumDbA = 35, ReferenceMaximumDbA = 86 };
+        var result = NoiseReferenceCalibration.Evaluate(draft with { Samples = [draft.Samples[1], first] });
+        Assert.True(result.Ready);
+        Assert.Equal(90 - difference / 2, result.OffsetDb!.Value, 8);
+        Assert.Equal(difference, result.CheckErrorDb!.Value, 8);
+        Assert.Equal(warning, result.Assessment!.WarningRequired);
+        Assert.Equal(Math.Abs(difference) > 3, result.Message.Contains("偏差"));
+        Assert.Equal("NearbyLevel", result.Assessment.Scope);
+        Assert.False(NoiseReferenceCalibration.Evaluate(Draft(difference) with { Samples = [first, draft.Samples[1]] }).Ready);
+    }
+
+    [Theory]
+    [InlineData(-45, true)]
+    [InlineData(-40, true)]
+    [InlineData(-30, false)]
+    public void Classroom_does_not_claim_two_level_verification_when_inputs_disagree(double digital, bool inconsistent)
+    {
+        var draft = Classroom();
+        var result = NoiseReferenceCalibration.Evaluate(draft with { Samples = [draft.Samples[0], Point("Check", digital, 60)] });
+        Assert.True(result.Ready);
+        Assert.Equal(inconsistent, result.Assessment!.WarningRequired);
+        Assert.Equal(inconsistent ? "Inconsistent" : "TwoLevels", result.Assessment.Scope);
+    }
+
+    [Fact]
+    public void Classroom_requires_USB_but_does_not_accept_tunable_limits_or_incomplete_segments()
+    {
+        var command = new NoiseReferenceCommand("begin", Guid.NewGuid(), 0, "test-reference-secret",
+            Instrument: "DLY-2202", TimeWeighting: "Slow", MeterDevicePath: "synthetic-usb", Workflow: "Classroom");
+        Assert.True(NoiseReferenceContract.Valid(command));
+        Assert.False(NoiseReferenceContract.Valid(command with { MeterDevicePath = null }));
+        Assert.False(NoiseReferenceContract.Valid(command with { StabilityDb = 20 }));
+        Assert.False(NoiseReferenceContract.Valid(command with { CheckToleranceDb = 3 }));
+        var draft = Classroom();
+        var first = draft.Samples[0];
+        var second = draft.Samples[1];
+        var usb = second.MeterEvidence!;
+        foreach (var rejected in new[]
+        {
+            second with { Id = first.Id }, second with { WindowStartedAt = first.WindowStartedAt },
+            second with { Quality = "Interrupted" }, second with { Coverage = .89 },
+            second with { ClippedPercent = .101 }, second with { SameWindowConfirmed = false },
+            second with { ReferenceDbA = double.NaN }, second with { DigitalDbfs = double.NegativeInfinity },
+            second with { MeterEvidence = usb with { Range = 1 } }, second with { MeterEvidence = usb with { Readings = 27 } },
+            second with { MeterEvidence = usb with { SpanSeconds = 27.99 } },
+            second with { MeterEvidence = usb with { MaximumRoundTripSeconds = .501 } }
+        })
+            Assert.False(NoiseReferenceCalibration.Evaluate(draft with { Samples = [first, rejected] }).Ready);
+    }
+
     [Fact]
     public void Field_requires_USB_and_stable_mode_keeps_its_old_limits_and_separation()
     {
@@ -51,6 +115,20 @@ public sealed class NoiseFieldReferenceTests
         var good=NoiseReferenceCalibration.Evaluate(d with {Samples=[d.Samples[0],check]});Assert.True(good.Ready);Assert.Equal("TwoLevels",good.Assessment!.Scope);
         Assert.False(NoiseReferenceCalibration.Evaluate(d with {Samples=[d.Samples[0],Point("Check",-50,60)]}).Ready);
     }
+    [Fact]
+    public void Live_reading_requires_a_recent_valid_settled_frame_and_respects_time_weighting()
+    {
+        var collector = new NoiseReferenceCalibration("Check", "Slow", Epoch, "Classroom");
+        collector.Receive(new(.1, .01, .01, .0001, .1, 0, false, false), .1);
+        Assert.Null(collector.LiveDbfs(.1));
+        collector.Receive(new(.1, .01, .01, .0001, .1, 0, false, true), .2);
+        Assert.Equal(-40, collector.LiveDbfs(.3)!.Value, 6);
+        Assert.Null(collector.LiveDbfs(.19));
+        Assert.Null(collector.LiveDbfs(1.21));
+        collector.Receive(new(.1, .01, .01, .0001, .1, 0, true, true), 1.3);
+        Assert.Null(collector.LiveDbfs(1.3));
+    }
+
     [Fact]
     public void Thirty_second_collector_uses_energy_and_never_finishes_at_the_old_ten_second_limit()
     {

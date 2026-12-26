@@ -69,7 +69,6 @@ internal static partial class Program
         }, lifetime.Token));
         var client = dispatcher.Invoke(() => new RecordingClient(dispatcher, pipe), DispatcherPriority.Normal);
         var window = new RecordingWindow(client, pipe, () => Task.FromResult(Inventory()));
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(35) };
         try
         {
             Exercise(window, owner =>
@@ -79,58 +78,72 @@ internal static partial class Program
                 void ExpectReady() => PumpUntil(() => Button(window, "RecordStart").IsEnabled, "manual recording did not become ready");
                 ExpectReady();
                 window.Width = 1160; window.Height = 780;
-                Assert(Label("ReadySummary").Contains("前排教学大屏") && Label("ReadySummary").Contains("讲台麦克风") &&
-                    Label("ReadySummary").Contains("讲台扬声器"), "the initial summary hid one of the actual sources");
+                Assert(Label("ReadyDisplay").Contains("前排教学大屏") && Label("ReadyMicrophone").Contains("讲台麦克风") &&
+                    Label("ReadySpeaker").Contains("讲台扬声器"), "the initial summary hid one of the actual sources");
                 Snapshot(window, "01-wide-ready-sources.png");
                 Start(); PumpUntil(() => Label("RecordingError").Contains("无法核实"), "an uncertain rule was accepted");
                 Volatile.Write(ref mode, "deny"); Start(); PumpUntil(() => Label("RecordingError").Contains("学校已禁止"), "school denial missing");
                 Assert(writes.IsEmpty, "unknown policy or denial sent a mutation");
                 Checks.Add("Source summary resolves Windows default endpoints by name. Unknown and denied policies emit zero mutations.");
-                Click(window, "EditSettings"); Check(window, "MicrophoneSound").IsChecked = false; Click(window, "ReturnRecordingSettings");
+                Click(window, "EditSettings"); Check(window, "MicrophoneSound").IsChecked = false; Click(window, "SaveSettings");
+                Assert(RecordingWindow.ReadSavedOptions(pipe) is { Microphone: false }, "authorization fixture did not save the microphone selection");
                 window.MinHeight = 0; window.Width = 840; window.Height = 480;
                 Volatile.Write(ref mode, "both");
-                string scenario = "cancel";
-                Exception? modalFailure = null;
-                timer.Tick += (_, _) =>
+                var verification = window.StartVerification;
+                void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                void OpenVerification()
                 {
-                    if (Application.Current.Windows.OfType<NoiseManagementDialog>().FirstOrDefault(d => d.IsVisible) is not { } dialog) return;
-                    timer.Stop();
-                    try
-                    {
-                        var labels = ExitVisuals(dialog).OfType<TextBlock>().Select(t => t.Text).ToArray();
-                        string expectedSpeaker = useSecondSpeaker ? "教室扩声器" : "讲台扬声器";
-                        Assert(dialog.Title == "开始手动录课 · 管理验证" &&
-                            labels.Any(t => t.Contains("前排教学大屏") && t.Contains(expectedSpeaker) && t.Contains("麦克风　关闭")),
-                            "the grant dialog did not identify the screen and both audio choices");
-                        if (scenario == "cancel") { dialog.Close(); return; }
-                        if (scenario == "change-default") useSecondSpeaker = true;
-                        if (scenario == "move-screen") displayLeft += 1920;
-                        if (scenario == "accept") Snapshot(dialog, "02-narrow-verify-sources.png");
-                        ExitVisuals(dialog).OfType<PasswordBox>().Single(b => b.IsVisible).Password = "synthetic-admin-key";
-                        ExitVisuals(dialog).OfType<Button>().Single(b => b.IsDefault)
-                            .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-                    }
-                    catch (Exception error) { modalFailure = error; dialog.Close(); }
-                };
-                void ViaDialog(string action, Func<bool> finished)
-                {
-                    scenario = action;
-                    timer.Start(); Start();
-                    PumpUntil(() => modalFailure is not null || finished(), "recording verification did not settle: " + scenario);
-                    if (modalFailure is not null) throw modalFailure;
+                    Start();
+                    PumpUntil(() => verification.IsVisible, "recording start did not open inline verification");
+                    window.UpdateLayout();
+                    string expectedSpeaker = useSecondSpeaker ? "教室扩声器" : "讲台扬声器";
+                    Assert(Window.GetWindow(verification) == window && !window.RecordingHeading.IsVisible &&
+                        !window.RecordingBodyScroll.IsVisible && !window.RecordingCommandBar.IsVisible &&
+                        !Application.Current.Windows.OfType<NoiseManagementDialog>().Any(d => d.IsVisible),
+                        "verification opened a new window or left recording actions visible");
+                    Assert(verification.ManagementHeading.Text == "开始手动录课 · 管理验证" &&
+                        verification.ManagementTarget.Text.Contains("前排教学大屏") && verification.ManagementTarget.Text.Contains("1920 × 1080") &&
+                        verification.TargetDetail.Text.Contains(expectedSpeaker) && verification.TargetDetail.Text.Contains("麦克风　　关闭") &&
+                        verification.UsbInstructions.Text.Contains("开始录制后即可拔出") && Equals(verification.SubmitManagement.Content, "验证并开始录制"),
+                        "verification did not identify the selected screen, both audio choices and the recording action");
                 }
-                ViaDialog("cancel", () => Label("RecordingError").Contains("已取消"));
+                void VerifyStart(string scenario, Func<bool> finished)
+                {
+                    OpenVerification();
+                    if (scenario == "change-default") useSecondSpeaker = true;
+                    if (scenario == "move-screen") displayLeft += 1920;
+                    if (scenario == "accept") Snapshot(window, "02-narrow-verify-sources.png");
+                    verification.ManagementPassword.Password = "synthetic-admin-key";
+                    Press(verification.SubmitManagement);
+                    Press(verification.SubmitManagement);
+                    PumpUntil(finished, "recording verification did not settle: " + scenario);
+                    Assert(!verification.IsVisible && verification.ManagementPassword.Password.Length == 0, "verification was not cleared");
+                }
+                OpenVerification();
+                verification.ManagementPassword.Password = "discard-on-cancel";
+                Press(verification.CancelManagement);
+                PumpUntil(() => Label("RecordingError").Contains("已取消") && window.RecordStart.IsEnabled, "cancel did not restore the start action");
+                Assert(verification.ManagementPassword.Password.Length == 0 &&
+                    System.Windows.Input.FocusManager.GetFocusedElement(window) == window.RecordStart, "cancel retained the password or lost focus");
+                OpenVerification();
+                verification.ManagementPassword.Password = "discard-on-takeover";
+                Volatile.Write(ref state, new RecordingState("Recording", "自动录课进行中", Control: new("Automatic", Guid.NewGuid(), "", 0, 0)));
+                PumpUntil(() => !verification.IsVisible && window.RecordStop.IsVisible, "automatic takeover left stale verification visible");
+                Assert(verification.ManagementPassword.Password.Length == 0 && writes.IsEmpty, "automatic takeover retained a password or sent a request");
+                Volatile.Write(ref state, new RecordingState("Idle", "准备录制"));
+                ExpectReady();
+                Checks.Add("Automatic recording preempts the embedded start verification and clears the unsent password.");
                 Assert(writes.IsEmpty, "cancelling credential entry sent a write");
                 foreach (string change in new[] { "change-default", "move-screen" })
                 {
-                    ViaDialog(change, () => Button(window, "RecordStart").IsEnabled && Label("RecordingError").Contains("来源已变化"));
+                    VerifyStart(change, () => Button(window, "RecordStart").IsEnabled && Label("RecordingError").Contains("来源已变化"));
                     Assert(writes.All(r => r.NoiseManagement?.Purpose == "start-manual-recording"),
                         "recording started despite a changed default endpoint or screen capture region");
                 }
                 Checks.Add("No recording starts after cancellation, a default-audio change, or a moved capture screen during authentication.");
-                ViaDialog("accept", () => Label("RecordingPhase") == "录制中");
+                VerifyStart("accept", () => Label("RecordingPhase") == "录制中");
                 var issued = writes.TakeLast(2).ToArray();
-                Assert(issued is [{ NoiseManagement: { RecordingTarget: { Options: { SystemAudio: true, Microphone: false } } target } grant },
+                Assert(writes.Count == 4 && issued is [{ NoiseManagement: { RecordingTarget: { Options: { SystemAudio: true, Microphone: false } } target } grant },
                     { Recording: { Action: "start" } startRequest }] && target == startRequest &&
                     grant.ClassroomPolicyVersion == version && grant.TargetRequestId == issued[1].RequestId &&
                     issued[1].NoiseAuthorization == ticket && target.ClientId is not null && target.Options.SpeakerId == speakerB &&
@@ -141,7 +154,10 @@ internal static partial class Program
                 Volatile.Write(ref mode, "deny"); int priorReads = Volatile.Read(ref reads);
                 Click(window, "RecordPause"); PumpUntil(() => Label("RecordingPhase") == "已暂停", "pause unavailable");
                 Click(window, "RecordPause"); PumpUntil(() => Label("RecordingPhase") == "录制中", "resume unavailable");
-                Click(window, "RecordStop"); PumpUntil(() => Label("RecordingPhase") == "已保存", "stop unavailable");
+                Click(window, "RecordStop");
+                Assert(window.StopReview.IsVisible, "stop bypassed inline review");
+                window.StopReview.AcceptButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => Label("RecordingPhase") == "已保存", "stop unavailable");
                 var controls = writes.TakeLast(3).ToArray();
                 Assert(controls.Select(r => r.Recording?.Action).SequenceEqual(["pause", "resume", "stop"]) &&
                     controls.All(r => r.NoiseAuthorization is null && r.Recording?.Control?.SessionId == controls[0].Recording?.Control?.SessionId) &&
@@ -158,7 +174,7 @@ internal static partial class Program
                 Checks.Add("An explicit denial of the next recording survives refresh of the previously saved result, with zero extra writes.");
                 Volatile.Write(ref mode, "both"); Volatile.Write(ref rejectAuthorizedStart, true);
                 int beforeRejectedStart = writes.Count;
-                ViaDialog("host-rejected", () => Label("RecordingStartRefusal").Contains("本次录课未开始") &&
+                VerifyStart("host-rejected", () => Label("RecordingStartRefusal").Contains("本次录课未开始") &&
                     Label("RecordingStartRefusal").Contains("重新核对本班权限"));
                 int afterHostReply = Volatile.Read(ref statusReads);
                 PumpUntil(() => Volatile.Read(ref statusReads) >= afterHostReply + 2, "post-rejection status polling stalled");
@@ -169,6 +185,23 @@ internal static partial class Program
                 Snapshot(window, "05-narrow-host-refused-original-saved.png");
                 Checks.Add("A confirmed Host MANAGEMENT_REQUIRED after authorization retains its actual saved recording and the explicit refusal across normal refresh.");
                 Volatile.Write(ref rejectAuthorizedStart, false);
+                Volatile.Write(ref mode, "either");
+                OpenVerification();
+                verification.ManagementPassword.Password = "discard-on-switch";
+                verification.UsbChoice.IsChecked = true;
+                Assert(!verification.ManagementPassword.IsVisible && verification.ManagementPassword.Password.Length == 0 &&
+                    verification.UsbHint.IsVisible, "switching recording verification to USB retained a password");
+                int beforeUsb = writes.Count;
+                Press(verification.SubmitManagement);
+                PumpUntil(() => Label("RecordingPhase") == "录制中", "USB verification did not start recording");
+                Assert(writes.Skip(beforeUsb).ToArray() is [{ NoiseManagement: { Secret: null, RecordingTarget: { } usbTarget } },
+                    { Recording: { } usbStart, NoiseAuthorization: { } usbTicket }] && usbTarget == usbStart && usbTicket == ticket,
+                    "USB recording sent a password or did not use its own target and grant");
+                Click(window, "RecordStop");
+                Assert(window.StopReview.IsVisible, "stop bypassed inline review");
+                window.StopReview.AcceptButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => Label("RecordingPhase") == "已保存", "USB recording did not stop");
+                Checks.Add("Switching to teacher USB clears the typed password and authorizes exactly the displayed recording sources.");
                 Volatile.Write(ref mode, "old"); int before = writes.Count; Start();
                 PumpUntil(() => Label("RecordingPhase") == "录制中", "an old Host could not start");
                 Assert(writes.Count == before + 1 && writes.Last() is { NoiseAuthorization: null, Recording.Options.SpeakerId: "default" },
@@ -179,7 +212,7 @@ internal static partial class Program
         }
         finally
         {
-            timer.Stop(); window.Shutdown(); client.Detach(); lifetime.Cancel();
+            window.Shutdown(); client.Detach(); lifetime.Cancel();
             var done = client.DisposeAsync().AsTask(); PumpUntil(() => done.IsCompleted, "recording client did not stop"); done.GetAwaiter().GetResult();
             try { server.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
             string preferences = StartupPreferencesStore.PathFor(pipe).Replace(".startup.json", ".recording.json", StringComparison.Ordinal);

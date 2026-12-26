@@ -3,116 +3,50 @@
     <ResourceDictionary>
     <ResourceDictionary.MergedDictionaries>
       <ResourceDictionary Source="Resources/Branding.xaml" />
+      <ResourceDictionary Source="Resources/Typography.xaml" />
       <ResourceDictionary Source="Resources/CommonControls.xaml" />
       <ResourceDictionary Source="Resources/SettingsRows.xaml" />
       <ResourceDictionary Source="Resources/TeacherControls.xaml" />
     </ResourceDictionary.MergedDictionaries>
-    <DataTemplate x:Key="ShortcutTileContent">
-      <StackPanel>
-        <Border Background="{Binding Tint}" Width="42" Height="42" CornerRadius="13" HorizontalAlignment="Center">
-          <TextBlock Text="{Binding Glyph}" FontFamily="Segoe MDL2 Assets" FontSize="21" Foreground="{Binding Ink}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-        </Border>
-        <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,9,0,0" />
-        <TextBlock Text="{Binding KindLabel}" FontSize="11" Foreground="#718089" HorizontalAlignment="Center" Margin="0,3,0,0" />
-      </StackPanel>
-    </DataTemplate>
-    <DataTemplate x:Key="ShortcutContent">
-      <Grid ToolTip="{Binding Tip}">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
-        <Border Background="{DynamicResource TeacherPageBrush}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="1" Width="36" Height="36" CornerRadius="6" Margin="0,0,10,0">
-          <TextBlock Text="{Binding Glyph}" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="{DynamicResource TeacherTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-        </Border>
-        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-          <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-          <TextBlock FontSize="13" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"><Run Text="{Binding KindLabel, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Target, Mode=OneWay}"/></TextBlock>
-        </StackPanel>
-      </Grid>
-    </DataTemplate>
     <SolidColorBrush x:Key="Ink" Color="#202E35" />
     <SolidColorBrush x:Key="Muted" Color="#718089" />
     <SolidColorBrush x:Key="Accent" Color="#147D68" />
-    <Style TargetType="Button">
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
-      <Setter Property="FontSize" Value="14" />
-      <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="MinHeight" Value="48" />
-      <Setter Property="Padding" Value="18,10" />
-      <Setter Property="Background" Value="#EEF2F3" />
-      <Setter Property="Foreground" Value="#31434B" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="Button">
-            <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="{TemplateBinding Padding}">
-              <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True" />
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Chrome" Property="Opacity" Value="0.84" />
-              </Trigger>
-              <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="Chrome" Property="Opacity" Value="0.65" />
-              </Trigger>
-              <Trigger Property="IsEnabled" Value="False">
-                <Setter TargetName="Chrome" Property="Opacity" Value="0.4" />
-              </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="Chrome" Property="BorderBrush" Value="#36AC99" />
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Background" Value="#147D68" />
-      <Setter Property="Foreground" Value="White" />
-    </Style>
-    <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="#718089" />
-    </Style>
-    <Style x:Key="Navigation" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="#65746F" />
-      <Setter Property="HorizontalContentAlignment" Value="Left" />
-      <Setter Property="Margin" Value="0,0,0,6" />
-      <Style.Triggers>
-        <Trigger Property="Tag" Value="active">
-          <Setter Property="Background" Value="#E2F0E9" />
-          <Setter Property="Foreground" Value="#176650" />
-        </Trigger>
-      </Style.Triggers>
-    </Style>
+    <Style TargetType="Button" BasedOn="{StaticResource TeacherButton}" />
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource TeacherPrimary}" />
+    <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource TeacherQuiet}" />
+    <Style x:Key="Navigation" TargetType="Button" BasedOn="{StaticResource TeacherNavigation}" />
     <Style TargetType="TextBox">
-      <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+      <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
       <Setter Property="FontSize" Value="14" />
       <Setter Property="Padding" Value="12" />
       <Setter Property="MinHeight" Value="46" />
-      <Setter Property="Background" Value="#F6F8F9" />
-      <Setter Property="Foreground" Value="#202E35" />
-      <Setter Property="BorderBrush" Value="#DCE3E6" />
+      <Setter Property="Background" Value="{DynamicResource TeacherSurfaceBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
+      <Setter Property="Validation.ErrorTemplate" Value="{x:Null}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource TeacherInputLineBrush}" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="SelectionBrush" Value="#B8DECF" />
+      <Setter Property="SelectionBrush" Value="{DynamicResource TeacherSelectedBrush}" />
       <Setter Property="SelectionOpacity" Value="0.6" />
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
-        <Border x:Name="InputSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8">
-          <ScrollViewer x:Name="PART_ContentHost" />
-        </Border>
+        <Grid>
+          <Border x:Name="InputSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" />
+          <ScrollViewer x:Name="PART_ContentHost" Margin="1" />
+        </Grid>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="#9ABDAF" /></Trigger>
-          <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="#147D68" /></Trigger>
-          <Trigger Property="Validation.HasError" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="#B95853" /></Trigger>
-          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="InputSurface" Property="Opacity" Value="0.45" /></Trigger>
+          <Trigger Property="TextBoxBase.IsReadOnly" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherControlLineBrush}" /></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" /></Trigger>
+          <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherAccentBrush}" /><Setter TargetName="InputSurface" Property="BorderThickness" Value="2" /></Trigger>
+          <Trigger Property="Validation.HasError" Value="True"><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherErrorBrush}" /><Setter TargetName="InputSurface" Property="BorderThickness" Value="2" /></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource TeacherDisabledBrush}" /><Setter TargetName="InputSurface" Property="Background" Value="{DynamicResource TeacherPageBrush}" /><Setter TargetName="InputSurface" Property="BorderBrush" Value="{DynamicResource TeacherDisabledBrush}" /></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="Switch" TargetType="CheckBox">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}" />
       <Setter Property="FontSize" Value="14" />
-      <Setter Property="Foreground" Value="#202E35" />
+      <Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" />
       <Setter Property="MinHeight" Value="48" />
       <Setter Property="Template">
         <Setter.Value>
@@ -123,21 +57,23 @@
                 <ColumnDefinition Width="52" />
               </Grid.ColumnDefinitions>
               <ContentPresenter VerticalAlignment="Center" Margin="0,0,16,0" />
-              <Border x:Name="Track" Grid.Column="1" Background="#D8E0E3" CornerRadius="13" Width="44" Height="26" VerticalAlignment="Center">
-                <Ellipse x:Name="Knob" Fill="White" Width="20" Height="20" HorizontalAlignment="Left" Margin="3" />
+              <Border x:Name="SwitchFocus" Grid.Column="1" BorderBrush="{DynamicResource TeacherTextBrush}" BorderThickness="2"
+                      CornerRadius="17" Height="34" Visibility="Hidden" IsHitTestVisible="False" />
+              <Border x:Name="Track" Grid.Column="1" Background="{DynamicResource TeacherControlLineBrush}" CornerRadius="13" Width="44" Height="26" VerticalAlignment="Center">
+                <Ellipse x:Name="Knob" Fill="{DynamicResource TeacherSurfaceBrush}" Width="20" Height="20" HorizontalAlignment="Left" Margin="3" />
               </Border>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Track" Property="Background" Value="#147D68" />
+                <Setter TargetName="Track" Property="Background" Value="{DynamicResource TeacherAccentBrush}" />
+                <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource TeacherOnAccentBrush}" />
                 <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
               </Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Opacity" Value="0.45" />
               </Trigger>
               <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="Track" Property="BorderBrush" Value="#263F48" />
-                <Setter TargetName="Track" Property="BorderThickness" Value="1" />
+                <Setter TargetName="SwitchFocus" Property="Visibility" Value="Visible" />
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>

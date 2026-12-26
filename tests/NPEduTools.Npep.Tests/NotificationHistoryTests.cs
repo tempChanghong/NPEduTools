@@ -179,6 +179,100 @@ public sealed class NotificationHistoryTests
         Assert.Equal(published.PublicationId, Assert.Single(state.Items).PublicationId);
     }
 
+    [Theory]
+    [InlineData(4999, 2)]
+    [InlineData(5000, 1)]
+    [InlineData(5000, 21)]
+    [InlineData(40, 1)]
+    public async Task FullStoreDrainsExistingReceiptsBeforePublishingWholeSnapshot(int count, int incoming)
+    {
+        using var directory = new TestDirectory();
+        var server = new FakeServer();
+        var notices = Enumerable.Range(0, incoming).Select(i => Notice($"new-{i}", null) with { Content = new string('x', 2000) }).ToArray();
+        var snapshotId = Guid.NewGuid().ToString("D");
+        var sent = new System.Collections.Concurrent.ConcurrentQueue<NoticeReceipt[]>();
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        NpepApi Api(string origin) => new(origin, new Handler(async request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/notifications", StringComparison.Ordinal))
+                return Reply(request, new()
+                {
+                    ["snapshotId"] = snapshotId, ["serverTime"] = Now.AddMinutes(1).ToString("O"),
+                    ["pollAfterSeconds"] = 10, ["items"] = JsonSerializer.SerializeToNode(
+                        request.RequestUri.Query.Contains("cursor=more") ? notices.Skip(20) : notices.Take(20), Protocol.Json),
+                    ["nextCursor"] = incoming > 20 && !request.RequestUri.Query.Contains("cursor=more") ? "more" : null
+                });
+            if (!request.RequestUri.AbsolutePath.EndsWith("/notification-receipts", StringComparison.Ordinal))
+                return await server.Send(request);
+            var batch = JsonNode.Parse(await request.Content!.ReadAsStringAsync())!["events"]!.Deserialize<NoticeReceipt[]>(Protocol.Json)!;
+            sent.Enqueue(batch);
+            first.TrySetResult();
+            await release.Task;
+            return Reply(request, new() { ["results"] = new JsonArray(batch.Select(r => (JsonNode)new JsonObject
+                { ["eventId"] = r.EventId, ["status"] = "DUPLICATE" }).ToArray()) });
+        }));
+
+        var seed = new InboxData();
+        using (var device = new NpepDevice(directory.Path, Api))
+        {
+            await server.ActivateAsync(device);
+            seed.Scope = device.NotificationScope();
+        }
+        for (int n = 0; n < count; n++)
+        {
+            seed.Progress.Add($"old-{n}:1", new());
+            seed.Outbox.Add(new(Guid.NewGuid().ToString("D"), $"old-{n}", 1, "RECEIVED", Now));
+        }
+        if (count == 40)
+        {
+            // Each 191-character ASCII key plus JSON delimiters and revision costs 196 bytes.
+            int space = 16 * 1024 * 1024 - JsonSerializer.SerializeToUtf8Bytes(seed, Protocol.Json).Length - 1024;
+            for (int n = 0; n < space / 196; n++) seed.ExpiredThrough.Add($"archived-{n:D182}", 1);
+        }
+        Write(directory.Path, seed);
+        var probe = new NpepInbox(directory.Path);
+        Assert.Throws<NotificationCapacityException>(() => probe.Apply(seed.Scope, new(Now.AddMinutes(1), 10, notices)));
+
+        await using var runtime = new NpepRuntime(() => new(directory.Path, Api), "notice-capacity", () => new(1, Guid.NewGuid(), "Succeeded", null, ""));
+        NpepInboxState View() => runtime.Handle(new(1, Guid.NewGuid(), "npep.notifications", Notification: new("poll"))).Inbox!;
+        try
+        {
+            await first.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            Assert.False(View().CanPresent);
+            Assert.Empty(View().Items);
+            Assert.Equal(seed.Outbox, Read(directory.Path).Outbox);
+        }
+        finally { release.TrySetResult(); }
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        while (!View().CanPresent) await Task.Delay(30, deadline.Token);
+        int drained = incoming > 20 ? 40 : 20;
+        Assert.Equal(seed.Outbox.Take(drained), sent.SelectMany(x => x));
+        var persisted = Read(directory.Path);
+        Assert.Equal(notices, persisted.Items);
+        Assert.Equal(seed.Outbox.Skip(drained), persisted.Outbox.Take(count - drained));
+        Assert.Equal(notices.Select(n => n.PublicationId), persisted.Outbox.Skip(count - drained).Select(r => r.PublicationId));
+        Assert.All(persisted.Outbox.Skip(count - drained), r => Assert.Equal("RECEIVED", r.Stage));
+        Assert.Equal(persisted.Outbox.Count, persisted.Outbox.Select(r => r.EventId).Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData("ACTIVE", true, false, "BUSY", "请稍候")]
+    [InlineData("ACTIVE", false, true, "PAUSED", "恢复互联")]
+    [InlineData("UNPAIRED", false, false, "UNPAIRED", "尚未配对")]
+    [InlineData("SUSPENDED", false, false, "SUSPENDED", "联系学校管理员")]
+    [InlineData("ACTIVE", false, false, "DISABLED", "暂时无法接收")]
+    public void InactiveInboxReturnsOnlyActionableStatus(string state, bool busy, bool paused, string reason, string hint)
+    {
+        var inbox = NpepRuntime.InactiveNotificationInbox(new(0, state, "STOPPED", "", Busy: busy, ReportingPaused: paused));
+        Assert.Equal(reason, inbox.Connection);
+        Assert.Contains(hint, inbox.Message);
+        Assert.Null(inbox.Scope);
+        Assert.Null(inbox.Current);
+        Assert.Empty(inbox.Items);
+        Assert.False(inbox.CanPresent);
+    }
+
     private static string InboxPath(string path) => Path.Combine(path, "npep.notifications.dpapi");
     private static NpepNotice Notice(string id, DateTimeOffset? expiresAt) =>
         new(id, 1, "测试通知", "测试正文", "NORMAL", Now.AddHours(-1), expiresAt, "学校", true);

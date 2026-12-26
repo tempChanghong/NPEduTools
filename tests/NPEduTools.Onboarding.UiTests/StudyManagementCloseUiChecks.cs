@@ -16,21 +16,62 @@ internal static partial class Program
         foreach (bool disconnect in new[] { false, true })
             try { StudyManagementCloseCheck(manual, shutdown, disconnect); }
             catch (Exception error) { errors.Add(new InvalidOperationException($"manual={manual}, shutdown={shutdown}, disconnect={disconnect}: {error.Message}", error)); }
+        foreach (var scenario in new[] { "manage", "disconnect", "shutdown", "hidden", "invalidated", "hold" })
+            try { StudyManagementCloseCheck(true, scenario == "shutdown", scenario == "disconnect", scenario); }
+            catch (Exception error) { errors.Add(new InvalidOperationException($"manual preparation/{scenario}: {error.Message}", error)); }
         if (errors.Count > 0) throw new AggregateException(errors);
+        CheckSchoolPreparationControls();
     }
-    private static void StudyManagementCloseCheck(bool manual, bool shutdown, bool disconnect)
+    private static void CheckSchoolPreparationControls()
+    {
+        var source = StudyFixture("Preparing", -60);
+        var display = new StudyDisplayService(() => ("school-preparation", true, source));
+        var state = display.Snapshot();
+        var window = new StudyWindow("NPEduTools.Test.school-preparation." + Guid.NewGuid().ToString("N"),
+            () => throw new InvalidOperationException("school preparation opened management"), muted: true);
+        try
+        {
+            Exercise(window, _ =>
+            {
+                window.Apply(state, null);
+                var surface = (StudySurface)window.Content;
+                Assert(window.IsVisible && !((Button)surface.FindName("HoldButton")).IsEnabled &&
+                    !((Button)surface.FindName("ManageButton")).IsEnabled && !((Button)surface.FindName("EndButton")).IsVisible,
+                    "manual preparation controls leaked into a school presentation");
+                var reply = display.Handle(new(1, Guid.NewGuid(), "study.hide",
+                    StudyHide: new(state.Display!.InstanceId, state.Version!, state.Window!)));
+                Assert(reply.Outcome == "Rejected" && display.Snapshot().Display?.Available == true,
+                    "school preparation accepted the manual-only hide");
+                Checks.Add("School preparation retains its existing screen and Host hide restrictions");
+                window.Shutdown();
+            });
+        }
+        finally { window.Shutdown(); }
+    }
+    private static void StudyManagementCloseCheck(bool manual, bool shutdown, bool disconnect, string? preparation = null)
     {
         string pipe = "NPEduTools.Test.manage-close." + Guid.NewGuid().ToString("N");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         using var server = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         var source = manual ? ManualOperationState() : StudyFixture();
+        if (preparation is not null)
+        {
+            var period = source.Window!;
+            source = source with
+            {
+                Phase = "Preparing", SchoolNow = period.Start.AddMinutes(-15), CaptureState = "WAITING_FRESH_SIGNAL",
+                Execution = source.Execution! with { State = "Idle", SignalFresh = false },
+                Manual = source.Manual! with { State = "Preparing", StartUtc = period.Start, EndUtc = period.End, DisplayLeadSeconds = 1800 }
+            };
+        }
+        var clock = new StudyUiClock();
         var display = new StudyDisplayService(() => ("isolated-management-close", true, source), inactivity: () => TimeSpan.Zero);
         int opened = 0;
         // Formal navigation eventually restores MainWindow. Retain a closed owner
         // to exercise that same WPF boundary without starting its device pages.
         var closedMain = shutdown ? PrivateWorkspace(pipe) : null;
-        var window = new StudyWindow(pipe, () => { opened++; closedMain?.RestoreWindow(); }, muted: true, manual: manual) { Width = 760, Height = 520 };
+        var window = new StudyWindow(pipe, () => { opened++; closedMain?.RestoreWindow(); }, muted: true, time: clock, manual: manual) { Width = 760, Height = 520 };
         var surface = (StudySurface)window.Content;
         var received = new TaskCompletionSource(); var release = new TaskCompletionSource();
         var unhandled = new List<Exception>();
@@ -52,19 +93,40 @@ internal static partial class Program
         {
             Exercise(window, _ =>
             {
-                window.Apply(display.Snapshot(), null);
+                var state = display.Snapshot();
+                window.Apply(state, null);
+                var manage = (Button)surface.FindName("ManageButton");
+                if (preparation is not null)
+                {
+                    var hold = (Button)surface.FindName("HoldButton");
+                    Assert(hold.IsEnabled && manage.IsEnabled && !((Button)surface.FindName("EndButton")).IsEnabled &&
+                        ((TextBlock)surface.FindName("NoiseStatus")).Text == "尚未开始采集",
+                        "early display must offer temporary use and management without suggesting capture or allowing an end");
+                    CheckButtonCenters(window, hold, manage);
+                }
                 response = Reply();
-                ((Button)surface.FindName("ManageButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-                PumpUntil(() => received.Task.IsCompleted, "management hide did not reach the Host");
+                if (preparation == "hold")
+                {
+                    surface.BeginHold();
+                    clock.Ms += 2000;
+                    window.Apply(state, null);
+                }
+                else manage.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => received.Task.IsCompleted || response.IsCompleted, "management hide did not reach the Host");
+                if (response.IsCompleted) response.GetAwaiter().GetResult();
+                Assert(opened == 0 && window.IsVisible, "management navigated before receiving hide confirmation");
                 if (shutdown) { closedMain?.Close(); window.Shutdown(); }
+                if (preparation == "hidden") window.HideDisplay();
+                if (preparation == "invalidated") window.Apply(state with { ProjectionPriority = true }, null);
                 release.SetResult();
                 PumpUntil(() => response.IsCompleted && !(bool)typeof(StudySurface).GetField("_busy", WorkspaceFlags)!.GetValue(surface)!, "management hide did not settle");
                 response.GetAwaiter().GetResult();
                 Application.Current.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
                 Assert(unhandled.Count == 0, "late management callback raised an unhandled UI exception: " + string.Join("; ", unhandled.Select(e => e.Message)));
-                Assert(opened == (!shutdown && !disconnect ? 1 : 0), "closed or unconfirmed presentation opened management");
+                bool navigate = !shutdown && !disconnect && preparation is null or "manage";
+                Assert(opened == (navigate ? 1 : 0), "closed, superseded or unconfirmed presentation opened management");
                 if (!shutdown) Assert(window.IsVisible == disconnect, "ordinary management hide changed its confirmation behavior");
-                Checks.Add($"Management close/manual={manual}, shutdown={shutdown}, disconnect={disconnect}: actual StudyWindow/private Host hide confirmation respects shutdown and transport uncertainty; valid navigation opens once, no capture commands");
+                Checks.Add($"Management close/manual={manual}, shutdown={shutdown}, disconnect={disconnect}, preparation={preparation ?? "none"}: actual StudyWindow/private Host hide, management opened {opened} time(s), no capture commands");
                 window.Shutdown();
             });
         }

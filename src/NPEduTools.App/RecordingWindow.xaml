@@ -5,7 +5,7 @@
  Icon="/Assets/npedutools.ico" Title="录制微课 · NPEduTools"
  Width="600" Height="760" MinWidth="540" MinHeight="630" WindowStartupLocation="CenterScreen"
  Background="{DynamicResource TeacherPageBrush}" Foreground="{DynamicResource TeacherTextBrush}"
- FontFamily="{DynamicResource SettingsBodyFont}" UseLayoutRounding="True">
+ FontFamily="{DynamicResource TeacherFont}" UseLayoutRounding="True">
   <Window.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
@@ -17,29 +17,54 @@
       <Style TargetType="CheckBox" BasedOn="{StaticResource RecordingCheck}">
         <Setter Property="MinHeight" Value="44" /><Setter Property="FontSize" Value="14" />
       </Style>
+      <Style x:Key="SourceLabel" TargetType="TextBlock" BasedOn="{StaticResource SettingsHint}">
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Margin" Value="0,5,20,5" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+      </Style>
+      <Style x:Key="SourceIcon" TargetType="TextBlock" BasedOn="{StaticResource WorkspaceGlyph}">
+        <Setter Property="Foreground" Value="{DynamicResource TeacherAccentBrush}" />
+        <Setter Property="Margin" Value="0,0,8,0" />
+      </Style>
+      <Style x:Key="SourceValue" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="Margin" Value="0,4" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+      </Style>
+      <Style x:Key="MetricValue" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource TeacherFont}" />
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+        <Setter Property="FontSize" Value="22" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="TextAlignment" Value="Center" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Margin" Value="0,5,0,0" />
+      </Style>
+      <Style x:Key="IssueCount" TargetType="TextBlock" BasedOn="{StaticResource MetricValue}">
+        <Setter Property="Foreground" Value="{DynamicResource TeacherWarningBrush}" />
+        <Style.Triggers>
+          <Trigger Property="Text" Value="0"><Setter Property="Foreground" Value="{DynamicResource TeacherTextBrush}" /></Trigger>
+        </Style.Triggers>
+      </Style>
     </ResourceDictionary>
   </Window.Resources>
   <Grid Margin="4">
     <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
-    <Grid Margin="4,0,4,12">
-      <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-      <TextBlock x:Name="RecordingHeading" Text="立即录制" FontSize="25" FontWeight="SemiBold"
-       TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
-      <Border Grid.Column="1" Style="{DynamicResource SettingsGroupSurface}" Padding="12,8">
+    <DockPanel Margin="4,0,4,10" Visibility="{Binding Visibility, ElementName=RecordingBodyScroll}">
+      <Border DockPanel.Dock="Right" Background="{DynamicResource TeacherSurfaceBrush}" CornerRadius="12" Padding="14,7">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <Grid VerticalAlignment="Center" Margin="0,0,12,0">
-            <TextBlock x:Name="RecordingClock" Text="—" FontFamily="Consolas" FontSize="21"
-             AutomationProperties.AutomationId="RecordingClock" />
-            <TextBlock x:Name="LiveRecordingClock" Text="{Binding Text, ElementName=RecordingClock}"
-             FontFamily="Consolas" FontSize="30" Visibility="Collapsed" />
-          </Grid>
+          <TextBlock x:Name="RecordingClock" Text="—" FontWeight="Medium" FontFamily="{DynamicResource TeacherFont}" Typography.NumeralAlignment="Tabular" FontSize="20" Margin="0,0,12,0"
+                     AutomationProperties.AutomationId="RecordingClock" />
           <TextBlock x:Name="RecordingPhaseMark" Margin="0,0,6,0" VerticalAlignment="Center"
-           FontSize="14" Foreground="{DynamicResource TeacherMutedBrush}" IsHitTestVisible="False" />
-          <TextBlock x:Name="RecordingPhase" Text="准备录制" FontSize="13" VerticalAlignment="Center"
-           Foreground="{DynamicResource TeacherMutedBrush}" AutomationProperties.LiveSetting="Polite" />
+                     FontSize="17" Foreground="{DynamicResource TeacherMutedBrush}" IsHitTestVisible="False" />
+          <TextBlock x:Name="RecordingPhase" Text="准备录制" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"
+                     AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
       </Border>
-    </Grid>
+      <TextBlock x:Name="RecordingHeading" Text="录课控制" FontSize="21" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"
+                 TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+    </DockPanel>
     <ScrollViewer x:Name="RecordingBodyScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
      HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
       <StackPanel Margin="4,0,4,12">
@@ -63,21 +88,53 @@
             </WrapPanel>
           </StackPanel>
         </Border>
-        <StackPanel x:Name="IdleRecordingSummary">
-          <Border Style="{DynamicResource SettingsGroupSurface}">
-            <local:SettingsRow Style="{DynamicResource SettingsRow}" Icon="M4,4 H20 V16 H4 Z M12,16 V21 M7,21 H17">
-              <local:SettingsRow.Header>
-                <StackPanel>
-                  <TextBlock Text="画面与声音" Style="{DynamicResource SettingsLabel}" />
-                  <TextBlock x:Name="ReadySummary" Text="正在读取录制设置…" Style="{DynamicResource SettingsHint}" />
-                  <TextBlock x:Name="ReadyDirectory" Style="{DynamicResource SettingsHint}" />
-                </StackPanel>
-              </local:SettingsRow.Header>
-              <Button x:Name="EditSettings" Content="修改录制设置" Style="{DynamicResource TeacherButton}"
-               Click="EditSettingsClicked" AutomationProperties.AutomationId="RecordingEditSettings" />
-            </local:SettingsRow>
-          </Border>
-        </StackPanel>
+        <Border x:Name="IdleRecordingSummary" CornerRadius="16" Style="{DynamicResource SettingsGroupSurface}" Padding="16,10,16,12">
+          <StackPanel>
+            <DockPanel>
+              <Button x:Name="EditSettings" DockPanel.Dock="Right" Content="修改录制设置" Style="{DynamicResource TeacherButton}"
+                      MinHeight="56" Click="EditSettingsClicked" AutomationProperties.AutomationId="RecordingEditSettings" />
+              <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                <TextBlock Text="画面与声音" Style="{DynamicResource SettingsLabel}" FontSize="18" />
+                <TextBlock x:Name="ReadyBudget" Style="{DynamicResource SettingsHint}" />
+              </StackPanel>
+            </DockPanel>
+            <Border Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="0,9,0,5" />
+            <TextBlock x:Name="ReadySummary" Text="正在读取录制来源…" Style="{DynamicResource SettingsHint}"
+                       Margin="0,6" AutomationProperties.LiveSetting="Polite" />
+            <Grid Grid.IsSharedSizeScope="True">
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <Grid x:Name="ReadySources" Visibility="Collapsed">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto" SharedSizeGroup="SourceHeading"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Style="{StaticResource SourceIcon}" Text="&#xE7F4;" IsHitTestVisible="False" />
+                <TextBlock Grid.Row="0" Grid.Column="1" Style="{StaticResource SourceLabel}" Text="录制屏幕" x:Name="ReadyDisplayLabel" />
+                <TextBlock Grid.Row="0" Grid.Column="2" Style="{StaticResource SourceValue}" x:Name="ReadyDisplay"
+                           AutomationProperties.LabeledBy="{Binding ElementName=ReadyDisplayLabel}" />
+                <TextBlock Grid.Row="1" Style="{StaticResource SourceIcon}" Text="&#xE767;" IsHitTestVisible="False" />
+                <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource SourceLabel}" Text="系统声音" x:Name="ReadySpeakerLabel" />
+                <TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource SourceValue}" x:Name="ReadySpeaker"
+                           AutomationProperties.LabeledBy="{Binding ElementName=ReadySpeakerLabel}" />
+                <TextBlock Grid.Row="2" Style="{StaticResource SourceIcon}" Text="&#xE720;" IsHitTestVisible="False" />
+                <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource SourceLabel}" Text="麦克风" x:Name="ReadyMicrophoneLabel" />
+                <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource SourceValue}" x:Name="ReadyMicrophone"
+                           AutomationProperties.LabeledBy="{Binding ElementName=ReadyMicrophoneLabel}" />
+                <TextBlock Grid.Row="3" Style="{StaticResource SourceIcon}" Text="&#xE714;" IsHitTestVisible="False" />
+                <TextBlock Grid.Row="3" Grid.Column="1" Style="{StaticResource SourceLabel}" Text="输出画面" x:Name="ReadyFormatLabel" />
+                <TextBlock Grid.Row="3" Grid.Column="2" Style="{StaticResource SourceValue}" x:Name="ReadyFormat"
+                           AutomationProperties.LabeledBy="{Binding ElementName=ReadyFormatLabel}" />
+              </Grid>
+              <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto" SharedSizeGroup="SourceHeading"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource SourceIcon}" Text="&#xE8B7;" IsHitTestVisible="False" />
+                <TextBlock Grid.Column="1" Style="{StaticResource SourceLabel}" Text="保存位置" x:Name="ReadyDirectoryLabel" />
+                <TextBlock Grid.Column="2" Style="{StaticResource SourceValue}" x:Name="ReadyDirectory"
+                           AutomationProperties.LabeledBy="{Binding ElementName=ReadyDirectoryLabel}" />
+              </Grid>
+            </Grid>
+          </StackPanel>
+        </Border>
         <StackPanel x:Name="RecordingSettings" Visibility="Collapsed">
           <Border Style="{DynamicResource SettingsGroupSurface}">
             <StackPanel>
@@ -90,11 +147,11 @@
               <local:SettingsRow Style="{DynamicResource SettingsRow}" Icon="M4,6 H20 M4,12 H20 M4,18 H20 M7,4 V8 M15,10 V14 M9,16 V20">
                 <local:SettingsRow.Header><TextBlock Text="画质与帧率" Style="{DynamicResource SettingsLabel}" /></local:SettingsRow.Header>
                 <WrapPanel>
-                  <ComboBox x:Name="QualityChoice" Width="150" Margin="0,0,8,4" SelectedIndex="0" SelectionChanged="ChoicesChanged"
+                  <ComboBox x:Name="QualityChoice" Width="172" Margin="0,0,8,4" SelectedIndex="0" SelectionChanged="ChoicesChanged"
                    AutomationProperties.AutomationId="RecordingQuality" AutomationProperties.Name="画质上限">
                     <ComboBoxItem Content="1080p · 清晰课件" Tag="1080" /><ComboBoxItem Content="720p · 更小文件" Tag="720" />
                   </ComboBox>
-                  <ComboBox x:Name="FpsChoice" Width="164" Margin="0,0,0,4" SelectedIndex="0" SelectionChanged="ChoicesChanged"
+                  <ComboBox x:Name="FpsChoice" Width="192" Margin="0,0,0,4" SelectedIndex="0" SelectionChanged="ChoicesChanged"
                    AutomationProperties.AutomationId="RecordingFps" AutomationProperties.Name="录制帧率">
                     <ComboBoxItem Content="8 fps · 课件与板书" Tag="8" /><ComboBoxItem Content="15 fps · 更多画面变化" Tag="15" />
                   </ComboBox>
@@ -143,13 +200,18 @@
               </local:SettingsRow>
             </StackPanel>
           </Border>
-          <TextBlock Text="扬声器播放的声音可能被麦克风再次收录。" Style="{DynamicResource SettingsHint}" Margin="0,6,0,0" />
+          <TextBlock x:Name="EchoHint" Text="扬声器播放的声音可能被麦克风再次收录。" Style="{DynamicResource SettingsHint}" Margin="0,6,0,0" />
           <Border Style="{DynamicResource SettingsGroupSurface}" Padding="16,12" Margin="0,10,0,0">
             <StackPanel>
-              <TextBlock x:Name="DirectoryLabel" Text="保存位置" Style="{DynamicResource SettingsLabel}" Margin="0,0,0,6" />
+              <DockPanel Margin="0,0,0,6">
+                <TextBlock x:Name="DirectoryLabel" Text="保存位置" Style="{DynamicResource SettingsLabel}" />
+                <TextBlock x:Name="FolderName" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TeacherAccentBrush}" FontWeight="SemiBold" />
+              </DockPanel>
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                 <TextBox x:Name="OutputDirectory" Style="{StaticResource TeacherInput}" AutomationProperties.AutomationId="RecordingDirectory"
+                 ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" LostKeyboardFocus="DirectoryLostFocus"
                  AutomationProperties.LabeledBy="{Binding ElementName=DirectoryLabel}" />
                 <Button x:Name="BrowseRecordingDirectory" Grid.Column="1" Content="选择…" Style="{DynamicResource TeacherButton}" Margin="8,0,0,0"
                  Click="BrowseClicked" AutomationProperties.AutomationId="RecordingBrowse" />
@@ -162,11 +224,54 @@
             <TextBlock x:Name="CaptureSummary" Text="正在检测录制设备…" Style="{DynamicResource SettingsHint}" VerticalAlignment="Center" />
           </DockPanel>
         </StackPanel>
-        <Border Style="{DynamicResource SettingsGroupSurface}" Padding="16,12" Margin="0,10,0,0">
+        <Border x:Name="SessionSummary" Style="{DynamicResource SettingsGroupSurface}" Padding="16,12" CornerRadius="16" Margin="0,10,0,0">
           <StackPanel>
-            <TextBlock x:Name="RecordingMessage" Text="点击开始后录制所选屏幕。" FontSize="14" TextWrapping="Wrap"
+            <StackPanel x:Name="LiveDashboard" Visibility="Collapsed" Margin="0,8,0,6">
+              <TextBlock Text="已录制时长" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"
+                         Foreground="{DynamicResource TeacherMutedBrush}" />
+              <Viewbox Stretch="Uniform" StretchDirection="DownOnly" Height="94" Margin="0,2,0,0">
+                <TextBlock x:Name="LiveRecordingClock" Text="{Binding Text, ElementName=RecordingClock}"
+                           FontFamily="{DynamicResource DisplayDigits}" FontSize="76" FontWeight="Bold" Typography.NumeralAlignment="Tabular"
+                           AutomationProperties.Name="{Binding Text, ElementName=RecordingClock}" />
+              </Viewbox>
+            </StackPanel>
+            <TextBlock x:Name="RecordingMessage" Text="正在读取录制状态…" FontSize="15" TextWrapping="Wrap"
              AutomationProperties.AutomationId="RecordingStatus" AutomationProperties.LiveSetting="Polite" />
             <TextBlock x:Name="RecordingMetrics" Style="{DynamicResource SettingsHint}" />
+            <Border x:Name="CaptureWarning" Visibility="Collapsed" Margin="0,8,0,0" Padding="12,6"
+                    Background="{DynamicResource TeacherHoverBrush}" BorderBrush="{DynamicResource TeacherWarningBrush}"
+                    BorderThickness="3,0,0,0" CornerRadius="4">
+              <TextBlock x:Name="CaptureWarningText" TextWrapping="Wrap" FontSize="14"
+                         Foreground="{DynamicResource TeacherWarningBrush}" AutomationProperties.LiveSetting="Polite" />
+            </Border>
+            <Expander x:Name="RecordingStatistics" Style="{DynamicResource TeacherExpander}" Header="录制详情" FontSize="15"
+                      AutomationProperties.Name="录制详情"
+                      Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.AutomationId="RecordingStatistics">
+              <UniformGrid Columns="4">
+                <UniformGrid.Resources>
+                  <Style TargetType="TextBlock" BasedOn="{StaticResource SettingsHint}">
+                    <Setter Property="TextAlignment" Value="Center" />
+                    <Setter Property="FontSize" Value="14" />
+                  </Style>
+                </UniformGrid.Resources>
+                <StackPanel>
+                  <TextBlock x:Name="RecordedFramesLabel" Text="已录帧数" />
+                  <TextBlock x:Name="RecordedFrames" Style="{StaticResource MetricValue}" AutomationProperties.LabeledBy="{Binding ElementName=RecordedFramesLabel}" />
+                </StackPanel>
+                <StackPanel>
+                  <TextBlock x:Name="RecordedSizeLabel" Text="数据量 (MB)" />
+                  <TextBlock x:Name="RecordedSize" Style="{StaticResource MetricValue}" AutomationProperties.LabeledBy="{Binding ElementName=RecordedSizeLabel}" />
+                </StackPanel>
+                <StackPanel>
+                  <TextBlock x:Name="DroppedFramesLabel" Text="丢帧" />
+                  <TextBlock x:Name="DroppedFrames" Style="{StaticResource IssueCount}" AutomationProperties.LabeledBy="{Binding ElementName=DroppedFramesLabel}" />
+                </StackPanel>
+                <StackPanel>
+                  <TextBlock x:Name="AudioOverrunsLabel" Text="音频缓冲异常" />
+                  <TextBlock x:Name="AudioOverruns" Style="{StaticResource IssueCount}" AutomationProperties.LabeledBy="{Binding ElementName=AudioOverrunsLabel}" />
+                </StackPanel>
+              </UniformGrid>
+            </Expander>
             <TextBlock x:Name="RecordingError" Foreground="{DynamicResource TeacherErrorBrush}" FontSize="13" TextWrapping="Wrap"
              Margin="0,8,0,0" AutomationProperties.AutomationId="RecordingError" AutomationProperties.LiveSetting="Polite">
               <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
@@ -177,8 +282,10 @@
         </Border>
       </StackPanel>
     </ScrollViewer>
-    <Border x:Name="RecordingCommandBar" Grid.Row="2" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="4,8,4,0">
-      <DockPanel>
+    <Border x:Name="RecordingCommandBar" Grid.Row="2" Visibility="{Binding Visibility, ElementName=RecordingBodyScroll}" BorderBrush="{DynamicResource TeacherLineBrush}" BorderThickness="0,1,0,0" Padding="4,8,4,0">
+      <Grid>
+      <local:WorkspaceReview x:Name="StopReview" AutomationProperties.AutomationId="RecordingStopReview"/>
+      <DockPanel x:Name="RecordingActions">
         <TextBlock x:Name="RecordingStartRefusal" DockPanel.Dock="Top" Foreground="{DynamicResource TeacherErrorBrush}"
          FontSize="14" TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite"
          AutomationProperties.AutomationId="RecordingStartRefusal">
@@ -186,22 +293,31 @@
             <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
           </Style.Triggers></Style></TextBlock.Style>
         </TextBlock>
+        <DockPanel DockPanel.Dock="Top" x:Name="SettingsNotice" Visibility="Collapsed" Margin="0,0,0,6">
+          <Button DockPanel.Dock="Right" x:Name="CheckSettings" Content="重新核对" Style="{DynamicResource TeacherButton}"
+                  Click="CheckSettingsClicked" Visibility="Collapsed" Margin="8,0,0,0" AutomationProperties.AutomationId="RecordingCheckSettings" />
+          <Button DockPanel.Dock="Right" x:Name="ResetDraft" Content="还原" Style="{DynamicResource TeacherQuiet}"
+                  Click="ResetDraftClicked" Visibility="Collapsed" Margin="8,0,0,0" AutomationProperties.Name="还原录制设置"
+                  AutomationProperties.AutomationId="RecordingResetDraft" />
+          <TextBlock x:Name="DraftStatus" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="14"
+                     Foreground="{DynamicResource TeacherWarningBrush}" AutomationProperties.LiveSetting="Polite" />
+        </DockPanel>
         <TextBlock x:Name="RecordingPreferenceFeedback" DockPanel.Dock="Top" Foreground="{DynamicResource TeacherSuccessBrush}" FontSize="13"
          TextWrapping="Wrap" Margin="0,0,0,8" AutomationProperties.AutomationId="RecordingPreferenceFeedback" AutomationProperties.LiveSetting="Polite">
           <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
             <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
           </Style.Triggers></Style></TextBlock.Style>
         </TextBlock>
-        <WrapPanel>
-          <Button x:Name="RecordStart" Content="开始录制" Style="{DynamicResource TeacherPrimary}" MinHeight="57" IsEnabled="False"
+        <WrapPanel x:Name="RecordingButtons">
+          <Button x:Name="RecordStart" Content="开始录制" Style="{DynamicResource TeacherPrimary}" MinWidth="140" FontSize="16" MinHeight="57" IsEnabled="False"
            Click="StartClicked" AutomationProperties.AutomationId="RecordingStart" Margin="0,0,8,4" />
           <Button x:Name="SaveSettings" Content="保存录制设置" Style="{DynamicResource TeacherButton}" Click="SaveSettingsClicked"
            AutomationProperties.AutomationId="RecordingSaveSettings" Margin="0,0,8,4" />
           <Button x:Name="ReturnRecordingSettings" Content="返回录制" Style="{DynamicResource TeacherQuiet}" Click="EditSettingsClicked"
            AutomationProperties.AutomationId="RecordingReturnSettings" Visibility="Collapsed" Margin="0,0,8,4" />
-          <Button x:Name="RecordPause" Content="暂停" Style="{DynamicResource TeacherButton}" MinWidth="108" MinHeight="57" Visibility="Collapsed"
+          <Button x:Name="RecordPause" Content="暂停" Style="{DynamicResource TeacherPrimary}" MinWidth="140" MinHeight="57" FontSize="16" Visibility="Collapsed"
            Click="PauseClicked" AutomationProperties.AutomationId="RecordingPause" Margin="0,0,8,4" />
-          <Button x:Name="RecordStop" Content="停止并保存" Style="{DynamicResource TeacherButton}" MinHeight="57" Visibility="Collapsed"
+          <Button x:Name="RecordStop" Content="停止并保存" Style="{DynamicResource TeacherButton}" MinWidth="140" MinHeight="57" FontSize="16" Visibility="Collapsed"
            Click="StopClicked" AutomationProperties.AutomationId="RecordingStop" Margin="0,0,8,4" />
           <Button x:Name="EditActiveBudget" Content="调整下一场体积" Style="{DynamicResource TeacherQuiet}" Visibility="Collapsed"
            Click="EditSettingsClicked" AutomationProperties.AutomationId="RecordingEditBudget" Margin="0,0,8,4" />
@@ -212,6 +328,8 @@
           <Button Content="返回主页" Style="{DynamicResource TeacherQuiet}" Click="HideClicked" AutomationProperties.AutomationId="RecordingHide" Margin="0,0,0,4" />
         </WrapPanel>
       </DockPanel>
+      </Grid>
     </Border>
+    <local:WorkspaceVerification Grid.RowSpan="3" x:Name="StartVerification" Margin="0,0,0,8" AutomationProperties.AutomationId="RecordingStartVerification"/>
   </Grid>
 </Window>

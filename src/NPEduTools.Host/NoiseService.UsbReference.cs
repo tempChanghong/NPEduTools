@@ -14,7 +14,7 @@ public sealed partial class NoiseService
             double age = _time.GetElapsedTime(observation.ReceivedTimestamp).TotalSeconds;
             if (age < 0 || age > NoiseReferenceContract.UsbMaximumRoundTripSeconds || !s.UsbReference.Receive(observation.Reading, requested, received, observation.QueuedInputDiscarded))
             {
-                s.MeterReading = null; s.MeterReceived = null; s.CalibrationInterrupted = true;
+                s.MeterReading = null; s.MeterReceived = null; s.CalibrationInterrupted = true; s.MeterInterrupted = true;
                 Fail(s, s.UsbReference.Error ?? "USB 读数已陈旧，本段作废。"); return;
             }
             var v = observation.Reading;
@@ -28,7 +28,11 @@ public sealed partial class NoiseService
         double? age = s.MeterReceived is { } at ? _time.GetElapsedTime(at).TotalSeconds : null;
         bool fresh = !s.Stop.IsCancellationRequested && s.MeterReading is not null && age is >= 0 and <= NoiseReferenceContract.UsbMaximumGapSeconds;
         return new(fresh ? s.MeterReading : null, age,
-            fresh ? "USB 连续读取中；按同一 Host 时钟取窗，仪表内部采样时间仍待实物验证。" : "仪表读数未确认或已过期，未沿用旧值。");
+            fresh ? "USB 连续读取中；按同一 Host 时钟取窗，仪表内部采样时间仍待实物验证。" : "仪表读数未确认或已过期，未沿用旧值。")
+        {
+            DigitalDbfs = s.Stop.IsCancellationRequested ? null : s.Reference?.LiveDbfs(_time.GetElapsedTime(s.Started).TotalSeconds),
+            SamplingRole = s.Reference?.SamplingRole
+        };
     }
     private async Task PollMeterAsync(Session s, IReferenceSoundMeter meter)
     {
@@ -52,7 +56,7 @@ public sealed partial class NoiseService
             lock (_sync)
             {
                 if (s.Stop.IsCancellationRequested) return;
-                s.MeterReading = null; s.MeterReceived = null; s.CalibrationInterrupted = true;
+                s.MeterReading = null; s.MeterReceived = null; s.CalibrationInterrupted = true; s.MeterInterrupted = true;
                 Fail(s, "USB 连续读取中断，本段作废；请核对仪表后重新采样。" +
                     (error is SoundMeterException e ? "（" + e.Error + "）" : ""));
             }

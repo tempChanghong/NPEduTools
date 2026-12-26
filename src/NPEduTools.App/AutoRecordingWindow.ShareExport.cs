@@ -1,7 +1,8 @@
 using System.IO;
 using System.Text.Json;
 using System.Windows;
-using System.Windows.Automation.Peers;
+using System.Windows.Automation;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using NPEduTools.Contracts;
 
@@ -16,7 +17,10 @@ public partial class AutoRecordingWindow
     }
     private CancellationTokenSource? _shareExport;
     private bool _shareYieldedToRecording;
-    private string? _shareCopy;
+    private sealed record ShareCopy(Lesson Lesson, RecordingShareReceipt Receipt);
+    private ShareCopy? _shareCopy;
+    private Lesson? _exportLesson;
+    private bool _checkingShareCopy;
     internal Func<string, IProgress<RecordingShareProgress>, CancellationToken, Task<RecordingShareReceipt>> ShareExporter { get; set; } =
         RecordingShareExportClient.ExportAsync;
 
@@ -29,10 +33,11 @@ public partial class AutoRecordingWindow
     private void UpdateMediaActionAvailability()
     {
         if (RealEvents is null) return;
+        RecoveryReview.Revalidate();
         double actionWidth = Math.Clamp(RealEvents.ActualWidth * .46, 140, 344);
         RealEvents.Tag = new MediaActionAvailability(MediaActionIdle && (!_realRecording.StateAvailable || !_realRecording.State.Active),
             CanStartShareExport,
-            !_shutdown && _recheckSession is null && _realRecording.StateAvailable && _realRecording.AutomaticAvailable,
+            !_shutdown && !RecheckBusy && _realRecording.StateAvailable && _realRecording.AutomaticAvailable,
             actionWidth);
     }
 
@@ -47,19 +52,28 @@ public partial class AutoRecordingWindow
     private async Task ExportShareCopyAsync(ExecutionRow row)
     {
         if (!CanStartShareExport ||
-            row.Video is not { } source || !_recordRows.Any(entry => entry.SessionId == row.ExportableSession &&
+            row.ExportableSession is not { } session || row.Video is not { } source || !_recordRows.Any(entry => entry.SessionId == row.ExportableSession &&
                 entry.OutputFile == source && CanOfferShareExport(entry))) return;
 
         using var export = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _shareExport = export;
         _shareYieldedToRecording = false;
-        _shareCopy = null;
-        ShareExportPanel.ToolTip = row.TimeAndSubject;
+        _exportLesson = new Lesson(session, row.TimeAndSubject);
+        BindLocator(LocateShare, _exportLesson);
+        AutomationProperties.SetName(CancelShareExportButton, "取消导出分享副本，" + row.TimeAndSubject);
         ShareExportPanel.Visibility = Visibility.Visible;
-        OpenShareCopy.Visibility = OpenShareCopyFolder.Visibility = Visibility.Collapsed;
+        if (_shareCopy is { } previous)
+        {
+            PreviousShareFeedback.Text = "上次成功 · 分享副本 · " + previous.Lesson.Label;
+            PreviousShareFeedback.Visibility = Visibility.Visible;
+            BindLocator(LocatePreviousShare, previous.Lesson);
+            Grid.SetRow(ShareCopyActions, 1);
+            LabelCopyActions(previous, previous: true);
+        }
         CancelShareExportButton.Visibility = Visibility.Visible;
         CancelShareExportButton.IsEnabled = true;
-        SetShareExportFeedback("正在检查原录课视频…", "SettingsSecondaryText");
+        SetShareExportFeedback("正在检查原视频…", "SettingsSecondaryText");
+        ShareExportFeedback.BringIntoView();
         UpdateMediaActionAvailability();
 
         var progress = new ShareDispatcherProgress(Dispatcher, value =>
@@ -67,7 +81,7 @@ public partial class AutoRecordingWindow
             if (_shutdown || _shareExport != export || export.IsCancellationRequested) return;
             string stage = value.Phase switch
             {
-                "Inspecting" => "正在检查原录课视频",
+                "Inspecting" => "正在检查原视频",
                 "Copying" => "正在创建分享副本",
                 "Analyzing" => "正在分析视频",
                 "Checking" => "正在校验分享副本",
@@ -79,7 +93,14 @@ public partial class AutoRecordingWindow
         {
             var receipt = await ShareExporter(source, progress, export.Token);
             if (_shutdown) return;
-            _shareCopy = receipt.OutputFile;
+            _shareCopy = new ShareCopy(_exportLesson, receipt);
+            Grid.SetRow(ShareCopyActions, 0);
+            PreviousShareFeedback.Visibility = Visibility.Collapsed;
+            LocatePreviousShare.Tag = null;
+            LocatePreviousShare.Visibility = Visibility.Collapsed;
+            _shareFailure = OpenFailure.None;
+            ClearShareOpenError();
+            LabelCopyActions(_shareCopy, previous: false);
             SetShareExportFeedback($"已导出分享副本（{receipt.Bytes / 1_000_000d:0.##} MB）。", "TeacherSuccessBrush");
             OpenShareCopy.ToolTip = receipt.OutputFile;
             OpenShareCopy.Visibility = OpenShareCopyFolder.Visibility = Visibility.Visible;
@@ -92,7 +113,7 @@ public partial class AutoRecordingWindow
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or
             System.ComponentModel.Win32Exception or InvalidOperationException or JsonException or ArgumentException or NotSupportedException)
         {
-            if (!_shutdown) SetShareExportFeedback("导出分享副本失败。" + error.Message, "TeacherErrorBrush");
+            if (!_shutdown) SetShareExportFeedback("本次导出失败。" + error.Message, "TeacherErrorBrush");
         }
         finally
         {
@@ -118,13 +139,51 @@ public partial class AutoRecordingWindow
 
     private void SetShareExportFeedback(string message, string brush)
     {
-        if (ShareExportFeedback.Text == message) return;
-        ShareExportFeedback.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, brush);
-        ShareExportFeedback.Text = message;
-        UIElementAutomationPeer.FromElement(ShareExportFeedback)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        if (_exportLesson is { } lesson) ShowLessonFeedback(ShareExportFeedback, lesson, message, brush);
     }
 
-    private void OpenShareCopyClicked(object sender, RoutedEventArgs e) => OpenLatestPath(_shareCopy);
-    private void OpenShareCopyFolderClicked(object sender, RoutedEventArgs e) =>
-        OpenLatestPath(_shareCopy is null ? null : Path.GetDirectoryName(_shareCopy));
+    private void ClearShareOpenError()
+    {
+        ShareOpenError.Text = "";
+        AutomationProperties.SetName(ShareOpenError, "");
+    }
+
+    private void LabelCopyActions(ShareCopy copy, bool previous)
+    {
+        string context = previous ? "上次成功，" : "";
+        OpenShareCopy.Content = previous ? "打开上次副本" : "打开分享副本";
+        OpenShareCopy.SetResourceReference(StyleProperty, previous ? "TeacherButton" : "TeacherPrimary");
+        AutomationProperties.SetName(OpenShareCopy, "打开分享副本，" + context + copy.Lesson.Label);
+        AutomationProperties.SetName(OpenShareCopyFolder, "打开副本文件夹，" + context + copy.Lesson.Label);
+    }
+
+    private async void OpenShareCopyClicked(object sender, RoutedEventArgs e)
+    {
+        if (_shutdown || _checkingShareCopy || _shareCopy is not { } copy) return;
+        _checkingShareCopy = true;
+        ShareCopyActions.IsEnabled = false;
+        try
+        {
+            await RecordingShareExportClient.VerifyReceiptFileAsync(copy.Receipt);
+            if (_shutdown || !ReferenceEquals(copy, _shareCopy)) return;
+            string file = copy.Receipt.OutputFile;
+            bool folder = sender == OpenShareCopyFolder;
+            var failure = OpenPath(folder ? Path.GetDirectoryName(file) : file, folder, _shareFailure);
+            if (_shutdown || !ReferenceEquals(copy, _shareCopy)) return;
+            _shareFailure = failure;
+            if (failure == OpenFailure.None) ClearShareOpenError();
+            else ShowLessonFeedback(ShareOpenError, copy.Lesson, OpenMessage(failure, parts: false, share: true), "TeacherErrorBrush");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            if (_shutdown || !ReferenceEquals(copy, _shareCopy)) return;
+            ShowLessonFeedback(ShareOpenError, copy.Lesson, "无法核实分享副本，请检查文件是否已移动或重新导出。", "TeacherWarningBrush");
+            ShareOpenError.BringIntoView();
+        }
+        finally
+        {
+            _checkingShareCopy = false;
+            if (!_shutdown) ShareCopyActions.IsEnabled = true;
+        }
+    }
 }

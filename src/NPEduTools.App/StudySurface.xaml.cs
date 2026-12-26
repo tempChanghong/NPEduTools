@@ -17,13 +17,14 @@ public partial class StudySurface : UserControl
     public void ApplyPhotos(StudyPhotoState? photos)
     {
         string text = photos is null ? "摄像头状态待确认" : photos.State switch {
-            "Capturing" => "正在处理单张照片",
-            "Ready" => "单张取图策略已启用 · 不连续录制",
-            "WaitingPermission" => "正在等待服务器照片许可",
+            "Capturing" => "正在处理照片",
+            "Ready" => "按规则拍照 · 只拍单张照片，不连续录像",
+            "WaitingPermission" => "正在等待学校允许拍照",
             "Faulted" => "照片功能暂不可用 · 噪音采样继续",
-            _ => "当前无需单张取图"
+            _ => "当前无需拍照"
         };
         if (photos is { Pending: > 0 }) text += $" · 待上传 {photos.Pending} 张";
+        PhotoSummary.Text = text;
         bool reviewPending = photos?.Reason == "PHOTO_QUEUE_REVIEW";
         if (reviewPending) text += " · 有照片待核对，原文件已保留";
         string? storageStatus = photos?.Reason switch
@@ -38,12 +39,12 @@ public partial class StudySurface : UserControl
         PhotoStorageStatus.Visibility = storageStatus is null ? Visibility.Collapsed : Visibility.Visible;
         CameraIndicator.ToolTip = text;
         AutomationProperties.SetName(CameraIndicator, text);
-        CameraIndicator.BorderBrush = photos?.State is "Capturing" or "Ready" ? Brushes.LightSlateGray : Brushes.DimGray;
+        CameraIndicator.SetResourceReference(Border.BorderBrushProperty, photos?.State is "Capturing" or "Ready" ? "StudyCameraReady" : "StudyCameraIdle");
     }
     private readonly StudyPresentationTimeline _timeline;
     public event Action? RefreshCompleted;
     private readonly StudyReminderAudio _audio;
-    private readonly Func<Task> _hide;
+    private readonly Func<Task<bool>> _hide;
     private readonly Func<Task>? _end;
     private bool _endHold;
     private readonly Action _manage;
@@ -71,22 +72,25 @@ public partial class StudySurface : UserControl
     private string _edgeBand = "None";
     private SchoolNoiseWindow? _progressWindow;
     private int _progressStep = -1;
-    private static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(187, 192, 196));
-    private static readonly Brush Collecting = new SolidColorBrush(Color.FromRgb(148, 194, 163));
 
     public StudySurface(Func<Task> hide, Action manage, bool muted = false, TimeProvider? time = null,
         Func<string, StudyHostState, Task<bool>>? reminderPermission = null,Func<Task>? end=null)
+        : this(async () => { await hide(); return true; }, manage, muted, time, reminderPermission, end) { }
+
+    internal StudySurface(Func<Task<bool>> hide, Action manage, bool muted, TimeProvider? time,
+        Func<string, StudyHostState, Task<bool>>? reminderPermission, Func<Task>? end)
     {
         _hide = hide; _end=end; _manage = manage; _reminderPermission = reminderPermission; _time = time ?? TimeProvider.System; _timeline = new(_time); _audio = new(muted);
+        _displayClock = new(_time);
+        _clockTimer.Tick += (_, _) => { _clockTimer.Stop(); RenderClock(); };
         InitializeComponent();
         InitializeHomework();
-        Clock.FontFamily = Remaining.FontFamily = NoticeTime.FontFamily = new FontFamily(new Uri("pack://application:,,,/NPEduTools.App;component/"), "./Assets/Study/Fonts/#TCloudNumber");
         Previous.Visibility = Next.Visibility = Visibility.Collapsed; PageLabel.Text = "";
         _timer.Tick += (_, _) => { Render(); RefreshCompleted?.Invoke(); };
         _holdTimer.Tick += async (_, _) =>
         {
             if (_holdAt is not { } at) return;
-            if (!_timeline.Fresh || _timeline.State?.Phase != "Active") { CancelHold(); return; }
+            if (!CanHold(_endHold)) { CancelHold(); return; }
             double seconds = _time.GetElapsedTime(at).TotalSeconds;
             var progress = _endHold ? EndHoldProgress : TemporaryHoldProgress;
             var button = _endHold ? EndButton : HoldButton;
@@ -102,6 +106,8 @@ public partial class StudySurface : UserControl
             previous.Window != state.Window || previous.Display?.InstanceId != state.Display?.InstanceId || previous.ClockReady != state.ClockReady ||
             previous.Manual?.SessionId != state.Manual?.SessionId)
         { _reminderGeneration++; CancelHold(); }
+        _clockTimer.Stop();
+        _displayClock.Apply(state, transportAge);
         _paused = false; _timeline.Apply(state, transportAge); _noise = noise; _connection = connection; _calibration = calibration; _timer.Start(); Render();
     }
     public void Suspend()
@@ -109,7 +115,10 @@ public partial class StudySurface : UserControl
         _paused = true;
         _reminderGeneration++;
         _timer.Stop();
+        _clockTimer.Stop();
+        _displayClock.Reset();
         CloseReader(false);
+        SetReaderBookmark(null);
         if (_overviewPreparation is not null) DiscardPendingHomework();
         _pager.Advance(false);
         CancelHold();
@@ -129,44 +138,45 @@ public partial class StudySurface : UserControl
         ClassTitle.Text=manual?"手动自习":"学校自习";
         EndButton.Visibility=manual?Visibility.Visible:Visibility.Collapsed;EndButton.IsEnabled=fresh && state.Phase=="Active" && !_busy;
         SeatingButton.Visibility = SeatingStatus.Visibility = manual ? Visibility.Collapsed : Visibility.Visible;
-        Canvas.SetLeft(HoldButton, manual ? 266 : 40);
-        Canvas.SetLeft(TemporaryHoldProgress, manual ? 280 : 54);
-        Canvas.SetLeft(ManageButton, manual ? 492 : 266);
-        HoldHint.Text=manual?state.Manual!.HideSeconds is {} seconds?$"长按 2 秒 · 闲置 {seconds/60.0:g} 分钟":"长按 2 秒 · 不自动返回":$"长按 2 秒 · 闲置 {StudyIdleReturn.DefaultSeconds/60} 分钟";
-        HoldButton.ToolTip=manual && state.Manual!.HideSeconds is null ? "临时收起后不自动返回；后台监测与照片策略继续。" :
+        int? idleSeconds = manual ? state.Manual!.HideSeconds : StudyIdleReturn.DefaultSeconds;
+        HoldHint.Text = idleSeconds switch
+        {
+            null => "长按 2 秒 · 不自动返回",
+            int seconds when seconds % 60 == 0 => $"长按 2 秒 · 闲置 {seconds / 60} 分钟返回",
+            int seconds => $"长按 2 秒 · 闲置 {seconds} 秒返回"
+        };
+        HoldButton.ToolTip = manual && state.Phase == "Preparing" ? "收起展示不会取消预约。到点后按原安排开始。" :
+            manual && state.Manual!.HideSeconds is null ? "临时收起后不自动返回；后台监测与照片策略继续。" :
             "临时收起后，当前 Windows 会话连续无操作达到设定时长才返回；操作其他软件也会重新计时。后台监测与照片策略继续。";
-        Clock.Text = state.SchoolNow?.ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "--:--:--";
-        Clock.Foreground = fresh ? Brushes.White : Muted;
-        string clockSource = manual || state.ClockSource == "Windows" ? "Windows 本机时间" : "ClassIsland 学校时间";
-        DateSource.Text = state.SchoolNow is { } date ? $"{date.ToString("M月d日 dddd", CultureInfo.GetCultureInfo("zh-CN"))} · {clockSource}" : "等待" + clockSource;
+        if (!_clockTimer.IsEnabled || !fresh) RenderClock();
+        PhaseText.SetResourceReference(TextBlock.ForegroundProperty, fresh ? "StudyMint" : "StudyStatusMuted");
         PhaseText.Text = !fresh
             ? (manual ? "本机状态待同步" : state.PolicyState == "UNAVAILABLE" ? "自习安排待同步" : "学校时间待同步")
             : state.Phase switch { "Preparing" => "准备开始", "Active" => "自习进行中", "Ended" => "本次自习结束", _ => "自习暂停" };
         WindowText.Text = state.Window is { } w ? $"{w.Start:HH:mm} – {w.End:HH:mm}" : "—";
-        RemainingLabel.Text = "剩余时间";
-        Remaining.Text = fresh && state.Phase == "Active" && state.Window is { } window && state.SchoolNow is { } now
-            ? TimeSpan.FromSeconds(Math.Max(0, Math.Ceiling((window.End - now).TotalSeconds))).ToString(@"hh\:mm\:ss") : "—";
-        RenderProgress(state, fresh);
-        if(manual && !state.Manual!.HasPlannedEnd && state.Window is {} mw && state.SchoolNow is {} mn)
-        {WindowText.Text=$"{mw.Start:HH:mm} – 主动结束";RemainingLabel.Text="已进行";Remaining.Text=TimeSpan.FromSeconds(Math.Max(0,(mn-mw.Start).TotalSeconds)).ToString(@"hh\:mm\:ss");}
+        if (state.Manual is { HasPlannedEnd: false } && state.Window is { } manualWindow)
+            WindowText.Text = $"{manualWindow.Start:HH:mm} – 主动结束";
         SessionNote.Text = _returnError ?? (state.Display?.StageAudioError is not null ? "阶段提示音暂不可用" :
-            state.Reason == "OFFLINE_CONTINUING" ? "本次自习按原安排到点结束" :
-            state.Phase == "Preparing" ? "即将开始自习" : manual?state.Manual!.HasPlannedEnd?"手动自习 · 学校定时自习优先":"实际采集最多三小时 · 学校定时自习优先":"自习安排由学校管理后台设置");
+            state.Reason == "OFFLINE_CONTINUING" ? "按原安排结束" :
+            state.Manual is { HasPlannedEnd: false } ? "最多采集 3 小时 · 学校定时自习优先" :
+            manual ? "学校定时自习优先" : "");
+        SessionNote.Visibility = SessionNote.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         bool capturing = fresh && state.Phase == "Active" && state.Execution is { Owner: "Schedule" or "Manual", State: "Active", SignalFresh: true } execution &&
             _noise is { State: "Active" } noise && (execution.Owner=="Schedule" || manual) && execution.SessionId == noise.SessionId &&
             (noise.Quality == "DigitalSilence" || noise.Quality is "Good" or "Clipping" && noise.CurrentDbfs is { } level && double.IsFinite(level));
-        NoiseStatus.Text = !fresh ? "监测状态待确认" : state.Execution?.Owner == "Manual" ? (capturing ? "正在监测" : "当前为手动监测") :
+        NoiseStatus.Text = !fresh ? "监测状态待确认" : manual && state.Phase == "Preparing" ? "尚未开始采集" :
+            state.Execution?.Owner == "Manual" ? (capturing ? "正在监测" : "当前为手动监测") :
             StudySchedulePresentation.JournalProblem(state) ?? (capturing ? "正在监测" :
             state.Settings?.Noise.Enabled == false ? "噪音监测未启用" :
             state.Execution?.Reason == "MICROPHONE_NOT_CONFIGURED" ? "尚未选择麦克风" :
             state.Execution?.Reason == "MICROPHONE_DISCONNECTED" ? "麦克风已断开 · 等待重连" :
             state.CaptureState switch { "STARTING" or "WAITING_FRESH_SIGNAL" or "ACTIVE" => "正在等待采样", "STOPPING" => "正在停止监测", "STOPPED" => "监测已停止", "FAULTED" => "监测暂不可用", _ => "尚未开始采集" });
-        NoiseStatus.Foreground = capturing ? Collecting : Muted;
+        NoiseStatus.SetResourceReference(TextBlock.ForegroundProperty, capturing ? "StudyMint" : "StudyStatusMuted");
         bool estimated = state.Settings?.Noise.Estimated is not null;
         var calibrationLabel = NoiseCalibrationPresentation.Describe(_calibration, _noise, fresh);
         CalibrationText.Text = calibrationLabel.Text;
         CalibrationBadge.ToolTip = calibrationLabel.Detail;
-        CalibrationText.Foreground = calibrationLabel.Tone switch { "Normal" => Collecting, "Warning" => SyncWarningText, _ => Muted };
+        CalibrationText.SetResourceReference(TextBlock.ForegroundProperty, calibrationLabel.Tone switch { "Normal" => "StudyMint", "Warning" => "StudySyncWarningText", _ => "StudyStatusMuted" });
         bool waitingForReference = fresh && _calibration is { State: "Saved", Method: "ManualReference" or "UsbReferenceBeta" } &&
             (_noise?.Estimate is null || state.Phase == "Preparing" && _noise.Estimate.State == "Stopped");
         NoiseDetail.Text = estimated ? waitingForReference ? "估算 dB(A) · 等待输入核对" :
@@ -185,8 +195,8 @@ public partial class StudySurface : UserControl
         SetEdge(matchingThreshold ? state.Threshold!.Band : "None");
         if (!capturing || estimated && _noise?.Estimate?.State != "Active") _timeline.CancelDiscipline();
         if (_shownNotice == "Discipline" && _timeline.Notice != "Discipline") _audio.Stop();
-        HoldButton.IsEnabled = fresh && state.Phase == "Active" && !_busy;
-        ManageButton.IsEnabled = HoldButton.IsEnabled;
+        // The reader temporarily disables the whole overview. Do not copy an inherited disabled state.
+        HoldButton.IsEnabled = ManageButton.IsEnabled = fresh && StudyPresentationTiming.CanHideDisplay(state) && !_busy;
         if (!HoldButton.IsEnabled) CancelHold();
         var notice = _timeline.Notice;
         if (notice != _shownNotice)
@@ -203,24 +213,64 @@ public partial class StudySurface : UserControl
         RenderAutomaticSeating(); RenderSeating();
         RenderHomework(state, fresh);
         OpenBanjianButton.IsEnabled = OpenBanjian is not null && CanOpenBanjian;
-        NoticeTime.Text = Clock.Text;
         _renderedAt = fresh ? _time.GetTimestamp() : null;
     }
-    private static readonly Brush SyncNormal = FrozenBrush(132, 173, 154);
-    private static readonly Brush SyncWarning = FrozenBrush(209, 162, 101);
-    private static readonly Brush SyncMuted = FrozenBrush(105, 120, 131);
-    private static readonly Brush SyncWarningText = FrozenBrush(199, 177, 146);
-    private static readonly Brush SyncMutedText = FrozenBrush(147, 160, 169);
-    private static Brush FrozenBrush(byte r, byte g, byte b)
-    { var brush = new SolidColorBrush(Color.FromRgb(r, g, b)); brush.Freeze(); return brush; }
+    // This timer only paints text. It never renews the presentation heartbeat or drives a cue.
+    private readonly DispatcherTimer _clockTimer = new(DispatcherPriority.Normal);
+    private readonly StudyDisplayClock _displayClock;
+
+    private bool? _clockSynced;
+    private void RenderClock()
+    {
+        if (_paused || _timeline.State is not { } state) return;
+        var reading = _displayClock.Read();
+        bool local = state.Manual is not null || state.ClockSource == "Windows";
+        bool legacy = !local && state.ClockSample is null;
+        bool synced = _timeline.Fresh && reading.Now.HasValue;
+        var now = synced ? reading.Now : legacy ? state.SchoolNow : null;
+        string source = local ? "Windows 本机时间" : "ClassIsland 学校时间";
+        string text = now?.ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "--:--:--";
+        if (Clock.Text != text) Clock.Text = text;
+        if (NoticeTime.Text != text) NoticeTime.Text = text;
+        if (_clockSynced != synced)
+        {
+            _clockSynced = synced;
+            Clock.SetResourceReference(TextBlock.ForegroundProperty, synced ? "StudyText" : "StudyStatusMuted");
+        }
+        DateSource.Text = now is { } date ? $"{date.ToString("M月d日 dddd", CultureInfo.GetCultureInfo("zh-CN"))} · {source}" : "等待" + source;
+
+        bool elapsed = state.Manual is { HasPlannedEnd: false };
+        RemainingLabel.Text = elapsed ? "已进行" : "剩余时间";
+        string remaining = "—";
+        if (synced && state.Phase == "Active" && state.Window is { } window && now is { } current)
+        {
+            if (!elapsed && current >= window.End && state.SchoolNow < window.End)
+                RemainingLabel.Text = "等待结束确认";
+            else
+            {
+                double seconds = elapsed ? Math.Floor((current - window.Start).TotalSeconds)
+                    : Math.Ceiling((window.End - current).TotalSeconds);
+                remaining = TimeSpan.FromSeconds(Math.Max(0, seconds)).ToString(@"hh\:mm\:ss");
+            }
+        }
+        if (Remaining.Text != remaining) Remaining.Text = remaining;
+        RenderProgress(state, synced ? now : null);
+        if (!synced) _clockTimer.Stop();
+        else if (!_clockTimer.IsEnabled && reading.NextTick is { } delay)
+        {
+            _clockTimer.Interval = delay;
+            _clockTimer.Start();
+        }
+    }
     private void RenderConnection(StudyHostState state, bool fresh)
     {
         var label = StudyConnectionPresentation.Describe(state, _connection, fresh);
         SyncText.Text = label.Text; SchoolSync.ToolTip = label.Detail;
-        SyncDot.Fill = label.Tone switch { "Normal" => SyncNormal, "Warning" => SyncWarning, _ => SyncMuted };
-        SyncText.Foreground = label.Tone switch { "Normal" => Muted, "Warning" => SyncWarningText, _ => SyncMutedText };
+        SyncDot.SetResourceReference(Shape.FillProperty, label.Tone switch { "Normal" => "StudySyncNormal", "Warning" => "StudySyncWarning", _ => "StudySyncMuted" });
+        SeatingConnection.SetResourceReference(TextBlock.ForegroundProperty, label.Tone == "Warning" ? "StudySeatingWarningText" : "StudySeatingStatusText");
+        SyncText.SetResourceReference(TextBlock.ForegroundProperty, label.Tone switch { "Normal" => "StudyStatusMuted", "Warning" => "StudySyncWarningText", _ => "StudySyncMutedText" });
     }
-    private void RenderProgress(StudyHostState state, bool fresh)
+    private void RenderProgress(StudyHostState state, DateTimeOffset? displayTime)
     {
         if (state.Window is not { } window || window.End <= window.Start || state.Manual is { HasPlannedEnd: false })
         {
@@ -234,14 +284,17 @@ public partial class StudySurface : UserControl
             _progressWindow = window; _progressStep = -1;
             ProgressFill.Visibility = Visibility.Collapsed;
         }
+        bool fresh = displayTime.HasValue;
         ProgressInfo.Visibility = ProgressTrack.Visibility = Visibility.Visible;
-        ProgressCaption.Text = fresh ? "已完成" : "进度暂停";
+        ProgressCaption.Text = fresh ? "时间进度" : "时间待同步 · 上次进度";
         ProgressInfo.ToolTip = fresh ? "本次自习的时间进度" : "时间待同步，保留最近一次确认的进度";
         ProgressInfo.Opacity = ProgressFill.Opacity = fresh ? 1 : .6;
-        if (fresh)
+        if (displayTime is { } now)
         {
-            // Quantize to 0.01% and reuse the fixed path; no animation, extra timer or per-frame geometry.
-            int step = (int)Math.Floor(Math.Clamp(_timeline.Progress, 0, 1) * 10000);
+            // Keep visual progress in step with the countdown. Only a confirmed end may fill the outline.
+            double fraction = (now - window.Start).TotalSeconds / (window.End - window.Start).TotalSeconds;
+            int step = (int)Math.Floor(Math.Clamp(fraction, 0, 1) * 10000);
+            if (state.SchoolNow < window.End) step = Math.Min(step, 9999);
             if (step != _progressStep)
             {
                 _progressStep = step;
@@ -270,7 +323,11 @@ public partial class StudySurface : UserControl
             if (point.Seconds < start) continue;
             if (point.Level is not { } level || !double.IsFinite(level) || point.Quality == "Invalid") { line = null; continue; }
             if (line is null || point.Seconds - prior > 1)
-            { line = new() { Stroke = new SolidColorBrush(Color.FromRgb(131, 170, 181)), StrokeThickness = 2 }; TrendCanvas.Children.Add(line); }
+            {
+                line = new() { StrokeThickness = 3, StrokeLineJoin = PenLineJoin.Round };
+                line.SetResourceReference(Shape.StrokeProperty, "StudyMint");
+                TrendCanvas.Children.Add(line);
+            }
             double y = estimated ? (130 - Math.Clamp(level, 30, 130)) / 100 * 48 : -Math.Clamp(level, -100, 0) / 100 * 48;
             line.Points.Add(new((point.Seconds - start) / 60 * 360, y)); prior = point.Seconds;
         }
@@ -302,6 +359,13 @@ public partial class StudySurface : UserControl
         if (band is not ("Medium" or "High")) band = "None";
         if (_edgeBand == band) return;
         _edgeBand = band;
+        ThresholdText.Text = band switch { "High" => "高线以上", "Medium" => "中线以上", _ => "" };
+        ThresholdText.SetResourceReference(TextBlock.ForegroundProperty, band == "High" ? "StudyHighBand" : "StudyMediumBand");
+        ThresholdBadge.SetResourceReference(Border.BackgroundProperty, band == "High" ? "StudyHighBackground" : "StudyMediumBackground");
+        ThresholdBadge.Visibility = band == "None" ? Visibility.Collapsed : Visibility.Visible;
+        if (band != "None")
+            foreach (var edge in NoiseEdge.Children.OfType<Rectangle>())
+                edge.SetResourceReference(Shape.FillProperty, band == "High" ? "StudyHighEdge" : "StudyMediumEdge");
         NoiseEdge.BeginAnimation(OpacityProperty, null);
         NoiseEdge.Visibility = band == "None" ? Visibility.Collapsed : Visibility.Visible;
         NoiseEdge.Opacity = band == "High" ? .85 : .36;
@@ -313,7 +377,11 @@ public partial class StudySurface : UserControl
     {
         DismissNotice(); _shownNotice = kind; int generation = _animationGeneration;
         NoticeTitle.Text = kind switch { "Preparing" => "准备开始", "Active" => "自习开始", "Discipline" => "注意纪律", _ => "自习结束" };
-        StageNotice.Background = new SolidColorBrush(kind switch { "Preparing" => Color.FromArgb(224, 241, 196, 15), "Active" => Color.FromArgb(224, 255, 59, 48), "Discipline" => Color.FromArgb(238, 158, 23, 32), _ => Color.FromArgb(224, 46, 204, 113) });
+        StageNotice.SetResourceReference(Border.BackgroundProperty, kind switch
+        {
+            "Preparing" => "StudyPreparing", "Active" => "StudyActive",
+            "Discipline" => "StudyDiscipline", _ => "StudyNotice"
+        });
         StageNotice.Visibility = Visibility.Visible;
         var intro = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(320)) { FillBehavior = FillBehavior.Stop };
         intro.Completed += (_, _) => { if (generation == _animationGeneration) { NoticeCopy.BeginAnimation(OpacityProperty, null); NoticeCopy.Opacity = 1; } };
@@ -329,14 +397,16 @@ public partial class StudySurface : UserControl
         try { await _end(); }
         finally { _busy = false; if (!_paused) Render(); }
     }
-    public async Task HideAsync()
+    public Task HideAsync() => TryHideAsync();
+
+    private async Task<bool> TryHideAsync()
     {
-        if (_busy || !_timeline.Fresh || _timeline.State?.Phase != "Active") return;
-        _busy = true; HoldButton.IsEnabled = false;
-        try { await _hide(); }
+        if (_busy || _paused || !_timeline.Fresh || !StudyPresentationTiming.CanHideDisplay(_timeline.State)) return false;
+        _busy = true; HoldButton.IsEnabled = ManageButton.IsEnabled = false;
+        try { return await _hide(); }
         finally { _busy = false; if (!_paused) Render(); }
     }
     public void ReturnError(string? message) { _returnError = message; if (!_paused) Render(); }
     private async void ManageClicked(object sender, RoutedEventArgs e)
-    { await HideAsync(); if (_paused) _manage(); }
+    { if (await TryHideAsync() && _paused) _manage(); }
 }

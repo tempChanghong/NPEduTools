@@ -20,6 +20,7 @@ internal static partial class Program
         var prepared = ReadyExamAware("月考安排") with { AppVersion = "1.6.1", ExecutablePath = "ExamAware.exe" };
         var state = new ExamAwareStatus(null, 6, "Disconnected", "尚未连接桥接插件", null, null, null, 12345);
         string pairingFile = System.IO.Path.Combine(_output, "pairing-" + Guid.NewGuid().ToString("N") + ".json");
+        const string resolvedPath = @"C:\Apps\ExamAware.exe";
         int saves = 0, starts = 0;
         bool reportStatus = true;
         var server = Task.Run(() => WorkspaceProxy(pipe, async request =>
@@ -33,6 +34,13 @@ internal static partial class Program
                 {
                     Assert(request.ExpectedRevision == 6, "first setup did not use the current revision");
                     state = state with { Revision = 7, ExecutablePath = request.ExecutablePath };
+                    return new(1, request.RequestId, "Succeeded", null, "程序位置已保存。", ExamAware: state);
+                }
+                if (request.ExecutablePath == "rejected.exe")
+                    return new(1, request.RequestId, "Rejected", "Fixture", "请选择有效的程序。", ExamAware: state);
+                if (request.ExecutablePath == "alias.exe")
+                {
+                    state = state with { Revision = 9, ExecutablePath = resolvedPath };
                     return new(1, request.RequestId, "Succeeded", null, "程序位置已保存。", ExamAware: state);
                 }
                 saveReceived.TrySetResult(request);
@@ -62,6 +70,7 @@ internal static partial class Program
                 Click(main, "HomeOpenExamAware", true);
                 var panel = (ContentControl)main.FindName("ExamAwareWorkspaceHost");
                 var exam = (ExamAwareWindow)((WorkspacePanel)panel.Content).Controller;
+                exam.ProgramProbe = new(file => file == resolvedPath);
                 var path = (TextBox)exam.FindName("Executable");
                 var steps = (FrameworkElement)exam.FindName("ConnectionSteps");
                 var plans = (Expander)exam.FindName("PlanConfiguration");
@@ -78,6 +87,9 @@ internal static partial class Program
                 Click(main, "ExamAwareSave", true);
                 PumpUntil(() => ((FrameworkElement)exam.FindName("PluginStepBody")).IsVisible, "first save did not expose plugin setup");
                 Assert(Status().Text == "等待桥接连接", "saving a path falsely confirms pairing");
+                Click(exam, "SaveProgramButton");
+                Assert(!Button(exam, "SaveProgramButton").IsEnabled && Volatile.Read(ref saves) == 1,
+                    "an unchanged program location triggered a duplicate write");
                 Click(main, "ExamAwareStepPairing", true);
                 Assert(((FrameworkElement)exam.FindName("PairingStepBody")).IsVisible &&
                     !((FrameworkElement)exam.FindName("PluginStepBody")).IsVisible, "more than one setup step is expanded");
@@ -132,6 +144,14 @@ internal static partial class Program
                             "the connection action must be fully visible and optional playback folded");
                         Rect planHeaderBounds = plans.TransformToAncestor(scroll).TransformBounds(new Rect(plans.RenderSize));
                         Assert(planHeaderBounds.Bottom <= scroll.ViewportHeight, "collapsed playback header is cut off in the default viewport");
+                        var startup = (Expander)exam.FindName("AutoStartConfiguration");
+                        var startupBounds = startup.TransformToAncestor(scroll).TransformBounds(new Rect(startup.RenderSize));
+                        Assert(startupBounds.Bottom <= scroll.ViewportHeight + 1,
+                            $"startup header clipped in {phase} at {size.Width}: {startupBounds.Bottom}/{scroll.ViewportHeight}");
+                        string planLabel = ((TextBlock)exam.FindName("PlanSummaryLabel")).Text;
+                        string startupLabel = ((TextBlock)exam.FindName("StartupSummaryLabel")).Text;
+                        Assert(phase == "connected" ? planLabel.Contains("月考安排") && startupLabel == "未登记" :
+                            planLabel == "等待连接" && startupLabel == "待核实", "collapsed summaries lost the verified plan or retained stale data");
                         var summaryActions = (FrameworkElement)exam.FindName("ConnectionSummaryActions");
                         Assert(Grid.GetRow(summaryActions) == (size.Width == 840 ? 1 : 0), "connection summary did not stack only at the narrow size");
                         CheckCaptionHitTargets(main, hwnd);
@@ -161,14 +181,34 @@ internal static partial class Program
                 PumpUntil(() => saveReceived.Task.IsCompleted, "path save did not reach the isolated Host");
                 Assert(saveReceived.Task.Result.ExecutablePath == "unsaved-exam-path.exe" && saveReceived.Task.Result.ExpectedRevision == 7,
                     "the write used a different path or revision");
+                path.Text = "newer-draft.exe";
                 Click(main, "HomeTab", true);
                 releaseSave.TrySetResult();
-                PumpUntil(() => ((TextBlock)exam.FindName("Message")).Text == "原路径保存回执", "readback was dropped while the work area was hidden");
+                PumpUntil(() => ((TextBlock)exam.FindName("Message")).Text.Contains("已保存上次提交的位置"), "readback was dropped while the work area was hidden");
                 Assert(!panel.IsVisible && Volatile.Read(ref saves) == 2, "the late save response navigated or triggered another write");
                 Click(main, "HomeOpenExamAware", true);
                 PumpUntil(() => Button(exam, "StartButton").IsEnabled, "visible page did not confirm its state again");
-                Assert(path.Text == "unsaved-exam-path.exe" && ((TextBlock)exam.FindName("Message")).Text == "原路径保存回执",
-                    "reattaching lost the draft or the original receipt");
+                Assert(path.Text == "newer-draft.exe" && ((TextBlock)exam.FindName("PathDraftNotice")).IsVisible &&
+                    ((TextBlock)exam.FindName("RegisteredPathText")).Text.Contains("unsaved-exam-path.exe"),
+                    "the late response overwrote the newer draft or failed to show the committed location");
+                Click(exam, "RestorePathButton");
+                Assert(path.Text == "unsaved-exam-path.exe" && !Button(exam, "SaveProgramButton").IsEnabled && Volatile.Read(ref saves) == 2,
+                    "restoring the just-saved location caused another write");
+                Checks.Add("A delayed ExamAware save updates the registered path without overwriting newer edits or sending duplicate saves");
+
+                Assert(path.IsVisible, "the newer edit was folded away after the delayed response");
+                path.Text = "rejected.exe";
+                Click(exam, "SaveProgramButton");
+                PumpUntil(() => ((TextBlock)exam.FindName("Message")).Text == "请选择有效的程序。", "missing rejection");
+                Assert(path.Text == "rejected.exe" && Button(exam, "SaveProgramButton").IsEnabled &&
+                    ((TextBlock)exam.FindName("RegisteredPathText")).Text.Contains("unsaved-exam-path.exe"),
+                    "rejection lost the draft, prevented retry or changed the registered path");
+                path.Text = "alias.exe";
+                Click(exam, "SaveProgramButton");
+                PumpUntil(() => path.Text == resolvedPath, "the editor did not follow the confirmed program");
+                Assert(!Button(exam, "SaveProgramButton").IsEnabled && !((TextBlock)exam.FindName("PathDraftNotice")).IsVisible &&
+                    Volatile.Read(ref saves) == 4, "a normalized response was treated as another draft");
+                Checks.Add("Rejected ExamAware paths remain editable and an unchanged editor follows the normalized saved path");
 
                 CheckCaptionStateChanges(main, hwnd);
                 var sidebar = (ColumnDefinition)main.FindName("WorkspaceNavColumn");
@@ -199,7 +239,6 @@ internal static partial class Program
                     "quick fallback cancelled the active calibration or replayed the launch");
                 Click(main, "ExamAwareBack", true);
                 Assert(calibration.IsVisible && ReferenceEquals(calibration.Content, retained), "return opened a different calibration controller");
-                using var confirmationDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 var meter = new SoundMeterDevice("synthetic-meter", "隔离测试仪表");
                 var reference = new NoiseReferenceWindow(pipe, meter.Path);
                 typeof(MainWindow).GetMethod("ShowWorkspaceReference", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main, [reference, meter]);
@@ -209,11 +248,15 @@ internal static partial class Program
                 pendingSampleField.SetValue(reference, pendingSample);
                 try
                 {
-                    // Inspect and decline the real native dialog without touching a physical sampler.
-                    var declined = Task.Run(() => DeclineCalibrationSwitch(hwnd, confirmationDeadline.Token));
                     Click(main, "OpenExamAware", true);
-                    PumpUntil(() => declined.IsCompleted, "active calibration did not ask before switching");
-                    Assert(declined.GetAwaiter().GetResult() && !panel.IsVisible && calibration.IsVisible &&
+                    PumpUntil(() => main.DecisionStay.IsKeyboardFocused, "active calibration did not default to staying");
+                    Assert(main.WorkspaceDecision.IsVisible && main.DecisionHeading.Text.Contains("考试看板") &&
+                        Window.GetWindow(main.DecisionStay) == main && new WindowInteropHelper(main).Handle == hwnd,
+                        "the active sample decision was not in the original main window");
+                    KeyPress(main.DecisionStay, System.Windows.Input.Key.Enter);
+                    PumpUntil(() => !main.WorkspaceDecision.IsVisible && main.ExamAwareNav.IsKeyboardFocused,
+                        "declining failed to return to the original navigation entry");
+                    Assert(!panel.IsVisible && calibration.IsVisible &&
                         ReferenceEquals(calibration.Content, referencePanel) && reference.HasActiveSample,
                         "default decline lost the active calibration sample or entered ExamAware");
                 }
@@ -223,7 +266,7 @@ internal static partial class Program
                     pendingSample.TrySetResult();
                 }
                 Checks.Add("ExamAware same HWND from home, settings and sidebar; original focus, path draft and in-flight receipt survive switching; quick fallback keeps calibration");
-                Checks.Add("Active calibration prompts before switching; the native default decline retains the pending sample and current workspace");
+                Checks.Add("Active calibration prompts before switching; the default inline action retains the pending sample and current workspace");
                 Checks.Add("ExamAware first setup, connected and disconnected at both sizes: path save and export never claim a verified bridge; optional playback stays folded");
                 Checks.Add("Title bar: native hit targets, 44-DIP controls, Windows minimize/maximize/restore retain manual size; folding navigation, going to the screen edge and opening the quick panel are distinct");
             }
@@ -286,31 +329,4 @@ internal static partial class Program
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern nint SendCaptionMessage(nint hwnd, uint message, nint wParam, nint lParam);
-
-    private static async Task<bool> DeclineCalibrationSwitch(nint owner, CancellationToken token)
-    {
-        const int noButton = 7;
-        while (!token.IsCancellationRequested)
-        {
-            nint dialog = GetLastActivePopup(owner);
-            nint button = dialog != 0 && dialog != owner ? GetDlgItem(dialog, noButton) : 0;
-            if (button != 0)
-            {
-                bool isDefault = ((long)SendCaptionMessage(dialog, 0x0400, 0, 0) & 0xffff) == noButton;
-                return PostDialogCommand(dialog, 0x0111, noButton, button) && isDefault;
-            }
-            try { await Task.Delay(20, token); }
-            catch (OperationCanceledException) { break; }
-        }
-        return false;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern nint GetLastActivePopup(nint owner);
-
-    [DllImport("user32.dll")]
-    private static extern nint GetDlgItem(nint dialog, int controlId);
-
-    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
-    private static extern bool PostDialogCommand(nint dialog, uint message, nint wParam, nint lParam);
 }

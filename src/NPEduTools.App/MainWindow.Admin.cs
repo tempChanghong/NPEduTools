@@ -28,8 +28,12 @@ public partial class MainWindow
     private void RefreshAdminControls()
     {
         if (_adminStatus is not null && !string.Equals(_adminPath, _savedPath, StringComparison.OrdinalIgnoreCase)) ClearAdminStatus();
-        bool configured = !string.IsNullOrWhiteSpace(_savedPath) && string.Equals(_savedPath, ExecutablePathBox.Text.Trim(), StringComparison.OrdinalIgnoreCase);
-        bool available = configured && !_adminBusy && !_actionInProgress && _pendingStartId is null && !_exitBusy;
+        bool canEdit = !_actionInProgress && !_exitBusy;
+        RestoreExecutableButton.IsEnabled = canEdit;
+        KeepPathDraftButton.IsEnabled = canEdit && _configurationWarning is null;
+        SaveExecutableButton.IsEnabled = CanSavePath;
+        bool configured = !string.IsNullOrWhiteSpace(_savedPath) && !HasClassIslandPathDraft;
+        bool available = configured && _configurationWarning is null && !_adminBusy && !_actionInProgress && _pendingStartId is null && !_exitBusy;
         bool current = _adminStatus is not null && string.Equals(_adminPath, _savedPath, StringComparison.OrdinalIgnoreCase);
         AdminRefresh.IsEnabled = AdminInspect.IsEnabled = AdminElevate.IsEnabled = available;
         AdminCreate.IsEnabled = available && current && _adminStatus!.TaskState is "Missing" or "Enabled" or "Disabled";
@@ -70,7 +74,7 @@ public partial class MainWindow
     internal async Task RunAdminAsync(string action, Func<string, string, string?, Task<AdminResult>> run)
     {
         if (_adminBusy || _actionInProgress || _pendingStartId is not null || _exitBusy) return;
-        if (string.IsNullOrWhiteSpace(_savedPath) || !string.Equals(_savedPath, ExecutablePathBox.Text.Trim(), StringComparison.OrdinalIgnoreCase))
+        if (_configurationWarning is not null || string.IsNullOrWhiteSpace(_savedPath) || HasClassIslandPathDraft)
         { RefreshAdminControls(); return; }
         string path = _savedPath;
         if (action is "create" or "delete" && (_adminStatus is null || !string.Equals(_adminPath, path, StringComparison.OrdinalIgnoreCase))) return;

@@ -22,6 +22,10 @@ public static class NpepConnectionPresentation
         DateTimeOffset.TryParseExact(state?.LastReceivedAt, ReceiptTimeFormats, CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal, out receivedAt);
 
+    internal static bool HasConfirmedReceipt(NpepState? state) =>
+        state is { State: "ACTIVE", Connection: "ONLINE", ReportingPaused: false, Busy: false, Error: null } &&
+        TryReadReceipt(state, out _);
+
     internal static string Receipt(NpepState? state) => TryReadReceipt(state, out var receivedAt)
         ? "最近有效回执：" + receivedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "（本机时间）"
         : IsBindingState(state) ? "最近有效回执：暂无" : "";
@@ -55,7 +59,7 @@ public static class NpepConnectionPresentation
         if (state.Error == "PAIRING_EXPIRED") return "配对码已过期";
         if (state.State == "ACTIVE" && state.ReportingPaused) return "已配对 · 互联已暂停";
         if (Resampling(state)) return "已配对 · 状态待重新上报";
-        if (ReceiptExpired(state)) return "等待学校新回执";
+        if (ReceiptExpired(state)) return "等待学校确认设备状态";
         if (AutomaticRetry(state)) return state.State == "ACTIVE" ? "暂时离线 · 自动重试" : "学校服务暂不可用 · 等待自动重试";
         return state.State switch
         {
@@ -66,7 +70,7 @@ public static class NpepConnectionPresentation
             "APPROVED" => "请在本机确认连接", "CONFIRMING" => "配对确认结果待恢复",
             "ACTIVE" => state.Connection switch
             {
-                "ONLINE" => TryReadReceipt(state, out _) ? "已配对 · 当前在线" : "已配对 · 等待学校回执",
+                "ONLINE" => TryReadReceipt(state, out _) ? "学校已收到设备状态" : "等待学校确认设备状态",
                 "WAITING" or "CONNECTING" => "已配对 · 正在连接",
                 "STOPPED" => "已配对 · 连接已停止", _ => "已配对 · 连接状态待核实"
             },
@@ -100,9 +104,9 @@ public static class NpepConnectionPresentation
         if (state.Busy) return "等待后台更新；关闭此页面不会取消已受理的操作，不要重复提交。";
         if (feedbackCode is not null && !IsBindingState(state)) return (ReplacementReason(state, feedbackCode) ?? Explain(feedbackCode)).Advice;
         if (state.State == "ACTIVE" && state.ReportingPaused)
-            return "需要继续时，展开“绑定管理”并点击“恢复互联”。后台不会自行解除暂停。";
+            return "配对已保留，互联不会自动恢复。请在「绑定管理」中选择「恢复互联」。";
         if (Resampling(state)) return "无需操作，后台会重新采样并自动重试。";
-        if (ReceiptExpired(state)) return "距上次收到回执已满 60 秒，后台会继续上报，无需操作。";
+        if (ReceiptExpired(state)) return "学校已超过 60 秒未确认设备状态。后台会继续上报，无需重新配对。";
         if (AutomaticRetry(state)) return state.Error == "TLS_VALIDATION_FAILED"
             ? "请核对学校地址、本机系统时间和服务器证书。后台会持续自动重试，每次仍验证证书。"
             : state.State == "ACTIVE"
@@ -133,7 +137,7 @@ public static class NpepConnectionPresentation
                 "ONLINE" when TryReadReceipt(state, out _) => "无需操作，后台会继续接收通知并上报状态。",
                 "ONLINE" or "CONNECTING" or "WAITING" => "无需操作，收到新的回执后会自动更新。",
                 "STOPPED" => "先核对原因，再点击“重新连接”；连接已停止，不会按离线状态自动重试。",
-                _ => "点击“刷新”核实后台状态；未知状态不能认定在线或正在自动重试。"
+                _ => "请点「刷新」核实后台状态。"
             },
             _ => "刷新并保留技术详情，核对 App 与 Host 版本；不能把未知状态当作在线。"
         };
@@ -166,9 +170,9 @@ public static class NpepConnectionPresentation
         "CREDENTIAL_STORE_UNAVAILABLE" or "NpepUnavailable" => new("互联凭据无法读取或后台暂不可用。", "正常保存当前工作，核对冲突实例与本机存储，再重启后台；保留原凭据文件，不要删除它来重新配对。"),
         "NpepStateChanged" => new("连接状态已变化或仍有操作在进行。", "刷新并等待原操作结束，再核对当前状态；不要重复创建申请。"),
         "LOCAL_CONFIRMATION_REQUIRED" => new("学校服务尚未完成本机核对。", "重新检查学校服务，核对地址与实例后再确认并使用配对码。"),
-        "LOCAL_ONLY" => new("本机已解绑，但尚未确认学校端撤销。", "请学校管理员检查并撤销原设备登记，再按需要重新配对。"),
-        "REPLACEMENT_CANCEL_UNCONFIRMED" => new("本机已清除换机申请，学校端尚未确认取消。", "可在 Console 查看这台大屏的换机审核记录，核对原申请是否仍待处理。"),
+        "LOCAL_ONLY" => new("本机已解绑，学校端的撤销结果待确认。", "请学校管理员核实原设备登记是否已撤销。"),
+        "REPLACEMENT_CANCEL_UNCONFIRMED" => new("本机已清除换机申请，学校端尚未确认取消。", "请学校管理员在 NPEduConsole 查看这台大屏的换机审核记录，核对原申请是否仍待处理。"),
         "HOST_UNAVAILABLE" => new("无法读取 NPEduTools 后台确认。", "恢复后台连接后先刷新核实结果；原操作可能已受理，不要重复提交。"),
-        _ => new("出现尚未识别的互联问题。", "保留技术详情并联系学校管理员核对；未知错误不等于可以重新配对。")
+        _ => new("出现尚未识别的互联问题。", "请保留技术详情并联系学校管理员，暂勿重新配对。")
     };
 }

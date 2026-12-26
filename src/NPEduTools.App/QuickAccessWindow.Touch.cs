@@ -32,6 +32,7 @@ public partial class QuickAccessWindow
         _foregroundChangedAt = eventTime;
         if (GetForegroundWindow() != window) return;
         RememberExternalForeground(window);
+        if (window != _handle) QueueEntryZOrderCheck();
         if (_sidebarMouse is { } mouse && mouse.Context.Foreground != window)
             ReleaseMouseHandoff();
         if (_handlePressStart is not null && _handleInputContext.Foreground != window)
@@ -63,8 +64,11 @@ public partial class QuickAccessWindow
     {
         foreach (var button in new[] { RailTools, RailShortcuts, RailSecRandom, RailSettings, RailFold })
             WireNavigationButton(button, RailToolsViewport);
-        foreach (var button in new[] { LayoutButton, LayoutBack, CollapseButton, ToolsTab, ShortcutsTab })
+        foreach (var button in new[] { ManageShortcutsButton, LayoutButton, LayoutBack, CollapseButton })
             WireNavigationButton(button, null);
+
+        // Dragging from Hide on a short layout page must scroll without hiding the rail.
+        WireNavigationButton(HideSidebarLayout, LayoutScroll);
 
         // The buttons consume PreviewTouchDown. A touch in the space between
         // buttons can still scroll the same viewport when it overflows.
@@ -133,6 +137,7 @@ public partial class QuickAccessWindow
         e.Handled = true;
         if (!CanShowEntry || _moveOrigin is not null || _handlePressStart is not null || SidebarTouchOwner is not null ||
             button is not null && !CanInvokeNavigation(button)) return;
+        if (button == HideSidebarLayout && GetForegroundWindow() != _handle) return;
         var point = PointToScreen(e.GetTouchPoint(this).Position);
         if (button is not null && !NavigationContains(button, point) ||
             viewport is not null && !NavigationContains(viewport, point)) return;

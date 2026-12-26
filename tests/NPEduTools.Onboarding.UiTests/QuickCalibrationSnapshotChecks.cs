@@ -54,7 +54,7 @@ internal static partial class Program
             read.GetAwaiter().GetResult();
             Assert(!Button(window, "StartSample").IsEnabled && !Button(window, "ConfirmThresholds").IsEnabled && !Button(window, "UseSuggestion").IsEnabled,
                 "invalid quick snapshot remains actionable");
-            Assert(((TextBlock)window.FindName("ProfileStatus")).Text.Contains("待确认") && ((TextBlock)window.FindName("SamplingStatus")).Text.Contains("待确认"),
+            Assert(((TextBlock)window.FindName("ProfileStatus")).Text.Contains("待确认") && ((TextBlock)window.FindName("SamplingStatus")).Text.Contains("无法确认采样是否停止"),
                 "invalid quick response retained an applied/capturing status claim");
             Volatile.Write(ref phase, 2); read = Read(); PumpUntil(() => read.IsCompleted, "quick recovery stalled"); read.GetAwaiter().GetResult();
             Assert(Button(window, "StartSample").IsEnabled && ((ListBox)window.FindName("SampleList")).Items.Count == 1, "valid quick snapshot did not recover the original sample");

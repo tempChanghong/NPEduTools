@@ -1,0 +1,7 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Latin comes first. MiSans uses nonstandard numeric weights, so request its named CJK faces. -->
+  <FontFamily x:Key="TeacherFont">/NPEduTools.App;component/Assets/Fonts/Inter/#Inter, /NPEduTools.App;component/Assets/Fonts/MiSans/#MiSans Regular, Microsoft YaHei UI</FontFamily>
+  <FontFamily x:Key="TeacherHeadingFont">/NPEduTools.App;component/Assets/Fonts/Inter/#Inter, /NPEduTools.App;component/Assets/Fonts/MiSans/#MiSans Semibold, Microsoft YaHei UI</FontFamily>
+  <FontFamily x:Key="DisplayDigits">/NPEduTools.App;component/Assets/Study/Fonts/#TCloudNumber</FontFamily>
+</ResourceDictionary>

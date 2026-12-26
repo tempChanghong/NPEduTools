@@ -64,7 +64,7 @@ internal static partial class Program
             void AssertInlineError(string reason) =>
                 Assert(Control("LayoutOptions").Visibility == Visibility.Visible &&
                     rail.FindName("LayoutShapeError") is TextBlock { Visibility: Visibility.Visible } error &&
-                    error.Text.Contains("未能保存"), reason);
+                    error.Text.Contains("侧边栏样式未保存，仍使用原样式"), reason);
 
             OpenLayout();
             using (File.Open(path + ".tmp", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
@@ -103,7 +103,8 @@ internal static partial class Program
 
             previous = File.ReadAllText(path);
             OpenPanel();
-            ClickRail("ShortcutsTab");
+            if (visible) ClickRail("RailShortcuts");
+            else typeof(QuickAccessWindow).GetMethod("SelectShortcutPage", WorkspaceFlags)!.Invoke(rail, [true]);
             using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 Assert(Control("RailFold").Visibility == Visibility.Visible && (!visible || Control("RailFold").IsVisible),
@@ -114,7 +115,7 @@ internal static partial class Program
                     Control("ShortcutsPage").Visibility == Visibility.Visible &&
                     Control("MoveHint").Visibility == Visibility.Collapsed &&
                     Control("SidebarHeaderError") is TextBlock { Visibility: Visibility.Visible } header &&
-                    header.Text.Contains("未能保存") && File.ReadAllText(path) == previous,
+                    header.Text.Contains("侧边栏样式未保存，仍使用原样式") && File.ReadAllText(path) == previous,
                     "expanded fold failure did not keep the current page and report beneath its header");
                 if (visible)
                 {
@@ -135,7 +136,7 @@ internal static partial class Program
                 ClickRail("RailFold");
                 AssertShape(compact: false);
                 Assert(Control("MoveHint").Visibility == Visibility.Visible &&
-                    ((TextBlock)Control("MoveHintTitle")).Text == "形态未保存" &&
+                    ((TextBlock)Control("MoveHintTitle")).Text == "侧边栏样式未保存" &&
                     File.ReadAllText(path) == previous, "the rail fold button falsely indicated success or hid the failure");
                 Capture("quick-shape-direct-write-failed.png");
             }
@@ -144,6 +145,29 @@ internal static partial class Program
             AssertPlacement(compact: true);
             Assert(Control("MoveHint").Visibility == Visibility.Collapsed, "successful retry left the old failure hint visible");
             Checks.Add("The rail's direct fold reports failure beside the rail and clears that message on a successful retry.");
+
+            if (visible)
+            {
+                OpenLayout();
+                rail.UpdateLayout();
+                var hide = (Button)Control("HideSidebarLayout");
+                Assert(hide.IsVisible && hide.IsEnabled && !Control("HideUnavailable").IsVisible,
+                    "layout did not offer Hide when the entry can be restored");
+                using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    ClickRail("HideSidebarLayout");
+                    rail.UpdateLayout();
+                    Assert(rail.IsVisible && !rail.ManuallyHidden && Control("HideSidebarLayoutError").IsVisible,
+                        "a failed Hide must keep the rail accessible and report the issue on the layout page");
+                    Capture("quick-hide-write-failed.png");
+                }
+                ClickRail("HideSidebarLayout");
+                Assert(!rail.IsVisible && rail.ManuallyHidden && rail.SetManuallyHidden(false),
+                    "an unlocked retry failed to hide the rail or could not be reversed");
+                AssertShape(compact: true);
+                AssertPlacement(compact: true);
+                Checks.Add("Layout reports a failed Hide in place. Retrying and restoring preserve the compact placement.");
+            }
 
             previous = File.ReadAllText(path);
             var origin = typeof(QuickAccessWindow).GetField("_moveOrigin", WorkspaceFlags)!;

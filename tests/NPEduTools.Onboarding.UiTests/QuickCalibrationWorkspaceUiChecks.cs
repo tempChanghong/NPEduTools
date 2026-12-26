@@ -36,7 +36,8 @@ internal static partial class Program
         using var stop = new CancellationTokenSource();
         var server = Task.Run(() => WorkspaceProxy(pipe, async request =>
         {
-            if (request.Capability == "noise.management.status") return noise.ManagementHandle(request);
+            if (request.Capability == "noise.management.status" || request.NoiseManagement?.Action == "configure")
+                return noise.ManagementHandle(request);
             if (request.NoiseManagement?.Action == "verify")
             {
                 verificationStarted.TrySetResult();
@@ -103,6 +104,11 @@ internal static partial class Program
                 Click(page, "BeginDraft");
                 PumpUntil(() => start.IsEnabled, "Host did not open the draft");
                 Guid draftId = Status().DraftId!.Value;
+                credentials.IsExpanded = true;
+                main.UpdateLayout();
+                CancelInlineManagement(page, "CalibrationScroll");
+                PumpUntil(() => start.IsEnabled, "draft could not resume after cancelling management");
+                Assert(password.Password == secret && Status().DraftId == draftId, "cancelling management lost the draft or prior credential");
                 credentials.IsExpanded = false;
                 Checks.Add("Original school entry uses the same main HWND and caption buttons. The narrow first screen has a draft action and reveals the inline credential on demand.");
 
@@ -141,6 +147,10 @@ internal static partial class Program
                     commands.Count(c => c.Action == "start") == 2 && originalSamples[0] == first.Id,
                     "recovery changed the draft or samples, or automatically sent start again");
                 CaptureSize(840, 600, "sampling-ready-narrow", scene, label, start, Field<TextBlock>("SampleCoverage"), sampleDetails);
+                Click(page, "BeginDraft");
+                FinishCalibrationReview(main, page, "新建校准草稿", false, "quick-draft-review.png");
+                Assert(Status().DraftId == draftId && commands.Count(c => c.Action == "begin") == 1,
+                    "cancelling replaced the quick draft");
                 Click(page, "ThresholdTab");
                 PumpUntil(() => confirm.IsVisible && suggested.Text.Contains("dBFS"), "the narrow review did not open with actual suggested values");
                 Assert(!start.IsVisible && !applied.Text.Contains("dBFS"), "narrow view mixes stages or suggests the threshold is already applied");
@@ -149,12 +159,12 @@ internal static partial class Program
                 Assert(priorMedium.Length > 0 && priorHigh.Length > 0 && commands.All(c => c.Action != "confirm"),
                     "filling the suggestion either did not fill both inputs or submitted a write");
                 CaptureSize(840, 600, "thresholds-narrow", applied, suggested, medium, high, confirm);
-                CaptureSize(1040, 760, "thresholds-and-sampling-wide", start, Field<TextBlock>("SampleCoverage"), applied, suggested, medium, high, confirm);
+                CaptureSize(1040, FixtureWideHeight, "thresholds-and-sampling-wide", start, Field<TextBlock>("SampleCoverage"), applied, suggested, medium, high, confirm);
                 Assert(Grid.GetColumn(Field<Border>("ThresholdPane")) == 1 && !Field<UniformGrid>("CompactTabs").IsVisible,
                     "the wide page did not use two columns");
                 CaptureSize(840, 600, "review-narrow-after-resize", medium, high, confirm);
                 Assert(medium.Text == priorMedium && high.Text == priorHigh, "resizing lost pending inputs");
-                Checks.Add("At 150% scaling, each 840×600 task fits its real viewport; at 1040×760 both panes stay visible. Filling a suggestion changes only the editor.");
+                Checks.Add($"At {VisualTreeHelper.GetDpi(main).DpiScaleX:P0} scaling, each 840×600 task fits its real viewport; at 1040×{FixtureWideHeight} both panes stay visible. Filling a suggestion changes only the editor.");
 
                 int readStart = Volatile.Read(ref reads);
                 Volatile.Write(ref dropReads, 1);
@@ -179,6 +189,9 @@ internal static partial class Program
                 CaptureSize(840, 600, "saved-narrow", applied, suggested, medium, high, confirm);
                 Checks.Add("Dropping the accepted sample reply and later status reads preserves results and unsaved thresholds. Recovery is read-only until explicit confirmation on the original draft.");
 
+                Click(page, "ClearThresholds");
+                FinishCalibrationReview(main, page, "恢复学校阈值", false, "quick-threshold-review.png");
+                Assert(Status().Applied && !commands.Any(c => c.Action == "clear"), "cancelling removed confirmed thresholds");
                 string settled = Field<TextBlock>("OperationMessage").Text;
                 Click(page, "RefreshStatus");
                 PumpUntil(() => verificationStarted.Task.IsCompleted && !confirm.IsEnabled, "explicit verification never started");
@@ -199,6 +212,20 @@ internal static partial class Program
                     "selecting another microphone exposed stale inputs or samples on a different target");
                 Assert(commands.All(c => c.Action != "cancel") && commands.Count == 4, "page navigation wrote or replayed a calibration action");
                 Checks.Add("Switching microphones clears old inputs and prevents the prior draft or sample evidence from being used for the new target.");
+                credentials.IsExpanded = true;
+                password.Password = secret;
+                main.UpdateLayout();
+                Click(page, "ConfigureManagement");
+                var editor = page.ManagementEditor;
+                PumpUntil(() => editor.CurrentSecret.IsVisible, "management change did not load");
+                editor.CurrentSecret.Password = secret;
+                editor.NewSecret.Password = editor.ConfirmSecret.Password = "replacement-fixture";
+                editor.Save.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => editor.Heading.Text.Contains("已保存"), "management change failed");
+                editor.Back.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => !editor.IsVisible && page.ConfigureManagement.IsEnabled, "calibration did not resume after the change");
+                Assert(password.Password.Length == 0 && commands.Count == 4, "old calibration password remained usable or a command replayed");
+                Checks.Add("Inline management cancellation preserves the active draft. After a password change the calibration input is cleared.");
                 main.Close();
 
                 T Field<T>(string name) where T : FrameworkElement => (T)page.FindName(name);

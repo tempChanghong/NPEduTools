@@ -2,6 +2,12 @@
 
 [文档首页](README.md) · [当前架构](ARCHITECTURE.md) · [测试与验收](TESTING.md)
 
+## 首次构建桌面应用
+
+NPEduTools.App 使用 [MiSans 4.009](../src/NPEduTools.App/Assets/Fonts/MiSans/SOURCE.md)。首次构建会从[小米官网](https://hyperos.mi.com/font/download)下载约 217 MiB 的简体中文字体包，校验 SHA-256 后缓存在仓库的 `.tools/misans-4.009/MiSans.zip`。使用前请阅读[许可协议](../src/NPEduTools.App/Assets/Fonts/MiSans/LICENSE.pdf)。普通用户无需下载或安装字体。
+
+离线构建时可以预先把相同的官方压缩包放到上述路径，或给 `dotnet build` / `dotnet publish` 传入 `-p:MiSansArchive=D:\Fonts\MiSans.zip`。校验失败时，请核对来源和版本，确认压缩包与来源记录一致。只将原版 Regular 和 Semibold 作为 WPF 资源嵌入应用，发布时保留 `Assets/Fonts/MiSans/` 下的声明和协议。
+
 ## 在 Visual Studio 2026 中调试
 
 1. 安装 Visual Studio 2026 的「.NET 桌面开发」工作负载和 [global.json](../global.json) 指定的 SDK。当前基线为 **10.0.400**，允许同系列最新补丁。

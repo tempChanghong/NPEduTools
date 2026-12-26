@@ -10,6 +10,8 @@ public partial class NpepConnectionControl : UserControl
 {
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private NpepConnectionSession? _session;
+    private NpepConnectionSession.CopyTarget? _copyTarget;
+    internal Action<string> CopyPairingCode { get; set; } = Clipboard.SetText;
     private int _providerRevision;
     private int _classSelectionRevision;
     private int _classInputRevision;
@@ -23,6 +25,7 @@ public partial class NpepConnectionControl : UserControl
     {
         InitializeComponent();
         DataContext = null;
+        RemovalReview.AcceptButton.SetBinding(IsEnabledProperty, nameof(NpepConnectionSession.CanUnpair));
         RequestedClass.SelectionChanged += (_, _) => { ClearClassInput(); UpdateClassJourneyLayout(); };
         ClassJourneyGrid.SizeChanged += (_, _) => UpdateClassJourneyLayout();
         ClassManagementSecret.PasswordChanged += (_, _) => ClearClassMessage();
@@ -34,12 +37,15 @@ public partial class NpepConnectionControl : UserControl
         Unloaded += (_, _) =>
         {
             _timer.Stop();
+            ClearCopyFeedback();
+            LeaveManagement();
             if (_session is { } session) session.PropertyChanged -= SessionChanged;
             LeaveClassSelection();
             ClearComparison();
         };
         IsVisibleChanged += async (_, _) =>
         {
+            if (!IsVisible) LeaveManagement();
             if (!IsLoaded) return;
             if (!IsVisible) LeaveClassSelection();
             else if (_session is { } session) await session.RefreshAsync();
@@ -55,12 +61,17 @@ public partial class NpepConnectionControl : UserControl
         ClassActionHeading.Visibility = ClassActionDivider.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
         bool inlineApplication = !split && ClassJourneyGrid.ActualWidth >= 580 &&
             RequestedClass.SelectedItem is NpepConnectionSession.ClassChoice { Preauthorized: not false };
+        // Once a screen is selected the summary identifies it. Keep the actions in reach on short desktops.
+        ClassPickerHeading.Visibility = inlineApplication && Window.GetWindow(this) is MainWindow
+            ? Visibility.Collapsed : Visibility.Visible;
         Grid.SetRow(ClassApplyAction, inlineApplication ? 0 : 1);
         Grid.SetColumn(ClassApplyAction, inlineApplication ? 1 : 0);
         ClassApplyAction.Margin = inlineApplication ? new Thickness(8, 0, 0, 0) : new Thickness(0, 8, 0, 0);
     }
     public void Bind(NpepConnectionSession session)
     {
+        ClearCopyFeedback();
+        LeaveManagement();
         if (_session is { } previous)
         {
             previous.PropertyChanged -= SessionChanged;
@@ -73,6 +84,7 @@ public partial class NpepConnectionControl : UserControl
         _wasBound = session.ShowBindingManagement;
         _wasOccupied = session.ScreenOccupied;
         _replacementTarget = session.ReplacementTarget;
+        RemovalReview.Revalidate();
         if (IsLoaded) ObserveSession();
     }
     private void ObserveSession()
@@ -84,6 +96,8 @@ public partial class NpepConnectionControl : UserControl
     private string ConnectionContext() => (_session?.BoundOrigin ?? "") + "\n" + (_session?.BindingIdentity ?? "");
     private void SessionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (_copyTarget is not null && _copyTarget != _session?.PairingCopyTarget) ClearCopyFeedback();
+        RemovalReview.Revalidate();
         if (_session is { } session && (session.ProviderRevision != _providerRevision || session.ClassSelectionRevision != _classSelectionRevision))
         {
             _providerRevision = session.ProviderRevision;
@@ -93,6 +107,7 @@ public partial class NpepConnectionControl : UserControl
         if (_comparisonBindingContext is { } context && context != ConnectionContext()) ClearComparison();
         if (_session is { } current)
         {
+            FollowProviderChange(current);
             if (_replacementTarget != current.ReplacementTarget)
             {
                 _replacementTarget = current.ReplacementTarget;
@@ -185,7 +200,7 @@ public partial class NpepConnectionControl : UserControl
         if (RequestedClass.SelectedValue is not string binding)
             ClassInputMessage.Text = "请先选择要连接的班级与大屏。";
         else if (secret is not null && !NoiseManagementContract.SecretValid(secret))
-            ClassInputMessage.Text = "请输入 8 至 128 位管理口令。";
+            ClassInputMessage.Text = "本班管理口令须为 8–128 个字符，不含控制字符。";
         else if (!await session.ConnectClassAsync(binding, secret) && revision == _classInputRevision)
             ClassInputMessage.Text = session.Message;
     }
@@ -197,37 +212,29 @@ public partial class NpepConnectionControl : UserControl
         ClearReplacementInput();
         if (!NoiseManagementContract.SecretValid(secret))
         {
-            ReplacementMessage.Text = "请输入 8 至 128 位班级管理口令。";
+            ReplacementMessage.Text = "本班管理口令须为 8–128 个字符，不含控制字符。";
             ReplacementSecret.Focus();
             return;
         }
         await session.RequestReplacementAsync(secret);
     }
     private async void RecoverClicked(object sender, RoutedEventArgs e) { if (_session is { } session) await session.RecoverAsync(); }
-    private async void PauseClicked(object sender, RoutedEventArgs e) { if (_session is { } session) await session.PauseOrResumeAsync(); }
-    private async void UnpairClicked(object sender, RoutedEventArgs e) => await ConfirmUnpairAsync(false);
-    private async void ChangeProviderClicked(object sender, RoutedEventArgs e) => await ConfirmUnpairAsync(true);
-    private async Task ConfirmUnpairAsync(bool changeProvider)
+    private void ClearCopyFeedback()
     {
-        if (_session is not { CanUnpair: true, Revision: { } revision } session) return;
-        string introduction = changeProvider ? "更换服务提供商需要先取消当前申请或解除绑定，之后填写新地址并重新配对。\n\n" : "";
-        bool cancellingReplacement = session.CancellingReplacement;
-        string message = cancellingReplacement
-            ? "将取消这台新机的换机申请，并清除本机保存的候选凭据。继续取消吗？"
-            : "将停止学校通知、远程操作和状态上报，并删除本机配对凭据。若远端无法连接，还需要学校管理员撤销登记。\n继续取消申请或解除绑定吗？";
-        if (MessageBox.Show(Window.GetWindow(this), introduction + message,
-            changeProvider ? "更换服务提供商" : cancellingReplacement ? "取消换机申请" : "解除学校互联", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
-        {
-            ClearComparison();
-            await session.UnpairAsync(revision);
-        }
+        _copyTarget = null;
+        CopyFeedback.Text = "";
     }
     private void CopyCodeClicked(object sender, RoutedEventArgs e)
     {
-        if (_session?.PairingCode is not { Length: > 0 } code) return;
-        try { Clipboard.SetText(code); LocalMessage.Text = "已复制配对码，仅提供给学校管理员。"; }
+        if (_session?.PairingCopyTarget is not { } target) return;
+        _copyTarget = target;
+        bool copied;
+        try { CopyPairingCode(target.Code); copied = true; }
         catch (Exception error) when (error is ExternalException or InvalidOperationException)
-        { LocalMessage.Text = "暂时无法复制，请手动记录配对码。"; }
+        { copied = false; }
+        if (_copyTarget != target) return;
+        CopyFeedback.SetResourceReference(TextBlock.ForegroundProperty, copied ? "TeacherSuccessBrush" : "TeacherWarningBrush");
+        CopyFeedback.Text = copied ? "已复制" : "暂时无法复制，请手动记录。";
     }
     private async void ExportDiagnosticsClicked(object sender, RoutedEventArgs e)
     {
@@ -247,7 +254,7 @@ public partial class NpepConnectionControl : UserControl
             if (!IsLoaded || viewRevision != _diagnosticViewRevision) return;
             if (summary is null) { LocalMessage.Text = "正在处理其他操作或窗口已关闭，请稍后再导出。"; return; }
             await System.IO.File.WriteAllTextAsync(dialog.FileName, summary.ToJsonString(new() { WriteIndented = true }), new System.Text.UTF8Encoding(false));
-            LocalMessage.Text = "诊断摘要已保存；缺失项不代表正常，请核对观测时间后再分享。文件未自动上传。";
+            LocalMessage.Text = "诊断摘要已保存到本机，未自动上传。分享前请核对观测时间和缺失项。";
         }
         catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or System.Security.SecurityException)
         { LocalMessage.Text = "无法保存诊断摘要，请检查目标目录权限或磁盘连接后重试。"; }

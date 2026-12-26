@@ -61,9 +61,18 @@ public partial class MainWindow
         RefreshHomeRecordingNext(_recording.Automatic);
         RefreshRecording(_recording.State);
     }
-    private void ConfigureQuickRecording() =>
-        _quick?.SetRecordingActions(ShowRecording, (action, target, phase) => _ = _recording.SendFromSidebarAsync(action, target, phase),
-            ShowRecordingPlan, SkipAutomaticToday);
+    private void ConfigureQuickRecording()
+    {
+        if (_quick is null) return;
+        _quick.OpenRecordingResult = ShowRecordingResult;
+        _quick.RestoreLesson = entry => _recording.SetAutomaticAsync(RecordingContract.RestoreSkippedLesson,
+            expectedOccurrence: entry.SkipReceipt!.Occurrence, reviewedSession: entry.SessionId);
+        _quick.ResumeDay = (date, target) => _recording.SetAutomaticAsync(RecordingContract.ResumeSkippedDay,
+            expectedOccurrence: target, expectedDate: date);
+        _quick.SkipUpcoming = target => _recording.SetAutomaticAsync(RecordingContract.SkipPlannedUpcoming, expectedOccurrence: target);
+        _quick.SetRecordingActions(ShowRecording, (action, target, phase) => _ = _recording.SendFromSidebarAsync(action, target, phase),
+            ShowRecordingPlan, session => _recording.SetAutomaticAsync("skip-day", reviewedSession: session));
+    }
     private void OpenRecordingClicked(object sender, RoutedEventArgs e) => ShowRecordingSettings();
     private void ShowRecording() => ShowRecordingWorkspace("Manual");
     private void ShowRecordingSettings() { ShowRecording(); _recordingWindow?.ShowSettingsPanel(); }
@@ -78,31 +87,38 @@ public partial class MainWindow
     }
     private void RefreshRecording(RecordingState state)
     {
-        var phase = HomeRecordingPresentation.Phase(state.Phase, _recording.StateAvailable);
+        var display = state.Phase == "Saved" && string.IsNullOrWhiteSpace(state.OutputFile)
+            ? state with { Phase = "Unconfirmed", Message = "未收到视频位置，请核对保存结果。" } : state;
+        var phase = HomeRecordingPresentation.Phase(display.Phase, _recording.StateAvailable);
         HomeRecordingPresentation.ShowMark(HomeRecordingPhaseMark, phase.Mark, phase.Brush);
-        RecordingHomeTitle.Text = HomeRecordingPresentation.Title(state, _recording.StateAvailable);
-        RecordingHomeStatus.Text = HomeRecordingPresentation.Detail(state, _recording.StateAvailable, includeOwner: state.Phase != "Recording");
-        RecordingHomeAction.Text = HomeRecordingPresentation.Action(state, _recording.StateAvailable);
+        RecordingHomeTitle.Text = HomeRecordingPresentation.Title(display, _recording.StateAvailable);
+        RecordingHomeStatus.Text = HomeRecordingPresentation.Detail(display, _recording.StateAvailable, includeOwner: display.Phase != "Recording");
+        SetTaskEmphasis(RecordingHomeButton, _recording.StateAvailable && state.Active);
+        RecordingHomeAction.Text = HomeRecordingPresentation.Action(display, _recording.StateAvailable);
         _quick?.UpdateRecording(state, _recording.StateAvailable, _recording.StopFromSidebar);
     }
     private void HomeRecordingPrimaryClicked(object sender, RoutedEventArgs e)
     {
-        if (_recording?.StateAvailable == true && _recording.State.Phase is "Saved" or "Failed" or "Unconfirmed") ShowRecordingWorkspace("Records");
+        if (_recording?.StateAvailable == true && _recording.State.Phase is "Saved" or "Failed" or "Unconfirmed")
+            ShowRecordingResult(_recording.State);
         else ShowRecording();
+    }
+    private void ShowRecordingResult(RecordingState? result)
+    {
+        ShowRecordingWorkspace("Records");
+        _autoRecordingWindow?.SelectRecordingResult(result);
     }
     private void RefreshHomeRecordingNext(AutomaticRecordingState state)
     {
         bool confirmed = _recording.AutomaticAvailable;
         var notice = HomeRecordingPresentation.AutomaticNotice(state, confirmed, _recording.AutomaticRestartNeedsEnable);
         HomeRecordingPresentation.ShowNotice(HomeRecordingNotice, HomeRecordingNoticeTitle, HomeRecordingNoticeDetail, notice);
+        HomeRecordingNext.Visibility = notice is null ? Visibility.Visible : Visibility.Collapsed;
+        HomeRecordingPlan.Visibility = notice?.NeedsAction == true ? Visibility.Collapsed : Visibility.Visible;
         HomeRecordingNoticeAction.Visibility = notice?.NeedsAction == true ? Visibility.Visible : Visibility.Collapsed;
-        HomeRecordingNext.Text = notice?.NeedsAction == true ? "核对并开启后刷新下一节" :
-            confirmed && state.Enabled && !state.SuspendedByMode && state.NextState == "Recovering" ? "恢复后刷新下一节" :
-            HomeRecordingPresentation.Next(state, confirmed);
-    }
-    private async void SkipAutomaticToday()
-    {
-        try { await _recording.SetAutomaticAsync("skip-day"); }
-        catch (Exception error) when (error is not OutOfMemoryException) { HomeMessage.Text = error.Message; ShowRecordingPlan(); }
+        var next = notice is null ? HomeRecordingPresentation.ConfirmedNext(state) : null;
+        _homeRecordingStart = next?.Start.DateTime;
+        ShowHomeSchedule(HomeRecordingNext, notice is null ? HomeRecordingPresentation.Next(state, confirmed) : "", _homeRecordingStart);
+        UpdateHomeTimeline();
     }
 }

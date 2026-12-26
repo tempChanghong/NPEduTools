@@ -103,6 +103,34 @@ internal static class MediaTools
         return duration;
     }
 
+    public static async Task<double> VerifyMergedAsync(string path, bool audio, int width, int height,
+        double expected, int fps, int parts)
+    {
+        using var json = await InspectMediaAsync(path, fragment: false);
+        VerifyStreams(json, audio, width, height);
+        static double Duration(JsonElement item) =>
+            item.TryGetProperty("duration", out var value) && value.ValueKind == JsonValueKind.String &&
+            double.TryParse(value.GetString(), CultureInfo.InvariantCulture, out double seconds) ? seconds : double.NaN;
+
+        var actual = Duration(json.RootElement.GetProperty("format"));
+        RecordingMergeCheck.RequireDuration(expected, actual, fps, parts);
+        // Container duration alone can hide a truncated video behind a longer audio track.
+        foreach (var stream in json.RootElement.GetProperty("streams").EnumerateArray())
+            if (HasText(stream, "codec_type", "video") || audio && HasText(stream, "codec_type", "audio"))
+                RecordingMergeCheck.RequireDuration(expected, Duration(stream), fps, parts);
+
+        // A faststart header can advertise the complete duration even after losing the tail.
+        List<string> args = ["-v", "error", "-xerror", "-err_detect", "explode", "-abort_on", "empty_output_stream"];
+        if (actual > 6) args.AddRange(["-sseof", "-6"]);
+        args.AddRange(["-i", path, "-map", "0:v:0"]);
+        if (audio) args.AddRange(["-map", "0:a:0"]);
+        args.AddRange(["-f", "null", "-"]);
+        try { await RunAsync("ffmpeg", args, Path.GetDirectoryName(path)!, TimeSpan.FromSeconds(20)); }
+        catch (Exception e) when (e is IOException or TimeoutException)
+        { throw new InvalidDataException("成片末尾未通过播放检查，原片已保留。请在录制记录中核对。", e); }
+        return actual;
+    }
+
     public static async Task VerifyRecoveryFragmentAsync(string path, bool audio, int width, int height, TimeSpan timeout)
     {
         // An interrupted MKV can have decodable clusters even when its duration was never written.
@@ -124,7 +152,7 @@ internal static class MediaTools
     {
         List<string> arguments = ["-v", "error"];
         if (fragment) arguments.AddRange(["-f", "matroska"]);
-        arguments.AddRange(["-show_entries", "format=duration:stream=codec_type,codec_name,width,height", "-of", "json", path]);
+        arguments.AddRange(["-show_entries", "format=duration:stream=codec_type,codec_name,width,height,duration", "-of", "json", path]);
         return JsonDocument.Parse(await RunAsync("ffprobe", arguments, Path.GetDirectoryName(path)!, TimeSpan.FromSeconds(15)));
     }
 

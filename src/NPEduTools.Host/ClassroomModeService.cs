@@ -7,7 +7,8 @@ public interface IClassroomModeEffects
     Task<ClassroomStartupSnapshot> ObserveAsync(bool connect);
     Task SetClassIslandAsync(ClassroomStartupSnapshot expected, bool enabled);
     Task SetExamAwareAsync(ClassroomStartupSnapshot expected, bool enabled);
-    Task PauseRecordingAsync();
+    // Validate the reviewed session and commit the pause under the same lock as the scheduler.
+    Task PauseRecordingAsync(Guid? expectedSession, Action commitPause);
     Task RunRuntimeAsync(ClassroomRuntimeIntent intent, Action<string, string> progress) =>
         throw new InvalidOperationException("此后台未配置即时切换，请更新后台。");
 }
@@ -77,6 +78,7 @@ public sealed partial class ClassroomModeService(ClassroomModeStore store, IClas
             if (request.Capability == "classroom.retry")
             {
                 touched = true;
+                await effects.PauseRecordingAsync(null, () => { }); // Recovery already owns a persisted pause.
                 await CompleteRuntimeAsync(prior.Runtime!);
                 return;
             }
@@ -94,11 +96,21 @@ public sealed partial class ClassroomModeService(ClassroomModeStore store, IClas
             string target = restore ? recovery.PreviousMode : request.ClassroomMode!.Target;
             bool ci = restore ? recovery.Startup.ClassIslandEnabled : target == "Daily";
             bool ea = restore ? recovery.Startup.ExamAwareEnabled : target == "Exam";
-            store.Save(store.State with { Phase = "Switching", AutomaticPaused = true, Recovery = recovery,
-                Actual = before, CheckedAt = DateTimeOffset.UtcNow, MatchesMode = null,
-                Message = "已暂停自动录课，正在设置自启动；ClassIsland 可能请求管理员授权。" });
-            touched = true;
-            await effects.PauseRecordingAsync();
+            // The scheduler also observes AutomaticPaused. Even a momentary pause here can
+            // finish the lesson and mark it as already recorded for the rest of the period.
+            if (!restore && request.ClassroomMode is { Target: "Daily", SwitchRunning: false } &&
+                prior is { Mode: "Daily", Phase: "Idle", AutomaticPaused: false } && Matches(before, "Daily") == true)
+            {
+                SaveObservation(before, prior, "Idle", false, null, "已是日常模式，自启动设置一致。未更改录课状态。");
+                return;
+            }
+            await effects.PauseRecordingAsync(request.ClassroomMode?.StopAutomaticSession, () =>
+            {
+                store.Save(store.State with { Phase = "Switching", AutomaticPaused = true, Recovery = recovery,
+                    Actual = before, CheckedAt = DateTimeOffset.UtcNow, MatchesMode = null,
+                    Message = "已暂停自动录课，正在设置自启动；ClassIsland 可能请求管理员授权。" });
+                touched = true;
+            });
             var after = await ClassroomStartupCoordinator.ApplyAsync(before, ci, ea,
                 enabled => effects.SetClassIslandAsync(before, enabled), enabled => effects.SetExamAwareAsync(before, enabled),
                 () => effects.ObserveAsync(false), () => Task.CompletedTask);
@@ -133,7 +145,6 @@ public sealed partial class ClassroomModeService(ClassroomModeStore store, IClas
         store.Save(store.State with { Phase = "Running", AutomaticPaused = true, Runtime = intent,
             Actual = intent.Startup, CheckedAt = intent.StartupCheckedAt, MatchesMode = null,
             Message = "自启动设置已核实，正在切换当前软件…" });
-        await effects.PauseRecordingAsync();
         await effects.RunRuntimeAsync(intent, (step, message) =>
             store.Save(store.State with { Runtime = intent with { Step = step }, Message = message }));
         store.Save(store.State with { Mode = intent.Target, Phase = "Idle", Runtime = null, Recovery = null,

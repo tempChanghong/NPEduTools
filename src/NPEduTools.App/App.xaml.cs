@@ -21,8 +21,17 @@ public partial class App : Application
     internal static void SetTeacherContrast(ResourceDictionary resources, bool enabled)
     {
         var overlay = resources.MergedDictionaries.FirstOrDefault(dictionary => dictionary.Source == TeacherContrastSource);
-        if (enabled && overlay is null) resources.MergedDictionaries.Add(new ResourceDictionary { Source = TeacherContrastSource });
-        else if (!enabled && overlay is not null) resources.MergedDictionaries.Remove(overlay);
+        if (!enabled)
+        {
+            if (overlay is not null) resources.MergedDictionaries.Remove(overlay);
+            return;
+        }
+
+        // A different contrast palette can be selected while HighContrast stays true.
+        // Replace cached brushes in place without rebuilding windows or changing lookup order.
+        var current = new ResourceDictionary { Source = TeacherContrastSource };
+        if (overlay is null) resources.MergedDictionaries.Add(current);
+        else resources.MergedDictionaries[resources.MergedDictionaries.IndexOf(overlay)] = current;
     }
 
     protected override async void OnStartup(StartupEventArgs e)

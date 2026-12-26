@@ -27,7 +27,11 @@ public sealed class GuardSupervisor(GuardFiles files, GuardRegistration registra
         if (files.Stopped(registration.Generation) || files.Read<GuardRegistration>("registration.json")?.Generation != registration.Generation)
         { Save("Stopped", "守护已停止；维护或 Windows 会话结束不会自动拉起。"); return false; }
         if (files.SessionEnding(registration.Generation))
-        { Save("SessionEnding", "Windows 正在确认是否结束会话，守护暂不启动进程。"); return true; }
+        {
+            _policy.InterruptStability();
+            Save("SessionEnding", "Windows 正在确认是否结束会话，守护暂不启动进程。");
+            return true;
+        }
         var lease = files.Read<GuardLease>("lease.json");
         if (lease?.Generation == registration.Generation && (lease.Host == _host || processes.Matches(lease.Host, false)))
         { _host = lease.Host; if (_policy.Observe(lease, seconds) && processes.Matches(lease.Host, false)) _suspended = false; }
@@ -42,14 +46,16 @@ public sealed class GuardSupervisor(GuardFiles files, GuardRegistration registra
         bool skipWindow = expected?.Generation == registration.Generation && expected.SkipUntilUtc is { } until && utc < until;
         bool planned = !_suspended && !skipWindow && _plan?.Due(utc) is not null;
         // A previously expected Host exit must not reset the pending next-window wake on every tick.
-        if (!planned && !managed && (expectedHost || skipWindow || _plan is not null && _plan.Due(utc) is null)) _policy.Suspend();
+        if (!planned && !managed && (expectedHost || skipWindow || _plan is not null)) _policy.Disarm();
         var current = files.Read<GuardRegistration>("registration.json");
         if (current?.Generation == registration.Generation && processes.Matches(current.App, true)) _app = current.App;
         bool appMissing = !processes.IsAlive(_app), hostMissing = _host is not null && !processes.IsAlive(_host);
-        if(!appMissing && !hostMissing)_incident=null;
-        string phase = _policy.Limited ? "RecoveryLimit" : _policy.Armed(seconds) ? "Armed" : planned ? "ScheduledWake" : "Watching";
-        if (_policy.MayRestart(appMissing || hostMissing || (planned || managed) && _host is null,
-            interactive, seconds, planned || managed))
+        if (!appMissing && !hostMissing) _incident = null;
+        _policy.ObserveProcesses(appMissing ? null : _app, hostMissing ? null : _host, seconds);
+        bool missing = appMissing || hostMissing || (planned || managed) && _host is null;
+        bool restart = _policy.MayRestart(missing, interactive, seconds, planned || managed);
+        string phase = missing && _policy.Limited ? "RecoveryLimit" : _policy.Armed(seconds) ? "Armed" : planned ? "ScheduledWake" : "Watching";
+        if (restart)
         {
             if (files.Stopped(registration.Generation)) return false;
             if (files.SessionEnding(registration.Generation)) return true;

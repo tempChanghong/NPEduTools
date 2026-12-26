@@ -27,7 +27,10 @@ public partial class OnboardingWindow : Window
     private DateOnly? _confirmedDate;
     private Guid _bridgeInstance;
     private long _epoch;
+    private int _workspaceVisit;
+    internal bool Finished { get; private set; }
     private bool _schoolPresetRead;
+    private string? _checkedDevices;
     private bool _schoolAdvanceBusy, _deviceAdvanceBusy, _deviceReadinessFailed;
 
     internal OnboardingWindow(string endpoint, OnboardingState state, Action<OnboardingState> save, NpepConnectionSession schoolConnection,
@@ -44,7 +47,7 @@ public partial class OnboardingWindow : Window
         StudyDevices.Bind(endpoint);
         _schoolConnection.PropertyChanged += PreparationStatusChanged;
         StudyDevices.StatusChanged += PreparationStatusChanged;
-        StudyDevices.SelectionSaved += (_, _) => { if (_state.Step == "noise" && _deviceReadinessFailed) { ErrorText.Text = ""; _deviceReadinessFailed = false; } };
+        StudyDevices.StatusChanged += ClearDeviceReadinessError;
         UseShortcuts.IsChecked = state.Features.HasFlag(OnboardingFeatures.Shortcuts);
         UseTouch.IsChecked = state.Features.HasFlag(OnboardingFeatures.Touch);
         UseRecording.IsChecked = state.Features.HasFlag(OnboardingFeatures.Recording);
@@ -59,21 +62,38 @@ public partial class OnboardingWindow : Window
             if (_clockValidationFailed) { ErrorText.Text = ""; _clockValidationFailed = false; }
         };
         _timer.Tick += async (_, _) => { if (_state.Step == "classisland") await CheckClockAsync(); };
-        Loaded += (_, _) => _timer.Start();
-        Activated += (_, _) =>
-        {
-            if (_state.Step == "preferences") RefreshPreferences();
-            if (_state.Step is "classroom" or "noise" or "secrandom") _ = RefreshPreparationAsync();
-            if (_state.Step == "school") _ = _schoolConnection.RefreshAsync();
-        };
+        Loaded += (_, _) => { if (!WorkspacePanel.Embedded(this)) _timer.Start(); };
+        Activated += (_, _) => RefreshCurrentStep();
         Closing += (_, e) =>
         {
             if (!_closing && !Persist(CurrentChoices() with { Deferred = true })) e.Cancel = true;
         };
-        Closed += (_, _) => { _timer.Stop(); _lifetime.Cancel(); _schoolConnection.PropertyChanged -= PreparationStatusChanged; StudyDevices.StatusChanged -= PreparationStatusChanged; StudyDevices.CancelPending(); };
+        Closed += (_, _) => { _timer.Stop(); _lifetime.Cancel(); _schoolConnection.PropertyChanged -= PreparationStatusChanged; StudyDevices.StatusChanged -= PreparationStatusChanged; StudyDevices.StatusChanged -= ClearDeviceReadinessError; StudyDevices.CancelPending(); };
         Render();
         ErrorText.Text = initialError ?? "";
         LeaveWithoutSave.Visibility = initialError is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    internal void WorkspaceVisibilityChanged(bool visible)
+    {
+        if (_closing || _lifetime.IsCancellationRequested) return;
+        if (!visible)
+        {
+            _workspaceVisit++;
+            _timer.Stop();
+            return;
+        }
+        OnboardingRoot.Margin = new Thickness(4, 0, 4, 0);
+        _timer.Start();
+        RefreshCurrentStep();
+    }
+
+    private void RefreshCurrentStep()
+    {
+        if (_state.Step == "preferences") RefreshPreferences();
+        if (_state.Step is "classroom" or "noise" or "secrandom") _ = RefreshPreparationAsync();
+        if (_state.Step == "school") _ = _schoolConnection.RefreshAsync();
+        if (_state.Step == "classisland") _ = CheckClockAsync();
     }
 
     public void Shutdown()
@@ -106,30 +126,40 @@ public partial class OnboardingWindow : Window
     private static string Label(string step) => step switch
     {
         "welcome" => "选择用途", "preferences" => "使用偏好", "secrandom" => "配置课堂点名", "classisland" => "连接学校时间",
-        "recording" => "录制准备", "classroom" => "准备考试环境", "school" => "连接学校（NPEP）",
+        "recording" => "录制准备", "classroom" => "准备考试环境", "school" => "连接学校",
         "noise" => "准备自习设备", _ => "核对准备情况"
     };
 
     private void RefreshProgress(OnboardingState state)
     {
         int current = Array.IndexOf(state.Steps, state.Step);
-        ProgressText.Text = $"初始设置 · {current + 1} / {state.Steps.Length}";
+        SetupHeading.Text = state.Step == "welcome" ? "你想使用哪些课堂工具？" : "设置课堂工具";
+        ProgressText.Text = $"第 {current + 1} / {state.Steps.Length} 步";
         string[] stages = state.Steps.Any(s => s is not ("welcome" or "preferences" or "review"))
-            ? ["选择用途", "基本偏好", "准备功能", "核对完成"] : ["选择用途", "基本偏好", "核对完成"];
+            ? ["选择用途", "基本偏好", "准备功能", "核对设置"] : ["选择用途", "基本偏好", "核对设置"];
         int stage = state.Step switch { "welcome" => 0, "preferences" => 1, "review" => stages.Length - 1, _ => 2 };
         StepList.ItemsSource = stages.Select((title, index) => new
         {
-            Title = $"{index + 1}  {title}",
+            Title = title,
+            Past = index < stage,
             Current = index == stage
         }).ToArray();
     }
     private void ChoicesChanged(object sender, RoutedEventArgs e)
     {
-        if (IsLoaded && _state.Step == "welcome") RefreshProgress(CurrentChoices());
+        if (OnboardingRoot.IsLoaded && _state.Step == "welcome") RefreshProgress(CurrentChoices());
+    }
+
+    private void ClearDeviceReadinessError(object? sender, EventArgs e)
+    {
+        if (_state.Step != "noise" || !_deviceReadinessFailed) return;
+        ErrorText.Text = "";
+        _deviceReadinessFailed = false;
     }
 
     private string ReviewStatus(string step)
     {
+        if (step == "school" && _schoolConnection.HasPendingApplication) return _schoolConnection.Title;
         if ((_state.Skipped ?? []).Contains(step)) return step == "school" ? "稍后继续 · " + _schoolConnection.Title : "已跳过，待配置";
         if (!(_state.Reviewed ?? []).Contains(step)) return "尚待处理";
         return step switch
@@ -137,7 +167,8 @@ public partial class OnboardingWindow : Window
             "preferences" => "已查看，使用现有设置",
             "school" => _schoolConnection.Title,
             "classroom" => "已查看准备说明；配置以管理页实时状态为准",
-            "noise" => "上次设备核对：" + StudyDevices.Summary + "；输入电平尚需实测",
+            "noise" => _checkedDevices is null ? "此前已核对，可返回设备页重新确认。" :
+                $"上次核对：{_checkedDevices} · 输入电平待实测",
             "secrandom" => "已保存程序位置；接口和名单请在点名页检查",
             _ => "本次已检查（非持续状态）"
         };
@@ -145,18 +176,20 @@ public partial class OnboardingWindow : Window
 
     private void Render()
     {
+        if (_state.Step == "noise") _checkedDevices = null;
+        _deviceReadinessFailed = false;
         foreach (var (panel, step) in new[] { (WelcomePage, "welcome"), (PreferencesPage, "preferences"),
             (ClassIslandPage, "classisland"), (RecordingPage, "recording"), (ClassroomPage, "classroom"),
             (SchoolPage, "school"), (NoisePage, "noise"), (SecRandomPage, "secrandom"), (ReviewPage, "review") })
             panel.Visibility = _state.Step == step ? Visibility.Visible : Visibility.Collapsed;
+        StepSurface.Tag = _state.Step;
         StepTitle.Text = Label(_state.Step);
+        StepTitle.Visibility = _state.Step == "welcome" ? Visibility.Collapsed : Visibility.Visible;
         StepSubtitle.Text = _state.Step switch {
-            "welcome" => "选择这台电脑的用途，只准备你需要的功能。",
             "preferences" => "核对常用偏好，默认设置也可以直接保留。",
-            "school" => "",
             "noise" => "选择并保存麦克风。摄像头、实测与校准可以稍后准备。",
             "review" => "检查已保存的内容和待办项，完成后进入工作台。",
-            _ => "先完成本页的主要操作，其他说明可按需查看。" };
+            _ => "" };
         StepSubtitle.Visibility = StepSubtitle.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         PageScroll.ScrollToTop();
         RefreshProgress(_state);
@@ -193,6 +226,12 @@ public partial class OnboardingWindow : Window
         if (_state.Step == "review")
         {
             RefreshReviewItems();
+            if (_reviewFocus is { } returnTo)
+            {
+                _reviewFocus = null;
+                ReviewItems.UpdateLayout();
+                if (returnTo.IsVisible) returnTo.Focus();
+            }
             FinishHint.Text = _state.Features.HasFlag(OnboardingFeatures.Automatic)
                 ? "下一步打开自动录课计划。安排每周或指定日期的录课，核对学校时间后再开启自动录课；试运行只作模拟。完成引导本身不会开启录制。"
                 : "完成后保留主窗口，可从课堂工作台打开常用工具，或展开侧边栏。尚未配置的功能可以稍后继续。";
@@ -205,7 +244,7 @@ public partial class OnboardingWindow : Window
         {
             var settings = new StartupPreferencesStore(StartupPreferencesStore.PathFor(_endpoint)).Read();
             _preferencesReadable = true;
-            PreferencesText.Text = $"当前保存的偏好：登录后{(settings.EdgeOnlyAtLogin ? "仅显示侧栏" : "显示主窗口")}；启动时{(settings.EnableTouchOnLaunch ? "开启" : "不开启")}触摸辅助。\n侧栏位置与 Windows 登录启动请在偏好页查看。";
+            PreferencesText.Text = $"随 Windows 登录启动时，{(settings.EdgeOnlyAtLogin ? "仅显示屏边入口" : "显示主窗口")}；启动时{(settings.EnableTouchOnLaunch ? "开启" : "不开启")}触摸辅助。\n屏边位置和登录启动开关可在「设备与连接」的「常规」中查看。";
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         { _preferencesReadable = false; PreferencesText.Text = "现有偏好无法读取，请在偏好页查看提示。可暂时跳过此项。"; }
@@ -214,6 +253,7 @@ public partial class OnboardingWindow : Window
     private async void NextClicked(object sender, RoutedEventArgs e)
     {
         if (_schoolAdvanceBusy || _deviceAdvanceBusy || _lifetime.IsCancellationRequested) return;
+        int visitId = _workspaceVisit;
         ErrorText.Text = "";
         if (_state.Step == "secrandom")
         {
@@ -227,7 +267,7 @@ public partial class OnboardingWindow : Window
         if (_state.Step == "classisland")
         {
             if (!_connected || !_scheduleReady || !_clock.Read(_elapsed.Elapsed).CanStart || ConfirmClock.IsChecked != true)
-            { _clockValidationFailed = true; ErrorText.Text = "请等待本体、桥接和课表检查通过，并核对学校日期与铃声；也可以跳过此项。"; return; }
+            { _clockValidationFailed = true; ErrorText.Text = "请先检查 ClassIsland、时间桥接插件和课表，再核对学校日期与铃声。也可跳过此项。"; return; }
         }
         if (_state.Step == "recording")
         {
@@ -242,7 +282,13 @@ public partial class OnboardingWindow : Window
             try { ready = await StudyDevices.CheckReadyAsync(); }
             finally { _deviceAdvanceBusy = false; NextButton.IsEnabled = BackButton.IsEnabled = SkipButton.IsEnabled = true; }
             if (_lifetime.IsCancellationRequested || !ReferenceEquals(visit, _state)) return;
-            if (!ready) { _deviceReadinessFailed = true; ErrorText.Text = "请核对并保存监测设备，或跳过此项。"; return; }
+            if (!ready)
+            {
+                _deviceReadinessFailed = true;
+                ErrorText.Text = StudyDevices.ReadinessHint;
+                return;
+            }
+            _checkedDevices = StudyDevices.CheckedDeviceNames();
         }
         if (_state.Step == "school")
         {
@@ -264,15 +310,16 @@ public partial class OnboardingWindow : Window
             }
             if (!_schoolConnection.CanFinish)
             {
-                ErrorText.Text = "请完成配对并在本机确认归属；未完成时可选择“跳过此项”或“稍后设置”，申请会保留。";
+                ErrorText.Text = "请完成配对并在本机确认归属。跳过此项或退出设置都会保留申请。";
                 return;
             }
         }
+        if (_lifetime.IsCancellationRequested || visitId != _workspaceVisit) return;
         var next = AdvancePreparation(false);
         if (!Persist(next)) return;
         _returnToReview = false;
         if (next.Completed)
-        { _closing = true; Close(); _finish(next.Features.HasFlag(OnboardingFeatures.Automatic)); }
+        { Finished = true; _closing = true; Close(); _finish(next.Features.HasFlag(OnboardingFeatures.Automatic)); }
         else Render();
     }
     private void BackClicked(object sender, RoutedEventArgs e) {
@@ -306,12 +353,12 @@ public partial class OnboardingWindow : Window
             if (!CurrentVisit()) return;
             string? path = config.Launch?.Settings.ExecutablePath;
             PathText.Text = config.Outcome != "Succeeded" || config.Launch?.StorageWarning is not null ? "程序路径：暂时无法读取配置"
-                : string.IsNullOrWhiteSpace(path) ? "程序路径：尚未保存。若 ClassIsland 已连接，可继续；路径用于以后启动本体。"
+                : string.IsNullOrWhiteSpace(path) ? "程序路径：尚未保存。ClassIsland 已连接时可继续。保存路径后可从这里启动 ClassIsland。"
                 : File.Exists(path) ? "程序路径：文件存在 · " + path : "程序路径：文件不存在，请重新选择";
             var connection = await RequestAsync("classisland.status");
             if (!CurrentVisit()) return;
             _connected = connection.Outcome == "Succeeded" && connection.Status is not null;
-            ConnectionText.Text = _connected ? "本体：已连接" : "本体：未连接，请从管理窗口检查并启动 ClassIsland";
+            ConnectionText.Text = _connected ? "ClassIsland：已连接" : "ClassIsland 未连接，请检查程序是否已启动。";
             var start = _elapsed.Elapsed;
             var response = await RequestAsync("classisland.school-clock");
             if (!CurrentVisit()) return;
@@ -335,7 +382,7 @@ public partial class OnboardingWindow : Window
             if (!CurrentVisit()) return;
             _connected = false; _scheduleReady = false; _clock.Unavailable("连接失败，等待重新检查", _elapsed.Elapsed);
             ConfirmClock.IsChecked = false; ConfirmClock.IsEnabled = false;
-            ConnectionText.Text = "本体：暂时无法检查，请确认后台与 ClassIsland 已启动";
+            ConnectionText.Text = "暂时无法检查 ClassIsland，请确认后台和 ClassIsland 已启动。";
             BridgeText.Text = "桥接：尚未确认"; ClockText.Text = "学校时间：暂不可用";
         }
         finally
@@ -355,7 +402,7 @@ public partial class OnboardingWindow : Window
         RecordingText.Text = "正在检查设备与保存目录，不会开始录制…";
         try
         {
-            var options = RecordingWindow.ReadSavedOptions(_endpoint) ?? throw new InvalidDataException("请先在录制窗口保存录制设置。");
+            var options = RecordingWindow.ReadSavedOptions(_endpoint) ?? throw new InvalidDataException("请先在录课中心保存录制设置。");
             var environment = await RecordingClient.ProbeAsync();
             _lifetime.Token.ThrowIfCancellationRequested();
             if (!environment.Ready) throw new InvalidDataException(environment.Error ?? "录制环境未就绪。");

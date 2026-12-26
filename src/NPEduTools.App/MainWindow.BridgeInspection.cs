@@ -14,6 +14,7 @@ public partial class MainWindow
     private bool _bridgeChecked;
     private bool _bridgeReadFailed;
     private bool? _classIslandNeedsProgram;
+    private long? _inspectedProgramRevision;
     private readonly SchoolClockTracker _bridgeClock = new();
     private readonly Stopwatch _bridgeElapsed = Stopwatch.StartNew();
     private readonly DispatcherTimer _bridgeClockTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
@@ -80,15 +81,13 @@ public partial class MainWindow
             await InspectClassIslandTimeAsync(generation, path);
             if (!CurrentBridgeInspection(generation) || data is null) return;
 
-            bool hasPath = !string.IsNullOrWhiteSpace(path);
-            bool accessible = hasPath && await Task.Run(() => System.IO.File.Exists(path), _lifetime.Token);
+            await CheckSavedProgramAsync(data, generation);
             if (!CurrentBridgeInspection(generation)) return;
-            ShowClassIslandProgramStatus(!accessible, accessible ? "文件可访问" : hasPath ? "文件不可访问，请重新选择" : "尚未保存");
             if (!_classIslandConfigurationPresented)
             {
                 _classIslandConfigurationPresented = true;
                 if (!ClassIslandConfiguration.IsKeyboardFocusWithin)
-                    ClassIslandConfiguration.IsExpanded = !accessible;
+                    ClassIslandConfiguration.IsExpanded = HasClassIslandPathDraft || _classIslandNeedsProgram != false;
             }
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
@@ -135,10 +134,11 @@ public partial class MainWindow
             if (!CurrentBridgeInspection(generation)) return null;
             if (response is not { Outcome: "Succeeded", Launch: { StorageWarning: null } data })
             {
+                WarnPathConfiguration(response.Launch?.StorageWarning ?? response.Message);
                 ShowClassIslandProgramStatus(null, "保存状态待核实");
                 return null;
             }
-            ApplyClassIslandConfiguration(data, rebaseDraft: false);
+            ApplyClassIslandConfiguration(data);
             return data;
         }
         catch (Exception error) when (IsManagementError(error))
@@ -146,6 +146,29 @@ public partial class MainWindow
             if (CurrentBridgeInspection(generation)) ShowClassIslandProgramStatus(null, "保存状态待核实");
             return null;
         }
+    }
+
+    private async Task CheckSavedProgramAsync(LaunchData? data, long generation)
+    {
+        if (data is not { StorageWarning: null })
+        {
+            ShowClassIslandProgramStatus(null, "保存状态待核实");
+            return;
+        }
+        long revision = data.Settings.Revision;
+        if (_configurationLoaded && revision < _configurationRevision) return;
+        string? path = data.Settings.ExecutablePath;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            ShowClassIslandProgramStatus(true, "尚未保存程序位置");
+            return;
+        }
+        if (_inspectedProgramRevision != revision || _classIslandNeedsProgram is null)
+            ShowClassIslandProgramStatus(null, "正在检查已保存的位置…");
+        bool accessible = await Task.Run(() => System.IO.File.Exists(path), _lifetime.Token);
+        if (!CurrentBridgeInspection(generation) || revision != _configurationRevision) return;
+        _inspectedProgramRevision = revision;
+        ShowClassIslandProgramStatus(!accessible, accessible ? "已保存的位置可用" : "已保存的位置不可用，请重新选择");
     }
 
     private void ShowClassIslandProgramStatus(bool? needsProgram, string message)

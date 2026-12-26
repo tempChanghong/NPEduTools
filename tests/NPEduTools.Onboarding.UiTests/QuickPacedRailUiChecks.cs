@@ -129,9 +129,9 @@ internal static partial class Program
             var shortcutsPage = (FrameworkElement)quick.FindName("ShortcutsPage");
             var toolsPage = (FrameworkElement)quick.FindName("ToolsPage");
             var layout = (FrameworkElement)quick.FindName("LayoutOptions");
-            TapControl(Button(quick, "ShortcutsTab"), hwnd);
+            TapControl(Button(quick, "RailShortcuts"), hwnd);
             PumpUntil(() => shortcutsPage.IsVisible && !toolsPage.IsVisible, "one native touch did not select Shortcuts");
-            TapControl(Button(quick, "ToolsTab"), hwnd);
+            TapControl(Button(quick, "RailTools"), hwnd);
             PumpUntil(() => toolsPage.IsVisible && !shortcutsPage.IsVisible, "one native touch did not return to Classroom");
             TapControl(Button(quick, "LayoutButton"), hwnd);
             PumpUntil(() => layout.IsVisible && !toolsPage.IsVisible, "one native touch did not open Layout");
@@ -142,7 +142,7 @@ internal static partial class Program
                 "native touch close did not restore the collapsed handle and original slide show");
             quick.UpdateLayout();
             Assert(panel.Opacity == 1 && (Top() - anchor).Length <= 2, "native close left an animation or moved the anchor");
-            Checks.Add("Native touch selected both tabs, entered and exited Layout, and closed the panel with one touch per action. PowerPoint regained focus.");
+            Checks.Add("Native touch switched both pages from the rail, entered and exited Layout, and closed the panel with one touch per action. PowerPoint regained focus.");
             afterFirstClose?.Invoke();
 
             RevealRail();

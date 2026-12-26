@@ -131,6 +131,25 @@ public sealed partial class ManualStudyTests
     }
 
     [Fact]
+    public async Task Reassignment_cancels_the_reservation_even_while_an_earlier_lesson_has_priority()
+    {
+        await using var f = new Fixture(managed: true);
+        f.Noise.SetClassroomActionPolicy(Version, "allow", "allow", null, Scope, startManualStudy:"allow", manualStudyScopeVersion:"original");
+        var target = StartRequest(f, reserved:true);
+        target = target with { NoiseAuthorization = Assert.IsType<Guid>(Grant(f, target).NoiseProtection?.Ticket) };
+        Assert.Equal("Succeeded", f.Manual.Handle(target).Outcome);
+        f.Blocked = true;
+        f.Time.Ms = 180000;
+        f.Manual.Tick();
+        Assert.Equal("Waiting", f.Manual.Status().State);
+        f.Noise.SetClassroomActionPolicy(NextVersion, "allow", "allow", null, "other", startManualStudy:"allow", manualStudyScopeVersion:"other");
+        f.Manual.Tick();
+        Assert.Equal("Cancelled", f.Manual.Status().State);
+        Assert.Equal("CLASSROOM_POLICY_CHANGED", f.Manual.Status().Reason);
+        Assert.Empty(f.Captures);
+    }
+
+    [Fact]
     public async Task Old_status_is_compatible_and_default_reservation_cannot_become_managed_without_confirmation()
     {
         await using var f = new Fixture(managed:true);
