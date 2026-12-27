@@ -217,7 +217,7 @@ internal static partial class Program
             Assert(closedAt >= appliedAt - 100 && closedAt - appliedAt <= 3000,
                 $"{mode}: reader withdrew before the new rule or remained visible after applying it.");
             Assert(after.SessionId == initial.SessionId && after.Summary!.Frames > offlineLast.Frames &&
-                window.IsVisible && BanjianWindowTitle(ordinary) == "班笺", $"{mode}: reconnect disturbed the original capture or ordinary window.");
+                window.IsVisible && BanjianWindowTitle(ordinary) == IndependentTitle, $"{mode}: reconnect disturbed the original capture or ordinary window.");
 
             var current = readStudy();
             var target = new StudyBanjianOpen(current.Display!.InstanceId, current.Version!, current.Window!, current.Manual?.SessionId, current.Homework!.SnapshotId);

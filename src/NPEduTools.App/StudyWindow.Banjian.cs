@@ -39,9 +39,12 @@ public sealed partial class StudyWindow
     private BanjianPlacement? _banjianPlacement;
     private Guid? _banjianPermit;
     private object? _checkingBanjianPermit;
+    private Task _permitRefresh = Task.CompletedTask;
+    private Process? _pendingBorrow;
     private long _banjianPermitChecked;
     private long _banjianStarted;
     private bool _banjianEditMode;
+    private Task _banjianClosing = Task.CompletedTask;
     private Process? _borrowedBanjianProcess;
     private nint _borrowedBanjianWindow;
     private bool _borrowedWasTopmost;
@@ -64,28 +67,41 @@ public sealed partial class StudyWindow
             state.Settings?.Homework.Enabled == true && state.Homework is { State: "READY" } homework ? homework.SnapshotId : null);
     }
 
-    private async Task OpenBanjianAsync()
+    private Task OpenBanjianAsync() => OpenBanjianAsync(readOnly: false);
+
+    internal async Task OpenBanjianAsync(bool readOnly)
     {
         if (CurrentBanjianTarget() is not { } target || _banjianOpening is not null) return;
+        if (!_banjianClosing.IsCompleted)
+        {
+            _surface.SetBanjianStatus("班笺正在关闭，请稍后再打开。");
+            return;
+        }
+        if ((_banjianProcess is not null || _borrowedBanjianWindow != 0) && !CanRestoreBanjian(target))
+        {
+            CloseBanjian();
+            _surface.SetBanjianStatus("自习状态已更新，请重新打开班笺。");
+            return;
+        }
         if (_banjianProcess is { } open)
         {
             nint handle = BanjianWindow(open);
-            if (handle != 0) SetBanjianForeground(handle);
+            if (handle != 0) BringBanjianToFront(handle);
             return;
         }
         if (_borrowedBanjianWindow != 0)
         {
             if (BorrowedBanjianAvailable())
             {
-                BringBorrowedBanjianToFront();
+                BringBanjianToFront(_borrowedBanjianWindow);
                 return;
             }
             CloseBanjian();
         }
 
         var companion = FindBanjianCompanion();
-        if (companion is { } installed) _surface.SetBanjianEditMode(installed.SupportsEdit);
-        bool edit = companion?.SupportsEdit == true;
+        bool edit = !readOnly && companion?.SupportsEdit == true;
+        if (companion is not null) _surface.SetBanjianEditMode(edit);
         if (!edit && !BanjianHomeworkReady(target)) return;
         StudyBanjianOpen requestTarget = edit ? target with { SnapshotId = null } : target;
 
@@ -288,8 +304,8 @@ public sealed partial class StudyWindow
         }
         catch (Exception error) when (error is IOException or InvalidOperationException)
         {
-            // A desktop Banjian already owns the Mutex and exits with code 3 before it
-            // reads stdin. Let the Exited handler borrow that window instead of closing.
+            // Exit 3 means another instance owns the profile. Only the Exited handler
+            // may borrow its desktop window, while the original permit is still current.
             if (!(edit && IsBanjianMutexConflict(process))) throw;
         }
     }
@@ -300,22 +316,25 @@ public sealed partial class StudyWindow
         catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
     }
 
+    private bool CanRestoreBanjian(StudyBanjianOpen target) =>
+        _banjianPermit is not null && _banjianTarget == target && _banjianPlacement == GetBanjianPlacement();
+
     private void CheckBanjian()
     {
         if (_banjianTarget is not { } target) return;
         if (CurrentBanjianTarget() != target ||
             _banjianPlacement is { } placement && GetBanjianPlacement() != placement)
         {
-            if (CloseBanjian()) _surface.SetBanjianStatus("自习状态已更新，班笺已收起，草稿已保存在本机。");
+            if (CloseBanjian()) _surface.SetBanjianStatus("自习状态已更新，已返回自习。");
+            RestoreStudyWindow();
             return;
         }
         if (_borrowedBanjianWindow != 0)
         {
             if (!BorrowedBanjianAvailable())
             {
-                if (CloseBanjian()) _surface.SetBanjianStatus("班笺已关闭，草稿已保存在本机。");
-                Activate();
-                _surface.FocusBanjianEntry();
+                if (CloseBanjian()) _surface.SetBanjianStatus("已返回自习。");
+                RestoreStudyWindow();
                 return;
             }
             if (_banjianPermit is { } borrowedPermit && _borrowedBanjianProcess is { } borrowed &&
@@ -329,11 +348,12 @@ public sealed partial class StudyWindow
         {
             CloseBanjian();
             _surface.SetBanjianStatus("班笺窗口没有就绪，请重试。");
+            RestoreStudyWindow();
             return;
         }
         if (_banjianPermit is { } permit && !ReferenceEquals(_checkingBanjianPermit, process) &&
             Stopwatch.GetElapsedTime(_banjianPermitChecked) >= TimeSpan.FromMilliseconds(500))
-            _ = CheckBanjianPermitAsync(process, target, permit);
+            _permitRefresh = CheckBanjianPermitAsync(process, target, permit);
     }
 
     private async Task CheckBanjianPermitAsync(object owner, StudyBanjianOpen target, Guid permit)
@@ -342,7 +362,7 @@ public sealed partial class StudyWindow
         _banjianPermitChecked = Stopwatch.GetTimestamp();
         bool edit = _banjianEditMode;
         var request = BanjianRequest(target, permit, edit);
-        string message = edit ? "无法核实班笺权限，已收起班笺，草稿已保存在本机。" : "无法核实班笺权限，已收起班笺。";
+        string message = "无法核实班笺权限，已返回自习。";
         try
         {
             var reply = await SendBanjianRequestAsync(request);
@@ -350,9 +370,9 @@ public sealed partial class StudyWindow
                 reply.StudyBanjianPermit == permit && BanjianReplyTarget(reply.Study, edit) == target) return;
             message = reply.ErrorCode switch
             {
-                "CLASSROOM_ACTION_DENIED" => edit ? "学校已禁止在自习中打开班笺，草稿已保存在本机。" : "学校已禁止在自习中打开班笺。",
-                "STUDY_BANJIAN_HOMEWORK_UNAVAILABLE" => "本场作业尚未同步，班笺已收起。",
-                _ => edit ? "自习权限已更新，班笺已收起，草稿已保存在本机。" : "自习权限已更新，班笺已收起。"
+                "CLASSROOM_ACTION_DENIED" => "学校已禁止在自习中打开班笺。",
+                "STUDY_BANJIAN_HOMEWORK_UNAVAILABLE" => "本场作业尚未同步，已返回自习。",
+                _ => "自习权限已更新，已返回自习。"
             };
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or
@@ -365,7 +385,11 @@ public sealed partial class StudyWindow
         {
             bool current = CurrentBanjianTarget() == target;
             CloseBanjian();
-            if (current) _surface.SetBanjianStatus(message);
+            if (current)
+            {
+                _surface.SetBanjianStatus(message);
+                RestoreStudyWindow();
+            }
         }
     }
 
@@ -377,31 +401,57 @@ public sealed partial class StudyWindow
         catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { exitCode = -1; }
         bool edit = _banjianEditMode;
         bool restoreFocus = _banjianTarget is { } target && CurrentBanjianTarget() == target;
-        if (edit && exitCode == 3 && _banjianPermit is not null && restoreFocus)
+        if (edit && exitCode == 3 && _banjianPermit is { } permit && _banjianTarget is { } expected && restoreFocus)
         {
-            _banjianProcess = null;
-            _banjianWindow = 0;
-            int excluded = process.Id;
-            process.Dispose();
-            if (TryBorrowRunningBanjian(excluded))
-            {
-                _surface.SetBanjianStatus(null);
-                return;
-            }
-            CloseBanjian();
-            if (CurrentBanjianTarget() is not null)
-                _surface.SetBanjianStatus("班笺已在桌面运行，请先关闭后重试。");
-            Activate();
-            _surface.FocusBanjianEntry();
+            if (!ReferenceEquals(_pendingBorrow, process))
+                _ = BorrowAfterConflictAsync(process, expected, permit);
             return;
         }
         CloseBanjian();
         if (!restoreFocus) return;
-        if (edit) _surface.SetBanjianStatus("班笺已关闭，草稿已保存在本机。");
-        else if (exitCode != 0) _surface.SetBanjianStatus("班笺暂时无法打开，可继续使用「放大作业」。");
-        Activate();
-        _surface.FocusBanjianEntry();
+        _surface.SetBanjianStatus(BanjianExitStatus(edit, exitCode));
+        RestoreStudyWindow();
     }
+
+    private async Task BorrowAfterConflictAsync(Process process, StudyBanjianOpen target, Guid permit)
+    {
+        // Keep the original owner until the Host confirms its lease. A pending denial
+        // must still be able to close this session before another HWND is raised.
+        _pendingBorrow = process;
+        if (ReferenceEquals(_checkingBanjianPermit, process)) await _permitRefresh;
+        if (!ReferenceEquals(_banjianProcess, process)) return;
+        await CheckBanjianPermitAsync(process, target, permit);
+        if (!ReferenceEquals(_banjianProcess, process)) return;
+        _pendingBorrow = null;
+        if (_banjianPermit != permit || CurrentBanjianTarget() != target || !CanRestoreBanjian(target))
+        {
+            CloseBanjian();
+            return;
+        }
+        _banjianProcess = null;
+        _banjianWindow = 0;
+        int excluded = process.Id;
+        string executable = process.StartInfo.FileName;
+        process.Dispose();
+        if (TryBorrowRunningBanjian(excluded, executable))
+        {
+            _surface.SetBanjianStatus(null);
+            return;
+        }
+        CloseBanjian();
+        if (CurrentBanjianTarget() is not null)
+            _surface.SetBanjianStatus("班笺已在桌面运行，请先关闭后重试。");
+        RestoreStudyWindow();
+    }
+
+    // An exit code describes the process, not whether there was a draft or a successful write.
+    internal static string? BanjianExitStatus(bool edit, int exitCode) => (edit, exitCode) switch
+    {
+        (true, 0) => "班笺已关闭。",
+        (true, _) => "班笺意外退出，请重新打开并检查作业。",
+        (false, 0) => null,
+        _ => "班笺暂时无法打开，可继续使用「放大作业」。"
+    };
 
     private nint BanjianWindow(Process process)
     {
@@ -430,6 +480,8 @@ public sealed partial class StudyWindow
         _banjianTarget = null;
         _banjianPlacement = null;
         _banjianPermit = null;
+        _pendingBorrow = null;
+        _permitRefresh = Task.CompletedTask;
         _checkingBanjianPermit = null;
         _banjianEditMode = false;
         var opening = _banjianOpening;
@@ -444,9 +496,8 @@ public sealed partial class StudyWindow
             _borrowedBanjianWindow = 0;
             _borrowedWasTopmost = false;
             _borrowedBanjianProcess = null;
-            if (!wasTopmost && IsWindow(window))
+            if (!wasTopmost && OwnsBanjianWindow(borrowed, window))
                 SetWindowPos(window, HwndNotTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate);
-            RestoreStudyWindow();
             borrowed?.Dispose();
         }
 
@@ -454,16 +505,17 @@ public sealed partial class StudyWindow
         _banjianProcess = null;
         nint childWindow = process is null ? 0 : BanjianWindow(process);
         _banjianWindow = 0;
-        if (process is not null) CloseBanjianProcess(process, childWindow);
+        if (process is not null) _banjianClosing = CloseBanjianProcessAsync(process, childWindow);
         return wasEdit;
     }
 
-    private static void CloseBanjianProcess(Process process, nint window)
+    internal static Task CloseBanjianProcessAsync(Process process, nint window)
     {
-        // EOF makes --study-edit close its window and flush drafts before it exits.
+        // Withdraw the owned window immediately. EOF requests a flush but carries no receipt.
+        if (window != 0) HideBanjianWindow(window, 0);
         try { process.StandardInput.BaseStream.Dispose(); }
         catch (Exception error) when (error is IOException or InvalidOperationException) { }
-        _ = Task.Run(() =>
+        return Task.Run(() =>
         {
             bool exited = false;
             try { exited = process.WaitForExit(3000); }
@@ -472,7 +524,6 @@ public sealed partial class StudyWindow
             {
                 try
                 {
-                    if (window != 0) HideBanjianWindow(window, 0);
                     process.Kill();
                     process.WaitForExit(1000);
                 }
@@ -484,21 +535,29 @@ public sealed partial class StudyWindow
 
     private void RestoreStudyWindow()
     {
+        if (_shutdown || !IsVisible || WindowState == System.Windows.WindowState.Minimized ||
+            OwnedWindows.OfType<NoiseManagementDialog>().Any(dialog => dialog.IsVisible)) return;
         nint study = new WindowInteropHelper(this).Handle;
         if (study != 0) SetWindowPos(study, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize);
-        if (IsVisible && !_shutdown) Activate();
+        Activate();
+        _surface.FocusBanjianEntry();
     }
 
-    private bool BorrowedBanjianAvailable()
+    internal static bool OwnsBanjianWindow(Process? process, nint window)
     {
-        if (_borrowedBanjianWindow == 0) return false;
-        nint window = _borrowedBanjianWindow;
-        if (!IsWindow(window) || !IsWindowVisible(window) && !IsIconic(window)) return false;
-        try { return _borrowedBanjianProcess is { HasExited: false }; }
+        try
+        {
+            return window != 0 && process is { HasExited: false } &&
+                GetWindowThreadProcessId(window, out uint owner) != 0 && owner == process.Id;
+        }
         catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
     }
 
-    private bool TryBorrowRunningBanjian(int excludePid)
+    private bool BorrowedBanjianAvailable() =>
+        OwnsBanjianWindow(_borrowedBanjianProcess, _borrowedBanjianWindow) &&
+        (IsWindowVisible(_borrowedBanjianWindow) || IsIconic(_borrowedBanjianWindow));
+
+    private bool TryBorrowRunningBanjian(int excludePid, string executable)
     {
         Process[] processes;
         try { processes = Process.GetProcessesByName("Banjian.App"); }
@@ -511,14 +570,12 @@ public sealed partial class StudyWindow
                 try
                 {
                     if (process.Id == excludePid) continue;
-                    nint window = FindBorrowedBanjianWindow(process);
+                    nint window = FindBorrowedBanjianWindow(process, executable);
                     if (window == 0) continue;
                     _borrowedBanjianProcess = process;
                     _borrowedBanjianWindow = window;
                     _borrowedWasTopmost = ((long)GetWindowLongPtr(window, GwlexStyle) & WsExTopmost) != 0;
-                    if (IsIconic(window)) ShowWindow(window, SwRestore);
-                    SetWindowPos(window, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpShowWindow);
-                    SetBanjianForeground(window);
+                    BringBanjianToFront(window);
                     borrowed = true;
                     break;
                 }
@@ -533,10 +590,11 @@ public sealed partial class StudyWindow
         return borrowed;
     }
 
-    private static nint FindBorrowedBanjianWindow(Process process)
+    internal static nint FindBorrowedBanjianWindow(Process process, string executable)
     {
-        nint main = process.MainWindowHandle;
-        if (main != 0 && (IsWindowVisible(main) || IsIconic(main))) return main;
+        if (!string.Equals(process.MainModule?.FileName, executable, StringComparison.OrdinalIgnoreCase)) return 0;
+        // MainWindowHandle can point to a preview, a study session or a file picker.
+        // Only the default desktop advertises this exact title.
         uint processId = (uint)process.Id;
         nint visible = 0;
         var caption = new StringBuilder(64);
@@ -544,22 +602,15 @@ public sealed partial class StudyWindow
         {
             if (GetWindowThreadProcessId(window, out uint owner) == 0 || owner != processId) return true;
             if (!IsWindowVisible(window) && !IsIconic(window)) return true;
-            int captionLength = GetWindowText(window, caption, caption.Capacity);
-            if (captionLength > 0 && caption.ToString().StartsWith("班笺", StringComparison.Ordinal))
-            {
-                visible = window;
-                return false;
-            }
-            if (visible == 0 && captionLength > 0) visible = window;
-            return true;
+            if (GetWindowText(window, caption, caption.Capacity) == 0 || caption.ToString() != "班笺") return true;
+            visible = window;
+            return false;
         }, 0);
-        return visible;
+        return OwnsBanjianWindow(process, visible) ? visible : 0;
     }
 
-    private void BringBorrowedBanjianToFront()
+    private static void BringBanjianToFront(nint window)
     {
-        nint window = _borrowedBanjianWindow;
-        if (window == 0) return;
         if (IsIconic(window)) ShowWindow(window, SwRestore);
         SetWindowPos(window, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpShowWindow);
         SetBanjianForeground(window);
@@ -642,8 +693,6 @@ public sealed partial class StudyWindow
     private static extern bool SetWindowPos(nint handle, nint insertAfter, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")]
     private static extern bool IsIconic(nint handle);
-    [DllImport("user32.dll")]
-    private static extern bool IsWindow(nint handle);
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(nint handle, int command);
 }

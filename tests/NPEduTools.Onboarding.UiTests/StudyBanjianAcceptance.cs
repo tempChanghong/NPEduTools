@@ -47,7 +47,9 @@ internal static partial class Program
         }
     }
 
-    private static void RunStudyBanjianAcceptance(bool verifyPolicy, string? policyFramePath, StudyBanjianLiveRun? live)
+    private const string IndependentTitle = "班笺 · 独立配置";
+
+    private static void RunStudyBanjianAcceptance(bool verifyPolicy, string? policyFramePath, StudyBanjianLiveRun? live, bool leaseOnly)
     {
         Assert(OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19045) && Environment.UserInteractive &&
             Process.GetCurrentProcess().SessionId > 0, "An interactive Windows desktop is required.");
@@ -59,6 +61,7 @@ internal static partial class Program
         var launch = new ProcessStartInfo(executable) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(executable)! };
         launch.ArgumentList.Add("--profile");
         launch.ArgumentList.Add(Path.Combine(folder, "regular-banjian"));
+        launch.ArgumentList.Add("--vs-local-profile");
         using var normal = Process.Start(launch) ?? throw new InvalidOperationException("Could not start the ordinary Banjian process.");
         var previous = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Application.Current.Dispatcher));
@@ -67,12 +70,15 @@ internal static partial class Program
             nint ordinaryWindow = 0;
             PumpUntil(() => { normal.Refresh(); return !normal.HasExited && (ordinaryWindow = normal.MainWindowHandle) != 0; },
                 "The standalone Banjian window never opened.", 20);
-            Assert(BanjianWindowTitle(ordinaryWindow) == "班笺", "The pre-existing window must be ordinary Banjian.");
+            Assert(BanjianWindowTitle(ordinaryWindow) == IndependentTitle &&
+                StudyWindow.FindBorrowedBanjianWindow(normal, executable) == 0,
+                "A pre-existing independent profile must never be borrowed.");
             var evidence = new List<object>();
             if (live?.SelectedMode is not "manual")
-                RunStudyBanjianCase(folder, ordinaryWindow, normal.Id, manualMode: false, verifyPolicy, policyFrames, live, evidence);
+                RunStudyBanjianCase(folder, ordinaryWindow, normal.Id, manualMode: false, verifyPolicy, policyFrames, live, evidence, leaseOnly);
             if (live?.SelectedMode is not "scheduled")
-                RunStudyBanjianCase(folder, ordinaryWindow, normal.Id, manualMode: true, verifyPolicy, policyFrames, live, evidence);
+                RunStudyBanjianCase(folder, ordinaryWindow, normal.Id, manualMode: true, verifyPolicy, policyFrames, live, evidence, leaseOnly);
+            if (leaseOnly) return;
             string name = live is not null ? "study-banjian-live-evidence.json" : verifyPolicy ? "study-banjian-policy-evidence.json" : "study-banjian-evidence.json";
             File.WriteAllText(Path.Combine(_output, name),
                 JsonSerializer.Serialize(new
@@ -101,7 +107,7 @@ internal static partial class Program
     }
 
     private static void RunStudyBanjianCase(string folder, nint ordinaryWindow, int ordinaryPid, bool manualMode, bool verifyPolicy,
-        StudyBanjianPolicyFrames? policyFrames, StudyBanjianLiveRun? live, List<object> evidence)
+        StudyBanjianPolicyFrames? policyFrames, StudyBanjianLiveRun? live, List<object> evidence, bool leaseOnly)
     {
         string mode = manualMode ? "manual" : "scheduled";
         void Trace(string detail) => File.AppendAllText(Path.Combine(_output, "runner-progress.log"),
@@ -221,6 +227,10 @@ internal static partial class Program
                 Trace("homework accepted");
                 window = new StudyWindow(pipe, () => { }, muted: true, time: clock, manual: manualMode);
                 var surface = (StudySurface)window.Content;
+                // These cases exercise the Host snapshot reader even with an edit-capable
+                // companion. Never open a tester's default profile in the fixture.
+                surface.OpenBanjian = () => window.OpenBanjianAsync(readOnly: true);
+                surface.SetBanjianEditMode(false);
                 var open = surface.FindName("OpenBanjianButton") as Button
                     ?? throw new InvalidOperationException("The StudySurface is missing its Banjian entry.");
                 var stage = (Border)surface.FindName("StageNotice");
@@ -240,7 +250,7 @@ internal static partial class Program
                 {
                     PumpUntil(() => owner != 0 && window.IsVisible && open.IsVisible && open.IsEnabled,
                         $"{mode}: the study window and enabled Banjian entry never became visible.", 8);
-                    if (QuickForeground() != owner)
+                    if (!leaseOnly && QuickForeground() != owner)
                         ClickFixturePoint(owner, surface.PointToScreen(new Point(12, 12)), QuickForeground(),
                             () => PumpUntil(() => QuickForeground() == owner, $"{mode}: native study activation failed."));
                     PumpUntil(() => StudyTexts().Any(text => text.Contains(boardContent, StringComparison.Ordinal)),
@@ -250,15 +260,41 @@ internal static partial class Program
                 {
                     Trace($"readiness foreground={QuickForeground():X}, owner={owner:X}, visible={window.IsVisible}, " +
                         $"button={open.IsVisible}/{open.IsEnabled}, homework={string.Join(" | ", StudyTexts())}");
-                    if (owner != 0 && window.IsVisible) CaptureDesktop(owner, $"study-banjian-{mode}-readiness.png");
+                    if (!leaseOnly && owner != 0 && window.IsVisible) CaptureDesktop(owner, $"study-banjian-{mode}-readiness.png");
                     throw;
                 }
                 Checks.Add($"{mode}: isolated school configuration, running capture and exact Host homework reached the study window.");
 
                 var before = ReadNoise();
+                if (leaseOnly)
+                {
+                    var opening = surface.OpenBanjian();
+                    PumpUntil(() => opening.IsCompleted, $"{mode}: opening timed out.", 10);
+                    opening.GetAwaiter().GetResult();
+                    nint reader = 0;
+                    PumpUntil(() => BanjianWindowTitle(reader = QuickForeground()) == "班笺 · 自习",
+                        $"{mode}: reader did not take foreground. {surface.BanjianStatus.Text}", 12);
+                    using var process = Process.GetProcessById(ChildPid(reader));
+                    _ = process.Handle; // Retain a handle to read the exit code after the owner releases the child.
+                    Assert(process.Id != ordinaryPid && StudyWindow.OwnsBanjianWindow(process, reader) &&
+                        string.Equals(process.MainModule?.FileName, Path.Combine(AppContext.BaseDirectory, "Banjian", "Banjian.App.exe"),
+                            StringComparison.OrdinalIgnoreCase), $"{mode}: unexpected reader process.");
+                    PumpUntil(() => noise.Snapshot().Summary!.SampledSeconds >= before.Summary!.SampledSeconds + 1,
+                        $"{mode}: capture stopped during reading.", 6);
+                    var reading = ReadNoise();
+                    classroomPolicy!.Publish("deny");
+                    WaitForReturn(reader, owner, "Host lease revocation");
+                    PumpUntil(() => process.HasExited && open.IsKeyboardFocused, $"{mode}: reader exit or entry focus was lost.", 6);
+                    Assert(process.ExitCode == 0 && BanjianWindowTitle(ordinaryWindow) == IndependentTitle &&
+                        IsBanjianWindowVisible(ordinaryWindow) && ChildPid(ordinaryWindow) == ordinaryPid,
+                        $"{mode}: unclean exit or unrelated profile was affected.");
+                    SameCapture(before, reading, ReadNoise());
+                    Checks.Add($"{mode}: Host denial closed the real reader, restored study foreground and entry focus, preserved the independent profile and capture.");
+                    return;
+                }
                 nint child = Launch(owner, open);
                 int childPid = ChildPid(child);
-                Assert(childPid != ordinaryPid && BanjianWindowTitle(ordinaryWindow) == "班笺", $"{mode}: took over the ordinary Banjian window.");
+                Assert(childPid != ordinaryPid && BanjianWindowTitle(ordinaryWindow) == IndependentTitle, $"{mode}: took over the ordinary Banjian window.");
                 Assert(GetWindowRect(owner, out var ownerRect) && GetWindowRect(child, out var childRect) &&
                     childRect.Left >= ownerRect.Left && childRect.Right <= ownerRect.Right &&
                     childRect.Top > ownerRect.Top && childRect.Bottom < ownerRect.Bottom,
@@ -295,7 +331,7 @@ internal static partial class Program
                 {
                     evidence.Add(VerifyStudyBanjianPolicy(classroomPolicy, mode, owner, ordinaryWindow, child,
                         window, open, stage, title, loud => audio.Loud = loud, ReadStudy, Read, ReadNoise, before));
-                    Assert(BanjianWindowTitle(ordinaryWindow) == "班笺", $"{mode}: policy change closed the ordinary Banjian window.");
+                    Assert(BanjianWindowTitle(ordinaryWindow) == IndependentTitle, $"{mode}: policy change closed the ordinary Banjian window.");
                     return;
                 }
                 audio.Loud = true;
@@ -346,7 +382,7 @@ internal static partial class Program
                     CaptureDesktop(owner, "study-banjian-scheduled-ended.png");
                     Checks.Add("A replacement scheduled display opened a new companion; when its clock reached the actual end, the end reminder regained foreground and withdrew that currently open window.");
                 }
-                Assert(BanjianWindowTitle(ordinaryWindow) == "班笺", $"{mode}: the normal Banjian window was closed by the test flow.");
+                Assert(BanjianWindowTitle(ordinaryWindow) == IndependentTitle, $"{mode}: the normal Banjian window was closed by the test flow.");
                 evidence.Add(new
                 {
                     mode, owner = (long)owner, actualChildPid = childPid,

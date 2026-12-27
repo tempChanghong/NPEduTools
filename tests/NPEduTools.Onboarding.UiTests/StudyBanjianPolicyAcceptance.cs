@@ -129,7 +129,7 @@ internal static partial class Program
         if (open.IsVisible && open.IsEnabled) ClickOpen();
         var denied = SampleAfter(verified);
         Assert(QuickForeground() == owner && Dialog() is null && window.IsVisible &&
-            BanjianWindowTitle(ordinary) == "班笺", $"{mode}: policy denial did not preserve the original windows.");
+            BanjianWindowTitle(ordinary) == IndependentTitle, $"{mode}: policy denial did not preserve the original windows.");
         CaptureDesktop(owner, $"study-banjian-{mode}-denied.png");
         Checks.Add($"{mode}: native default and Allow opening, live Password revocation, discipline preempted the password prompt, wrong-password rejection, successful existing-password opening, live Deny revocation, and uninterrupted capture.");
         return new
