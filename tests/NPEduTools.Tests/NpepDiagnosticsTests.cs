@@ -7,6 +7,10 @@ namespace NPEduTools.Tests;
 public sealed class NpepDiagnosticsTests
 {
     [Theory]
+    [InlineData("27H1AP · Shinji（碇真嗣） · v1.2.0-ap.1", "1.2.0-ap.1")]
+    [InlineData("27H1AP · Shinji（碇真嗣） · v1.2.0-ap.1+abcdef1234567890", "1.2.0-ap.1+abcdef1234567890")]
+    [InlineData("27H1AP · Shinji（碇真嗣） · v1.2.0-ap.1\nsecret", null)]
+    [InlineData("27H1AP · Shinji（碇真嗣） · v1.2.0-private", null)]
     [InlineData("v1.1.5 · EVA-02（二号机）", "1.1.5")]
     [InlineData("v1.1.5 · EVA-02（二号机）+abcdef1234567890", "1.1.5+abcdef1234567890")]
     [InlineData("v1.1.5 · PRIVATE-CREDENTIAL", null)]

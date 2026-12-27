@@ -69,6 +69,14 @@ public static class NpepDiagnostics
         if (Version(value) is { } plain) return plain;
         if (value is not { Length: > 0 and <= 160 }) return null;
         // Only the application's known build label is stripped; arbitrary metadata stays excluded.
+        const string shinji = "27H1AP · Shinji（碇真嗣） · v";
+        if (value.StartsWith(shinji, StringComparison.Ordinal))
+        {
+            var version = value[shinji.Length..];
+            return System.Text.RegularExpressions.Regex.IsMatch(version,
+                @"\A\d+\.\d+\.\d+-ap\.\d+(?:\+[a-fA-F0-9]{7,64})?\z",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant) ? version : null;
+        }
         var match = System.Text.RegularExpressions.Regex.Match(value,
             @"\Av(\d+\.\d+\.\d+) · EVA-02（二号机）(\+[a-fA-F0-9]{7,64})?\z",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant);
