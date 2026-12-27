@@ -27,8 +27,10 @@ internal static partial class Program
                 string version = typeof(App).Assembly.GetName().Version!.ToString(3);
                 string info = typeof(App).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
                 var badge = (TextBlock)about.FindName("VersionBadge");
-                Assert(badge.Text == "当前版本 " + info.Split('+', 2)[0] && badge.Text.Contains(version) && badge.Text.Contains("EVA-02（二号机）"), "about page lost source version or codename");
-                Checks.Add("About badge uses compiled version and unchanged EVA-02 codename");
+                Assert(badge.Text == "当前版本 " + info.Split('+', 2)[0] &&
+                    badge.Text == $"当前版本 27H1AP · Shinji（碇真嗣） · v{version}-ap.1",
+                    "about page lost the preview version or codename");
+                Checks.Add("About badge uses the compiled Shinji preview version without the source hash");
                 Assert(!badge.Text.Contains("正式版"), "a local build is labelled as a confirmed public release");
                 var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(owner);
                 Checks.Add($"Native WPF DPI {dpi.PixelsPerInchX} with work area {SystemParameters.WorkArea.Size}");
