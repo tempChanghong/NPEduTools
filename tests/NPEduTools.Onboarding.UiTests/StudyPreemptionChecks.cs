@@ -7,6 +7,9 @@ internal static partial class Program
     [System.Runtime.InteropServices.DllImport("dwmapi.dll", EntryPoint = "DwmSetWindowAttribute")]
     private static extern int CloakTestDesktop(nint window, int attribute, ref int value, int size);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int DesktopFixtureStyle(nint window, int index);
+
     private static void RunBanjianExitChecks()
     {
         foreach (string scenario in new[] { "normal", "empty", "write-failed", "timeout", "early" })
@@ -59,6 +62,45 @@ internal static partial class Program
             Checks.Add("Preview, alternate profile, controlled and picker windows are excluded from borrowing");
             bool closed = false;
             desktop.Closed += (_, _) => closed = true;
+            void SetField(string name, object value) => typeof(StudyWindow).GetField(name, flags)!.SetValue(study, value);
+            foreach (bool originallyTopmost in new[] { false, true })
+            {
+                desktop.Topmost = false;
+                desktop.Topmost = true;
+                SetField("_borrowedBanjianWindow", handle);
+                SetField("_borrowedBanjianProcess", System.Diagnostics.Process.GetCurrentProcess());
+                SetField("_borrowedWasTopmost", originallyTopmost);
+                typeof(StudyWindow).GetMethod("CloseBanjian", flags)!.Invoke(study, null);
+                Assert(!closed && ((DesktopFixtureStyle(handle, -20) & 8) != 0) == originallyTopmost,
+                    "Releasing an independent desktop must restore its original topmost state");
+            }
+            Checks.Add("Borrowed desktop survives return with both initial topmost states preserved");
+
+            // A denial can retire the owner while the exit-3 transition is waiting.
+            // Use an already exited fixture so no real desktop can be selected.
+            var start = new System.Diagnostics.ProcessStartInfo("dotnet")
+            {
+                RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true,
+                ArgumentList = { typeof(Program).Assembly.Location, "--banjian-exit-fixture", "early" }
+            };
+            var exited = System.Diagnostics.Process.Start(start)!;
+            Assert(exited.WaitForExit(5000), "Fixture must exit before handing off");
+            var refresh = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var now = DateTimeOffset.UtcNow;
+            var target = new StudyBanjianOpen(Guid.NewGuid(), "fixture", new(now, now.AddMinutes(1)), null, null);
+            SetField("_banjianProcess", exited);
+            SetField("_checkingBanjianPermit", exited);
+            SetField("_permitRefresh", refresh.Task);
+            var transition = (Task)typeof(StudyWindow).GetMethod("BorrowAfterConflictAsync", flags)!
+                .Invoke(study, [exited, target, Guid.NewGuid()])!;
+            Assert(!transition.IsCompleted, "Borrowing must wait for the previous lease response");
+            typeof(StudyWindow).GetMethod("CloseBanjian", flags)!.Invoke(study, null);
+            refresh.SetResult();
+            PumpUntil(() => transition.IsCompleted, "Retired lease transition did not finish.");
+            transition.GetAwaiter().GetResult();
+            Assert(typeof(StudyWindow).GetField("_borrowedBanjianProcess", flags)!.GetValue(study) is null,
+                "A late refresh must not borrow a window for a retired session");
+            Checks.Add("Closing during lease refresh prevents a late borrow");
             typeof(StudyWindow).GetField("_borrowedBanjianWindow", flags)!.SetValue(study, handle);
             typeof(StudyWindow).GetField("_borrowedBanjianProcess", flags)!.SetValue(study, System.Diagnostics.Process.GetCurrentProcess());
             typeof(StudyWindow).GetField("_banjianEditMode", flags)!.SetValue(study, true);

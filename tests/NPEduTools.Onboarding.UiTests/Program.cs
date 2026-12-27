@@ -31,7 +31,7 @@ internal static partial class Program
         if (args is ["--quick-touch-injector"]) return RunTouchInjector();
         if (args is ["--quick-powerpoint-probe-worker", var receipt]) return RunQuickPowerPointProbe(receipt);
         if (args is ["--quick-direct-handle-focus-fixture"]) return RunQuickDirectHandleFocusFixture();
-        if (args is [_, "--study-banjian"] or [_, "--study-banjian-policy"] or [_, "--study-banjian-policy", _]
+        if (args is [_, "--study-banjian"] or [_, "--study-banjian-lease"] or [_, "--study-banjian-policy"] or [_, "--study-banjian-policy", _]
             or [_, "--study-banjian-live", _, _])
         {
             _output = Path.GetFullPath(args[0]);
@@ -40,7 +40,8 @@ internal static partial class Program
             try
             {
                 StudyBanjianLiveRun? live = args.Length == 4 ? StudyBanjianLiveRun.Load(args[2], args[3]) : null;
-                RunStudyBanjianAcceptance(args[1] == "--study-banjian-policy", args.Length == 3 ? args[2] : null, live);
+                RunStudyBanjianAcceptance(args[1] is "--study-banjian-policy" or "--study-banjian-lease",
+                    args.Length == 3 ? args[2] : null, live, args[1] == "--study-banjian-lease");
                 WriteResult("PASSED", null); return 0;
             }
             catch (Exception error) { WriteResult("FAILED", error.ToString()); return 1; }
