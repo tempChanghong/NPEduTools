@@ -807,12 +807,16 @@
                 <Button x:Name="GuardBack" DockPanel.Dock="Right" Visibility="Collapsed" Style="{DynamicResource TeacherQuiet}"
                         Click="GuardBackClicked" MinHeight="48" AutomationProperties.AutomationId="GuardBack" />
                 <Border Background="{DynamicResource TeacherShellNavigationBrush}" CornerRadius="12" Padding="4" HorizontalAlignment="Left">
-                  <UniformGrid Columns="2">
+                  <WrapPanel>
                     <Button x:Name="GuardRuntimeTab" Content="运行与恢复" Tag="active" Style="{StaticResource WorkspaceSegment}"
                             Click="GuardSectionClicked" AutomationProperties.AutomationId="GuardRuntimeTab" />
                     <Button x:Name="GuardWebsiteTab" Content="网站防护" Style="{StaticResource WorkspaceSegment}"
                             Click="GuardSectionClicked" AutomationProperties.AutomationId="GuardWebsiteTab" />
-                  </UniformGrid>
+                    <Button x:Name="GuardPermissionTab" Content="操作权限" Style="{StaticResource WorkspaceSegment}"
+                            Click="GuardSectionClicked" AutomationProperties.AutomationId="GuardPermissionTab" />
+                    <Button x:Name="GuardMaintenanceTab" Content="维护与诊断" Style="{StaticResource WorkspaceSegment}"
+                            Click="GuardSectionClicked" AutomationProperties.AutomationId="GuardMaintenanceTab" />
+                  </WrapPanel>
                 </Border>
               </DockPanel>
               <Border x:Name="GuardRuntimeCard" Style="{StaticResource SettingsCard}" Padding="20,16">
@@ -835,14 +839,6 @@
                   <TextBlock Text="到时只唤醒程序，是否开始采集由后台另行核验。" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
                 </StackPanel>
               </Border>
-              <Expander x:Name="GuardDiagnostics" Header="运行诊断" Tag="&#xE9D9;" Style="{StaticResource SettingsDisclosure}"
-                        Visibility="{Binding Visibility, ElementName=GuardRuntimeCard}"
-                        AutomationProperties.AutomationId="GuardDiagnostics">
-                <StackPanel>
-                  <TextBlock x:Name="GuardReport" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" />
-                  <TextBlock x:Name="ManagedLoginTaskRun" Visibility="{Binding Visibility, ElementName=ManagedLoginTaskDetails}" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.AutomationId="ManagedLoginTaskRun" />
-                </StackPanel>
-              </Expander>
               <StackPanel x:Name="GuardWebsitePanel" Visibility="Collapsed" AutomationProperties.AutomationId="GuardWebsitePanel">
                 <Border Style="{StaticResource SettingsCard}" Padding="20,16">
                   <StackPanel>
@@ -859,9 +855,54 @@
                     <TextBlock x:Name="WebsiteFeedback" Style="{DynamicResource SettingsHint}" />
                   </StackPanel>
                 </Border>
-                <Expander x:Name="WebsiteDiagnostics" Header="最近核对" Tag="&#xE823;" Style="{StaticResource SettingsDisclosure}"
-                          AutomationProperties.AutomationId="WebsiteDiagnostics">
-                  <TextBlock x:Name="WebsiteDetails" Style="{DynamicResource SettingsHint}" />
+              </StackPanel>
+              <StackPanel x:Name="GuardPermissionPanel" Visibility="Collapsed">
+                <Border Style="{StaticResource SettingsCard}" Padding="20,6">
+                  <ItemsControl x:Name="GuardPermissions" AutomationProperties.AutomationId="GuardPermissions">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Grid MinHeight="54" Margin="0,3">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" MaxWidth="224" />
+                            <ColumnDefinition Width="3*" />
+                          </Grid.ColumnDefinitions>
+                          <TextBlock Text="{Binding Action}" Style="{DynamicResource SettingsLabel}" Margin="0,6,16,6"
+                                     VerticalAlignment="Center" TextWrapping="Wrap" />
+                          <TextBlock Grid.Column="1" Text="{Binding Requirement}" Style="{DynamicResource SettingsHint}"
+                                     Margin="0,6" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </Border>
+                <TextBlock x:Name="GuardPermissionHint" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" Margin="4,4,4,12" />
+              </StackPanel>
+              <StackPanel x:Name="GuardMaintenancePanel" Visibility="Collapsed">
+                <Border Style="{StaticResource SettingsCard}" Padding="20,16">
+                  <StackPanel>
+                    <TextBlock Text="本机维护" Style="{DynamicResource SettingsLabel}" />
+                    <TextBlock x:Name="GuardMaintenance" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" Margin="0,5,0,0" />
+                    <Border Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="0,16" />
+                    <TextBlock Text="程序文件缺失或无法启动时" Style="{DynamicResource SettingsLabel}" />
+                    <TextBlock Text="在软件中心找到 NPEduTools，查看安装详情。如果没有「检查与修复」，请联系学校管理员。"
+                               Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" Margin="0,5,0,0" />
+                  </StackPanel>
+                </Border>
+                <WrapPanel Margin="0,0,0,12">
+                  <Button Content="复制诊断摘要" Style="{DynamicResource TeacherButton}" MinHeight="48"
+                          Click="CopyGuardSummaryClicked" AutomationProperties.AutomationId="CopyGuardSummary" />
+                  <TextBlock x:Name="GuardCopyResult" Style="{DynamicResource SettingsHint}" VerticalAlignment="Center"
+                             TextWrapping="Wrap" Margin="12,4" AutomationProperties.LiveSetting="Polite" />
+                </WrapPanel>
+                <Expander x:Name="GuardDiagnostics" Header="最近记录" Tag="&#xE9D9;" Style="{StaticResource SettingsDisclosure}"
+                          AutomationProperties.AutomationId="GuardDiagnostics">
+                  <StackPanel>
+                    <TextBlock x:Name="GuardReport" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="ManagedLoginTaskRun" Visibility="{Binding Visibility, ElementName=ManagedLoginTaskDetails}" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.AutomationId="ManagedLoginTaskRun" />
+                    <TextBlock x:Name="GuardUpdateRecord" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                    <TextBlock Text="网站防护" Style="{DynamicResource SettingsLabel}" Margin="0,16,0,5" />
+                    <TextBlock x:Name="WebsiteDetails" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" />
+                  </StackPanel>
                 </Expander>
               </StackPanel>
             </StackPanel>

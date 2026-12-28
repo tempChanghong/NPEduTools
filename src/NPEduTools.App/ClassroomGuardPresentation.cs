@@ -4,7 +4,7 @@ namespace NPEduTools.App;
 
 // Read-only projection. Neither the presence of a task nor a PID proves a live connection.
 internal sealed record ClassroomGuardPresentation(string Recovery, string Wake, string Diagnostics,
-    string? Alert = null, bool Paused = false)
+    string? Alert = null, bool Paused = false, bool InMaintenance = false)
 {
     private const string UnknownWake = "暂无法核实自习唤醒安排。";
     private const string NoReport = "暂无可核实的守护记录。";
@@ -81,7 +81,7 @@ internal sealed record ClassroomGuardPresentation(string Recovery, string Wake, 
 
     private static ClassroomGuardPresentation Unknown(string text) => new(text, UnknownWake, NoReport);
     private static ClassroomGuardPresentation Maintenance() =>
-        new("正在维护，完成后再检查运行状态。", "维护期间暂停唤醒。", NoReport, Paused: true);
+        new("正在维护，完成后再检查运行状态。", "维护期间暂停唤醒。", NoReport, Paused: true, InMaintenance: true);
     private static ClassroomGuardPresentation SessionEnding() =>
         new("Windows 正在结束会话，暂不自动恢复。", "会话结束期间暂停唤醒。", NoReport, Paused: true);
 }

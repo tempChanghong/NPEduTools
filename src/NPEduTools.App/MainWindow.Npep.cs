@@ -19,7 +19,7 @@ public partial class MainWindow
 
     private void InitializeNpepConnection()
     {
-        SchoolConnectionSession.BindingChanged += ResetWebsiteGuard;
+        SchoolConnectionSession.BindingChanged += ResetGuardContext;
         SettingsSchoolConnection.Bind(SchoolConnectionSession);
     }
     private Task RefreshNpepAsync() => SchoolConnectionSession.RefreshAsync();
@@ -30,7 +30,7 @@ public partial class MainWindow
             if (IsVisible && SettingsPage.Visibility == System.Windows.Visibility.Visible && NpepSettingsPanel.Visibility == System.Windows.Visibility.Visible)
                 await RefreshRemoteExamAsync();
             if (HomePage.IsVisible || GuardSettingsPanel.IsVisible)
-                await RefreshWebsiteGuardAsync(_lifetime.Token);
+                await Task.WhenAll(RefreshWebsiteGuardAsync(_lifetime.Token), RefreshGuardPermissionsAsync(_lifetime.Token));
             // Pairing polling belongs to the visible shared connection control.
             try { await Task.Delay(1000, _lifetime.Token); } catch (OperationCanceledException) { break; }
         }

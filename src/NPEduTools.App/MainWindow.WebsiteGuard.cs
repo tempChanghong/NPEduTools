@@ -10,25 +10,6 @@ public partial class MainWindow
     private long _websiteRead;
     private bool _websiteUnsupported;
 
-    private void GuardSectionClicked(object sender, RoutedEventArgs e) => ShowGuardSection(sender == GuardWebsiteTab);
-
-    private void ShowGuardSection(bool website)
-    {
-        GuardRuntimeTab.Tag = website ? null : "active";
-        GuardWebsiteTab.Tag = website ? "active" : null;
-        GuardRuntimeCard.Visibility = website ? Visibility.Collapsed : Visibility.Visible;
-        GuardWebsitePanel.Visibility = website ? Visibility.Visible : Visibility.Collapsed;
-        SettingsScroll.ScrollToTop();
-        if (website) RenderWebsiteGuard();
-    }
-
-    private void ResetWebsiteGuard()
-    {
-        _websiteLastCheck = null;
-        _websiteUnsupported = false;
-        ClearWebsiteGuard();
-    }
-
     private void ClearWebsiteGuard()
     {
         ++_websiteRead;

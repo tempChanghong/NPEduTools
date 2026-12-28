@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using NPEduTools.Core;
 
 namespace NPEduTools.App;
@@ -23,7 +24,7 @@ public partial class MainWindow
                 HomePage.ScrollToVerticalOffset(position);
                 if (HomeGuardAlert.IsVisible) HomeGuardAlert.Focus();
                 else HomeNav.Focus();
-            }, website: _homeWebsiteAlert);
+            }, _homeWebsiteAlert ? GuardWebsiteTab : GuardRuntimeTab);
         }
         else
         {
@@ -49,15 +50,51 @@ public partial class MainWindow
         });
     }
 
-    private void OpenGuard(string? label, Action? back, bool website = false)
+    private void OpenGuard(string? label, Action? back, Button? section = null)
     {
         _guardReturn = back;
         GuardBack.Content = label;
         GuardBack.Visibility = back == null ? Visibility.Collapsed : Visibility.Visible;
-        GuardDiagnostics.IsExpanded = false;
-        WebsiteDiagnostics.IsExpanded = false;
-        ShowGuardSection(website);
+        ShowGuardSection(section ?? GuardRuntimeTab);
         ShowSettingsCategory("Guard");
+    }
+
+    private void GuardSectionClicked(object sender, RoutedEventArgs e) => ShowGuardSection((Button)sender);
+
+    private void ShowGuardSection(Button section)
+    {
+        void Select(Button tab, FrameworkElement panel)
+        {
+            tab.Tag = section == tab ? "active" : null;
+            panel.Visibility = section == tab ? Visibility.Visible : Visibility.Collapsed;
+        }
+        Select(GuardRuntimeTab, GuardRuntimeCard);
+        Select(GuardWebsiteTab, GuardWebsitePanel);
+        Select(GuardPermissionTab, GuardPermissionPanel);
+        Select(GuardMaintenanceTab, GuardMaintenancePanel);
+        GuardDiagnostics.IsExpanded = false;
+        GuardCopyResult.Text = "";
+        SettingsScroll.ScrollToTop();
+        if (section == GuardWebsiteTab) RenderWebsiteGuard();
+        if (section == GuardMaintenanceTab) RefreshClassroomGuard();
+    }
+
+    private void ResetGuardContext()
+    {
+        _websiteLastCheck = null;
+        _websiteUnsupported = false;
+        ClearGuardReadings();
+    }
+
+    private void ClearGuardReadings()
+    {
+        ++_guardContext;
+        _permissionQuery = 0;
+        _lastUpdateRecord = null;
+        GuardCopyResult.Text = "";
+        GuardUpdateRecord.Text = UpdateRecord;
+        ClearWebsiteGuard();
+        ClearGuardPermissions();
     }
 
     private void GuardBackClicked(object sender, RoutedEventArgs e) => _guardReturn?.Invoke();
@@ -70,6 +107,7 @@ public partial class MainWindow
     private void UpdateGuardConnection()
     {
         if (_model.HostConnected == true) _hostStartupFailed = false;
+        GuardMaintenance.Text = MaintenanceMessage;
         GuardConnection.Text = _model.HostConnected switch
         {
             true => "已连接本机后台。",
@@ -80,9 +118,8 @@ public partial class MainWindow
         };
     }
 
-    private void RefreshClassroomGuard()
+    private ClassroomGuardPresentation RefreshClassroomGuard()
     {
-        UpdateGuardConnection();
         bool managed = _managedStartupReachable == true && _managedStartup is { Managed: true };
         var task = managed ? _managedLoginTask : null;
         GuardLogin.Text = managed ? "由学校管理。" : LoginStartupMessage.Text;
@@ -92,6 +129,9 @@ public partial class MainWindow
         GuardRecovery.Text = state.Recovery;
         GuardWake.Text = state.Wake;
         GuardReport.Text = state.Diagnostics;
+        _guardInMaintenance = state.InMaintenance;
+        UpdateGuardConnection();
+        GuardUpdateRecord.Text = UpdateRecord;
 
         _runtimeAlert = state.Paused ? null : state.Alert ?? (task?.Registration switch
         {
@@ -101,6 +141,7 @@ public partial class MainWindow
             _ => null
         });
         UpdateGuardAlert();
+        return state;
     }
 
     private string? _runtimeAlert;
@@ -109,7 +150,7 @@ public partial class MainWindow
     private void UpdateGuardAlert()
     {
         _homeWebsiteAlert = _runtimeAlert == null && _websiteView.Alert != null;
-        string? alert = _runtimeAlert ?? _websiteView.Alert;
+        string? alert = _guardInMaintenance ? null : _runtimeAlert ?? _websiteView.Alert;
         HomeGuardMessage.Text = alert == null ? "" : $"课堂守护 · {alert}　查看详情 ›";
         HomeGuardAlert.Visibility = alert == null ? Visibility.Collapsed : Visibility.Visible;
     }

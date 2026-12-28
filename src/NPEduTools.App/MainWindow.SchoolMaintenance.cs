@@ -35,8 +35,12 @@ public partial class MainWindow
                 if (!DesktopIdleForMaintenance()) continue;
                 using var poll = CancellationTokenSource.CreateLinkedTokenSource(token);
                 poll.CancelAfter(TimeSpan.FromSeconds(2));
+                long context = _guardContext;
                 var status = await HostClient.RequestAsync(_pipe, new HostRequest(1, Guid.NewGuid(), "software.update.status"),
                     poll.Token, StartupElevation.VerifyMaintenanceHost);
+                if (context == _guardContext && _model.HostConnected == true &&
+                    status is { Outcome: "Succeeded", SoftwareUpdate: { } update })
+                    RememberUpdateCheck(update);
                 if (status.SoftwareUpdate?.State != "WAITING_DESKTOP" || !DesktopIdleForMaintenance()) continue;
                 _exitBusy = true;
                 IsEnabled = false;
