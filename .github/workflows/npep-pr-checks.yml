@@ -36,6 +36,37 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./scripts/assert-test-results.ps1 -Path test-results/npep-device.trx
 
+  classroom-host:
+    name: Classroom Host and upgrade handoff
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Restore locked Host test dependencies
+        run: dotnet restore tests/NPEduTools.Tests --locked-mode
+      - name: Verify classroom state and cross-process reservations
+        run: |
+          $suites = @(
+            'AdminRuntimeReservationTests', 'SchoolUpdateMaintenanceTests',
+            'StudyDisplayTests', 'StudyDisplayContinuationTests', 'StudySeatingUploadTests',
+            'EdgeWebsitePolicyTests', 'NpepDiagnosticsTests'
+          )
+          $filter = ($suites | ForEach-Object { "FullyQualifiedName~NPEduTools.Tests.$_." }) -join '|'
+          dotnet test tests/NPEduTools.Tests -c Release --no-restore --filter $filter --logger 'trx;LogFileName=classroom-host.trx' --results-directory test-results
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/assert-test-results.ps1 -Path test-results/classroom-host.trx
+          [xml]$report = Get-Content test-results/classroom-host.trx -Raw
+          foreach ($suite in $suites) {
+            if ("NPEduTools.Tests.$suite" -notin $report.TestRun.TestDefinitions.UnitTest.TestMethod.className) {
+              throw "Missing Host test suite: $suite"
+            }
+          }
+
   windows-build:
     name: NPEduTools Windows app build
     runs-on: windows-2022
