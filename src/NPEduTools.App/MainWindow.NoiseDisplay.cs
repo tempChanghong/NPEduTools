@@ -40,7 +40,8 @@ public partial class MainWindow
         response.Study is { PolicyState: "APPLIED", ClockReady: true, Phase: "Preparing" or "Active" };
     private void RetainConfirmedSchoolDisplay()
     {
-        if (IsStudyPresentationBlocked(_studyWindow) || _studyWindow?.CanKeepAfterReadFailure != true) _studyWindow?.HideDisplay();
+        if (IsStudyPresentationBlocked(_studyWindow)) _studyWindow?.HideDisplay();
+        else _studyWindow?.RetainAfterHostFailure();
     }
     private void RetainConfirmedManualDisplay()
     {
@@ -59,9 +60,9 @@ public partial class MainWindow
     }
     private void ReconcileExistingSchoolDisplay(HostResponse response, TimeSpan age)
     {
-        if (IsStudyPresentationBlocked(_studyWindow)) { _studyWindow?.HideDisplay(); return; }
+        if (IsStudyPresentationBlocked(_studyWindow) || SchoolLinkWithdrawn(response) || response.Study?.ProjectionPriority == true)
+        { _studyWindow?.HideDisplay(); return; }
         if (response.Outcome != "Succeeded" || age < TimeSpan.Zero || age >= TimeSpan.FromSeconds(1.5)) return;
-        if (SchoolLinkWithdrawn(response)) { _studyWindow?.HideDisplay(); return; }
         if (response.Study is not { Display: { Selected: true, Available: true }, PolicyState: "APPLIED", ClockReady: true, ProjectionPriority: false })
         {
             if (_studyWindow?.TryWaitForSchoolSync(response, age) != true) _studyWindow?.HideDisplay();
@@ -121,7 +122,8 @@ public partial class MainWindow
                 || id == Guid.Empty || state!.Manual?.SessionId != id) return null;
             session = id;
         }
-        return new(new(state!.Display!.InstanceId, state.Version!, state.Window!), session);
+        return new(new(state!.Display!.InstanceId, state.Version!, state.Window!), session,
+            scheduled && StudyPresentationTiming.ScheduledPreparation(state));
     }
 
     internal async Task<string?> ReturnQuickStudyAsync(QuickStudyReturn target)
@@ -276,12 +278,15 @@ public partial class MainWindow
                     else if (!studyBlocked && studyResponse.Outcome == "Succeeded")
                     {
                         if (studyRoundTrip >= TimeSpan.FromSeconds(1.5)) RetainConfirmedSchoolDisplay();
-                        else ReconcileExistingSchoolDisplay(studyResponse, studyRoundTrip);
+                        // The current sample was already reconciled immediately after the read.
+                        else if (IsStudyPresentationBlocked(_studyWindow)) _studyWindow?.HideDisplay();
                     }
+                    else if (!studyBlocked && studyResponse.Outcome == "Failed") RetainConfirmedSchoolDisplay();
                     else _studyWindow?.HideDisplay();
                     continue;
                 }
-                _studyWindow?.HideDisplay();
+                if (studyResponse.Outcome == "Failed") RetainConfirmedSchoolDisplay();
+                else _studyWindow?.HideDisplay();
                 _studyReportWindow?.HideDisplay();
                 // Only a successfully understood absent policy, or an older Host, allows legacy display.
                 bool legacy = studyResponse.Outcome == "Succeeded" && studyResponse.Study?.Display?.Selected == false ||

@@ -72,6 +72,12 @@ internal static partial class Program
             quick.UpdateRecording(recording);
             quick.UpdateAutomaticRecording(schedule, true);
             Assert(Equals(quick.AutomaticSkipDay.Content, "跳过今天的自动录课…"), "sidebar missed day-skip review");
+            var preparing = MainWindow.QuickStudyTarget(school with { Study = hidden with {
+                Phase = "Preparing", SchoolNow = start.AddMinutes(-2),
+                Display = hidden.Display! with { HiddenRemainingSeconds = 120 } } }, manual)!;
+            ShowReturn(preparing);
+            Assert(!preparing.Display.UntilScheduledStart && ((TextBlock)quick.FindName("StudyStatus")).Text == "开始时自动返回",
+                "scheduled preview should explain automatic return without sending a hide flag on show");
             ShowReturn(scheduled);
             quick.OpenPanel(); quick.UpdateLayout();
             Reachable(quick, back); Reachable(quick, skip);

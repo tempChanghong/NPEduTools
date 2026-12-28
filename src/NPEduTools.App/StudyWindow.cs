@@ -66,6 +66,8 @@ public sealed partial class StudyWindow : Window
         _surface.RefreshCompleted += () =>
         {
             if (IsVisible && !_continuation.CanKeep) HideDisplay();
+            else if (!_manual && IsVisible && !_surface.WaitingForSync && _continuation.SchoolStatusStale)
+                RetainAfterHostFailure();
             else CheckBanjian();
         };
         if (!manual)
@@ -104,16 +106,38 @@ public sealed partial class StudyWindow : Window
     }
     internal bool TryWaitForSchoolSync(HostResponse response, TimeSpan age)
     {
-        if (_manual || _shutdown || !IsVisible || response.Study is not { } state ||
+        if (_manual || _shutdown || !IsVisible || response.Outcome != "Succeeded" ||
+            age < TimeSpan.Zero || age >= TimeSpan.FromSeconds(1.5) || response.Study is not { } state ||
             response.Npep is { } link && link is not { State: "ACTIVE", ReportingPaused: false, Busy: false, Connection: "ONLINE" or "OFFLINE" } ||
             !_continuation.TryWaitForSchoolSync(state)) return false;
-        // Only the window stays up. Withdraw the old lesson content, readings and actions immediately.
-        ApplyState(state with { SchoolNow = null, Homework = null, Seating = null }, null, age, null, response.Npep, null);
+        WaitForSync(state, state.Reason == "SCHOOL_CLOCK_UNAVAILABLE" ? "学校时间待确认，正在重连" : "学校连接中断，正在重连");
         return true;
+    }
+    internal void RetainAfterHostFailure()
+    {
+        if (!CanKeepAfterReadFailure) { HideDisplay(); return; }
+        // A failed auxiliary request must not invalidate a still-fresh school status.
+        if (_manual || _surface.WaitingForSync || !_continuation.SchoolStatusStale ||
+            _state is not { Phase: "Preparing" or "Active" } state) return;
+        if (!_continuation.TryWaitForHost()) { HideDisplay(); return; }
+        WaitForSync(state, "本机后台暂未响应，正在重连");
+    }
+    private void WaitForSync(StudyHostState state, string title)
+    {
+        if (!_surface.WaitingForSync)
+        {
+            CloseBanjian();
+            // Drop every capability and outstanding content read. The timer owns only the previous deadline.
+            var unavailable = new StudyHostState(null, "UNAVAILABLE", "NOT_INTEGRATED", "NOT_INTEGRATED",
+                "Blocked", "TEMPORARILY_UNAVAILABLE", false, null, null, null, null, Mode: state.Mode);
+            ApplyState(unavailable, null, default, null, null, null);
+        }
+        _surface.ShowReconnect(title);
     }
     private void ApplyState(StudyHostState state, NoiseState? noise, TimeSpan transportAge, StudyPhotoState? photos,
         NpepState? connection, NoiseCalibrationStatus? calibration)
     {
+        if (!_manual && _state?.Phase != state.Phase) _hideRequest = null;
         if (_state?.Display?.InstanceId != state.Display?.InstanceId || _state?.Window != state.Window ||
             _state?.Version != state.Version || _state?.Mode != state.Mode || _state?.Manual?.SessionId != state.Manual?.SessionId)
         { DismissSeatingUpload(); ResetSeating(scopeChanged: true); _hideRequest = null; _surface.ReturnError(null); _surface.SetBanjianStatus(null); }
@@ -132,7 +156,7 @@ public sealed partial class StudyWindow : Window
     public void HideDisplay() { CloseBanjian(); DismissSeatingUpload(); Hide(); _surface.Suspend(); _homeworkRead?.Cancel(); CancelSeatingRead(); }
     public void ShowDisplay()
     {
-        if (_shutdown) return;
+        if (_shutdown || _surface.WaitingForSync) return;
         if (!_continuation.CanKeep)
         {
             if (IsVisible) HideDisplay();
@@ -215,20 +239,30 @@ public sealed partial class StudyWindow : Window
     }
     private async Task<bool> HideAsync()
     {
+        if (_surface.WaitingForSync)
+        {
+            // No Host permission or IPC is needed to dismiss an inactive waiting page.
+            if (!IsVisible || _shutdown) return false;
+            HideDisplay();
+            return true;
+        }
         if (_state is not { Display: { } display, Window: { } window, Version: { } version }) return false;
+        bool untilStart = StudyPresentationTiming.ScheduledPreparation(_state);
         var id = _hideRequest ??= Guid.NewGuid();
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var reply = await HostClient.RequestAsync(_pipe, new HostRequest(1, id, _manual?"manual.study.hide":"study.hide", StudyHide: new(display.InstanceId, version, window)), timeout.Token);
+            var reply = await HostClient.RequestAsync(_pipe, new HostRequest(1, id, _manual?"manual.study.hide":"study.hide", StudyHide: new(display.InstanceId, version, window, untilStart)), timeout.Token);
             if (_shutdown || !IsVisible || _hideRequest != id || _state?.Display?.InstanceId != display.InstanceId || _state.Window != window || _state.Version != version) return false;
             _hideRequest = null;
             if (reply.Outcome == "Succeeded" && reply.Study is { PolicyState: "APPLIED", ClockReady: true,
                 ProjectionPriority: false, Display: { Selected: true, Available: false } confirmation } confirmed &&
                 StudyPresentationTiming.CanHideDisplay(confirmed) &&
+                StudyPresentationTiming.ScheduledPreparation(confirmed) == untilStart &&
                 confirmation.InstanceId == display.InstanceId && confirmed.Version == version && confirmed.Window == window &&
                 double.IsFinite(confirmation.HiddenRemainingSeconds) && confirmation.HiddenRemainingSeconds>0 &&
-                confirmation.HiddenRemainingSeconds<=(_manual?10801:StudyIdleReturn.DefaultSeconds))
+                confirmation.HiddenRemainingSeconds <= (untilStart ? StudyPresentationTiming.ScheduledDisplayLeadSeconds :
+                    _manual ? 10801 : StudyIdleReturn.DefaultSeconds))
             { _surface.ReturnError(null); HideDisplay(); return true; }
             _surface.ReturnError("后台尚未确认收起期限，请重试。");
         }

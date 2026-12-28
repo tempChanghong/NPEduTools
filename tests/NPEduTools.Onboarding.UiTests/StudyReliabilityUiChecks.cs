@@ -13,6 +13,7 @@ internal static partial class Program
         try
         {
             StudyDisplayClockCheck();
+            CheckScheduledWaiting();
             var errors = new List<Exception>();
             foreach (string scenario in new[] { "manual-status-error", "school-report-error", "school-status-error", "withdrawn-with-error", "projection-with-error", "notification-with-error", "clock-with-error", "policy-with-error", "hidden-status-error", "expired-status-error",
                 "sync-offline", "sync-clock", "sync-timeout", "sync-revoked", "sync-hidden", "sync-paused-cache", "sync-suspended-cache", "sync-offline-active", "sync-transport-stopped" })
@@ -101,20 +102,21 @@ internal static partial class Program
                 if (scenario is "sync-offline" or "sync-clock" or "sync-timeout")
                 {
                     var surface = (StudySurface)display.Content;
-                    Assert(display.PresentationPulse() is null && ((TextBlock)surface.FindName("Remaining")).Text == "—" &&
-                        ((TextBlock)surface.FindName("PhaseText")).Text == (scenario == "sync-clock" ? "学校时间待同步" : "自习安排待同步") &&
-                        ((TextBlock)surface.FindName("SyncText")).Text == (scenario == "sync-clock" ? "学校已收到设备状态" : "学校正在重连") &&
+                    Assert(display.PresentationPulse() is null && surface.WaitingForSync &&
+                        !((Viewbox)surface.FindName("Viewport")).IsVisible &&
+                        ((TextBlock)surface.FindName("ReconnectTitle")).Text == (scenario == "sync-clock" ? "学校时间待确认，正在重连" : "学校连接中断，正在重连") &&
+                        ((Button)surface.FindName("ReconnectHold")).IsEnabled &&
                         !((Button)surface.FindName("HoldButton")).IsEnabled && !((Button)surface.FindName("SeatingButton")).IsEnabled,
                         "the waiting window still advertised a confirmed class or enabled classroom actions");
                     if (scenario == "sync-timeout")
                     {
-                        clock.Ms += 8000;
-                        PumpUntil(() => !display.IsVisible, "long outage kept the waiting window on the desktop");
+                        clock.Ms += 300000;
+                        Assert(display.CanKeepAfterReadFailure && display.IsVisible, "five minutes of outage lost the current class");
                     }
                 }
                 releaseNext.TrySetResult();
                 PumpUntil(() => recoveredPoll.Task.IsCompleted || polling.IsCompleted, "display did not recover after transient read failure", 8);
-                Assert(!polling.IsCompleted && display.IsVisible && visibilityChanges == (scenario == "sync-timeout" ? 2 : 0),
+                Assert(!polling.IsCompleted && display.IsVisible && visibilityChanges == 0,
                     "read recovery changed window visibility unexpectedly or stopped polling");
                 Assert(display.PresentationPulse()?.State == "Visible", "recovered fresh state stayed stale");
             }
@@ -185,6 +187,60 @@ internal static partial class Program
         }
         finally { window.Shutdown(); }
     }
+    private static void CheckScheduledWaiting()
+    {
+        var clock = new StudyUiClock();
+        var state = StudyFixture("Preparing", -120) with { Execution = null };
+        var window = new StudyWindow("NPEduTools.Test.wait." + Guid.NewGuid().ToString("N"), () => { }, muted: true, time: clock);
+        var surface = (StudySurface)window.Content;
+        T Find<T>(string id) => (T)surface.FindName(id);
+        try
+        {
+            window.Apply(state, null);
+            window.ShowDisplay();
+            Assert(Find<Button>("HoldButton").IsEnabled && !Find<Button>("ManageButton").IsEnabled &&
+                Find<TextBlock>("HoldHint").Text.Contains("开始时返回"), "school preview must only allow temporary use");
+            surface.BeginHold();
+            clock.Ms += 1900;
+            var active = state with { Phase = "Active", SchoolNow = state.Window!.Start };
+            window.Apply(active, null);
+            Assert(Find<TextBlock>("HoldText").Text == "临时使用电脑" && Find<Button>("ManageButton").IsEnabled,
+                "the preparation gesture leaked across the start boundary");
+            var title = Find<TextBlock>("NoticeTitle");
+            Assert(title.FontWeight == FontWeights.SemiBold && title.Effect is not null &&
+                title.Parent is Grid layers && layers.Children.OfType<TextBlock>().Count(layer =>
+                    layer.Effect is not null && layer.FontWeight == FontWeights.SemiBold && layer.FontFamily.Equals(title.FontFamily)) == 2,
+                "the notice no longer uses two matching semibold glow layers");
+            window.RetainAfterHostFailure();
+            Assert(!surface.WaitingForSync, "a failed auxiliary read invalidated a fresh school observation");
+            clock.Ms += 1600;
+            PumpUntil(() => surface.WaitingForSync, "a stalled pipe retained classroom data");
+            Assert(Find<TextBlock>("ReconnectTitle").Text.Contains("本机后台") && window.PresentationPulse() is null,
+                "local IPC loss must not report a visible confirmed session");
+            surface.BeginHold();
+            clock.Ms += 2100;
+            PumpUntil(() => !window.IsVisible, "waiting for a disconnected Host blocked temporary desktop use");
+            window.ShowDisplay();
+            Assert(!window.IsVisible, "a stale display request reopened a dismissed waiting page");
+            window.Apply(state, null);
+            window.ShowDisplay();
+            var blocked = state with { ClockReady = false, PolicyState = "UNAVAILABLE", Phase = "Blocked",
+                Version = null, Window = null, Reason = "STUDY_OFFLINE", SchoolNow = null,
+                Display = state.Display! with { Available = false } };
+            var outage = new HostResponse(1, Guid.NewGuid(), "Succeeded", null, "", Study: blocked);
+            Assert(window.TryWaitForSchoolSync(outage, default), "preparation dropped immediately on disconnect");
+            window.UpdateLayout();
+            Snapshot(window, "scheduled-waiting.png");
+            clock.Ms += 119999;
+            Assert(window.TryWaitForSchoolSync(outage, default), "waiting stopped before start");
+            clock.Ms++;
+            PumpUntil(() => !window.IsVisible, "preparation became an unauthorized offline session");
+            Assert(!window.TryWaitForSchoolSync(outage, default), "a failure reopened a hidden window");
+            Checks.Add("Scheduled preparation, phase-bound hold, two glow layers, stalled pipe, local dismissal and start boundary");
+        }
+        finally { window.Shutdown(); }
+    }
+
     private static void StudyContinuationExpiryCheck(bool manual = false)
     {
         var clock = new StudyUiClock(); var state = StudyFixture("Active", 8999);

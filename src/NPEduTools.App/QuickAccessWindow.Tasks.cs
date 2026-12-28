@@ -5,7 +5,7 @@ using NPEduTools.Contracts;
 
 namespace NPEduTools.App;
 
-internal sealed record QuickStudyReturn(StudyHideCommand Display, Guid? ManualSession);
+internal sealed record QuickStudyReturn(StudyHideCommand Display, Guid? ManualSession, bool UntilStart = false);
 
 public partial class QuickAccessWindow
 {

@@ -92,8 +92,8 @@ public partial class StudySurface : UserControl
             if (_holdAt is not { } at) return;
             if (!CanHold(_endHold)) { CancelHold(); return; }
             double seconds = _time.GetElapsedTime(at).TotalSeconds;
-            var progress = _endHold ? EndHoldProgress : TemporaryHoldProgress;
-            var button = _endHold ? EndButton : HoldButton;
+            var progress = _endHold ? EndHoldProgress : WaitingForSync ? ReconnectProgress : TemporaryHoldProgress;
+            var button = _holdOwner!;
             progress.Width = Math.Max(0, button.ActualWidth - 28) * Math.Clamp(seconds / HoldSeconds, 0, 1);
             if (seconds < HoldSeconds) return;
             bool ending=_endHold; CancelHold(); if(ending)await EndStudyAsync();else await HideAsync();
@@ -102,6 +102,12 @@ public partial class StudySurface : UserControl
     public void Apply(StudyHostState state, NoiseState? noise, TimeSpan transportAge = default, NpepState? connection = null,
         NoiseCalibrationStatus? calibration = null)
     {
+        if (WaitingForSync)
+        {
+            CancelHold();
+            ReconnectPanel.Visibility = Visibility.Collapsed;
+            Viewport.Visibility = Visibility.Visible;
+        }
         if (_timeline.State is not { } previous || previous.Phase != state.Phase || previous.Version != state.Version ||
             previous.Window != state.Window || previous.Display?.InstanceId != state.Display?.InstanceId || previous.ClockReady != state.ClockReady ||
             previous.Manual?.SessionId != state.Manual?.SessionId)
@@ -109,6 +115,16 @@ public partial class StudySurface : UserControl
         _clockTimer.Stop();
         _displayClock.Apply(state, transportAge);
         _paused = false; _timeline.Apply(state, transportAge); _noise = noise; _connection = connection; _calibration = calibration; _timer.Start(); Render();
+    }
+    internal bool WaitingForSync => ReconnectPanel.Visibility == Visibility.Visible;
+    internal void ShowReconnect(string title)
+    {
+        ReconnectTitle.Text = title;
+        if (WaitingForSync) return;
+        Suspend();
+        Viewport.Visibility = Visibility.Hidden;
+        ReconnectPanel.Visibility = Visibility.Visible;
+        _timer.Start(); // Only the monotonic expiry check runs while the lesson is suspended.
     }
     public void Suspend()
     {
@@ -139,13 +155,15 @@ public partial class StudySurface : UserControl
         EndButton.Visibility=manual?Visibility.Visible:Visibility.Collapsed;EndButton.IsEnabled=fresh && state.Phase=="Active" && !_busy;
         SeatingButton.Visibility = SeatingStatus.Visibility = manual ? Visibility.Collapsed : Visibility.Visible;
         int? idleSeconds = manual ? state.Manual!.HideSeconds : StudyIdleReturn.DefaultSeconds;
-        HoldHint.Text = idleSeconds switch
+        bool scheduledPreparation = StudyPresentationTiming.ScheduledPreparation(state);
+        HoldHint.Text = scheduledPreparation ? "长按 2 秒 · 开始时返回" : idleSeconds switch
         {
             null => "长按 2 秒 · 不自动返回",
             int seconds when seconds % 60 == 0 => $"长按 2 秒 · 闲置 {seconds / 60} 分钟返回",
             int seconds => $"长按 2 秒 · 闲置 {seconds} 秒返回"
         };
-        HoldButton.ToolTip = manual && state.Phase == "Preparing" ? "收起展示不会取消预约。到点后按原安排开始。" :
+        HoldButton.ToolTip = scheduledPreparation ? "自习开始时自动返回，也可以从屏边提前返回。" :
+            manual && state.Phase == "Preparing" ? "收起展示不会取消预约。到点后按原安排开始。" :
             manual && state.Manual!.HideSeconds is null ? "临时收起后不自动返回；后台监测与照片策略继续。" :
             "临时收起后，当前 Windows 会话连续无操作达到设定时长才返回；操作其他软件也会重新计时。后台监测与照片策略继续。";
         if (!_clockTimer.IsEnabled || !fresh) RenderClock();
@@ -196,7 +214,8 @@ public partial class StudySurface : UserControl
         if (!capturing || estimated && _noise?.Estimate?.State != "Active") _timeline.CancelDiscipline();
         if (_shownNotice == "Discipline" && _timeline.Notice != "Discipline") _audio.Stop();
         // The reader temporarily disables the whole overview. Do not copy an inherited disabled state.
-        HoldButton.IsEnabled = ManageButton.IsEnabled = fresh && StudyPresentationTiming.CanHideDisplay(state) && !_busy;
+        HoldButton.IsEnabled = fresh && StudyPresentationTiming.CanHideDisplay(state) && !_busy;
+        ManageButton.IsEnabled = fresh && StudyPresentationTiming.CanManageDisplay(state) && !_busy;
         if (!HoldButton.IsEnabled) CancelHold();
         var notice = _timeline.Notice;
         if (notice != _shownNotice)
@@ -401,6 +420,7 @@ public partial class StudySurface : UserControl
 
     private async Task<bool> TryHideAsync()
     {
+        if (WaitingForSync) return await _hide();
         if (_busy || _paused || !_timeline.Fresh || !StudyPresentationTiming.CanHideDisplay(_timeline.State)) return false;
         _busy = true; HoldButton.IsEnabled = ManageButton.IsEnabled = false;
         try { return await _hide(); }
@@ -408,5 +428,5 @@ public partial class StudySurface : UserControl
     }
     public void ReturnError(string? message) { _returnError = message; if (!_paused) Render(); }
     private async void ManageClicked(object sender, RoutedEventArgs e)
-    { if (await TryHideAsync() && _paused) _manage(); }
+    { if (ManageButton.IsEnabled && !WaitingForSync && await TryHideAsync() && _paused) _manage(); }
 }

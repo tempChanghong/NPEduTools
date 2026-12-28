@@ -571,10 +571,10 @@
      <StackPanel x:Name="NoticeCopy" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0" RenderTransformOrigin="0.5,0.5">
       <StackPanel.RenderTransform><ScaleTransform x:Name="NoticeScale"/></StackPanel.RenderTransform>
       <Grid>
-       <TextBlock Text="{Binding Text, ElementName=NoticeTitle}" FontSize="142" FontWeight="Bold" Foreground="{DynamicResource StudyNoticeText}" HorizontalAlignment="Center">
+       <TextBlock Text="{Binding Text, ElementName=NoticeTitle}" FontSize="142" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="{DynamicResource StudyNoticeText}" HorizontalAlignment="Center">
         <TextBlock.Effect><DropShadowEffect Color="White" BlurRadius="32" ShadowDepth="10" Direction="270" Opacity="0.55" RenderingBias="Performance"/></TextBlock.Effect>
        </TextBlock>
-       <TextBlock x:Name="NoticeTitle" FontSize="142" FontWeight="Bold" Foreground="{DynamicResource StudyNoticeText}" HorizontalAlignment="Center">
+       <TextBlock x:Name="NoticeTitle" FontSize="142" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" Foreground="{DynamicResource StudyNoticeText}" HorizontalAlignment="Center">
         <TextBlock.Effect><DropShadowEffect Color="White" BlurRadius="18" ShadowDepth="0" Opacity="0.45" RenderingBias="Performance"/></TextBlock.Effect>
        </TextBlock>
       </Grid>
@@ -590,5 +590,27 @@
     </Border>
    </Canvas>
   </Viewbox>
+  <Grid x:Name="ReconnectPanel" Visibility="Collapsed" Margin="32">
+   <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+    <TextBlock Text="学校自习" FontSize="24" Foreground="{DynamicResource StudyMint}" HorizontalAlignment="Center"/>
+    <TextBlock x:Name="ReconnectTitle" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold"
+               FontSize="42" TextAlignment="Center" TextWrapping="Wrap" Margin="0,12,0,0" AutomationProperties.LiveSetting="Polite"/>
+    <TextBlock Text="重新确认本场安排后，展示会自动恢复。" FontSize="22" TextAlignment="Center" TextWrapping="Wrap"
+               Foreground="{DynamicResource StudyMuted}" Margin="0,16,0,0"/>
+   </StackPanel>
+   <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom">
+    <Button x:Name="ReconnectHold" Style="{StaticResource StudyAction}" Width="268" Height="92"
+            AutomationProperties.Name="临时使用电脑" AutomationProperties.HelpText="长按 2 秒收起等待页，重连并确认本场后返回"
+            PreviewMouseLeftButtonDown="HoldMouseDown" PreviewMouseLeftButtonUp="HoldMouseUp" LostMouseCapture="HoldLost" LostKeyboardFocus="HoldLost"
+            PreviewTouchDown="HoldTouchDown" PreviewTouchUp="HoldTouchUp" LostTouchCapture="HoldLost" PreviewKeyDown="HoldKeyDown" PreviewKeyUp="HoldKeyUp">
+     <StackPanel>
+      <TextBlock x:Name="ReconnectHoldText" Text="临时使用电脑" FontSize="23" HorizontalAlignment="Center"/>
+      <TextBlock Text="长按 2 秒 · 重连确认后返回" FontSize="18" Margin="0,5,0,0" HorizontalAlignment="Center" Foreground="{DynamicResource StudyMuted}"/>
+     </StackPanel>
+    </Button>
+    <Rectangle x:Name="ReconnectProgress" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="14,0,14,7"
+               Height="4" RadiusX="2" RadiusY="2" Fill="{DynamicResource StudyMint}" IsHitTestVisible="False" Visibility="Collapsed"/>
+   </Grid>
+  </Grid>
  </Grid>
 </UserControl>
