@@ -24,7 +24,7 @@ internal static partial class Program
     }
     private static void CheckSchoolPreparationControls()
     {
-        var source = StudyFixture("Preparing", -60);
+        var source = StudyFixture("Preparing", -60) with { Execution = null };
         var display = new StudyDisplayService(() => ("school-preparation", true, source));
         var state = display.Snapshot();
         var window = new StudyWindow("NPEduTools.Test.school-preparation." + Guid.NewGuid().ToString("N"),
@@ -35,14 +35,23 @@ internal static partial class Program
             {
                 window.Apply(state, null);
                 var surface = (StudySurface)window.Content;
-                Assert(window.IsVisible && !((Button)surface.FindName("HoldButton")).IsEnabled &&
-                    !((Button)surface.FindName("ManageButton")).IsEnabled && !((Button)surface.FindName("EndButton")).IsVisible,
-                    "manual preparation controls leaked into a school presentation");
+                Assert(window.IsVisible && ((Button)surface.FindName("HoldButton")).IsEnabled &&
+                    ((TextBlock)surface.FindName("HoldHint")).Text.Contains("开始时返回"),
+                    "school preparation must offer temporary computer use until the scheduled start");
+                Assert(!((Button)surface.FindName("ManageButton")).IsEnabled && !((Button)surface.FindName("EndButton")).IsVisible,
+                    "manual management controls leaked into a school presentation");
+                var target = new StudyHideCommand(state.Display!.InstanceId, state.Version!, state.Window!);
                 var reply = display.Handle(new(1, Guid.NewGuid(), "study.hide",
-                    StudyHide: new(state.Display!.InstanceId, state.Version!, state.Window!)));
+                    StudyHide: target));
                 Assert(reply.Outcome == "Rejected" && display.Snapshot().Display?.Available == true,
-                    "school preparation accepted the manual-only hide");
-                Checks.Add("School preparation retains its existing screen and Host hide restrictions");
+                    "school preparation accepted a hide without the scheduled-start boundary");
+                var hidden = display.Handle(new(1, Guid.NewGuid(), "study.hide",
+                    StudyHide: target with { UntilScheduledStart = true }));
+                Assert(hidden.Outcome == "Succeeded" && hidden.Study?.Display is { Available: false, HiddenRemainingSeconds: 60 },
+                    "school preparation did not limit the hide to the scheduled start");
+                source = source with { Phase = "Active", SchoolNow = state.Window!.Start };
+                Assert(display.Snapshot().Display?.Available == true, "school presentation did not return at start");
+                Checks.Add("School preparation permits a bounded hide, returns at start and keeps manual management unavailable");
                 window.Shutdown();
             });
         }
