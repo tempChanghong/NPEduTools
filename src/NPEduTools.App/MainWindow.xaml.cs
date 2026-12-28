@@ -54,6 +54,7 @@ public partial class MainWindow : Window
         DataContext = _model;
         HomePage.IsVisibleChanged += GuardSurfaceVisibilityChanged;
         GuardSettingsPanel.IsVisibleChanged += GuardSurfaceVisibilityChanged;
+        IsVisibleChanged += (_, _) => { if (!IsVisible) ClearWebsiteGuard(); };
         if (initializeServices)
         {
             InitializeNpepConnection();
@@ -78,6 +79,7 @@ public partial class MainWindow : Window
             // After success, the next live snapshot owns the quick panel status again.
             if (_launchSucceeded && !_actionInProgress && _unifiedVerification is null) _launchMessage = null;
             UpdateGuardConnection();
+            if (_model.HostConnected == false) ClearWebsiteGuard();
             RefreshQuick();
         };
     }
@@ -104,6 +106,7 @@ public partial class MainWindow : Window
                     }
                     if (_hostStream != snapshot.StreamId)
                     {
+                        ResetWebsiteGuard();
                         _hostStream = snapshot.StreamId;
                         _launchUiGeneration++;
                         _configurationLoaded = false;

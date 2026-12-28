@@ -23,7 +23,7 @@ public partial class MainWindow
                 HomePage.ScrollToVerticalOffset(position);
                 if (HomeGuardAlert.IsVisible) HomeGuardAlert.Focus();
                 else HomeNav.Focus();
-            });
+            }, website: _homeWebsiteAlert);
         }
         else
         {
@@ -49,12 +49,14 @@ public partial class MainWindow
         });
     }
 
-    private void OpenGuard(string? label, Action? back)
+    private void OpenGuard(string? label, Action? back, bool website = false)
     {
         _guardReturn = back;
         GuardBack.Content = label;
         GuardBack.Visibility = back == null ? Visibility.Collapsed : Visibility.Visible;
         GuardDiagnostics.IsExpanded = false;
+        WebsiteDiagnostics.IsExpanded = false;
+        ShowGuardSection(website);
         ShowSettingsCategory("Guard");
     }
 
@@ -91,13 +93,23 @@ public partial class MainWindow
         GuardWake.Text = state.Wake;
         GuardReport.Text = state.Diagnostics;
 
-        string? alert = state.Paused ? null : state.Alert ?? (task?.Registration switch
+        _runtimeAlert = state.Paused ? null : state.Alert ?? (task?.Registration switch
         {
             LoginTaskRegistration.Missing or LoginTaskRegistration.Disabled or LoginTaskRegistration.Conflicting =>
                 "请检查登录与恢复任务",
             _ when _hostStartupFailed => "本机后台启动失败",
             _ => null
         });
+        UpdateGuardAlert();
+    }
+
+    private string? _runtimeAlert;
+    private bool _homeWebsiteAlert;
+
+    private void UpdateGuardAlert()
+    {
+        _homeWebsiteAlert = _runtimeAlert == null && _websiteView.Alert != null;
+        string? alert = _runtimeAlert ?? _websiteView.Alert;
         HomeGuardMessage.Text = alert == null ? "" : $"课堂守护 · {alert}　查看详情 ›";
         HomeGuardAlert.Visibility = alert == null ? Visibility.Collapsed : Visibility.Visible;
     }

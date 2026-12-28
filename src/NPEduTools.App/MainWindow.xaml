@@ -806,9 +806,16 @@
               <DockPanel Margin="0,0,0,10">
                 <Button x:Name="GuardBack" DockPanel.Dock="Right" Visibility="Collapsed" Style="{DynamicResource TeacherQuiet}"
                         Click="GuardBackClicked" MinHeight="48" AutomationProperties.AutomationId="GuardBack" />
-                <TextBlock Text="运行与恢复" Style="{StaticResource SettingsSectionTitle}" Margin="4,0" VerticalAlignment="Center" />
+                <Border Background="{DynamicResource TeacherShellNavigationBrush}" CornerRadius="12" Padding="4" HorizontalAlignment="Left">
+                  <UniformGrid Columns="2">
+                    <Button x:Name="GuardRuntimeTab" Content="运行与恢复" Tag="active" Style="{StaticResource WorkspaceSegment}"
+                            Click="GuardSectionClicked" AutomationProperties.AutomationId="GuardRuntimeTab" />
+                    <Button x:Name="GuardWebsiteTab" Content="网站防护" Style="{StaticResource WorkspaceSegment}"
+                            Click="GuardSectionClicked" AutomationProperties.AutomationId="GuardWebsiteTab" />
+                  </UniformGrid>
+                </Border>
               </DockPanel>
-              <Border Style="{StaticResource SettingsCard}" Padding="20,16">
+              <Border x:Name="GuardRuntimeCard" Style="{StaticResource SettingsCard}" Padding="20,16">
                 <StackPanel>
                   <TextBlock Text="登录启动" Style="{DynamicResource SettingsLabel}" />
                   <TextBlock x:Name="GuardLogin" Style="{DynamicResource SettingsHint}" Margin="0,5,0,0" TextWrapping="Wrap" />
@@ -829,12 +836,34 @@
                 </StackPanel>
               </Border>
               <Expander x:Name="GuardDiagnostics" Header="运行诊断" Tag="&#xE9D9;" Style="{StaticResource SettingsDisclosure}"
+                        Visibility="{Binding Visibility, ElementName=GuardRuntimeCard}"
                         AutomationProperties.AutomationId="GuardDiagnostics">
                 <StackPanel>
                   <TextBlock x:Name="GuardReport" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" />
                   <TextBlock x:Name="ManagedLoginTaskRun" Visibility="{Binding Visibility, ElementName=ManagedLoginTaskDetails}" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.AutomationId="ManagedLoginTaskRun" />
                 </StackPanel>
               </Expander>
+              <StackPanel x:Name="GuardWebsitePanel" Visibility="Collapsed" AutomationProperties.AutomationId="GuardWebsitePanel">
+                <Border Style="{StaticResource SettingsCard}" Padding="20,16">
+                  <StackPanel>
+                    <TextBlock Text="规则来源" Style="{DynamicResource SettingsLabel}" />
+                    <TextBlock x:Name="WebsiteSource" Style="{DynamicResource SettingsHint}" />
+                    <Border Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="0,16" />
+                    <TextBlock Text="适用时段" Style="{DynamicResource SettingsLabel}" />
+                    <TextBlock x:Name="WebsitePeriod" Style="{DynamicResource SettingsHint}" />
+                    <Border Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="0,16" />
+                    <TextBlock Text="本机执行" Style="{DynamicResource SettingsLabel}" />
+                    <TextBlock x:Name="WebsiteWrite" Style="{DynamicResource SettingsHint}" />
+                    <Border Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="0,16" />
+                    <TextBlock Text="Edge 反馈" Style="{DynamicResource SettingsLabel}" />
+                    <TextBlock x:Name="WebsiteFeedback" Style="{DynamicResource SettingsHint}" />
+                  </StackPanel>
+                </Border>
+                <Expander x:Name="WebsiteDiagnostics" Header="最近核对" Tag="&#xE823;" Style="{StaticResource SettingsDisclosure}"
+                          AutomationProperties.AutomationId="WebsiteDiagnostics">
+                  <TextBlock x:Name="WebsiteDetails" Style="{DynamicResource SettingsHint}" />
+                </Expander>
+              </StackPanel>
             </StackPanel>
             <StackPanel x:Name="NpepSettingsPanel" Visibility="Collapsed">
               <local:NpepConnectionControl x:Name="SettingsSchoolConnection" />
