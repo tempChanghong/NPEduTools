@@ -40,6 +40,9 @@ public partial class MainWindow
         double scale = DesktopDensity.Resolve(_densityPreference, width, height);
         _workspaceTouchSize = DesktopDensity.TouchSize(scale, dpi.DpiScaleY);
         Resources["WorkspaceTouchHeight"] = _workspaceTouchSize;
+        // Thirteen stacked buttons share the rail. Round once to device pixels so
+        // the extra fraction of a DIP per row does not push About into overflow.
+        WorkspaceSidebar.Resources["WorkspaceTouchHeight"] = Math.Ceiling(44 * dpi.DpiScaleY / scale) / dpi.DpiScaleY;
         SizeWorkspaceSidebar();
         ((FrameworkElement)Content).LayoutTransform = new ScaleTransform(scale, scale);
         // Match the unscaled native caption hit area and keep its touch targets full size.

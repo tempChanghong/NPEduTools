@@ -129,6 +129,7 @@ public partial class MainWindow
             _noiseWindow = new NoiseWindow(_pipe)
             {
                 OpenWorkspaceDevices = ShowWorkspaceDevices,
+                OpenClassroomGuard = ShowGuardFromStudy,
                 OpenWorkspaceCalibration = ShowWorkspaceCalibration,
                 OpenWorkspaceReport = ShowManualWorkspaceReport
             };

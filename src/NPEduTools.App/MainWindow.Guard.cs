@@ -30,11 +30,12 @@ public partial class MainWindow
             // A rejected task registration must leave the previous bundle's startup identity intact.
             tasks.Register();
             files.Write("registration.json", registration);
+            _guardGeneration = registration.Generation;
             if (!existing) tasks.Run("Guard");
             _ = GuardWatchAsync(tasks, files, registration.Generation);
         }
         catch (Exception e) when (GuardTasks.StartupError(e))
-        { HomeMessage.Text = "定时监测守护未启动：" + e.Message; }
+        { _guardStartupFailed = true; }
     }
     private async Task GuardWatchAsync(GuardTasks tasks, GuardFiles files, Guid generation)
     {
@@ -46,8 +47,12 @@ public partial class MainWindow
                 if (files.Stopped(generation) || files.Read<GuardRegistration>("registration.json")?.Generation != generation) return;
                 if (!files.SessionEnding(generation))
                 {
-                    try { if (!tasks.GuardRunning()) tasks.Run("Guard"); }
-                    catch (Exception e) when (GuardTasks.StartupError(e)) { HomeMessage.Text = "守护恢复请求失败：" + e.Message; }
+                    try
+                    {
+                        if (!tasks.GuardRunning()) tasks.Run("Guard");
+                        _guardRequestFailed = false;
+                    }
+                    catch (Exception e) when (GuardTasks.StartupError(e)) { _guardRequestFailed = true; }
                 }
             }
         }

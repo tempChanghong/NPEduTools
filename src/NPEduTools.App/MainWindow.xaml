@@ -107,7 +107,7 @@
       <Grid x:Name="WorkspaceSidebar" Margin="12,6,12,6">
         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
         <StackPanel x:Name="WorkspaceBrand" Orientation="Horizontal" Margin="8,0,0,0">
-          <Image Source="{StaticResource BrandLogoSmall}" Width="24" Height="24" HorizontalAlignment="Left" AutomationProperties.Name="NPEduTools 标志" />
+          <Image x:Name="WorkspaceBrandLogo" Source="{StaticResource BrandLogoSmall}" Width="24" Height="24" HorizontalAlignment="Left" AutomationProperties.Name="NPEduTools 标志" />
           <TextBlock Text="NPEduTools" Foreground="{DynamicResource TeacherTextBrush}" FontFamily="{DynamicResource TeacherFont}" FontSize="16" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center" />
         </StackPanel>
         <ScrollViewer x:Name="WorkspaceNavigationScroll" Grid.Row="1" Style="{StaticResource SidebarScrollViewer}" Margin="0,6,0,4">
@@ -140,6 +140,9 @@
             <TextBlock x:Name="WorkspaceConfigurationGroupLabel" Text="连接与配置" Style="{StaticResource SidebarHeading}" />
             <Button x:Name="NpepSettingsTab" Style="{StaticResource SidebarNavigation}" Click="NpepSettingsClicked" AutomationProperties.AutomationId="NpepSettingsTab">
               <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE774;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="学校互联" /></StackPanel>
+            </Button>
+            <Button x:Name="GuardNav" Style="{StaticResource SidebarNavigation}" Click="GuardNavClicked" AutomationProperties.AutomationId="ClassroomGuardTab">
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xEA18;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="课堂守护" /></StackPanel>
             </Button>
             <Button x:Name="SettingsNav" Style="{StaticResource SidebarNavigation}" Click="SettingsNavClicked" AutomationProperties.AutomationId="SettingsTab">
               <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" Style="{StaticResource SidebarGlyph}" /><TextBlock Text="设备与连接" /></StackPanel>
@@ -403,6 +406,10 @@
               <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger></Style.Triggers></Style></TextBlock.Style>
             </TextBlock>
 
+            <Button x:Name="HomeGuardAlert" Visibility="Collapsed" Style="{DynamicResource TeacherButton}" HorizontalAlignment="Left"
+                    Margin="0,0,0,12" MinHeight="52" Click="GuardLinkClicked" AutomationProperties.AutomationId="HomeGuardAlert">
+              <TextBlock x:Name="HomeGuardMessage" TextWrapping="Wrap" Foreground="{DynamicResource TeacherWarningBrush}" />
+            </Button>
             <UniformGrid x:Name="HomeCurrentTasks" Columns="2" Margin="0,0,-12,0">
               <Border Style="{StaticResource HomeTaskSurface}">
                 <Grid>
@@ -795,6 +802,40 @@
           </Grid>
           <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
           <StackPanel>
+            <StackPanel x:Name="GuardSettingsPanel" Visibility="Collapsed" AutomationProperties.AutomationId="ClassroomGuard">
+              <DockPanel Margin="0,0,0,10">
+                <Button x:Name="GuardBack" DockPanel.Dock="Right" Visibility="Collapsed" Style="{DynamicResource TeacherQuiet}"
+                        Click="GuardBackClicked" MinHeight="48" AutomationProperties.AutomationId="GuardBack" />
+                <TextBlock Text="运行与恢复" Style="{StaticResource SettingsSectionTitle}" Margin="4,0" VerticalAlignment="Center" />
+              </DockPanel>
+              <Border Style="{StaticResource SettingsCard}" Padding="20,16">
+                <StackPanel>
+                  <TextBlock Text="登录启动" Style="{DynamicResource SettingsLabel}" />
+                  <TextBlock x:Name="GuardLogin" Style="{DynamicResource SettingsHint}" Margin="0,5,0,0" TextWrapping="Wrap" />
+                  <StackPanel x:Name="ManagedLoginTaskDetails" Visibility="Collapsed">
+                    <TextBlock x:Name="ManagedLoginTaskRegistration" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" Margin="0,5,0,0" AutomationProperties.AutomationId="ManagedLoginTaskRegistration" />
+                    <TextBlock x:Name="ManagedLoginTaskMaintenance" Visibility="Collapsed" Text="维护期间，登录时可能不会启动后台。" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.AutomationId="ManagedLoginTaskMaintenance" />
+                  </StackPanel>
+                  <Border Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="0,16" />
+                  <TextBlock Text="本机后台" Style="{DynamicResource SettingsLabel}" />
+                  <TextBlock x:Name="GuardConnection" Style="{DynamicResource SettingsHint}" Margin="0,5,0,0" TextWrapping="Wrap" />
+                  <Border Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="0,16" />
+                  <TextBlock Text="自动恢复" Style="{DynamicResource SettingsLabel}" />
+                  <TextBlock x:Name="GuardRecovery" Style="{DynamicResource SettingsHint}" Margin="0,5,0,0" TextWrapping="Wrap" />
+                  <Border Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="0,16" />
+                  <TextBlock Text="学校自习唤醒" Style="{DynamicResource SettingsLabel}" />
+                  <TextBlock x:Name="GuardWake" Style="{DynamicResource SettingsHint}" Margin="0,5,0,0" TextWrapping="Wrap" />
+                  <TextBlock Text="到时只唤醒程序，是否开始采集由后台另行核验。" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                </StackPanel>
+              </Border>
+              <Expander x:Name="GuardDiagnostics" Header="运行诊断" Tag="&#xE9D9;" Style="{StaticResource SettingsDisclosure}"
+                        AutomationProperties.AutomationId="GuardDiagnostics">
+                <StackPanel>
+                  <TextBlock x:Name="GuardReport" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" />
+                  <TextBlock x:Name="ManagedLoginTaskRun" Visibility="{Binding Visibility, ElementName=ManagedLoginTaskDetails}" Style="{DynamicResource SettingsHint}" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.AutomationId="ManagedLoginTaskRun" />
+                </StackPanel>
+              </Expander>
+            </StackPanel>
             <StackPanel x:Name="NpepSettingsPanel" Visibility="Collapsed">
               <local:NpepConnectionControl x:Name="SettingsSchoolConnection" />
               <Expander Header="学校连接权限" Tag="&#xE72E;" Style="{StaticResource SettingsDisclosure}" AutomationProperties.Name="学校连接权限"
@@ -878,11 +919,8 @@
                     </Style>
                   </TextBlock.Style>
                 </TextBlock>
-                <StackPanel x:Name="ManagedLoginTaskDetails" Visibility="Collapsed" Margin="0,0,0,8">
-                  <TextBlock x:Name="ManagedLoginTaskRegistration" Foreground="{DynamicResource TeacherTextBrush}" FontSize="13" TextWrapping="Wrap" AutomationProperties.AutomationId="ManagedLoginTaskRegistration" />
-                  <TextBlock x:Name="ManagedLoginTaskRun" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.AutomationId="ManagedLoginTaskRun" />
-                  <TextBlock x:Name="ManagedLoginTaskMaintenance" Visibility="Collapsed" Text="维护停机中 · 本次登录可能不会启动后台。" Foreground="{DynamicResource TeacherMutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.AutomationId="ManagedLoginTaskMaintenance" />
-                </StackPanel>
+                <Button x:Name="LoginGuardLink" Content="查看课堂守护 ›" HorizontalAlignment="Left" MinHeight="48"
+                        Style="{DynamicResource TeacherQuiet}" Click="GuardLinkClicked" AutomationProperties.AutomationId="LoginGuardLink" />
                 <Border Height="1" Background="{DynamicResource TeacherLineBrush}" Margin="0,4" />
                 <CheckBox x:Name="EdgeOnlyAtLogin" Style="{StaticResource Switch}" Foreground="{DynamicResource TeacherTextBrush}" MinHeight="55" Content="登录时只显示屏边入口" Checked="StartupPreferenceChanged" Unchecked="StartupPreferenceChanged" AutomationProperties.AutomationId="EdgeOnlyAtLogin"
                     ContentTemplate="{StaticResource SettingsSwitchLabel}" AutomationProperties.HelpText="手动打开 NPEduTools 时仍显示主窗口。" />

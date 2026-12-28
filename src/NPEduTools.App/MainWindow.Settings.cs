@@ -68,6 +68,7 @@ public partial class MainWindow
         TeachingSettingsPanel.Visibility = category == "Teaching" ? Visibility.Visible : Visibility.Collapsed;
         ConnectionsSettingsPanel.Visibility = category == "Connections" ? Visibility.Visible : Visibility.Collapsed;
         NpepSettingsPanel.Visibility = category == "Npep" ? Visibility.Visible : Visibility.Collapsed;
+        GuardSettingsPanel.Visibility = category == "Guard" ? Visibility.Visible : Visibility.Collapsed;
         GeneralSettingsTab.Tag = category == "General" ? "active" : null;
         TeachingSettingsTab.Tag = category == "Teaching" ? "active" : null;
         ConnectionsSettingsTab.Tag = category == "Connections" ? "active" : null;
@@ -83,21 +84,23 @@ public partial class MainWindow
         SelectSettingsCategory(category);
         SelectPage(true);
         RestoreWindow();
-        if (category == "Npep") SettingsHeading.Focus();
+        if (category is "Npep" or "Guard") SettingsHeading.Focus();
     }
 
     private void UpdateSettingsNavigation()
     {
         bool settingsVisible = SettingsPage.Visibility == Visibility.Visible;
         bool school = NpepSettingsPanel.Visibility == Visibility.Visible;
+        bool guard = GuardSettingsPanel.Visibility == Visibility.Visible;
         bool notifications = school && NotificationWorkspace.Visibility == Visibility.Visible;
         ClassroomSettingsBack.Visibility = settingsVisible && ConnectionsSettingsPanel.Visibility == Visibility.Visible && _classroomSettingsReturn is not null
             ? Visibility.Visible : Visibility.Collapsed;
-        SettingsCategoryTabs.Visibility = school ? Visibility.Collapsed : Visibility.Visible;
+        SettingsCategoryTabs.Visibility = school || guard ? Visibility.Collapsed : Visibility.Visible;
         NotificationWorkspaceEntrySlot.Visibility = settingsVisible && school && !notifications ? Visibility.Visible : Visibility.Collapsed;
-        SettingsHeading.Text = notifications ? "学校通知" : school ? "学校互联" : "设备与连接";
+        SettingsHeading.Text = notifications ? "学校通知" : school ? "学校互联" : guard ? "课堂守护" : "设备与连接";
         NpepSettingsTab.Tag = settingsVisible && school ? "active" : null;
-        SettingsNav.Tag = settingsVisible && !school ? "active" : null;
+        GuardNav.Tag = settingsVisible && guard ? "active" : null;
+        SettingsNav.Tag = settingsVisible && !school && !guard ? "active" : null;
         if (settingsVisible) PageBreadcrumb.Text = SettingsHeading.Text;
     }
     private void ShowConnectionSettings() => ShowSettingsCategory("Connections");
