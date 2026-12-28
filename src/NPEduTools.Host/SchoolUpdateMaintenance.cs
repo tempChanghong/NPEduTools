@@ -48,6 +48,18 @@ public sealed class SchoolUpdateMaintenance(Func<string?> check, Func<Cancellati
     public Task<IPreparedSchoolUpdate> PrepareAsync(ManagedUpdatePlan plan, CancellationToken token) =>
         SchoolUpdateWorker.PrepareAsync(plan, RunningVersion, token);
 
+    // Unpaired desktops have no school schedule and normally report Blocked, even when idle.
+    // A bound device without a current schedule is still unknown. Keep the reservation and policy checks.
+    internal static bool LocalStudyBusy((string? Scope, bool Selected, StudyHostState State) snapshot,
+        bool managed, NpepState? link)
+    {
+        if (snapshot.State.Phase is "Outside" or "Disabled") return false;
+        return managed || link is not { State: "UNPAIRED", Busy: false, ReportingPaused: false } ||
+            snapshot.Scope is not null || snapshot.Selected ||
+            snapshot.State is not { Phase: "Blocked", PolicyState: "UNAVAILABLE", Window: null,
+                Reason: "NOT_ELIGIBLE" or "WAITING_CONFIGURATION" or "CONFIGURATION_STALE", Execution: null or { Owner: "None" } };
+    }
+
     internal async Task<bool> HandoffLocalAsync(Func<bool> current, Func<bool> commit, Func<string, bool> publish,
         Func<bool, bool> authorize, CancellationToken token)
     {

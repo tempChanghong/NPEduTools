@@ -219,7 +219,7 @@ function CheckLocalUpgradeHandoff {
         }
     }
     $setup=[pscustomobject]@{Id=$PID;SessionId=7;HasExited=$false}
-    foreach ($scenario in @('BUSY','POLICY','MAINTENANCE','READY','READY-COMPLETE','READY-INCOMPLETE')) {
+    foreach ($scenario in @('BUSY','POLICY','UNAVAILABLE','HOST-ONLY','OTHER-SESSION','MAINTENANCE','READY','READY-COMPLETE','READY-INCOMPLETE')) {
         $decision=if ($scenario -in @('MAINTENANCE','READY-COMPLETE','READY-INCOMPLETE')) { 'READY' } else { $scenario }
         $f=Fixture ('local-upgrade-'+$scenario) -Default
         $originalTasks=@($f.Folder.Rows.Values)
@@ -229,7 +229,15 @@ function CheckLocalUpgradeHandoff {
             [pscustomobject]@{Name='NPEduTools.App.exe';SessionId=$setup.SessionId;ProcessId=761;CreationDate=1},
             [pscustomobject]@{Name='NPEduTools.Host.exe';SessionId=$setup.SessionId;ProcessId=762;CreationDate=2}
         )
-        if ($scenario -eq 'MAINTENANCE') {
+        if ($scenario -in @('HOST-ONLY','OTHER-SESSION')) {
+            if ($scenario -eq 'HOST-ONLY') { $script:upgradeRuntime=@($script:upgradeRuntime[1]) }
+            else { $script:upgradeRuntime[0].SessionId=8 }
+            Throws ('local upgrade must not take over '+$scenario) {
+                PrepareLocalUpgrade $f.Root $f.Journal $f.Folder $setup
+            } 'LOCAL_UPGRADE_UNAVAILABLE'
+            Check ('no signal or task mutation on '+$scenario) ($f.Folder.Rows.Count -eq 4 -and
+                -not [IO.File]::Exists($signals.Request) -and -not [IO.File]::Exists($f.Journal))
+        } elseif ($scenario -eq 'MAINTENANCE') {
             $stopPath=Join-Path $f.Data 'stop.json'
             WriteGuardJson $stopPath @{Generation=$f.Generation;Reason='Maintenance'}
             $priorStop=GuardFileSnapshot $stopPath
