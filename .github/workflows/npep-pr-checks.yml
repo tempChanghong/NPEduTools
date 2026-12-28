@@ -52,7 +52,7 @@ jobs:
       - name: Verify classroom state and cross-process reservations
         run: |
           $suites = @(
-            'AdminRuntimeReservationTests', 'SchoolUpdateMaintenanceTests',
+            'AdminRuntimeReservationTests', 'SchoolUpdateMaintenanceTests', 'GuardMaintenanceProcessTests',
             'StudyDisplayTests', 'StudyDisplayContinuationTests', 'StudySeatingUploadTests',
             'EdgeWebsitePolicyTests', 'NpepDiagnosticsTests'
           )
