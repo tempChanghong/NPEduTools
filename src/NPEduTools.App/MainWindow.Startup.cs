@@ -46,7 +46,7 @@ public partial class MainWindow
             StartGuard();
             try { EnsureHostStarted(); }
             catch (Exception e) when (NPEduTools.Core.GuardTasks.StartupError(e))
-            { HomeMessage.Text = "后台未启动：" + e.Message; }
+            { _hostStartupFailed = true; }
         }
         // Initialize the edge and services without ever showing the main window on a quiet login.
         _quick = new QuickAccessWindow(_pipe, () => TouchPowerClicked(this, new RoutedEventArgs()),
@@ -214,7 +214,7 @@ public partial class MainWindow
             }
             if (changed) RefreshLoginStartup();
             bool reconcile = !_personalStartupReconciled && CanRegisterLogin && _startupPreferencesReadable;
-            if (state.ManagedBackground && (reconcile || IsVisible && SettingsPage.IsVisible && GeneralSettingsPanel.IsVisible))
+            if (state.ManagedBackground && (reconcile || HomePage.IsVisible || GuardSettingsPanel.IsVisible || GeneralSettingsPanel.IsVisible))
                 await RefreshManagedLoginTaskAsync(token);
             if (!token.IsCancellationRequested && reconcile && (!state.ManagedBackground ||
                 _managedLoginTask is { Registration: LoginTaskRegistration.Registered, Maintenance: false }))
@@ -270,7 +270,7 @@ public partial class MainWindow
             LoginTaskRegistration.Unavailable => "暂无法读取",
             _ => "正在核对"
         });
-        ManagedLoginTaskRun.Text = "上次运行 · " + DescribeLoginTaskRun(_managedLoginTask);
+        ManagedLoginTaskRun.Text = "登录任务上次运行 · " + DescribeLoginTaskRun(_managedLoginTask);
         ManagedLoginTaskMaintenance.Visibility = _managedLoginTask?.Maintenance == true ? Visibility.Visible : Visibility.Collapsed;
     }
 

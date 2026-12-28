@@ -13,6 +13,23 @@ public sealed class SchoolUpdateMaintenanceTests
              new(2, Guid.NewGuid(), "物理", End.AddHours(-1), End, true)]));
     private static readonly StudyHostState NoStudy = new(null,"APPLIED","","","Outside","OUTSIDE_WINDOW",true,End,null,null,null);
     private static readonly ManualStudyState NoManual = new(Guid.NewGuid(), 1, null, "Idle", null, null, null, false, null);
+    [Fact]
+    public void OnlyAnUnboundIdleDesktopCanIgnoreMissingSchoolConfigurationForLocalUpgrade()
+    {
+        var blocked = NoStudy with { Phase = "Blocked", PolicyState = "UNAVAILABLE", Reason = "CONFIGURATION_STALE",
+            SchoolNow = null, ClockReady = false };
+        var link = new NpepState(0, "UNPAIRED", "DISABLED", "");
+        Assert.False(SchoolUpdateMaintenance.LocalStudyBusy((null, false, blocked), false, link));
+        Assert.True(SchoolUpdateMaintenance.LocalStudyBusy((null, false, blocked), false, null));
+        Assert.True(SchoolUpdateMaintenance.LocalStudyBusy((null, false, blocked), false, link with { State = "SUSPENDED" }));
+        Assert.True(SchoolUpdateMaintenance.LocalStudyBusy((null, false, blocked), false, link with { Busy = true }));
+        Assert.True(SchoolUpdateMaintenance.LocalStudyBusy(("school", false, blocked), false, link));
+        Assert.True(SchoolUpdateMaintenance.LocalStudyBusy((null, false, blocked), true, link));
+        Assert.True(SchoolUpdateMaintenance.LocalStudyBusy((null, false, blocked with { Reason = "STUDY_OFFLINE" }), false, link));
+        Assert.True(SchoolUpdateMaintenance.LocalStudyBusy(("school", true, NoStudy with { Phase = "Preparing" }), false, link));
+        Assert.True(SchoolUpdateMaintenance.LocalStudyBusy(("school", true, NoStudy with { Phase = "Active" }), false, link));
+        Assert.False(SchoolUpdateMaintenance.LocalStudyBusy(("school", true, NoStudy), true, link));
+    }
     [Theory]
     [InlineData("end", null)]
     [InlineData("class", "CLASS_IN_SESSION")]

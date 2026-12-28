@@ -321,6 +321,19 @@ internal static partial class Program
                 Resize(840, 600);
                 Checks.Add("Draft preview distinguishes the following day and hides during incomplete edits, pending confirmation and confirmed reservations. Tabs and save target remain at least 44 DIP.");
                 Checks.Add($"Manual study at 1040x{FixtureWideHeight}/840x600: time fields, signal and temporary-use entry fit the first viewport inside the main window. A real cross-midnight reservation survives a dropped reply, repeated failed reads and navigation, with exactly one start write.");
+                panel.ManualManagementDetails.IsExpanded = true;
+                panel.ManualGuardLink.BringIntoView();
+                main.UpdateLayout();
+                Assert(panel.ManualGuardLink.IsVisible, "manual guard entry unavailable");
+                Click(panel, "ManualGuardLink");
+                main.UpdateLayout();
+                Assert(main.GuardSettingsPanel.IsVisible && main.GuardBack.IsVisible, "manual guard link left the workspace");
+                Click(main, "GuardBack");
+                main.UpdateLayout();
+                Assert(panel.ManualGuardLink.IsVisible && ReferenceEquals(panel, Field<NoiseWindow>("_noiseWindow")) &&
+                    manual.Status().State == "Waiting" && formalCapture == 0, "guard return lost the reservation");
+                Checks.Add("Guard details return to the same manual study controller with the reservation intact");
+                panel.ManualManagementDetails.IsExpanded = false;
                 devicesGroup.IsExpanded = true;
                 Click(panel, "ManualDeviceLink");
                 var schoolPanel = Field<StudyMonitoringWindow>("_studyMonitoringWindow");

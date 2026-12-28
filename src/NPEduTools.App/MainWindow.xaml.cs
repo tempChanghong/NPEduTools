@@ -52,6 +52,10 @@ public partial class MainWindow : Window
         StateChanged += (_, _) => UpdateExamAwareWindowState();
         Closed += (_, _) => ShutdownExitWarning();
         DataContext = _model;
+        HomePage.IsVisibleChanged += GuardSurfaceVisibilityChanged;
+        GuardSettingsPanel.IsVisibleChanged += GuardSurfaceVisibilityChanged;
+        GuardPermissionPanel.IsVisibleChanged += (_, _) => ClearGuardPermissions();
+        IsVisibleChanged += (_, _) => { if (!IsVisible) ClearWebsiteGuard(); };
         if (initializeServices)
         {
             InitializeNpepConnection();
@@ -75,6 +79,8 @@ public partial class MainWindow : Window
         {
             // After success, the next live snapshot owns the quick panel status again.
             if (_launchSucceeded && !_actionInProgress && _unifiedVerification is null) _launchMessage = null;
+            UpdateGuardConnection();
+            if (_model.HostConnected == false) ClearGuardReadings();
             RefreshQuick();
         };
     }
@@ -92,6 +98,7 @@ public partial class MainWindow : Window
                     {
                         _model.Disconnected(snapshot.Message);
                         _lifetime.Cancel();
+                        RefreshClassroomGuard();
                         ShowClassroomModeState(null);
                         _touchState = null;
                         TouchStatusText.Text = "后台已停止，请退出后重新打开。";
@@ -100,6 +107,7 @@ public partial class MainWindow : Window
                     }
                     if (_hostStream != snapshot.StreamId)
                     {
+                        ResetGuardContext();
                         _hostStream = snapshot.StreamId;
                         _launchUiGeneration++;
                         _configurationLoaded = false;
@@ -178,7 +186,8 @@ public partial class MainWindow : Window
 
     private void ShowSettings()
     {
-        if (NpepSettingsPanel.Visibility == Visibility.Visible) SelectSettingsCategory("General");
+        if (NpepSettingsPanel.Visibility == Visibility.Visible || GuardSettingsPanel.Visibility == Visibility.Visible)
+            SelectSettingsCategory("General");
         SelectPage(true);
         if (ConnectionsSettingsPanel.Visibility == Visibility.Visible) _ = RefreshAdminAsync();
         RestoreWindow();
@@ -404,6 +413,7 @@ public partial class MainWindow : Window
                 if (ConnectionsSettingsPanel.Visibility == Visibility.Visible) await RefreshClassIslandBridgeAsync();
             }
             await RefreshManagedStartupAsync(token);
+            if (HomePage.IsVisible || GuardSettingsPanel.IsVisible) RefreshClassroomGuard();
             RefreshQuick();
             try { await Task.Delay(1000, token); }
             catch (OperationCanceledException) { break; }

@@ -16,6 +16,7 @@ internal static partial class Program
     // Exercise the policy states without registering any Windows tasks.
     private static void RunManagedLoginCopyChecks()
     {
+        CheckClassroomGuardStates();
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var window = IsolatedMainWindow("NPEduTools.Test.login-copy." + Guid.NewGuid().ToString("N"));
         Exercise(window, owner =>
@@ -35,10 +36,11 @@ internal static partial class Program
             Assert(window.LoginStartupMessage.Text.Contains("退出方式待确认") && !window.LoginStartupToggle.IsVisible,
                 "pending policy implied a confirmed exit rule or a personal startup choice");
             Refresh(true, false);
-            Assert(window.LoginStartupMessage.Text.Contains("由学校设置决定") && window.ManagedLoginTaskDetails.IsVisible,
-                "school policy omitted the distinction between a requirement and task status");
+            Assert(window.LoginStartupMessage.Text.Contains("由学校设置决定") && window.LoginGuardLink.IsVisible,
+                "school policy omitted the link to task status");
             window.LoginStartupMessage.BringIntoView();
             Snapshot(owner, "startup-policy.png");
+            CheckGuardNavigation(window);
             Refresh(false, false);
             Assert(window.LoginStartupMessage.Text.Contains("待核对") && !window.ManagedLoginTaskDetails.IsVisible,
                 "offline startup kept the confirmed policy");
@@ -73,6 +75,7 @@ internal static partial class Program
                 Element("HomePage").Visibility = Visibility.Collapsed;
                 Element("SettingsPage").Visibility = Visibility.Visible;
                 Element("GeneralSettingsPanel").Visibility = Visibility.Visible;
+                Click(window, "LoginGuardLink");
                 owner.UpdateLayout();
 
                 void Refresh(bool connected = true, bool managed = true)
@@ -109,7 +112,7 @@ internal static partial class Program
                 Assert(Text("LoginStartupMessage").Text.StartsWith("学校要求") &&
                     Text("ManagedLoginTaskRegistration").Text.Contains("缺失"), "managed policy was mistaken for a registered login task");
                 Checks.Add("Managed policy with a missing Windows task is shown separately and cannot imply registration");
-                Text("LoginStartupMessage").BringIntoView();
+                Text("ManagedLoginTaskRegistration").BringIntoView();
                 Snapshot(owner, "managed-login-missing-840-600.png");
 
                 string definition = tasks.Definition("Login", highest: false);
@@ -184,6 +187,8 @@ internal static partial class Program
                 Assert(Element("ManagedLoginTaskDetails").IsVisible && Element("ManagedLoginTaskMaintenance").IsVisible,
                     "same-window reconnection did not restore current diagnostics");
                 Refresh(managed: false);
+                Click(window, "GuardBack");
+                owner.UpdateLayout();
                 Assert(!Element("ManagedLoginTaskDetails").IsVisible && Element("LoginStartupToggle").IsVisible,
                     "unmanaged mode still advertises school task diagnostics");
                 Checks.Add("Unmanaged startup reuses its personal settings row and hides school diagnostics");

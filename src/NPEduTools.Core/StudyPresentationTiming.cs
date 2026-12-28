@@ -9,8 +9,15 @@ public static class StudyPresentationTiming
     public const int PreparationNoticeSeconds = 10;
     public const int StageNoticeSeconds = 5;
     public const int SeatingDismissAfterStartSeconds = 120;
-    public static bool CanHideDisplay(StudyHostState? state) =>
+    public static bool ScheduledPreparation(StudyHostState? state) =>
+        state is { Phase: "Preparing", Manual: null, PolicyState: "APPLIED", ClockReady: true,
+            SchoolNow: { } now, Window: { } window } && now < window.Start &&
+        window.Start - now <= TimeSpan.FromSeconds(ScheduledDisplayLeadSeconds);
+
+    public static bool CanManageDisplay(StudyHostState? state) =>
         state is { Phase: "Active" } or { Phase: "Preparing", Manual: { State: "Preparing", SessionId: not null } };
+
+    public static bool CanHideDisplay(StudyHostState? state) => CanManageDisplay(state) || ScheduledPreparation(state);
 
     public static DateTimeOffset PreparationStart(StudyHostState state) => state.Window!.Start.AddSeconds(
         -Math.Min(PreparationLeadSeconds, state.Manual?.DisplayLeadSeconds ?? PreparationLeadSeconds));

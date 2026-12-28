@@ -5,6 +5,7 @@ namespace NPEduTools.App;
 
 public sealed class StatusViewModel : INotifyPropertyChanged
 {
+    public bool? HostConnected { get; private set; }
     public string Connection { get; private set; } = "正在连接后台";
     public string State { get; private set; } = "等待课程状态";
     public string Subject { get; private set; } = "—";
@@ -17,6 +18,7 @@ public sealed class StatusViewModel : INotifyPropertyChanged
 
     public void Apply(WatchSnapshot snapshot)
     {
+        HostConnected = snapshot.Outcome is not ("Rejected" or "Stopped");
         bool healthy = snapshot.Outcome == "Succeeded" && snapshot.Status is not null;
         Connection = healthy ? "已连接 ClassIsland" : snapshot.Outcome == "Connecting" ? "正在连接 ClassIsland" : "ClassIsland 暂不可用";
         Accent = healthy ? "#286B51" : "#8C713B";
@@ -37,6 +39,7 @@ public sealed class StatusViewModel : INotifyPropertyChanged
 
     public void Disconnected(string message)
     {
+        HostConnected = false;
         Connection = "后台未连接";
         Accent = "#8C713B";
         State = "等待课程状态";

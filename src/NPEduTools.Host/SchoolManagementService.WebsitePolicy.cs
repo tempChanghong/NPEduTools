@@ -10,6 +10,7 @@ public sealed partial class SchoolManagementService
     private readonly EdgeWebsitePolicy? _edgeWebsitePolicy;
     private JsonObject? _websitePolicyReceipt;
     private bool _websitePolicyApplied;
+    private DateTimeOffset _websitePolicyReceivedUtc;
 
     public bool SupportsWebsitePolicyAutomation => _edgeWebsitePolicy is not null;
     public bool SupportsWebsitePolicyTiming => SupportsWebsitePolicyAutomation;
@@ -60,6 +61,7 @@ public sealed partial class SchoolManagementService
             _websitePolicyApplied = true;
         }
         else _websitePolicyApplied = schema == 2 && _edgeWebsitePolicy?.Apply(scope, policyId, source, names.ToArray()) == true;
+        _websitePolicyReceivedUtc = DateTimeOffset.UtcNow;
         _websitePolicyReceipt = new JsonObject
         {
             ["schemaVersion"] = schema,
@@ -83,6 +85,19 @@ public sealed partial class SchoolManagementService
     internal WebsitePolicyDesktopState? ReadWebsitePolicyDesktop()
     {
         lock (_sync) return _edgeWebsitePolicy?.ReadDesktop();
+    }
+
+    internal WebsitePolicySummary? ReadWebsitePolicySummary()
+    {
+        lock (_sync)
+        {
+            string? scope = _tracksRegistration ? _registeredScope : _saved.Scope;
+            var summary = _edgeWebsitePolicy?.ReadSummary(scope, Environment.TickCount64);
+            if (summary is null || scope is null || scope != _saved.Scope || _websitePolicyReceipt is null)
+                return summary;
+            return _websitePolicyApplied ? summary with { ReceivedUtc = _websitePolicyReceivedUtc }
+                : new("RECEIVED_NOT_APPLIED", ReceivedUtc: _websitePolicyReceivedUtc);
+        }
     }
 
     internal bool ObserveWebsitePolicyDesktop(WebsitePolicyBrowserEvidence evidence)

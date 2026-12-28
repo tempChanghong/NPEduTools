@@ -85,7 +85,7 @@ Name: "{group}\桥接插件与使用说明"; Filename: "{app}"
 Name: "{autodesktop}\NPEduTools"; Filename: "{app}\app\NPEduTools.App.exe"; WorkingDir: "{app}\app"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\app\NPEduTools.App.exe"; WorkingDir: "{app}\app"; Description: "启动 NPEduTools（需要管理员授权）"; Flags: postinstall nowait skipifsilent unchecked runasoriginaluser
+Filename: "{app}\app\NPEduTools.App.exe"; WorkingDir: "{app}\app"; Description: "启动 NPEduTools（需要管理员授权）"; Flags: postinstall nowait skipifsilent unchecked runasoriginaluser; Check: OfferManualLaunch
 #endif
 
 [Registry]
@@ -119,6 +119,26 @@ var
 function GetCurrentProcessId: Cardinal;
   external 'GetCurrentProcessId@kernel32.dll stdcall';
 
+function OfferManualLaunch: Boolean;
+begin
+  Result := not (LocalUpgradeRequested and FileExists(MaintenanceDirectory + '\local-upgrade-restart.json'));
+end;
+
+{ Diagnostic only. Never accept a caller-provided output path or read this as authorization. }
+procedure ReportUpgrade(Stage: String);
+var Id: String;
+    I: Integer;
+begin
+  Log('Local upgrade: ' + Stage);
+  if not LocalUpgradeRequested then Exit;
+  Id := ExpandConstant('{param:NPUPGRADEID|}');
+  if Length(Id) <> 32 then Exit;
+  for I := 1 to Length(Id) do
+    if Pos(Id[I], '0123456789abcdef') = 0 then Exit;
+  if not RegWriteStringValue(VersionRoot, VersionKey, 'LastLocalUpgrade', Id + ':' + Stage) then
+    Log('Could not record the local upgrade stage.');
+end;
+
 function InstallationProblem(AllowGuardian, AllowLocalRuntime: Boolean): String;
 var
   Service, Processes, Process: Variant;
@@ -147,8 +167,12 @@ begin
           if (Path = InstallPrefix + 'app\npedutools.app.exe') or
              (Path = InstallPrefix + 'app\host\npedutools.host.exe') then Continue;
         end;
-        Result := 'NPEduTools 组件仍在运行：' + Name + #13#10 +
-          '请先停止并保存录课，结束本场监测，再从系统托盘选择“退出后台…”后重试。仅关闭主窗口不会退出后台。';
+        if LocalUpgradeRequested then begin
+          ReportUpgrade('BUSY');
+          Result := '录制、管理工具或其他安装实例仍在运行。请等待保存完成并关闭相关工具后重试。';
+        end else
+          Result := 'NPEduTools 组件仍在运行：' + Name + #13#10 +
+            '本次安装不支持自动交接。请保存课堂工作，从托盘完整退出后重试。';
         Exit;
       end;
       if Name = 'svchost.exe' then begin
@@ -169,7 +193,8 @@ begin
         Path := Process.ExecutablePath;
         Path := Lowercase(Path);
         if Pos(InstallPrefix, Path) = 1 then begin
-          Result := '安装目录内的录制组件仍在运行，请等待保存完成并完整退出 NPEduTools 后重试。';
+          ReportUpgrade('BUSY');
+          Result := '安装目录内的录制组件仍在运行，请等待录课保存完成后重试。';
           Exit;
         end;
       end;
@@ -265,21 +290,29 @@ begin
     Result := '安装维护记录已存在，本次不接管该记录：' + MaintenanceDirectory; Exit;
   end;
   if UseLocalUpgrade then Action := 'PrepareLocalUpgrade' else Action := 'Prepare';
+  if UseLocalUpgrade then ReportUpgrade('HANDOFF');
   if not MaintenanceCommand(Action) then begin
     MaintenanceActive := FileExists(MaintenanceDirectory + '\journal.json');
-    if Pos('LOCAL_UPGRADE_BUSY:', MaintenanceFailure) > 0 then
+    if Pos('LOCAL_UPGRADE_BUSY:', MaintenanceFailure) > 0 then begin
+      ReportUpgrade('BUSY');
       Result := 'NPEduTools 正在使用或有未保存内容，请处理后重新更新。'
-    else if Pos('LOCAL_UPGRADE_POLICY:', MaintenanceFailure) > 0 then
+    end else if Pos('LOCAL_UPGRADE_POLICY:', MaintenanceFailure) > 0 then begin
+      ReportUpgrade('POLICY');
       Result := '学校策略或现场验证未允许停止 NPEduTools，本次未更新。'
-    else if Pos('LOCAL_UPGRADE_UNAVAILABLE:', MaintenanceFailure) > 0 then
+    end else if Pos('LOCAL_UPGRADE_TIMEOUT:', MaintenanceFailure) > 0 then begin
+      ReportUpgrade('TIMEOUT');
+      Result := '等待教室端响应超时，请检查原桌面的管理验证窗口和后台状态。'
+    end else if Pos('LOCAL_UPGRADE_UNAVAILABLE:', MaintenanceFailure) > 0 then begin
+      ReportUpgrade('UNAVAILABLE');
       Result := '无法完成与 NPEduTools 的更新交接，本次未更新。'
-    else
+    end else
       Result := '无法自动完成本安装的守护维护，本次不继续。';
     Result := Result + #13#10 + MaintenanceFailure + #13#10 +
       '诊断及恢复记录：' + MaintenanceDirectory;
     Exit;
   end;
   MaintenanceActive := True;
+  if UseLocalUpgrade then ReportUpgrade('CHECK_RELEASE');
   Result := InstallationProblem(False, False);
   if Result = '' then Result := GuardianRegistrationProblem;
 end;
@@ -345,10 +378,16 @@ end;
 
 function LocalUpgradeSupported: Boolean;
 var Protocol: Cardinal;
-    Location, AppPath, Publisher, Destination: String;
+    Location, AppPath, Publisher, Destination, OldVersion, Requested: String;
+    Previous, Incoming: Int64;
 begin
   Destination := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
-  Result := (ExpandConstant('{param:NPLOCALUPGRADE|0}') = '1') and
+  Requested := ExpandConstant('{param:NPLOCALUPGRADE|}');
+  { Silent maintenance must opt in. A direct interactive upgrade uses the same checks. }
+  Result := ((Requested = '1') or ((Requested = '') and not WizardSilent)) and
+    RegQueryStringValue(VersionRoot, VersionKey, 'InstallerVersion', OldVersion) and
+    StrToVersion(OldVersion, Previous) and StrToVersion('{#InstallerVersion}', Incoming) and
+    (ComparePackedVersion(Previous, Incoming) < 0) and
     RegQueryDWordValue(VersionRoot, VersionKey, 'LocalUpgradeProtocol', Protocol) and (Protocol = 1) and
     RegQueryStringValue(VersionRoot, InstalledProductKey, 'Publisher', Publisher) and (Publisher = 'Novark Power') and
     RegQueryStringValue(VersionRoot, InstalledProductKey, 'InstallLocation', Location) and
@@ -368,6 +407,11 @@ var
 begin
 #ifndef InstallerTestId
   LocalUpgradeRequested := LocalUpgradeSupported;
+  if (ExpandConstant('{param:NPLOCALUPGRADE|}') = '1') and not LocalUpgradeRequested then begin
+    Result := '原安装版本、升级协议或安装目录与更新请求不符。请刷新软件中心后重新核对。';
+    Exit;
+  end;
+  if LocalUpgradeRequested then ReportUpgrade('PREFLIGHT');
 #endif
   Result := InstallationProblem(True, LocalUpgradeRequested);
   if Result <> '' then Exit;
@@ -399,6 +443,7 @@ begin
   if Result <> '' then Exit;
 #endif
   Result := PrepareGuardian(LocalUpgradeRequested);
+  if (Result = '') and LocalUpgradeRequested then ReportUpgrade('INSTALL');
 #ifndef InstallerTestId
   if (Result = '') and ManagedUninstallLegacyUpgrade then
     if not RegWriteDWordValue(VersionRoot, VersionKey, 'ManagedUninstallLegacyUpgradePending', 1) then
@@ -484,6 +529,8 @@ begin
   if (CurStep = ssDone) and LocalUpgradeRequested and MaintenanceCompleted and not LocalUpgradeRestartAttempted then begin
     LocalUpgradeRestartAttempted := True;
     LocalUpgradeRestartUnconfirmed := not MaintenanceCommand('RestartLocalUpgrade');
+    if LocalUpgradeRestartUnconfirmed then ReportUpgrade('RESTART_PENDING')
+    else ReportUpgrade('COMPLETE');
     if LocalUpgradeRestartUnconfirmed then begin
       Log('Installed, but the original application session or login registration was not confirmed: ' + MaintenanceFailure);
       SuppressibleMsgBox('软件文件已更新。原会话启动或下次登录登记尚未通过核对。' + #13#10 +
@@ -582,6 +629,7 @@ begin
       if not RegDeleteValue(VersionRoot, VersionKey, 'ManagedUninstallBinding') then
         Log('Managed uninstall binding cleanup failed.');
     RegDeleteValue(VersionRoot, VersionKey, 'SchoolPolicyAuthority');
+    RegDeleteValue(VersionRoot, VersionKey, 'LastLocalUpgrade');
     RegDeleteValue(VersionRoot, VersionKey, 'ManagedUninstallLegacyCandidates');
     RegDeleteValue(VersionRoot, VersionKey, 'ManagedUninstallLegacyUpgradePending');
 #endif

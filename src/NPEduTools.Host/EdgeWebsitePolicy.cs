@@ -18,6 +18,8 @@ internal sealed class EdgeWebsitePolicy(string dataDirectory, Func<IEdgeWebsiteP
     private readonly string _owner = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
         Path.GetFullPath(dataDirectory).TrimEnd(Path.DirectorySeparatorChar).ToUpperInvariant())));
     private readonly Dictionary<string, long> _proofs = new(StringComparer.Ordinal);
+    private const int ConfirmationWindowMs = 300_000;
+    private DateTimeOffset? _checkedUtc;
     private string? _scope;
     private bool _knownScope;
     private WebsitePolicyDesktopState? _desktop;
@@ -76,8 +78,35 @@ internal sealed class EdgeWebsitePolicy(string dataDirectory, Func<IEdgeWebsiteP
         return _desktop;
     }
     internal string Status => _status == Pending && _desktop is { BlockedHosts.Length: > 0 } frame &&
-        frame.BlockedHosts.All(host => _proofs.TryGetValue(host, out long at) && Environment.TickCount64 - at < 300_000)
+        frame.BlockedHosts.All(host => _proofs.TryGetValue(host, out long at) && Environment.TickCount64 - at < ConfirmationWindowMs)
         ? "EDGE_CONFIRMED" : _status;
+
+    // Called under SchoolManagementService's lock. Do not call ReadDesktop here:
+    // it refreshes the schedule and can reconcile entries in the policy store.
+    internal WebsitePolicySummary? ReadSummary(string? scope, long now)
+    {
+        if (!_knownScope || scope != _scope) return null;
+        if (scope is null) return new("UNBOUND");
+        if (_policyId is null) return new("NOT_RECEIVED");
+        if (_desktop != null && _desktop.Source != _source) return null;
+        int confirmed = 0;
+        long? latest = null;
+        if (_desktop is { } frame)
+        {
+            foreach (string host in frame.BlockedHosts)
+            {
+                if (!_proofs.TryGetValue(host, out long at) || at > now) continue;
+                if (now - at < ConfirmationWindowMs) confirmed++;
+                if (latest is null || at > latest) latest = at;
+            }
+        }
+        bool scheduled = _timing is { HasSchedule: true };
+        return new(_status, _source, scheduled ? SchedulePhase : null, scheduled && SchedulePhaseHeld,
+            scheduled ? _timing!.UnavailableBehavior : null, _timing?.Rules.Length ?? _desired.Length,
+            _timing?.Rules.Count(rule => rule.Period == "ALWAYS") ?? _desired.Length,
+            _desired.Length, _desktop?.BlockedHosts.Length ?? 0, confirmed, _checkedUtc,
+            latest is { } tick ? DateTimeOffset.UtcNow.AddMilliseconds(tick - now) : null);
+    }
 
     internal bool Observe(WebsitePolicyBrowserEvidence evidence)
     {
@@ -94,6 +123,7 @@ internal sealed class EdgeWebsitePolicy(string dataDirectory, Func<IEdgeWebsiteP
         {
             _scope = scope;
             _policyId = null;
+            _checkedUtc = null;
             _desired = [];
             _desktop = null;
             _proofs.Clear();
@@ -118,6 +148,7 @@ internal sealed class EdgeWebsitePolicy(string dataDirectory, Func<IEdgeWebsiteP
             {
                 if (journal.Timing is not null) { saved = journal; return; }
                 _desired = journal.Desired;
+                _source = journal.Source;
                 var (status, installed) = Verify(store, journal, _desired);
                 Publish(journal.PolicyId, journal.Source, installed, status);
             }
@@ -161,6 +192,7 @@ internal sealed class EdgeWebsitePolicy(string dataDirectory, Func<IEdgeWebsiteP
 
     private void Reconcile(string scope, string policyId, string source, string[] hosts)
     {
+        _source = source;
         _desired = hosts;
         string status = Failed;
         string[] installed = [];
@@ -251,6 +283,7 @@ internal sealed class EdgeWebsitePolicy(string dataDirectory, Func<IEdgeWebsiteP
 
     private void Publish(string policyId, string source, string[] hosts, string status)
     {
+        _checkedUtc = DateTimeOffset.UtcNow;
         if (_policyId != policyId || _status != status || !(_desktop?.BlockedHosts ?? []).SequenceEqual(hosts))
         {
             _desktop = hosts.Length > 0 ? new(Guid.NewGuid(), source, hosts) : null;

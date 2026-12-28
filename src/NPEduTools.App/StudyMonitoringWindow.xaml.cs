@@ -325,13 +325,15 @@ public partial class StudyMonitoringWindow : Window
                 Execution: { Owner: "None", Reason: "WINDOW_SKIPPED", State: not ("Active" or "Starting" or "Stopping") } stopped } && MatchesWindow(state, window, stopped) ? "本场监测已停止" :
             clockConfirmed && state?.Execution is { State: "Starting" } ? "启动中 · 等待有效采样" :
             "采集状态待确认");
-        StudyPresentation.Text = state?.ProjectionPriority == true ? "考试放映优先 · 自习展示暂缓" : clockConfirmed && state?.Display is { Selected: true, HiddenRemainingSeconds: > 0 } d ? d.IdleReady == false ?
+        StudyPresentation.Text = state?.ProjectionPriority == true ? "考试放映优先 · 自习展示暂缓" : clockConfirmed && state?.Display is { Selected: true, HiddenRemainingSeconds: > 0 } d ?
+            state.Phase == "Preparing" ? "已收起，自习开始时自动返回" : d.IdleReady == false ?
             "已收起 · 输入状态待确认" :
             $"已收起 · 再闲置约 {Math.Ceiling(d.HiddenRemainingSeconds / 60)} 分钟返回" :
             clockConfirmed && state?.Display is { Available: true } ? "已满足展示条件，尚未确认是否已显示" : "等待有效安排与时间";
         StudyCapture.ToolTip = state?.Execution is { Owner: "Manual" } ? "学校定时自习没有接管该手动会话。" :
             journalProblem ?? "正在采集时，已确认本场监测正在运行并收到最新采样。";
-        StudyPresentation.ToolTip = "收起后，连续 10 分钟无操作会自动返回。后台采集和照片策略继续。";
+        StudyPresentation.ToolTip = state?.Phase == "Preparing" ? "提前展示收起后，自习开始时自动返回。也可提前手动返回。" :
+            "收起后，连续 10 分钟无操作会自动返回。后台采集和照片策略继续。";
     }
     internal void RenderCalibration(NoiseCalibrationStatus? status, NoiseState? noise)
     {

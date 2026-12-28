@@ -37,7 +37,7 @@ internal static partial class Program
 
             Resize(1040, 760);
             Assert(nav.Select(button => button.Name).SequenceEqual(new[] { "HomeNav", "ShortcutNav", "StudyNav", "RecordingNav",
-                "SecRandomNav", "ExamAwareNav", "ClassroomModeNav", "NpepSettingsTab", "SettingsNav", "AboutNav" }),
+                "SecRandomNav", "ExamAwareNav", "ClassroomModeNav", "NpepSettingsTab", "GuardNav", "SettingsNav", "AboutNav" }),
                 "classroom tools are interrupted by configuration, or About still occupies the action footer");
             Assert(nav.All(button => button.IsVisible && Label(button).IsVisible) && groups.All(group => group.IsVisible) && !more.IsVisible &&
                 footer.Children.OfType<Button>().SequenceEqual(new[] { quick, exit }),
@@ -54,7 +54,8 @@ internal static partial class Program
             Resize(840, 600);
             Assert(nav.All(button => !Label(button).IsVisible && FullyIn(button, scroll)) && !more.IsVisible &&
                 groups.All(group => !group.IsVisible),
-                "the consented minimum window lost a navigation item or showed an overflow menu");
+                $"minimum window lost navigation or showed overflow: {scroll.ActualHeight}/{scroll.ViewportHeight}, {more.IsVisible}, {surface.ActualHeight}, {brand.ActualHeight}, {footer.ActualHeight}, " +
+                string.Join(", ", nav.Select(b => $"{b.Name}={b.MinHeight}/{b.ActualHeight}:{FullyIn(b, scroll)}")));
             Assert(scroll.ComputedVerticalScrollBarVisibility == Visibility.Collapsed, "the minimum rail still shows a vertical scrollbar");
             VerifyCenters(nav.Where(button => button.IsVisible).Concat(footer.Children.OfType<Button>()));
             Assert(Glyph(Button(main, "SettingsNav")).Text != Glyph(Button(main, "ClassroomModeNav")).Text &&
@@ -64,7 +65,7 @@ internal static partial class Program
             Assert(nav.All(button => !string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)) && button.ToolTip is string { Length: > 0 }),
                 "a narrow navigation action has no readable label");
             Snapshot(main, "navigation-840x600.png");
-            Checks.Add("1040×760 shows the three ordered groups and a two-action footer. At 840×600 all nine business destinations and About fit without a scrollbar, with distinct icons and at least 44×44 DIP targets.");
+            Checks.Add("1040×760 shows the three ordered groups and a two-action footer. At 840×600 all ten business destinations and About fit without a scrollbar, with distinct icons and at least 44×44 DIP targets.");
 
             Click(main, "FoldWorkspaceSidebar", automation: true);
             PumpUntil(() => nav.All(button => Label(button).IsVisible), "manual expansion did not restore full labels");

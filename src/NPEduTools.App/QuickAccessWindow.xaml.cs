@@ -818,7 +818,8 @@ public partial class QuickAccessWindow : Window
     }
     private void RefreshStudyNextSlot()
     {
-        StudyStatus.Text = _studyReturn is null ? _studyStatus : "自习展示已收起";
+        StudyStatus.Text = _studyReturn is null ? _studyStatus :
+            _studyReturn.Study.UntilStart ? "开始时自动返回" : "自习展示已收起";
         bool hasNext = !string.IsNullOrWhiteSpace(StudyNext.Text);
         if (!_expanded) _studyNextSlot = hasNext && _studyReturn is null;
         StudyNext.Visibility = !_studyNextSlot || _studyReturn is not null ? Visibility.Collapsed : hasNext ? Visibility.Visible : Visibility.Hidden;

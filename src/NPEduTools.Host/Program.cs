@@ -313,9 +313,10 @@ bool DesktopRunning()
     if (!Mutex.TryOpenExisting($@"Local\{pipeName}.App", out var app)) return false;
     app.Dispose(); return true;
 }
+Func<NpepState>? updateConnection = null;
 bool LocalUpdateBusy() => recording.State is not { Active: false, Phase: "Idle" or "Saved" } ||
     noise.CaptureBusy || manualStudy.Status().State is not ("Idle" or "Ended" or "Cancelled") ||
-    studySettings.Snapshot().Phase is not ("Outside" or "Disabled") ||
+    SchoolUpdateMaintenance.LocalStudyBusy(studySettings.DisplaySnapshot(), schoolManagement.ManagedBackground, updateConnection?.Invoke()) ||
     studyClock.Mode == "Exam" || classroom.Snapshot.Phase != "Idle" || runtimeGate.Switching || runtimeGate.ExamRequested;
 var updates = pipeName == PipeEndpoint.DefaultName && !options.ContainsKey("--data-dir")
     ? new SchoolUpdateMaintenance(UpdateDeferral, ReserveUpdateAsync, DesktopRunning, () => guard.ExpectedStop(false),
@@ -327,6 +328,7 @@ await using var npep = new NpepRuntime(Path.Combine(dataDirectory, "npep"), npep
     new RemoteExamTransport(remoteExam, remoteExamActions, recording, classroom),
     new ExamPlanTransport(examAware, recording, classroom, new WindowsRemoteExamPlatform()), noiseTransport, noiseSchedules, studySettings,schoolManagement, updates,
     managedUninstall is null ? null : managedUninstall.ObserveBinding);
+updateConnection = npep.Snapshot;
 async Task RecoverLegacyUninstall()
 {
     if (managedUninstall is null || npep.LegacyUninstallFingerprint is null) return;

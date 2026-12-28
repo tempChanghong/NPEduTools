@@ -69,19 +69,21 @@ public static class NpepDiagnostics
         if (Version(value) is { } plain) return plain;
         if (value is not { Length: > 0 and <= 160 }) return null;
         // Only the application's known build label is stripped; arbitrary metadata stays excluded.
-        const string shinji = "27H1AP · Shinji（碇真嗣） · v";
-        if (value.StartsWith(shinji, StringComparison.Ordinal))
-        {
-            var version = value[shinji.Length..];
-            return System.Text.RegularExpressions.Regex.IsMatch(version,
-                @"\A\d+\.\d+\.\d+-ap\.\d+(?:\+[a-fA-F0-9]{7,64})?\z",
-                System.Text.RegularExpressions.RegexOptions.CultureInvariant) ? version : null;
-        }
+        const string preview = "27H1P · Shinji（碇真嗣） · v";
+        const string alphaPreview = "27H1AP · Shinji（碇真嗣） · v";
+        if (value.StartsWith(preview, StringComparison.Ordinal))
+            return ShinjiVersion(value[preview.Length..], "-p.");
+        if (value.StartsWith(alphaPreview, StringComparison.Ordinal))
+            return ShinjiVersion(value[alphaPreview.Length..], "-ap.");
         var match = System.Text.RegularExpressions.Regex.Match(value,
             @"\Av(\d+\.\d+\.\d+) · EVA-02（二号机）(\+[a-fA-F0-9]{7,64})?\z",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant);
         return match.Success ? match.Groups[1].Value + match.Groups[2].Value : null;
     }
+    private static string? ShinjiVersion(string version, string suffix) =>
+        System.Text.RegularExpressions.Regex.IsMatch(version,
+            @"\A[0-9]+\.[0-9]+\.[0-9]+" + System.Text.RegularExpressions.Regex.Escape(suffix) + @"[0-9]+(?:\+[a-fA-F0-9]{7,64})?\z",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant) ? version : null;
     private static string? Version(string? value) => value is { Length: > 0 and <= 160 } &&
         System.Text.RegularExpressions.Regex.IsMatch(value, @"^(?:InDev \d{8}|\d+\.\d+\.\d+(?:[-.][a-zA-Z0-9.]+)?)(?:\+[a-fA-F0-9]{7,64})?$") ? value : null;
     private static string? Error(string? value) => NpepDiagnosticValues.Error(value);

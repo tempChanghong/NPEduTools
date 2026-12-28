@@ -119,11 +119,14 @@ public sealed partial class PipeServer(string pipeName, ILessonStatusReader read
                             SoftwareUpdate: current?.ForStatusReply(request.Capability));
                     }
                 }
-                else if (request.Capability is "website.policy.status" or "website.policy.observed")
+                else if (request.Capability is "website.policy.status" or "website.policy.observed" or WebsitePolicySummary.Capability)
                 {
                     string app = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "NPEduTools.App.exe"));
                     if (!IsClientExecutable(pipe, app))
                         response = new(1, request.RequestId, "Rejected", "WEBSITE_OBSERVER_UNAVAILABLE", "请使用配套的教室端观察器。");
+                    else if (request.Capability == WebsitePolicySummary.Capability)
+                        response = new(Protocol.Version, request.RequestId, "Succeeded", null, "网站防护状态。",
+                            WebsiteSummary: schoolManagement?.ReadWebsitePolicySummary());
                     else if (request.WebsitePolicyEvidence is { } evidence)
                         response = schoolManagement?.ObserveWebsitePolicyDesktop(evidence) == true
                             ? new(1, request.RequestId, "Succeeded", null, "已记录当前 Edge 前台观察。")

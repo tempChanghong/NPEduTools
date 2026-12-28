@@ -36,6 +36,7 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
     private SchoolAccessPreset? _pendingSchoolPreset, _appliedSchoolPreset;
     private bool _working, _mutating, _originEdited, _serverConfirmed, _bindingConfirmed, _admissionReplyUnconfirmed;
     public event PropertyChangedEventHandler? PropertyChanged;
+    internal event Action? BindingChanged;
     private void Changed() => PropertyChanged?.Invoke(this, new(""));
     private static string Text(JsonObject? value, string key) => value?[key] is JsonValue v && v.TryGetValue<string>(out var text) ? text : "";
 
@@ -415,6 +416,7 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
 
     private void Apply(HostResponse response, NpepCommand? command)
     {
+        var previousState = _state?.State;
         _state = response.Npep;
         if (_state is not null) _admissionReplyUnconfirmed = false;
         else _admissionReplyUnconfirmed |= IsAdmissionCommand(command);
@@ -423,6 +425,8 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
             ? (_state.Origin, Text(identity, "serverInstanceId"), Text(identity, "deploymentEpoch")) : null;
         string? server = _state?.Server?.ToJsonString();
         string? approval = _state?.Approval?.ToJsonString();
+        if (previousState != _state?.State || provider != _providerSeen || approval != _approvalSeen)
+            BindingChanged?.Invoke();
         if (provider != _providerSeen)
         {
             if (_providerSeen is not null) ResetProviderDrafts();
@@ -570,6 +574,7 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
             // A lost mutation response is ambiguous. Disable mutations until a fresh Host snapshot resolves it.
             _admissionReplyUnconfirmed |= IsAdmissionCommand(command);
             _state = null; _serverConfirmed = _bindingConfirmed = false;
+            BindingChanged?.Invoke();
             ClearClassCatalogue();
             _lookupReady = false;
             _lookupInHost = null;

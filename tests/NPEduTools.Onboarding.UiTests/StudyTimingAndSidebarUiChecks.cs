@@ -101,8 +101,8 @@ internal static partial class Program
             surface.Suspend();surface.Apply(state,null);Assert(((FrameworkElement)surface.FindName("SeatingOverlay")).Visibility==Visibility.Collapsed,"priority return undid manual dismissal");
         }finally{surface.Stop();}
         string pipe="NPEduTools.Test.sidebar."+Guid.NewGuid().ToString("N");
-        var q=new QuickAccessWindow(pipe,()=>{},()=>{},()=>{},()=>{},_=>{},()=>{},()=>{});
-        string placement=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"NPEduTools","ui",Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(pipe)))[..24]+".json");
+        string placement=Path.Combine(_output,pipe+".json");
+        var q=new QuickAccessWindow(pipe,()=>{},()=>{},()=>{},()=>{},_=>{},()=>{},()=>{},canRestoreHiddenSidebar:false,placementPath:placement);
         try{q.Show();q.UpdateLayout();
             q.SetCompact(true);Assert(((Button)q.FindName("RailTools")).Visibility==Visibility.Collapsed,"compact rail retained tool stack");Assert(q.IsVisible,"compact rail fully disappeared");
             CheckCompactDragBounds(q);

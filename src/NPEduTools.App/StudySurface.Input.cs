@@ -12,7 +12,7 @@ public partial class StudySurface
     private bool _holdMouse;
     private Key? _holdKey;
 
-    private bool CanHold(bool ending) => !_busy && !_paused && !ReaderOpen && _timeline.Fresh &&
+    private bool CanHold(bool ending) => WaitingForSync ? !ending : !_busy && !_paused && !ReaderOpen && _timeline.Fresh &&
         (ending ? _timeline.State?.Phase == "Active" && _end is not null && EndButton.IsEnabled
             : StudyPresentationTiming.CanHideDisplay(_timeline.State));
 
@@ -20,10 +20,10 @@ public partial class StudySurface
     {
         if (_holdAt is not null || !CanHold(ending)) return false;
         // A second pointer/key must not adopt the first gesture's elapsed time or target.
-        _holdOwner = ending ? EndButton : HoldButton;
+        _holdOwner = ending ? EndButton : WaitingForSync ? ReconnectHold : HoldButton;
         _endHold = ending; _holdAt = _time.GetTimestamp();
-        (ending ? EndText : HoldText).Text = "继续按住…";
-        var progress = ending ? EndHoldProgress : TemporaryHoldProgress;
+        (ending ? EndText : WaitingForSync ? ReconnectHoldText : HoldText).Text = "继续按住…";
+        var progress = ending ? EndHoldProgress : WaitingForSync ? ReconnectProgress : TemporaryHoldProgress;
         progress.Width = 0;
         progress.Visibility = Visibility.Visible;
         _holdTimer.Start();
@@ -39,9 +39,9 @@ public partial class StudySurface
         _endHold = false;
         _holdAt = null;
         _holdTimer.Stop();
-        HoldText.Text = "临时使用电脑";
+        HoldText.Text = ReconnectHoldText.Text = "临时使用电脑";
         EndText.Text = "结束手动自习";
-        TemporaryHoldProgress.Visibility = EndHoldProgress.Visibility = Visibility.Collapsed;
+        TemporaryHoldProgress.Visibility = EndHoldProgress.Visibility = ReconnectProgress.Visibility = Visibility.Collapsed;
         if (owner is null) return;
         if (touch is not null && ReferenceEquals(touch.Captured, owner)) owner.ReleaseTouchCapture(touch);
         if (mouse && ReferenceEquals(Mouse.Captured, owner)) owner.ReleaseMouseCapture();

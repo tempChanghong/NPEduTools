@@ -137,8 +137,20 @@ public partial class MainWindow
         double gutter = Math.Clamp(Math.Floor((column - divider - _workspaceTouchSize) / 2), 4, 6);
         WorkspaceNavColumn.Width = new GridLength(_workspaceSidebarCompact
             ? Math.Max(column, _workspaceTouchSize + 2 * gutter + divider) : 164);
+        // Keep all destinations at 600 DIP without shrinking touch targets.
+        bool tight = _workspaceSidebarCompact && ActualHeight < 650;
         WorkspaceSidebar.Margin = _workspaceSidebarCompact
-            ? new Thickness(gutter, 8, gutter, 8) : new Thickness(10, 13, 10, 12);
+            ? new Thickness(gutter, tight ? 2 : 8, gutter, tight ? 0 : 8) : new Thickness(10, 13, 10, 12);
+        WorkspaceBrandLogo.Width = WorkspaceBrandLogo.Height = tight ? 16 : 24;
+        WorkspaceNavigationFooter.Margin = new Thickness(0, tight ? 0 : 2, 0, 0);
+        double inset = _workspaceSidebarCompact ? Math.Min(4, gutter) : 8;
+        WorkspaceNavigationScroll.Padding = new Thickness(0, 0, inset, 0);
+        WorkspaceNavigationScroll.Margin = tight ? new Thickness(0, 0, -inset, 0) :
+            _workspaceSidebarCompact ? new Thickness(0, 6, -inset, 2) : new Thickness(0, 14, -inset, 6);
+        WorkspaceNavDivider1.Margin = WorkspaceNavDivider2.Margin = tight ? new Thickness(8, 0, 8, 0) :
+            _workspaceSidebarCompact ? new Thickness(8, 2, 8, 2) : new Thickness(10, 6, 10, 6);
+        WorkspaceFooterDivider.Margin = tight ? new Thickness(8, 0, 8, 0) :
+            _workspaceSidebarCompact ? new Thickness(8, 2, 8, 2) : new Thickness(9, 6, 9, 6);
     }
 
     private void ApplyWorkspaceSidebar()
@@ -162,12 +174,6 @@ public partial class MainWindow
             button.Margin = compact ? new Thickness(0) : new Thickness(0, 0, 0, 2);
             button.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         }
-        // Keep the scroll grip in the outer gutter, clear of the selected item and its focus ring.
-        double inset = compact ? Math.Min(4, WorkspaceSidebar.Margin.Right) : 8;
-        WorkspaceNavigationScroll.Padding = new Thickness(0, 0, inset, 0);
-        WorkspaceNavigationScroll.Margin = compact ? new Thickness(0, 6, -inset, 2) : new Thickness(0, 14, -inset, 6);
-        WorkspaceNavDivider1.Margin = WorkspaceNavDivider2.Margin = compact ? new Thickness(8, 2, 8, 2) : new Thickness(10, 6, 10, 6);
-        WorkspaceFooterDivider.Margin = compact ? new Thickness(8, 2, 8, 2) : new Thickness(9, 6, 9, 6);
         foreach (var label in WorkspaceBrand.Children.OfType<TextBlock>()) label.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         ApplyWorkspaceOverflow();
     }

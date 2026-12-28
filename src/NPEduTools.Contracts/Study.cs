@@ -30,12 +30,14 @@ public sealed record StudyHostState(string? Version, string PolicyState, string 
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] StudyClockSample? ClockSample = null);
 // Local statistics only. An offer is not a camera action or evidence of audio playback.
 public sealed record StudyThresholdState(Guid SessionId, string Band, Guid? DisciplineId = null, string? ReminderError = null);
-// Local Named Pipe only. HiddenRemainingSeconds is an idle estimate, reset by desktop input.
+// Local Named Pipe only. Scheduled preparation counts down to start; active idle estimates reset on input.
 // Available means eligible to show, never a claim that WPF is visible.
 public sealed record StudyDisplayState(Guid InstanceId, bool Selected, bool Available, double HiddenRemainingSeconds,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? StageAudioError = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? IdleReady = null);
-public sealed record StudyHideCommand(Guid InstanceId, string Version, SchoolNoiseWindow Window);
+public sealed record StudyHideCommand(Guid InstanceId, string Version, SchoolNoiseWindow Window,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool UntilScheduledStart = false);
 public sealed record StudyBanjianOpen(Guid InstanceId, string Version, SchoolNoiseWindow Window,
     Guid? ManualSessionId, string? SnapshotId);
 public sealed record StudyReminderCommand(Guid InstanceId, string Version, SchoolNoiseWindow Window, string Phase,

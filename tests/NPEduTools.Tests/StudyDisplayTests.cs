@@ -91,6 +91,45 @@ public sealed partial class StudyDisplayTests
         Assert.Equal("Rejected", response.Outcome); Assert.Same(state.Execution, response.Study!.Execution);
     }
     [Fact]
+    public void School_preparation_hide_ends_at_start_even_with_input_and_late_commands()
+    {
+        var clock = new Clock();
+        var state = State("Preparing", -300) with { Execution = null };
+        string scope = "school";
+        var service = new StudyDisplayService(() => (scope, true, state), clock, inactivity: () => TimeSpan.Zero);
+        var first = service.Snapshot();
+        var target = new StudyHideCommand(first.Display!.InstanceId, first.Version!, first.Window!, UntilScheduledStart: true);
+        var hide = Hide(first) with { StudyHide = target };
+        Assert.Null(Protocol.Validate(hide));
+        Assert.Equal("Rejected", service.Handle(Hide(first)).Outcome);
+        var hidden = service.Handle(hide);
+        Assert.Equal("Succeeded", hidden.Outcome);
+        Assert.Equal(300, hidden.Study!.Display!.HiddenRemainingSeconds);
+        Assert.Null(hidden.Study.Display.IdleReady);
+        Assert.Null(hidden.Study.Execution);
+        Assert.True(service.Handle(new(1, Guid.NewGuid(), "study.show",
+            StudyHide: target with { UntilScheduledStart = false })).Study!.Display!.Available);
+        Assert.True(service.Handle(hide).Study!.Display!.Available);
+        Assert.False(service.Handle(hide with { RequestId = Guid.NewGuid() }).Study!.Display!.Available);
+
+        var preparation = state;
+        state = state with { PolicyState = "UNAVAILABLE", Phase = "Blocked", SchoolNow = null, ClockReady = false,
+            Window = null, Version = null, Reason = "STUDY_OFFLINE" };
+        var blocked = service.Snapshot();
+        Assert.Equal(target.InstanceId, blocked.Display!.InstanceId);
+        Assert.False(blocked.Display.Available);
+        Assert.Equal("Rejected", service.Handle(hide).Outcome);
+        state = preparation with { SchoolNow = Window.Start.AddSeconds(-1) };
+        Assert.Equal(1, service.Snapshot().Display!.HiddenRemainingSeconds);
+        state = State("Active", 0);
+        Assert.True(service.Snapshot().Display!.Available);
+        Assert.Equal("Rejected", service.Handle(hide with { RequestId = Guid.NewGuid() }).Outcome);
+        Assert.True(service.Snapshot().Display!.Available);
+        scope = "another";
+        Assert.NotEqual(target.InstanceId, service.Snapshot().Display!.InstanceId);
+    }
+
+    [Fact]
     public void Stale_config_fences_legacy_display_and_cannot_show_or_hide()
     {
         var state = State() with { PolicyState = "UNAVAILABLE", ClockReady = false, Window = null };

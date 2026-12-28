@@ -563,10 +563,10 @@ function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$S
     }
     $app=@($runtime | Where-Object Name -eq 'NPEduTools.App.exe')
     $service=@($runtime | Where-Object Name -eq 'NPEduTools.Host.exe')
-    if ($app.Count -ne 1 -or $service.Count -ne 1) { throw 'Cannot verify the running desktop and Host pair. Exit NPEduTools normally before retrying.' }
+    if ($app.Count -ne 1 -or $service.Count -ne 1) { throw 'LOCAL_UPGRADE_UNAVAILABLE: Cannot verify the running desktop and Host pair.' }
     $session=$Setup.SessionId
     if ($session -le 0 -or $app[0].SessionId -ne $session -or $service[0].SessionId -ne $session) {
-        throw 'NPEduTools runs in a different Windows session.'
+        throw 'LOCAL_UPGRADE_UNAVAILABLE: NPEduTools runs in a different Windows session.'
     }
     $sid=LocalUpgradeOwnerSid $app[0]
     if ((LocalUpgradeOwnerSid $service[0]) -cne $sid) { throw 'The desktop and Host run under different Windows accounts.' }
@@ -579,14 +579,14 @@ function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$S
     }
     $appTask=@(GuardPlans (CurrentGuardTasks $Folder) $Root |
         Where-Object { $_.Role -eq 'App' -and $_.Endpoint -ceq 'default' -and $_.Sid -ceq $sid })
-    if ($appTask.Count -ne 1) { throw 'Cannot verify the original application task. Exit NPEduTools normally before retrying.' }
+    if ($appTask.Count -ne 1) { throw 'LOCAL_UPGRADE_UNAVAILABLE: Cannot verify the original application task.' }
     $nonce=[guid]::NewGuid().ToString('N')
     WriteLocalUpgradeSignal $Paths.Request @($nonce,[string]$Setup.Id) $false
     try {
         $deadline=[Diagnostics.Stopwatch]::StartNew()
         while ((ReadLocalUpgradeDecision $Paths.Ready $nonce) -ne 'READY') {
             if ($Setup.HasExited -or $deadline.Elapsed.TotalSeconds -ge 90) {
-                throw 'Timed out waiting for the classroom desktop to reserve the local upgrade.'
+                throw 'LOCAL_UPGRADE_TIMEOUT: Timed out waiting for the classroom desktop to reserve the local upgrade.'
             }
             Start-Sleep -Milliseconds 150
         }
@@ -609,7 +609,7 @@ function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$S
             $null=ReadLocalUpgradeDecision $Paths.Ready $nonce
             if (@(OwnedLocalUpgradeRuntime $Root).Count -eq 0) { break }
             if ($Setup.HasExited -or $exitDeadline.Elapsed.TotalSeconds -ge 12) {
-                throw 'Timed out waiting for the desktop and Host to exit. No process was forced to close.'
+                throw 'LOCAL_UPGRADE_TIMEOUT: Timed out waiting for the desktop and Host to exit. No process was forced to close.'
             }
             Start-Sleep -Milliseconds 150
         } while ($true)

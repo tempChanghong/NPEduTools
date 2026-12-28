@@ -251,11 +251,12 @@
           <Expander x:Name="ManualManagementDetails" Header="管理与诊断" FontSize="14" Style="{DynamicResource TeacherExpander}" AutomationProperties.AutomationId="ManualManagementDetails">
             <StackPanel Margin="0,0,0,8">
               <TextBlock Text="定时监测保护" FontSize="15" FontWeight="SemiBold" />
-              <TextBlock Text="学校定时监测需验证管理权限才能停止或退出后台。连接 NPEP 后使用本班管理口令，本机口令不再用于学校监测。发起或预约手动自习按学校策略验证。结束手动自习或取消预约无需再次验证。"
+              <TextBlock Text="开始或预约手动自习、停止学校定时监测和退出后台的验证要求，可在「课堂守护」的「操作权限」查看。结束手动自习或取消预约无需再次验证。"
                          Style="{StaticResource ManualStudyHint}" Margin="0,6,0,10" />
               <Button x:Name="ConfigureManagement" MinHeight="44" Content="设置／修改本机管理口令" Click="ManagementClicked" Style="{DynamicResource TeacherButton}" HorizontalAlignment="Left" />
               <TextBlock x:Name="DisplayStatusText" Text="定时监测展示：等待后台状态。" Style="{StaticResource ManualStudyHint}" Margin="0,10,0,0" />
-              <TextBlock x:Name="GuardStatusText" Text="定时监测守护：等待状态。" Style="{StaticResource ManualStudyHint}" Margin="0,5,0,0" />
+              <Button x:Name="ManualGuardLink" Content="查看自习唤醒与恢复 ›" Click="ManualGuardClicked" Visibility="Collapsed"
+                      Style="{DynamicResource TeacherQuiet}" MinHeight="48" HorizontalAlignment="Left" AutomationProperties.AutomationId="ManualGuardLink" />
             </StackPanel>
           </Expander>
         </Border>

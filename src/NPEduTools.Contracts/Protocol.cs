@@ -100,7 +100,8 @@ public sealed record HostResponse(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SoftwareUpdateStatus? SoftwareUpdate = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsitePolicyDesktopState? WebsitePolicy = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ManagedUninstallStatus? UninstallStatus = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? StudyBanjianPermit = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? StudyBanjianPermit = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WebsitePolicySummary? WebsiteSummary = null);
 
 public sealed record ManagedUninstallInput(string PolicyVersion, string? Password);
 public sealed record ManagedUninstallStatus(string State, string? Target = null, string? Factor = null,
@@ -108,6 +109,15 @@ public sealed record ManagedUninstallStatus(string State, string? Target = null,
 
 public sealed record WebsitePolicyDesktopState(Guid ObservationId, string Source, string[] BlockedHosts);
 public sealed record WebsitePolicyBrowserEvidence(Guid ObservationId, string Host);
+
+// Classroom guard gets aggregate execution results only, never the observer's targets or token.
+public sealed record WebsitePolicySummary(string Result, string? Source = null, string? Phase = null,
+    bool Held = false, string? UnavailableBehavior = null, int Total = 0, int Always = 0, int Active = 0,
+    int Installed = 0, int Confirmed = 0, DateTimeOffset? CheckedUtc = null, DateTimeOffset? ObservedUtc = null,
+    DateTimeOffset? ReceivedUtc = null)
+{
+    public const string Capability = "website.policy.summary";
+}
 
 public sealed record SoftwareUpdateConsent(Guid EnrollmentId, bool Accepted);
 public sealed record SoftwareMaintenanceReceipt(Guid PlanId, string? DeviceId, string? SchoolName, string? ClassName,
@@ -173,7 +183,8 @@ public static class Protocol
             return Validate(request with { Capability = "host.ping", WebsitePolicyEvidence = null });
         }
         if (request.WebsitePolicyEvidence is not null) return "InvalidWebsitePolicyEvidence";
-        if (request.Capability == "website.policy.status") return Validate(request with { Capability = "host.ping" });
+        if (request.Capability is "website.policy.status" or WebsitePolicySummary.Capability)
+            return Validate(request with { Capability = "host.ping" });
         if (request.Capability == "software.update.consent")
         {
             if (request.SoftwareUpdateConsent is not { Accepted: true } consent || consent.EnrollmentId == Guid.Empty)

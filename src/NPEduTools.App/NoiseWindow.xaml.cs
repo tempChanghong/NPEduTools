@@ -26,6 +26,7 @@ public partial class NoiseWindow : Window
     private long _uiOperation;
     private readonly NoiseCalibrationRead _calibrationRead = new();
     internal Action? OpenWorkspaceDevices { get; init; }
+    internal Action? OpenClassroomGuard { get; init; }
     internal Action? OpenWorkspaceCalibration { get; init; }
     internal Action? OpenWorkspaceReport { get; init; }
     public NoiseWindow(string pipe)
@@ -101,10 +102,6 @@ public partial class NoiseWindow : Window
         while (!_lifetime.IsCancellationRequested)
         {
             long operation = _uiOperation;
-            var guard = GuardFiles.ForPipe(_pipe).Read<GuardStatus>("status.json");
-            var age = guard is null ? TimeSpan.MaxValue : DateTimeOffset.UtcNow - guard.UpdatedAt;
-            GuardStatusText.Text = guard is not null && age >= TimeSpan.Zero && age < TimeSpan.FromSeconds(5)
-                ? $"{guard.Message} 累计恢复请求：{guard.Restarts} 次。" : "守护未连接或状态已陈旧；不会据此判断监测已停止。";
             try
             {
                 if (!_busy && (WorkspacePanel.Visible(this) || !loadedDevices))
@@ -219,6 +216,7 @@ public partial class NoiseWindow : Window
         ManualReportButton.Visibility = OpenWorkspaceReport is not null && phase is ("Ended" or "Stopped") ? Visibility.Visible : Visibility.Collapsed;
         ManualReportButton.IsEnabled = !_busy;
         ManualDeviceLink.Visibility = OpenWorkspaceDevices is null ? Visibility.Collapsed : Visibility.Visible;
+        ManualGuardLink.Visibility = OpenClassroomGuard is null ? Visibility.Collapsed : Visibility.Visible;
         ManualCalibrationLink.Visibility = OpenWorkspaceCalibration is null ? Visibility.Collapsed : Visibility.Visible;
         ManualChooseDevice.Visibility = needsDevice ? Visibility.Visible : Visibility.Collapsed;
         string hint = "";
@@ -407,6 +405,7 @@ public partial class NoiseWindow : Window
         target.Focus();
     }
     private void ManualDevicesClicked(object sender, RoutedEventArgs e) => OpenWorkspaceDevices?.Invoke();
+    private void ManualGuardClicked(object sender, RoutedEventArgs e) => OpenClassroomGuard?.Invoke();
     private void ManualCalibrationClicked(object sender, RoutedEventArgs e) => OpenWorkspaceCalibration?.Invoke();
     private void ManualReportClicked(object sender, RoutedEventArgs e)
     {

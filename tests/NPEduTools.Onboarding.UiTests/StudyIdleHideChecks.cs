@@ -14,7 +14,7 @@ internal static partial class Program
         try
         {
             var errors = new List<Exception>();
-            foreach (string scenario in new[] { "school", "manual-ten", "manual-never", "over-limit", "contradictory" })
+            foreach (string scenario in new[] { "school", "school-preparing", "manual-ten", "manual-never", "over-limit", "contradictory" })
                 try { StudyIdleHideCheck(scenario); } catch (Exception e) { errors.Add(new InvalidOperationException(scenario + ": " + e.Message, e)); }
             if (errors.Count > 0) throw new AggregateException(errors);
         }
@@ -27,7 +27,8 @@ internal static partial class Program
         using var server = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         bool manual = scenario.StartsWith("manual-", StringComparison.Ordinal);
         var clock = new StudyUiClock();
-        var source = StudyFixture();
+        // Keep the preparation reminder request (T-120s) off this single-command fixture.
+        var source = scenario == "school-preparing" ? StudyFixture("Preparing", -180) with { Execution = null } : StudyFixture();
         if (manual) source = source with { Mode = "Manual", ClockSource = "Windows", Execution = source.Execution! with { Owner = "Manual" },
             Manual = new(Guid.NewGuid(), 1, source.Execution!.SessionId, "Active", null, null, null, true, scenario == "manual-never" ? null : 600) };
         var display = new StudyDisplayService(() => ("isolated", true, source), clock, inactivity: () => TimeSpan.Zero);
@@ -47,7 +48,8 @@ internal static partial class Program
                     var response = display.Handle(request with { Capability = "study.hide" });
                     Assert(response.Outcome == "Succeeded", "actual Host display rejected fixture hide");
                     var confirmation = response.Study!.Display!;
-                    Assert(confirmation.HiddenRemainingSeconds == (scenario == "manual-never" ? 10801 : 600), "Host idle policy was not exercised");
+                    Assert(confirmation.HiddenRemainingSeconds == (scenario == "manual-never" ? 10801 : scenario == "school-preparing" ? 180 : 600),
+                        "Host hide receipt did not respect the preparation boundary or idle policy");
                     if (scenario == "over-limit") response = response with { Study = response.Study! with { Display = confirmation with { HiddenRemainingSeconds = 601 } } };
                     if (scenario == "contradictory") response = response with { Study = response.Study! with { Display = confirmation with { HiddenRemainingSeconds = 180, Available = true } } };
                     await Protocol.WriteAsync(server, response, timeout.Token);

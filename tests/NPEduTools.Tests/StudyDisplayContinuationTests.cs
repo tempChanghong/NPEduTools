@@ -32,7 +32,10 @@ public sealed class StudyDisplayContinuationTests
     }
 
     [Theory]
-    [InlineData("STUDY_OFFLINE", 60, 7800)]
+    [InlineData("STUDY_OFFLINE", 60, 59800)]
+    [InlineData("CONFIGURATION_STALE", 2400, 2399800)]
+    [InlineData("TEMPORARILY_UNAVAILABLE", 300, 299800)]
+    [InlineData("RATE_LIMITED", 15, 14800)]
     [InlineData("SCHOOL_CLOCK_UNAVAILABLE", 2, 1800)]
     public void Sync_wait_is_bounded_by_last_confirmation_and_class_end(string reason, int secondsLeft, int limitMs)
     {
@@ -49,13 +52,41 @@ public sealed class StudyDisplayContinuationTests
         Assert.False(continuation.TryWaitForSchoolSync(waiting with { Reason = "BINDING_CHANGED" }));
         Assert.False(continuation.TryWaitForSchoolSync(waiting with { ProjectionPriority = true }));
         Assert.False(continuation.TryWaitForSchoolSync(waiting with { Mode = "Exam" }));
+        Assert.False(continuation.TryWaitForSchoolSync(waiting with { Display = waiting.Display! with { InstanceId = Guid.NewGuid() } }));
+        Assert.False(continuation.TryWaitForSchoolSync(waiting with { Display = waiting.Display! with { Selected = false } }));
         Assert.False(continuation.TryWaitForSchoolSync(waiting with { Display = waiting.Display! with { HiddenRemainingSeconds = 60 } }));
-        for (clock.Ms = 0; clock.Ms < limitMs; clock.Ms += 100)
+        foreach (int elapsed in new[] { 0, 8000, 15000, 300000, limitMs - 1 }.Where(ms => ms < limitMs))
+        {
+            clock.Ms = elapsed;
             Assert.True(continuation.TryWaitForSchoolSync(waiting));
+        }
+        clock.Ms = limitMs;
+        Assert.False(continuation.TryWaitForHost());
         Assert.False(continuation.CanKeep);
         Assert.False(continuation.TryWaitForSchoolSync(waiting));
         continuation.Observe(state);
         Assert.True(continuation.CanKeep);
+    }
+    [Fact]
+    public void Scheduled_preparation_cannot_start_offline_even_if_the_host_pipe_also_fails()
+    {
+        var clock = new Clock();
+        var continuation = new StudyDisplayContinuation(clock);
+        var state = State();
+        state = state with { Phase = "Preparing", SchoolNow = state.Window!.Start.AddMinutes(-5) };
+        var waiting = state with { Phase = "Blocked", PolicyState = "UNAVAILABLE", Reason = "STUDY_OFFLINE",
+            SchoolNow = null, Window = null, Version = null, ClockReady = false, Display = state.Display! with { Available = false } };
+        continuation.Observe(state, TimeSpan.FromMilliseconds(300));
+        Assert.True(continuation.TryWaitForSchoolSync(waiting));
+        clock.Ms = 1199;
+        Assert.False(continuation.SchoolStatusStale);
+        clock.Ms = 1200;
+        Assert.True(continuation.SchoolStatusStale);
+        clock.Ms = 299699;
+        Assert.True(continuation.TryWaitForHost());
+        clock.Ms++;
+        Assert.False(continuation.TryWaitForSchoolSync(waiting));
+        Assert.False(continuation.CanKeep);
     }
     [Theory]
     [InlineData("withdrawn")][InlineData("unselected")][InlineData("clock")][InlineData("policy")]

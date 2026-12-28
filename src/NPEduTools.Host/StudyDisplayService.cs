@@ -20,6 +20,7 @@ public sealed partial class StudyDisplayService(Func<(string? Scope, bool Select
     private SchoolNoiseWindow? _presentationWindow;
     private readonly StudyIdleReturn _hiddenReturn = new(time, inactivity);
     private bool _manualHidden;
+    private bool _hiddenUntilStart;
     private Guid? _hiddenReservation;
     private readonly HashSet<Guid> _requests = [];
     private readonly Queue<Guid> _requestOrder = new();
@@ -39,6 +40,7 @@ public sealed partial class StudyDisplayService(Func<(string? Scope, bool Select
         _hiddenWindow = null;
         _hiddenReservation = null;
         _manualHidden = false;
+        _hiddenUntilStart = false;
         _hiddenReturn.Clear();
     }
 
@@ -66,8 +68,11 @@ public sealed partial class StudyDisplayService(Func<(string? Scope, bool Select
                 ResetPresentations();
                 _presentationWindow = null;
             }
-            if (_version != state.Version || _mode != state.Mode) {
-                if (_mode != state.Mode || state.Manual is not null) ClearHide();
+            // A transport error has no version. Preserve only the display identity, never an active grant.
+            bool waiting = StudyDisplayContinuation.TransientSchoolFailure(state) &&
+                (state.Version is null || state.Version == _version);
+            if ((!waiting && _version != state.Version) || _mode != state.Mode) {
+                if (_hiddenUntilStart || _mode != state.Mode || state.Manual is not null) ClearHide();
                 _mode = state.Mode; _lastWindow = null; _version = state.Version; _instance = Guid.NewGuid(); ResetPresentations();
             }
             // The end overlay is displayed only after observing this exact active window.
@@ -90,6 +95,8 @@ public sealed partial class StudyDisplayService(Func<(string? Scope, bool Select
                 _hiddenWindow = state.Window;
                 _hiddenReservation = null;
             }
+            if (_hiddenUntilStart && !waiting && !StudyPresentationTiming.ScheduledPreparation(state))
+                ClearHide();
             double hidden = HiddenSeconds(state);
             if (_hiddenWindow is not null && state.Window is not null && (state.Window != _hiddenWindow || hidden <= 0))
                 ClearHide();
@@ -102,7 +109,9 @@ public sealed partial class StudyDisplayService(Func<(string? Scope, bool Select
     }
 
     private double HiddenSeconds(StudyHostState state) =>
-        _hiddenWindow is not null && state.Window == _hiddenWindow ? _manualHidden ? 10801 : _hiddenReturn.Remaining : 0;
+        _hiddenWindow is not null && state.Window == _hiddenWindow ?
+            _hiddenUntilStart ? (_hiddenWindow.Start - state.SchoolNow!.Value).TotalSeconds :
+            _manualHidden ? 10801 : _hiddenReturn.Remaining : 0;
 
     // A command receipt must describe the exact window it checked. Sampling again
     // can cross the reservation start and substitute a different display instance.
@@ -113,7 +122,7 @@ public sealed partial class StudyDisplayService(Func<(string? Scope, bool Select
         if (!available || state.Phase != "Active" ||
             (_banjianLease is { EditMode: false } && BanjianHomeworkUnavailable(state))) _banjianLease = null;
         state = state with { Display = new(_instance, selected, available, hidden, _stageReminders.Error,
-            hidden > 0 && !_manualHidden ? _hiddenReturn.Ready : null) };
+            hidden > 0 && !_manualHidden && !_hiddenUntilStart ? _hiddenReturn.Ready : null) };
         return state with { Threshold = ObserveThreshold(state) };
     }
 
@@ -148,6 +157,7 @@ public sealed partial class StudyDisplayService(Func<(string? Scope, bool Select
             if (request.Capability is not ("study.hide" or "study.show") || command is null || command.InstanceId != _instance || command.Version != state.Version ||
                 command.Window != state.Window || state.PolicyState != "APPLIED" || !state.ClockReady ||
                 state.ProjectionPriority || state.Display is not { Selected: true } ||
+                command.UntilScheduledStart != (!show && StudyPresentationTiming.ScheduledPreparation(state)) ||
                 (show ? state.Phase is not ("Preparing" or "Active") : !StudyPresentationTiming.CanHideDisplay(state)))
                 return new(1, request.RequestId, "Rejected", "STUDY_STATE_CHANGED", "自习状态已变化，请重新查看。", Study: state);
             if (_requests.Contains(request.RequestId)) return new(1, request.RequestId, "Succeeded", null, "该展示请求已处理。", Study: state);
@@ -165,11 +175,12 @@ public sealed partial class StudyDisplayService(Func<(string? Scope, bool Select
                 // computer use to 1–3 elapsed minutes. Scheduled sessions use ten idle minutes.
                 int seconds = state.Manual?.HideSeconds ?? StudyIdleReturn.DefaultSeconds;
                 _manualHidden = state.Manual is { HideSeconds: null };
+                _hiddenUntilStart = command.UntilScheduledStart;
                 _hiddenWindow = state.Window;
                 _hiddenReservation = state.Phase == "Preparing" ? state.Manual?.SessionId : null;
-                if (!_manualHidden) _hiddenReturn.Start(seconds);
+                if (!_manualHidden && !_hiddenUntilStart) _hiddenReturn.Start(seconds);
             }
-            return new(1, request.RequestId, "Succeeded", null, state.Phase == "Preparing" ?
+            return new(1, request.RequestId, "Succeeded", null, _hiddenUntilStart ? "已收起，自习开始时自动返回。" : state.Phase == "Preparing" ?
                 "已收起展示，预约仍保留。" : "临时收起展示，监测按原规则运行。",
                 Study: WithDisplay(state, state.Display.Selected, HiddenSeconds(state)));
         }
