@@ -125,7 +125,8 @@ internal static partial class Program
                 Assert(visibilityChanges == 1, "cached school state reopened the display after withdrawal");
                 releaseNext.TrySetResult();
                 PumpUntil(() => recoveredPoll.Task.IsCompleted || polling.IsCompleted, "school polling did not resume", 8);
-                Assert(display.IsVisible && visibilityChanges == 2, "fresh authorization failed to restore school display");
+                Assert(display.IsVisible && visibilityChanges == 2,
+                    $"fresh authorization failed to restore school display (visible={display.IsVisible}, transitions={visibilityChanges}, reads={reads})");
             }
             Checks.Add(scenario + ": actual MainWindow/private pipe keeps only an already-confirmed display, respecting withdrawal and presentation priorities; no real Host or sensors");
         }
