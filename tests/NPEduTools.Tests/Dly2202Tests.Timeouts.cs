@@ -8,6 +8,35 @@ public sealed partial class Dly2202Tests
 {
     [Theory]
     [InlineData("list", false)] [InlineData("read", false)] [InlineData("read", true)]
+    public async Task Slow_hid_calls_cannot_outlive_the_deadline_even_without_timer_delivery(string action, bool opening)
+    {
+        Connection? connection = null;
+        var backend = new Backend
+        {
+            OnEnumerate = () => { if (!opening) Thread.Sleep(300); },
+            Create = device =>
+            {
+                if (opening) Thread.Sleep(300);
+                return connection = new Connection(device);
+            }
+        };
+        var service = new SoundMeterService(() => backend, _ => null);
+        var request = Meter(action) with { TimeoutMs = 250, ObserveMs = 0 };
+        var response = await service.HandleAsync(request, CancellationToken.None);
+        Assert.Equal(request.RequestId, response.RequestId);
+        Assert.Equal("Rejected", response.Outcome);
+        Assert.Equal("METER_TIMEDOUT", response.ErrorCode);
+        Assert.Null(response.SoundMeter?.Reading);
+        Assert.Equal(opening ? 1 : 0, backend.Opens);
+        if (opening)
+        {
+            Assert.True(connection!.Disposed);
+            Assert.Empty(connection.Writes);
+        }
+    }
+
+    [Theory]
+    [InlineData("list", false)] [InlineData("read", false)] [InlineData("read", true)]
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public async Task Host_meter_deadline_returns_a_correlated_timeout_and_allows_explicit_retry(string action, bool opening)
     {

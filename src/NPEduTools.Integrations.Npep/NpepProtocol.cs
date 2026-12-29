@@ -11,6 +11,7 @@ public sealed class NpepException(string code, int status = 0, int? retryAfter =
 {
     public string Code { get; } = code;
     public int Status { get; } = status;
+    internal Guid? RefusedRequestId { get; init; }
     public int? RetryAfterSeconds { get; } = retryAfter;
 }
 

@@ -109,10 +109,10 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
                 throw new NpepException("SESSION_SUPERSEDED");
             var nextSettings = configuration["effective"]!["settings"]?.Deserialize<StudySettings>(Protocol.Json);
             var nextSource = configuration["effective"]!.AsObject().Text("source");
-            bool sameExecution = _source is "Grade" or "Class" && nextSource is "Grade" or "Class" &&
-                JsonNode.DeepEquals(_configurationScope, configuration["scope"]) &&
+            bool sameScope = JsonNode.DeepEquals(_configurationScope, configuration["scope"]);
+            bool sameExecution = sameScope && _source is "Grade" or "Class" && nextSource is "Grade" or "Class" &&
                 StudyExecutionCompatibility.SameSchedule(_settings, nextSettings, _mode);
-            if (_version != configuration.Text("version")) ClearHomework();
+            if (!sameScope || _version != configuration.Text("version") || nextSettings?.Homework.Enabled != true) ClearHomework();
             if (!sameExecution) _running = null;
             _configurationScope = configuration["scope"]!.DeepClone().AsObject();
             var reportScopeHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
@@ -142,7 +142,7 @@ public sealed partial class StudySettingsService : INpepStudySettings, INpepStud
                 // start a due window or preempt a manual owner through the scheduler.
                 Tick(false);
             }
-            else { _running = null; _capture?.StudyUnavailable(code); }
+            else { _running = null; ClearHomework(); _capture?.StudyUnavailable(code); }
             _confirmedAt = null; _error = code; _state = Empty(code);
             Tick(false);
         }

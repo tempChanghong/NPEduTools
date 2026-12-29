@@ -30,7 +30,7 @@ public sealed partial class NpepApi
                 error["message"] is not JsonValue message || !message.TryGetValue<string>(out var text) || text.Length > 1000 ||
                 error["retryAfterSeconds"] is { } retry && (!int.TryParse(retry.ToJsonString(), out int seconds) || seconds is < 1 or > 3600))
                 throw new NpepException("INVALID_RESPONSE");
-            throw new NpepException(code, status);
+            throw new NpepException(code, status, RetryAfterSeconds(response, error["retryAfterSeconds"]?.GetValue<int>()));
         }
         if (!NpepNoiseManagementProtocol.Exact(envelope, "protocolVersion", "requestId", "serverTime", "data") || envelope["data"] is not JsonObject data ||
             envelope["serverTime"] is not JsonValue v || !v.TryGetValue<string>(out var stamp) ||
@@ -42,11 +42,8 @@ public sealed partial class NpepApi
 }
 public sealed partial class NpepDevice
 {
-    internal async Task<JsonObject> NoiseManagementAsync(string action, JsonObject body, CancellationToken token)
-    {
-        await _gate.WaitAsync(token);
-        try { RequireNotificationConnection(); using var api = Api(); return await api.NoiseManagementAsync(DeviceBearer, action, body, token); }
-        catch (NpepException error) { if (error.Status == 401) SuspendIfTerminal(error); throw; }
-        finally { _gate.Release(); }
-    }
+    internal Task<JsonObject> NoiseManagementAsync(string action, JsonObject body, CancellationToken token) =>
+        WithBoundSchoolConnectionAsync(token, (api, bearer, _) => api.NoiseManagementAsync(bearer, action, body, token),
+            studyContext: body["context"]?.AsObject() ?? throw new NpepException("INVALID_REQUEST"),
+            group: action == "status" ? NpepGroup.NoiseManagementStatus : NpepGroup.NoiseManagementAuthorize);
 }

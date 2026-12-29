@@ -93,6 +93,8 @@
                 <TextBlock Text="{Binding Title}" FontSize="19" TextWrapping="Wrap" FontFamily="{DynamicResource TeacherHeadingFont}" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="NpepStatusTitle" />
                 <TextBlock Text="{Binding Receipt}" Style="{StaticResource OptionalText}" FontSize="13" Foreground="{DynamicResource TeacherMutedBrush}"
                            AutomationProperties.AutomationId="NpepReceipt" />
+                <TextBlock Text="{Binding CredentialExpiry}" Style="{StaticResource OptionalText}" FontSize="13" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="NpepCredentialExpiry" />
                 <TextBlock Text="{Binding BoundOrigin}" Style="{StaticResource Caption}" Margin="0,3,0,0"
                            AutomationProperties.Name="已核对的服务地址"
                            Visibility="{Binding SchoolVerified, Converter={StaticResource VisibleWhenTrue}}" />
@@ -380,22 +382,20 @@
         <Expander.Style><Style TargetType="Expander" BasedOn="{StaticResource SettingsDisclosure}">
           <Setter Property="Header" Value="其他连接方式与本机名称"/>
           <Style.Triggers><DataTrigger Binding="{Binding UseAlternatePairing}" Value="True">
-            <Setter Property="Header" Value="网页配对码与管理员批准"/><Setter Property="IsExpanded" Value="True"/>
+            <Setter Property="Header" Value="管理员审批与已有配对码"/><Setter Property="IsExpanded" Value="True"/>
           </DataTrigger></Style.Triggers>
         </Style></Expander.Style>
         <StackPanel>
           <TextBlock Text="本机名称" FontWeight="SemiBold" Margin="0,0,0,6"/>
           <TextBox Style="{StaticResource TeacherInput}" Text="{Binding DeviceName, UpdateSourceTrigger=PropertyChanged}"
                    IsEnabled="{Binding CanEdit}" MaxLength="64" AutomationProperties.AutomationId="NpepDeviceName" AutomationProperties.Name="本机名称"/>
-          <TextBlock Text="请在 NPClassworks 网页端打开本班的「课堂工具」，获取配对码。" Style="{StaticResource Caption}" Margin="0,8,0,8" />
+          <Button Content="创建配对码，等待管理员批准" Style="{StaticResource TeacherPrimary}" HorizontalAlignment="Left" Margin="0,10,0,0"
+                  Click="PairClicked" IsEnabled="{Binding CanPair}" AutomationProperties.AutomationId="NpepPair" />
+          <TextBlock Text="已有旧版服务提供的 8 位配对码？可直接输入并核对归属。" Style="{StaticResource Caption}" Margin="0,12,0,8" />
           <TextBox Style="{StaticResource TeacherInput}" Text="{Binding UserCode, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanEdit}"
-                   MaxLength="16" AutomationProperties.Name="网页生成的8位配对码" AutomationProperties.AutomationId="NpepWebPairingCode" />
-          <Button Content="使用网页配对码" Click="ClaimClicked" Style="{StaticResource TeacherPrimary}" HorizontalAlignment="Left"
+                   MaxLength="16" AutomationProperties.Name="已有的8位配对码" AutomationProperties.AutomationId="NpepWebPairingCode" />
+          <Button Content="使用已有配对码" Click="ClaimClicked" Style="{StaticResource TeacherButton}" HorizontalAlignment="Left"
                   Margin="0,10,0,0" IsEnabled="{Binding CanClaim}" AutomationProperties.AutomationId="NpepClaim" />
-          <Expander Header="由管理员逐次批准" Style="{StaticResource SettingsDisclosure}" Margin="0,12,0,0">
-            <Button Style="{StaticResource TeacherButton}" Content="创建配对码，等待管理员批准" HorizontalAlignment="Left"
-                    Click="PairClicked" IsEnabled="{Binding CanPair}" AutomationProperties.AutomationId="NpepPair" />
-          </Expander>
         </StackPanel>
       </Expander>
     </StackPanel>

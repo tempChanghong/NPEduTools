@@ -87,7 +87,7 @@ public partial class MainWindow
 
     private void ObserveHomeSchool(HostResponse? response)
     {
-        HomeSchoolStatus.Text = response?.Npep is { } connection ? NpepConnectionPresentation.Title(connection) : "连接状态待确认";
+        HomeSchoolStatus.Text = response?.Npep is { } connection ? NpepConnectionPresentation.HomeStatus(connection, DateTimeOffset.Now) : "连接状态待确认";
         _homeSchoolPresentationPriority = response is not null &&
             (SchoolStudyTakesPriority(response) || response.Study?.ProjectionPriority == true);
         ObserveHomeHomework(_homeSchoolDisplay, response);

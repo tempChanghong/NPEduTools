@@ -46,6 +46,14 @@ public sealed class SoundMeterService(Func<ISoundMeterHidBackend> backend, Func<
     }
     public async Task<HostResponse> HandleAsync(HostRequest r, CancellationToken token)
     {
+        // Synchronous HID calls can outlast CancelAfter when timer callbacks are delayed.
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        void CheckDeadline()
+        {
+            token.ThrowIfCancellationRequested();
+            if (System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= r.TimeoutMs)
+                throw new SoundMeterException(SoundMeterError.TimedOut, "Meter request expired.");
+        }
         HostResponse Reject(string code, string message) => new(1, r.RequestId, "Rejected", code, message);
         if (Protocol.Validate(r) is { } invalid) return Reject(invalid, "联机请求无效。");
         if (r.Capability != "noise.meter.command") return Reject("UnknownCapability", "联机请求无效。");
@@ -54,7 +62,7 @@ public sealed class SoundMeterService(Func<ISoundMeterHidBackend> backend, Func<
         if (!await _gate.WaitAsync(0, token)) return Reject("METER_BUSY", "另一条联机请求正在执行，请稍后重试。");
         try
         {
-            token.ThrowIfCancellationRequested();
+            CheckDeadline();
             var selectedBackend = backend(); // No backend or enumeration at startup/window load.
             if (r.SoundMeter.Action == "list")
             {
@@ -63,13 +71,14 @@ public sealed class SoundMeterService(Func<ISoundMeterHidBackend> backend, Func<
                     .Take(8).Select(d => new SoundMeterDevice(d.Path,
                         new string((d.Name ?? "DLY-2202").Where(c => !char.IsControl(c)).Take(200).ToArray()),
                         d.MetadataError, d.NativeErrorCode)).ToArray();
-                token.ThrowIfCancellationRequested();
+                CheckDeadline();
                 return new(1, r.RequestId, "Succeeded", null, devices.Length == 0 ? "未发现兼容设备；未打开任何设备。" : "请选择需要测试的声级计。", SoundMeter: new(devices));
             }
             await using var reader = new Dly2202Reader(selectedBackend);
-            await reader.ConnectAsync(r.SoundMeter.DevicePath!, token);
+            await reader.ConnectAsync(r.SoundMeter.DevicePath!, token, CheckDeadline);
+            CheckDeadline();
             var observation = await reader.ReadAsync(token);
-            token.ThrowIfCancellationRequested();
+            CheckDeadline();
             var v = observation.Reading;
             var sample = new SoundMeterSample(v.Decibels, v.Weighting.ToString(), v.TimeWeighting.ToString(),
                 v.MaximumHold, v.LowBattery, v.Range, observation.RoundTrip.TotalMilliseconds, observation.InputReportLength, observation.OutputReportLength);

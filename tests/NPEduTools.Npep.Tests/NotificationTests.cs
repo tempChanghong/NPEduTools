@@ -341,9 +341,10 @@ public sealed class NotificationTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task BackgroundDeliveryRetriesSameReceiptsAndPauseResumeKeepsDismissal(bool malformed)
+    [InlineData(0)]
+    [InlineData(200)]
+    [InlineData(429)]
+    public async Task BackgroundDeliveryRetriesSameReceiptsAndPauseResumeKeepsDismissal(int firstStatus)
     {
         using var directory = new TestDirectory(); var server = new FakeServer();
         var delivered = new System.Collections.Concurrent.ConcurrentQueue<JsonObject>();
@@ -360,14 +361,21 @@ public sealed class NotificationTests
             delivered.Enqueue(body.Copy());
             if (Interlocked.Increment(ref uploads) == 1)
             {
-                if (malformed) return Reply(request, new() { ["results"] = new JsonArray() });
+                if (firstStatus == 200) return Reply(request, new() { ["results"] = new JsonArray() });
+                if (firstStatus == 429)
+                {
+                    var limited = Reply(request, new() { ["code"] = "RATE_LIMITED", ["retryAfterSeconds"] = 24 }, 429);
+                    limited.Headers.RetryAfter = new(TimeSpan.FromSeconds(8));
+                    return limited;
+                }
                 throw new HttpRequestException("Lost receipt response");
             }
             return Reply(request, new() { ["results"] = new JsonArray(((JsonArray)body["events"]!).Select(e => (JsonNode)new JsonObject
                 { ["eventId"] = e!["eventId"]!.DeepClone(), ["status"] = "DUPLICATE", ["code"] = null }).ToArray()) });
         }));
         using (var device = new NpepDevice(directory.Path, Api)) await server.ActivateAsync(device);
-        await using var runtime = new NpepRuntime(() => new(directory.Path, Api), "test", () => new(1, Guid.NewGuid(), "Succeeded", null, ""));
+        var clock = new RuntimeTests.ReceiptTime();
+        await using var runtime = new NpepRuntime(() => new(directory.Path, Api), "test", () => new(1, Guid.NewGuid(), "Succeeded", null, ""), receiptTime: clock);
         NpepInboxState ViewRuntime() => runtime.Handle(new(1, Guid.NewGuid(), "npep.notifications", Notification: new("poll"))).Inbox!;
         async Task Until(Func<bool> condition)
         {
@@ -389,6 +397,17 @@ public sealed class NotificationTests
         await Task.Delay(650);
         Assert.Equal(pausedCount, Volatile.Read(ref fetches)); Assert.Empty(ViewRuntime().Items);
         await Command("resume");
+        await Until(() => Volatile.Read(ref fetches) > pausedCount && ViewRuntime().CanPresent);
+        Assert.Equal(1, Volatile.Read(ref uploads));
+        await Task.Delay(300);
+        clock.Advance(TimeSpan.FromSeconds(10));
+        if (firstStatus == 429)
+        {
+            await Until(() => Volatile.Read(ref fetches) >= pausedCount + 2 && ViewRuntime().CanPresent);
+            Assert.Equal(1, Volatile.Read(ref uploads));
+            await Task.Delay(300);
+            clock.Advance(TimeSpan.FromSeconds(15));
+        }
         await Until(() => Volatile.Read(ref uploads) >= 2 && ViewRuntime().CanPresent);
         Assert.Null(ViewRuntime().Current); Assert.True(Assert.Single(ViewRuntime().Items).Dismissed);
         var attempts = delivered.ToArray();

@@ -25,7 +25,8 @@ public sealed partial class NpepApi
         if (!response.IsSuccessStatusCode)
         {
             string code = envelope["error"]?["code"]?.GetValue<string>() ?? "INVALID_RESPONSE";
-            throw new NpepException(code.Length <= 100 ? code : "INVALID_RESPONSE", status);
+            throw new NpepException(code.Length <= 100 ? code : "INVALID_RESPONSE", status,
+                RetryAfterSeconds(response, envelope["error"]?["retryAfterSeconds"]?.GetValue<int>()));
         }
         NpepNoiseProtocol.Validate("exchangeEnvelope", envelope);
         return (JsonObject)envelope["data"]!.DeepClone();
@@ -34,11 +35,7 @@ public sealed partial class NpepApi
 
 public sealed partial class NpepDevice
 {
-    internal async Task<JsonObject> NoiseAsync(JsonObject body, CancellationToken token)
-    {
-        await _gate.WaitAsync(token);
-        try { RequireNotificationConnection(); using var api = Api(); return await api.NoiseAsync(DeviceBearer, body, token); }
-        catch (NpepException error) { if (error.Status == 401) SuspendIfTerminal(error); throw; }
-        finally { _gate.Release(); }
-    }
+    internal Task<JsonObject> NoiseAsync(JsonObject body, CancellationToken token) =>
+        WithBoundSchoolConnectionAsync(token, (api, bearer, _) => api.NoiseAsync(bearer, body, token),
+            studyContext: body["context"]?.AsObject() ?? throw new NpepException("INVALID_REQUEST"), group: NpepGroup.NoiseExchange);
 }

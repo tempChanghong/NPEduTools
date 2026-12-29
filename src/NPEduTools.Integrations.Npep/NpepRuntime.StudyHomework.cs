@@ -20,7 +20,8 @@ public sealed partial class NpepRuntime
                     if (Snapshot() is { State: "ACTIVE", Connection: "ONLINE", ReportingPaused: false, Busy: false } state && request is not null)
                     {
                         string key = state.Revision + ":" + request.ToJsonString();
-                        if (key != lastRequest || _receiptTime.GetElapsedTime(lastAt).TotalSeconds >= delay)
+                        if ((key != lastRequest || _receiptTime.GetElapsedTime(lastAt).TotalSeconds >= delay) &&
+                            !_device!.Cooling(NpepGroup.HomeworkStart) && !_device.Cooling(NpepGroup.HomeworkChunks))
                         {
                             lastRequest = key; lastAt = _receiptTime.GetTimestamp(); delay = 30;
                             try { await StudyHomeworkCycleAsync(study, request, _lifetime.Token); }
@@ -50,6 +51,31 @@ public sealed partial class NpepRuntime
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
         });
     }
+    // Observe every in-flight response before restarting. WhenAll alone throws only one
+    // failure, which could hide an authorization denial behind a stale chunk or a 429.
+    private static async Task<T[]> ReadHomeworkBatchAsync<T>(Task<T>[] tasks)
+    {
+        static int Priority(Exception error) => error switch
+        {
+            NpepException { Status: 401 or 403 } => 0,
+            NpepException { Status: 409, Code: "HOMEWORK_CHANGED" } => 4,
+            NpepException { Status: 429 } => 2,
+            _ when TransientStudyExchangeFailure(error) => 3,
+            _ => 1
+        };
+
+        var batch = Task.WhenAll(tasks);
+        try { return await batch; }
+        catch when (batch.Exception is not null)
+        {
+            var failure = batch.Exception.InnerExceptions.MinBy(Priority)!;
+            if (Priority(failure) == 4 && tasks.Any(task => task.IsCanceled))
+                throw new OperationCanceledException();
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+            throw;
+        }
+    }
+
     internal async Task StudyHomeworkCycleAsync(INpepStudySettings study, JsonObject request, CancellationToken token)
     {
         long revision = Snapshot().Revision;
@@ -61,35 +87,52 @@ public sealed partial class NpepRuntime
             if (Snapshot().Revision != revision) throw new NpepException("SESSION_SUPERSEDED");
         }
 
+        async Task<(string Id, int Count, byte[] Bytes)> Fetch(int index, string? expectedId, int expectedCount)
+        {
+            var body = new JsonObject { ["requestId"] = NpepProtocol.Id(), ["context"] = context.Copy(),
+                ["version"] = request["version"]!.DeepClone(), ["date"] = request["date"]!.DeepClone(), ["snapshotId"] = expectedId, ["index"] = index };
+            if (request["purpose"] is { } purpose) body["purpose"] = purpose.DeepClone();
+            var reply = await _device!.StudyHomeworkAsync(body, deadline.Token);
+            string id = reply.Text("snapshotId");
+            if (reply["count"] is not JsonValue value || !value.TryGetValue<int>(out int count))
+                throw new NpepException("INVALID_RESPONSE");
+            if (reply.Number("index") != index || count is < 1 or > 128 ||
+                expectedId is not null && (id != expectedId || count != expectedCount))
+                throw new NpepException("INVALID_RESPONSE");
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(reply.Text("data")); }
+            catch (FormatException) { throw new NpepException("INVALID_RESPONSE"); }
+            if (bytes.Length is <= 0 or > 16384 || index < count - 1 && bytes.Length != 16384)
+                throw new NpepException("INVALID_RESPONSE");
+            return (id, count, bytes);
+        }
+
         bool canRestart = true;
         while (true)
         {
-            using var buffer = new MemoryStream();
-            string? snapshot = null;
-            int count = 1;
+            await RequireOriginalConnectionAsync();
+            var (snapshot, count, first) = await Fetch(0, null, 0);
+            await RequireOriginalConnectionAsync();
+            using var buffer = new MemoryStream(count * 16384);
+            buffer.Write(first);
+            // Keep routine reads serial. At 500 ms per round trip, 128 chunks take 44 rounds at width three.
+            int width = count > 32 ? 3 : 1;
             try
             {
-                await RequireOriginalConnectionAsync();
-                for (int index = 0; index < count; index++)
+                for (int start = 1; start < count; start += width)
                 {
-                    var body = new JsonObject { ["requestId"] = NpepProtocol.Id(), ["context"] = context.Copy(),
-                        ["version"] = request["version"]!.DeepClone(), ["date"] = request["date"]!.DeepClone(), ["snapshotId"] = snapshot, ["index"] = index };
-                    if (request["purpose"] is { } purpose) body["purpose"] = purpose.DeepClone();
-                    var reply = await _device!.StudyHomeworkAsync(body, deadline.Token);
+                    var tasks = Enumerable.Range(start, Math.Min(width, count - start))
+                        .Select(index => Fetch(index, snapshot, count)).ToArray();
+                    var parts = await ReadHomeworkBatchAsync(tasks);
                     await RequireOriginalConnectionAsync();
-                    if (reply.Number("index") != index || snapshot is not null && (reply.Text("snapshotId") != snapshot || reply.Number("count") != count))
-                        throw new NpepException("INVALID_RESPONSE");
-                    snapshot = reply.Text("snapshotId"); count = reply["count"]!.GetValue<int>();
-                    var bytes = Convert.FromBase64String(reply.Text("data"));
-                    if (bytes.Length is <= 0 or > 16384 || index < count - 1 && bytes.Length != 16384 || buffer.Length + bytes.Length > 2097152)
-                        throw new NpepException("INVALID_RESPONSE");
-                    buffer.Write(bytes);
+                    foreach (var part in parts) buffer.Write(part.Bytes);
                 }
             }
-            catch (NpepException e) when (canRestart && snapshot is not null && e is { Status: 409, Code: "HOMEWORK_CHANGED" })
+            catch (NpepException e) when (canRestart && e is { Status: 409, Code: "HOMEWORK_CHANGED" })
             {
-                // The teacher changed the source during the read. Discard the old fragments and use the same deadline.
                 canRestart = false;
+                // A late edit can cost almost a complete large transfer. Grant only one more bounded attempt.
+                if (width > 1) deadline.CancelAfter(TimeSpan.FromSeconds(30));
                 continue;
             }
 
@@ -102,7 +145,7 @@ public sealed partial class NpepRuntime
                 deadline.Token.ThrowIfCancellationRequested();
                 if (Snapshot() is not { State: "ACTIVE", Connection: "ONLINE", ReportingPaused: false, Busy: false } current || current.Revision != revision)
                     throw new NpepException("SESSION_SUPERSEDED");
-                study.ApplyStudyHomework(payload, complete, snapshot!);
+                study.ApplyStudyHomework(payload, complete, snapshot);
             }
             return;
         }

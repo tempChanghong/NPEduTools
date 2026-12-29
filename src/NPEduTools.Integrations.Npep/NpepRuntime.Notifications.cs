@@ -76,7 +76,7 @@ public sealed partial class NpepRuntime
 
     internal static NpepInboxState InactiveNotificationInbox(NpepState state) => state switch
     {
-        { State: "SUSPENDED" } => new(null, "SUSPENDED", "设备授权已停用。请联系学校管理员核实授权。", 0, []),
+        { State: "SUSPENDED" } => new(null, "SUSPENDED", "学校连接已停用。请联系学校管理员核对服务地址和设备授权。", 0, []),
         { Busy: true } => new(null, "BUSY", "正在更新学校互联状态，请稍候。", 0, []),
         { State: "ACTIVE", ReportingPaused: true } => new(null, "PAUSED", "学校互联已暂停。请在「绑定管理」中选择「恢复互联」。", 0, []),
         { State: "UNPAIRED" } => new(null, "UNPAIRED", "此设备尚未配对。配对后即可接收学校通知。", 0, []),
@@ -99,7 +99,7 @@ public sealed partial class NpepRuntime
         {
             try { await Task.Delay(250, _lifetime.Token); } catch (OperationCanceledException) { break; }
             if (Interlocked.Exchange(ref _notificationWake, 0) == 1) delay = 0;
-            if (Stopwatch.GetElapsedTime(attemptedAt).TotalSeconds < delay) continue;
+            if (_receiptTime.GetElapsedTime(attemptedAt).TotalSeconds < delay) continue;
             CancellationTokenSource cancellation;
             lock (_sync)
             {
@@ -119,55 +119,9 @@ public sealed partial class NpepRuntime
                 }
                 // No partial page is applied. A fresh complete snapshot is required after a restart.
                 var snapshot = await _device.FetchNotificationsAsync(cancellation.Token, scope);
-                long fetchedAt = Stopwatch.GetTimestamp();
-                bool deferred = false;
+                // Receipt backoff must never delay the next notification read.
                 delay = snapshot.PollAfterSeconds;
-                while (true)
-                {
-                    JsonObject? pending;
-                    lock (_sync)
-                    {
-                        RequireNotificationScope(scope, cancellation.Token);
-                        try
-                        {
-                            // Retry the whole snapshot only after a durable ACK, without resetting its clock.
-                            if (Stopwatch.GetElapsedTime(fetchedAt).TotalSeconds >= 60) break;
-                            _inbox.Apply(scope, snapshot, fetchedAt);
-                            if (deferred) break;
-                            pending = _inbox.Pending();
-                            if (pending is null) break;
-                        }
-                        catch (NotificationCapacityException)
-                        {
-                            // The failed commit left the previous snapshot and its event IDs intact.
-                            pending = _inbox.Pending();
-                            if (pending is null) throw;
-                            deferred = true;
-                            _inbox.Status("WAITING", "正在补发回执，稍后同步新通知。");
-                        }
-                    }
-                    try
-                    {
-                        var reply = await _device.SendNotificationReceiptsAsync(pending, cancellation.Token, scope);
-                        lock (_sync)
-                        {
-                            RequireNotificationScope(scope, cancellation.Token);
-                            _inbox.Complete(pending, reply);
-                        }
-                        if (!deferred) break;
-                    }
-                    catch (Exception error) when (!cancellation.IsCancellationRequested && NotificationReceiptUnconfirmed(error))
-                    {
-                        lock (_sync)
-                        {
-                            RequireNotificationScope(scope, cancellation.Token);
-                            if (deferred) _inbox.Status("WAITING", "回执暂未上传，稍后重试同步通知。");
-                            else _inbox.PendingReceiptMessage();
-                        }
-                        delay = Math.Max(delay, (error as NpepException)?.RetryAfterSeconds ?? 0);
-                        break;
-                    }
-                }
+                await ApplyAndDrainAsync(scope, snapshot, cancellation.Token);
                 failures = 0;
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -196,7 +150,71 @@ public sealed partial class NpepRuntime
             finally
             {
                 lock (_sync) _notificationNetwork = null;
-                attemptedAt = Stopwatch.GetTimestamp();
+                attemptedAt = _receiptTime.GetTimestamp();
+            }
+        }
+    }
+
+    private async Task ApplyAndDrainAsync(string scope, NpepNotificationSnapshot snapshot, CancellationToken token)
+    {
+        // NpepInbox uses this same monotonic timestamp for the 60-second display lease.
+        long fetchedAt = Stopwatch.GetTimestamp();
+        var budget = _device!.RetryBudget(scope);
+        bool deferred = false, applied = false;
+        const int maxBatches = 3;
+        for (int sent = 0; ; sent++)
+        {
+            JsonObject? pending;
+            lock (_sync)
+            {
+                RequireNotificationScope(scope, token);
+                if (Stopwatch.GetElapsedTime(fetchedAt).TotalSeconds >= 60) return;
+                if (!applied)
+                {
+                    try
+                    {
+                        _inbox!.Apply(scope, snapshot, fetchedAt);
+                        // Capacity recovery prioritizes showing the newly admitted snapshot.
+                        if (deferred) return;
+                        applied = true;
+                    }
+                    catch (NotificationCapacityException)
+                    {
+                        if (_inbox!.Pending() is null) throw;
+                        deferred = true;
+                        _inbox.Status("WAITING", "正在补发回执，稍后同步新通知。");
+                    }
+                }
+                if (sent >= maxBatches || (pending = _inbox!.Pending()) is null) return;
+                if (budget.Cooling(NpepGroup.NotificationReceipts))
+                {
+                    if (applied) _inbox.PendingReceiptMessage();
+                    return;
+                }
+            }
+            try
+            {
+                // Count a batch as successful only after checking all event IDs and persisting the ACK.
+                await budget.SendAsync(NpepGroup.NotificationReceipts, token, async () =>
+                {
+                    var reply = await _device.SendNotificationReceiptsAsync(pending, token, scope);
+                    lock (_sync)
+                    {
+                        RequireNotificationScope(scope, token);
+                        _inbox!.Complete(pending, reply);
+                    }
+                    return reply;
+                });
+            }
+            catch (Exception error) when (!token.IsCancellationRequested && NotificationReceiptUnconfirmed(error))
+            {
+                lock (_sync)
+                {
+                    RequireNotificationScope(scope, token);
+                    if (deferred) _inbox!.Status("WAITING", "回执暂未上传，稍后重试同步通知。");
+                    else _inbox!.PendingReceiptMessage();
+                }
+                return;
             }
         }
     }

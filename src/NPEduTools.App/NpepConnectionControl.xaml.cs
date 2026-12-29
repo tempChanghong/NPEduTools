@@ -174,8 +174,12 @@ public partial class NpepConnectionControl : UserControl
         Dispatcher.InvokeAsync(() =>
         {
             if (_session?.SchoolVerified != true || !IsVisible) return;
-            if (RequestedClass.IsVisible) RequestedClass.Focus();
-            else if (ClassLookupPanel.IsVisible) ClassLookupPanel.MoveFocus(new(System.Windows.Input.FocusNavigationDirection.First));
+            if (ClassLookupPanel.IsVisible && RequestedClass.SelectedItem is null)
+            {
+                ClassLookupPanel.IsExpanded = true;
+                SchoolLookupQuery.Focus();
+            }
+            else if (RequestedClass.IsVisible) RequestedClass.Focus();
             else WebPairingOptions.MoveFocus(new(System.Windows.Input.FocusNavigationDirection.First));
         }, DispatcherPriority.Input);
     }

@@ -10,7 +10,7 @@ NPEduTools 是一款面向 Windows 教室大屏的桌面应用。通过常驻侧
 
 [下载](https://github.com/tempChanghong/NPEduTools/releases) · [使用指南](docs/GETTING-STARTED.md) · [文档目录](docs/README.md) · [反馈问题](https://github.com/tempChanghong/NPEduTools/issues) · [官方网站](https://novark.ink)
 
-当前源码版本为 **27H1P · Shinji（碇真嗣）预览版**。本版整合课堂守护状态，改善自习断线、提前展示和升级交接。[本版说明](docs/releases/Pre-27H1P.1.md) · [已发布版本与下载](https://github.com/tempChanghong/NPEduTools/releases)
+当前源码版本为 **27H1Pv2 · Shinji（碇真嗣）预览版**。本版改善弱网自习、心跳与回执恢复，支持修复残损安装。[本版说明](docs/releases/Pre-27H1P.2.md) · [已发布版本与下载](https://github.com/tempChanghong/NPEduTools/releases)
 
 ## 能做什么
 

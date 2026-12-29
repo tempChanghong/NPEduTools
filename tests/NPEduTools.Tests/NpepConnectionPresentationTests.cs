@@ -6,6 +6,68 @@ namespace NPEduTools.Tests;
 public sealed class NpepConnectionPresentationTests
 {
     [Theory]
+    [InlineData(192, "")]
+    [InlineData(168, "7 天内到期")]
+    [InlineData(1, "今天到期")]
+    [InlineData(0, "待核对")]
+    [InlineData(-1, "待核对")]
+    public void ExpiryIsAnAdvisoryOnly(int hours, string expected)
+    {
+        var now = new DateTimeOffset(2026, 10, 10, 12, 0, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 10, 10)));
+        var expires = now.AddHours(hours);
+        var state = State() with { Catalogue = new() { ["credentialExpiresAt"] = expires.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture) } };
+        var (detail, reminder) = NpepConnectionPresentation.CredentialExpiry(state, now);
+        Assert.Contains(expires.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), detail);
+        if (expected == "") Assert.Empty(reminder);
+        else Assert.Contains(expected, reminder);
+        Assert.StartsWith(NpepConnectionPresentation.Title(state), NpepConnectionPresentation.HomeStatus(state, now));
+        Assert.Empty(NpepConnectionPresentation.CredentialExpiry(state with { State = "SUSPENDED" }, now).Reminder);
+        Assert.Empty(NpepConnectionPresentation.CredentialExpiry(state with { State = "UNPAIRED" }, now).Detail);
+    }
+
+    [Fact]
+    public void ExpiryHandlesLegacyHostAndClockSkew()
+    {
+        var now = DateTimeOffset.UnixEpoch;
+        Assert.Empty(NpepConnectionPresentation.CredentialExpiry(State(), now).Reminder);
+        var state = State(connection: "ONLINE") with { Catalogue = new() { ["credentialExpiresAt"] = "2027-01-01T00:00:00Z" }, LastReceivedAt = "2026-12-31T23:00:00Z" };
+        Assert.Contains("核对系统时间", NpepConnectionPresentation.HomeStatus(state, now));
+        Assert.DoesNotContain("到期", NpepConnectionPresentation.HomeStatus(state, now));
+        var offline = state with { Connection = "OFFLINE", LastReceivedAt = "2026-11-01T00:00:00Z" };
+        Assert.Contains("到期", NpepConnectionPresentation.HomeStatus(offline, new DateTimeOffset(2026, 12, 30, 0, 0, 0, TimeSpan.Zero)));
+    }
+
+    [Theory]
+    [InlineData(true, "查找班级大屏")]
+    [InlineData(false, "管理员审批")]
+    public void EmptyDirectoryUsesAvailableAdmissionRoute(bool lookup, string action)
+    {
+        var state = State("UNPAIRED", "VERIFIED") with
+        {
+            Catalogue = new() { ["items"] = new System.Text.Json.Nodes.JsonArray(), ["supportsLookup"] = lookup }
+        };
+        Assert.Contains(action, NpepConnectionPresentation.NextAction(state));
+    }
+
+    [Fact]
+    public void RefusalDoesNotImplyExpiryOrRevocation()
+    {
+        var state = State("SUSPENDED", "STOPPED", "AUTH_INVALID") with
+        {
+            Catalogue = new() { ["refusedRequestId"] = "12345678-1234-5678-90ab-112233445566" }
+        };
+        var cause = NpepConnectionPresentation.Cause(state.Error, state);
+        Assert.Contains("连接被拒绝", cause);
+        Assert.Contains("123456781234", cause);
+        Assert.DoesNotContain("112233445566", cause);
+        Assert.Contains("核对学校服务地址和设备授权", NpepConnectionPresentation.NextAction(state));
+        Assert.DoesNotContain("解绑", NpepConnectionPresentation.NextAction(state));
+        Assert.Contains("到期", NpepConnectionPresentation.Cause("CREDENTIAL_EXPIRED"));
+        Assert.Contains("被撤销", NpepConnectionPresentation.Cause("DEVICE_REVOKED"));
+        Assert.Contains("查找班级大屏", NpepConnectionPresentation.NextAction(State("CREATING", "STOPPED", "PAIRING_CODE_UNAVAILABLE")));
+    }
+
+    [Theory]
     [InlineData("TEMPORARILY_UNAVAILABLE", "暂时不可用")]
     [InlineData("RATE_LIMITED", "请求频率")]
     [InlineData("DEVICE_RESPONSE_UNCONFIRMED", "回执无法核实")]

@@ -83,6 +83,9 @@ public sealed class ManualStudyHomeworkTests
         Assert.Throws<NpepException>(() => Apply(payload));
         payload = payload with { Version = config.Text("version") }; Apply(payload);
         Assert.Equal("READY", manual.Display.Snapshot().Homework!.State);
+        study.StudyHomeworkFailed("HOMEWORK_OFFLINE");
+        Assert.NotEqual("READY", manual.Display.Snapshot().Homework?.State);
+        Apply(payload);
         study.StudyFailed("STUDY_OFFLINE");
         Assert.Null(study.StudyHomeworkRequest());
         Assert.NotEqual("READY", manual.Display.Snapshot().Homework?.State);

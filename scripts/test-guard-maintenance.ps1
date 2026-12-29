@@ -219,6 +219,30 @@ function CheckLocalUpgradeHandoff {
         }
     }
     $setup=[pscustomobject]@{Id=$PID;SessionId=7;HasExited=$false}
+    & {
+        $f=Fixture 'removed-maintenance' -Default
+        $f.Running=$false
+        $guard=Join-Path $f.Root 'app\Guard\svchost.exe'
+        [IO.File]::Delete($guard)
+        $script:upgradeRuntime=@([pscustomobject]@{Name='NPEduTools.App.exe'})
+        Throws 'cannot rebuild a running handoff' { PrepareLocalUpgrade $f.Root $f.Journal $f.Folder $setup } 'LOCAL_UPGRADE_UNAVAILABLE'
+        $script:upgradeRuntime=@()
+        function AssertProtectedInstallerTree($Path) { throw 'Synthetic unsafe parent' }
+        Throws 'missing maintenance checks original root before writing' { PrepareLocalUpgrade $f.Root $f.Journal $f.Folder $setup } 'unsafe parent'
+        Check 'failed recovery takes no ownership' (-not [IO.Directory]::Exists((Join-Path $f.Root 'maintenance')) -and $f.Folder.Rows.Count -eq 4)
+        function AssertProtectedInstallerTree($Path) { if ($Path -ne $f.Root) { throw 'Wrong repair path' } }
+        PrepareLocalUpgrade $f.Root $f.Journal $f.Folder $setup
+        $j=ReadGuardJson $f.Journal
+        Throws 'cannot complete without restored guardian' { CompleteInstalledGuard $j $f.Folder $f.Journal } 'incomplete'
+        [IO.File]::WriteAllText($guard,'Restored inert fixture')
+        CompleteInstalledGuard $j $f.Folder $f.Journal
+        Check 'idle reinstall preserves tasks without launching anything' ($f.Folder.Rows.Count -eq 4 -and $f.Folder.Launched.Count -eq 0 -and
+            [IO.File]::Exists((LocalUpgradePaths $f.Root).Lock) -and -not [IO.File]::Exists($j.Marker))
+        $f=Fixture 'missing-resident-task' -Default
+        $f.Folder.Rows.Remove('NPEduTools.Guard.'+$f.Key+'.Guard')
+        Throws 'running resident requires its rollback task' { PrepareGuardMaintenance $f.Root $f.Journal $f.Folder } 'no matching owned task group'
+        Check 'no partial transaction when rollback impossible' ($f.Folder.Rows.Count -eq 3 -and -not [IO.File]::Exists($f.Journal))
+    }
     foreach ($scenario in @('BUSY','POLICY','UNAVAILABLE','HOST-ONLY','OTHER-SESSION','MAINTENANCE','READY','READY-COMPLETE','READY-INCOMPLETE')) {
         $decision=if ($scenario -in @('MAINTENANCE','READY-COMPLETE','READY-INCOMPLETE')) { 'READY' } else { $scenario }
         $f=Fixture ('local-upgrade-'+$scenario) -Default

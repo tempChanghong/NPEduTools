@@ -14,6 +14,7 @@ public sealed partial class RuntimeTests
         var server = new FakeServer();
         var school = new ClassroomPolicyObserver();
         var receipts = new List<JsonObject>();
+        var clock = new ReceiptTime();
         bool wrongBinding = false;
         JsonObject Identity()
         {
@@ -66,12 +67,16 @@ public sealed partial class RuntimeTests
         }
 
         await using var runtime = new NpepRuntime(() => new(dir.Path, origin => new(origin, new Handler(Send))), "classroom-actions-test", Sample,
-            schoolManagement: school);
+            schoolManagement: school, receiptTime: clock);
         Assert.Null(Assert.Single(school.ObservedBindings));
         await Command(runtime, "inspect"); await Command(runtime, "pair", server); await Command(runtime, "poll"); await Command(runtime, "confirm", server);
         await Until(() => runtime.Snapshot().Connection == "ONLINE");
         await Assert.ThrowsAsync<HttpRequestException>(() => runtime.SchoolManagementCycleAsync(school, CancellationToken.None));
         await runtime.SchoolManagementCycleAsync(school, CancellationToken.None);
+        Assert.Single(receipts);
+        Assert.Equal(2, school.Applications);
+        clock.Advance(TimeSpan.FromSeconds(7));
+        await runtime.SchoolManagementCycleAsync(school, default);
         Assert.Equal(2, receipts.Count);
         Assert.Equal(12, receipts[1]["actionPolicyReceipt"]!["revision"]!.GetValue<long>());
         Assert.True(JsonNode.DeepEquals(receipts[0]["actionPolicyReceipt"], receipts[1]["actionPolicyReceipt"]));
@@ -80,7 +85,7 @@ public sealed partial class RuntimeTests
         wrongBinding = true;
         var mismatch = await Assert.ThrowsAsync<NpepException>(() => runtime.SchoolManagementCycleAsync(school, CancellationToken.None));
         Assert.Equal("SESSION_SUPERSEDED", mismatch.Code);
-        Assert.Equal(2, school.Applications); Assert.Equal(2, receipts.Count);
+        Assert.Equal(3, school.Applications); Assert.Equal(2, receipts.Count);
         Assert.True(JsonNode.DeepEquals(Identity(), JsonNode.Parse(school.ObservedBindings.Last()!)));
         await Command(runtime, "pause");
         Assert.NotNull(school.ObservedBindings.Last());
@@ -138,7 +143,7 @@ public sealed partial class RuntimeTests
         Assert.Equal(limitReceipt ? 1 : 0, writes);
         Assert.Equal(retryAfter, error.RetryAfterSeconds);
 
-        clock.Advance(TimeSpan.FromSeconds(1));
+        clock.Advance(TimeSpan.FromSeconds(2)); // Include the bounded jitter after Retry-After.
         await runtime.SchoolManagementCycleAsync(school, default);
         Assert.Equal(limitReceipt ? new long[] {1, 3} : new long[] {2}, sentRevisions);
         Assert.Equal("ONLINE", runtime.Snapshot().Connection);

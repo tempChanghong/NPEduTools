@@ -7,6 +7,54 @@ namespace NPEduTools.Tests;
 public sealed partial class NoiseScheduleHostTests
 {
     [Theory]
+    [InlineData("HOMEWORK_OFFLINE", true)]
+    [InlineData("HOMEWORK_OFFLINE", false)]
+    [InlineData("TEMPORARILY_UNAVAILABLE", true)]
+    [InlineData("RATE_LIMITED", true)]
+    [InlineData("HOMEWORK_REFRESH_UNAVAILABLE", true)]
+    public async Task Active_homework_survives_either_failure_order_and_is_replaced_on_recovery(string error, bool homeworkFirst)
+    {
+        await using var f = new Fixture();
+        var config = StudyConfig(f);
+        long sequence = 0;
+        var connection = Guid.NewGuid(); var bridge = Guid.NewGuid();
+        await using var study = new StudySettingsService(() => new(connection, bridge, ++sequence, 0,
+            f.Base.AddMilliseconds(f.Time.Ms), 0, "Advancing", "synthetic"), () => f.Exam, f.Time, false, f.Scheduler);
+        study.BindStudy(f.Scope); study.ApplyStudy(config); study.ConfirmStudyExecution(config, Grant(config)); await f.Start();
+        f.Tick(); study.Tick(); f.Tick(); study.Tick();
+        var work = new StudyHomeworkSnapshot(study.Snapshot().Version!, "2026-10-01",
+            [new("work", 1, "数学", "", "原作业", [new("class", "本班")])]);
+        void Apply(StudyHomeworkSnapshot value)
+        {
+            var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(value, Protocol.Json);
+            study.ApplyStudyHomework(JsonNode.Parse(bytes)!.AsObject(), bytes,
+                Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)));
+        }
+        Apply(work);
+        var original = study.Snapshot().Homework!;
+        Assert.Equal("READY", original.State);
+        var read = new HostRequest(1, Guid.NewGuid(), "study.homework", StudyHomework: new(original.SnapshotId!, 0));
+        if (homeworkFirst) study.StudyHomeworkFailed(error);
+        study.StudyFailed("TEMPORARILY_UNAVAILABLE");
+        study.StudyHomeworkFailed(error);
+        for (int i = 0; i < 130; i++) { f.Tick(); study.Tick(); }
+        Assert.Equal(original, study.Snapshot().Homework);
+        Assert.Equal("Succeeded", study.ReadHomework(read).Outcome);
+        study.ApplyStudy(config);
+        Assert.Null(study.Snapshot().Homework!.SnapshotId); // Reconnection does not renew the expired snapshot.
+        Apply(work with { Items = [work.Items[0] with { Revision = 2, Content = "订正" }] });
+        Assert.NotEqual(original.SnapshotId, study.Snapshot().Homework!.SnapshotId);
+        Assert.Equal("Rejected", study.ReadHomework(read).Outcome);
+        Apply(work with { Items = [] });
+        var empty = study.Snapshot().Homework!;
+        study.StudyFailed("STUDY_OFFLINE");
+        Assert.Equal(empty, study.Snapshot().Homework);
+        Assert.Equal("Rejected", study.ReadHomework(read).Outcome);
+        study.StudyHomeworkFailed("HOMEWORK_CHANGED");
+        Assert.Null(study.Snapshot().Homework!.SnapshotId);
+    }
+
+    [Theory]
     [InlineData(false, false)] [InlineData(true, false)] [InlineData(false, true)] [InlineData(true, true)]
     public async Task A_135_minute_study_survives_90_dropouts_with_one_capture_display_and_complete_local_report(bool reconnect, bool examMode)
     {
@@ -38,7 +86,11 @@ public sealed partial class NoiseScheduleHostTests
         int drops = 0, frames = 0;
         while (f.Time.Ms < 8100000 - 500)
         {
-            if (frames % 180 == 0) { study.StudyFailed(drops++ % 3 == 0 ? "TEMPORARILY_UNAVAILABLE" : "STUDY_OFFLINE"); }
+            if (frames % 180 == 0)
+            {
+                if (drops % 2 == 0) study.StudyHomeworkFailed("HOMEWORK_OFFLINE");
+                study.StudyFailed(drops++ % 3 == 0 ? "TEMPORARILY_UNAVAILABLE" : "STUDY_OFFLINE");
+            }
             f.Captures[0].Sample(); frames++; f.Tick();
             if (reconnect && frames % 180 == 30) { study.ApplyStudy(config); study.ConfirmStudyExecution(config, grant); }
             var state = display.Snapshot();
@@ -101,15 +153,22 @@ public sealed partial class NoiseScheduleHostTests
     }
 
     [Theory]
-    [InlineData(false)] [InlineData(true)]
-    public async Task A_grant_received_during_preparation_does_not_start_a_new_offline_window(bool explicitFailure)
+    [InlineData(false, false)] [InlineData(true, false)] [InlineData(true, true)]
+    public async Task A_grant_received_during_preparation_does_not_start_a_new_offline_window(bool explicitFailure, bool homeworkFirst)
     {
-        await using var f = new Fixture(); f.Base = new(2026,10,1,18,59,30,TimeSpan.Zero);
+        await using var f = new Fixture();
+        f.Base = new(2026,10,1,18,59,homeworkFirst ? 58 : 30,TimeSpan.Zero);
         var config = StudyConfig(f); long sequence = 0; var connection = Guid.NewGuid(); var bridge = Guid.NewGuid();
         await using var study = new StudySettingsService(() => new(connection, bridge, ++sequence, 0,
             f.Base.AddMilliseconds(f.Time.Ms), 0, "Advancing", "synthetic"), () => false, f.Time, false, f.Scheduler);
         study.BindStudy(f.Scope); study.ApplyStudy(config); study.ConfirmStudyExecution(config, Grant(config));
         f.Tick(); study.Tick(); f.Tick(); study.Tick(); Assert.Equal("Preparing", study.Snapshot().Phase);
+        if (homeworkFirst)
+        {
+            f.Time.Ms += 1000; // Exactly due, before the scheduler's next periodic tick.
+            study.StudyHomeworkFailed("HOMEWORK_OFFLINE");
+            Assert.Empty(f.Captures);
+        }
         if (explicitFailure) study.StudyFailed("STUDY_OFFLINE");
         for (int i = 0; i < 80; i++) { f.Tick(); study.Tick(); }
         Assert.Empty(f.Captures); Assert.Equal("UNAVAILABLE", study.Snapshot().PolicyState);

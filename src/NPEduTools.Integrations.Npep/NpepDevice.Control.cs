@@ -29,5 +29,5 @@ public sealed partial class NpepDevice
     internal Task<JsonObject> ControlAsync(JsonObject context, string path, string response, JsonObject? body, string? definition,
         CancellationToken token) =>
         WithBoundSchoolConnectionAsync(token, (api, bearer, _) => api.ControlAsync(path, response, bearer, body, definition, token),
-            studyContext: context);
+            studyContext: context, group: NpepGroup.RuntimeDevice);
 }

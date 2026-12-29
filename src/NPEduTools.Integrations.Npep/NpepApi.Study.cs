@@ -47,10 +47,15 @@ public sealed partial class NpepApi
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token); deadline.CancelAfter(TimeSpan.FromSeconds(deadlineSeconds));
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
         int status = (int)response.StatusCode;
-        if (status is >= 300 and < 400) throw new NpepException("REDIRECT_REJECTED");
+        // Homework chunks are read-only despite using POST. Never follow Location or
+        // retry a receipt, grant or command on the strength of an unreadable reply.
+        bool snapshotRead = definition is "configuration" or "homeworkChunk";
+        if (status is >= 300 and < 400)
+            throw snapshotRead ? new NpepException("TEMPORARILY_UNAVAILABLE", status, RetryAfterSeconds(response))
+                : new NpepException("REDIRECT_REJECTED");
         if (status is 404 or 426) throw new NpepException(version == "0.14" ? "STUDY_SEATING_UNSUPPORTED" : version == "0.13" ? "STUDY_PRESENTATION_UNSUPPORTED" : version == "0.12" ? "STUDY_HOMEWORK_UNSUPPORTED" : version == "0.11" ? "STUDY_RESUME_UNSUPPORTED" : "STUDY_UNSUPPORTED", status);
         JsonObject envelope;
-        try { envelope = await ReadEnvelopeAsync(response, 65536, deadline.Token, request); }
+        try { envelope = await ReadEnvelopeAsync(response, 65536, deadline.Token, request, retryUnreadableBody: snapshotRead); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested && status is 401 or 403 or 429 or >= 500 and <= 599)
         { throw UnreadableResponse(response); }
         if (envelope.Text("protocolVersion") != version || envelope.Text("requestId") != requestId) throw new NpepException("INVALID_RESPONSE");
@@ -83,7 +88,8 @@ public sealed partial class NpepDevice
         }, studyContext: context);
     internal Task<JsonObject> StudyHomeworkAsync(JsonObject body, CancellationToken token) =>
         WithBoundSchoolConnectionAsync(token, (api, bearer, _) => api.StudyHomeworkAsync(bearer, body, token),
-            studyContext: body["context"]?.AsObject() ?? throw new NpepException("INVALID_REQUEST"));
+            studyContext: body["context"]?.AsObject() ?? throw new NpepException("INVALID_REQUEST"),
+            group: body["index"]!.GetValue<int>() == 0 ? NpepGroup.HomeworkStart : NpepGroup.HomeworkChunks);
     internal Task<JsonObject> StudyResumeAsync(JsonObject context, JsonObject body, Action requireOriginalConnection, CancellationToken token) =>
         WithBoundSchoolConnectionAsync(token, (api, bearer, requireCurrent) =>
         {

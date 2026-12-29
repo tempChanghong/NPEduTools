@@ -34,7 +34,7 @@ public sealed class TransientHttpResponseTests
             _ => api.SchoolManagementAsync("synthetic-token", "device/school-management", null, CancellationToken.None)
         };
         var error = await Assert.ThrowsAsync<NpepException>(Request);
-        bool transient = status == 429 || status >= 500;
+        bool transient = status == 429 || status >= 500 || channel == "study" && status == 200 && body is "html" or "empty";
         bool refused = status is 401 or 403;
         Assert.Equal(refused ? "AUTH_INVALID" : transient ? status == 429 ? "RATE_LIMITED" : "TEMPORARILY_UNAVAILABLE" : "INVALID_RESPONSE", error.Code);
         Assert.Equal(transient || refused ? status : 0, error.Status);

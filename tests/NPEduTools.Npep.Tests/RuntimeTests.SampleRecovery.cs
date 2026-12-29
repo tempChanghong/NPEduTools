@@ -56,6 +56,10 @@ public sealed partial class RuntimeTests
             request.RequestUri!.AbsolutePath.EndsWith("/device/status", StringComparison.Ordinal) ? Task.FromResult(Fixtures.Reply(request, new(), code, status)) : server.Send(request)))), "fenced-refusal", Sample);
         await Until(() => runtime.Snapshot().State == "SUSPENDED");
         Assert.Equal("STOPPED", runtime.Snapshot().Connection);
+        Assert.Equal(Fixtures.Data("registrationResponse").Text("credentialExpiresAt"), runtime.Snapshot().CredentialExpiresAt);
+        Assert.Null(runtime.Snapshot().RefusedRequestId);
+        if (code == "CREDENTIAL_EXPIRED") Assert.Contains("已确认设备授权到期", runtime.Snapshot().Message);
+        if (code == "AUTH_INVALID") Assert.Contains("连接被拒绝", runtime.Snapshot().Message);
         Assert.Contains(runtime.Handle(new(1, Guid.NewGuid(), "npep.diagnostics")).ConnectionHistory!.Events, e => e.Kind == "Failure" && e.Code == code && e.Retrying == false);
         await Task.Delay(700); Assert.Single(server.Requests, r => r.Path == "device/sessions");
     }
@@ -97,13 +101,29 @@ public sealed partial class RuntimeTests
         using var directory = new TestDirectory();
         var server = new FakeServer();
         using (var device = new NpepDevice(directory.Path, server.Api)) await server.ActivateAsync(device);
-        await using var runtime = new NpepRuntime(() => new(directory.Path, origin => new NpepApi(origin,
+        Guid id;
+        await using (var runtime = new NpepRuntime(() => new(directory.Path, origin => new NpepApi(origin,
             new Handler(request => request.RequestUri!.AbsolutePath.EndsWith("/device/status", StringComparison.Ordinal)
                 ? Task.FromResult(new HttpResponseMessage((System.Net.HttpStatusCode)status)
-                    { Content = new StreamContent(new BrokenHttpBodyStream()) }) : server.Send(request)))), "auth-body-rejection", Sample);
-        await Until(() => runtime.Snapshot().State == "SUSPENDED");
-        Assert.Equal("STOPPED", runtime.Snapshot().Connection);
-        Assert.Equal("AUTH_INVALID", runtime.Snapshot().Error);
+                    { Content = new StreamContent(new BrokenHttpBodyStream()) }) : server.Send(request)))), "auth-body-rejection", Sample))
+        {
+            await Until(() => runtime.Snapshot().State == "SUSPENDED");
+            Assert.Equal("STOPPED", runtime.Snapshot().Connection);
+            Assert.Equal("AUTH_INVALID", runtime.Snapshot().Error);
+            Assert.Contains("连接被拒绝", runtime.Snapshot().Message);
+            id = Assert.IsType<Guid>(runtime.Snapshot().RefusedRequestId);
+            var history = runtime.Handle(new(1, Guid.NewGuid(), "npep.diagnostics")).ConnectionHistory!;
+            Assert.Contains(history.Events, e => e.RequestId == id && e.HttpStatus == status);
+        }
+        await using var restored = new NpepRuntime(() => new(directory.Path, server.Api), "auth-restart", Sample);
+        using var frame = new MemoryStream();
+        await Protocol.WriteAsync(frame, restored.Handle(new(1, Guid.NewGuid(), "npep.status")), CancellationToken.None);
+        frame.Position = 0;
+        var snapshot = (await Protocol.ReadAsync<HostResponse>(frame, CancellationToken.None)).Npep!;
+        Assert.Equal("SUSPENDED", snapshot.State);
+        Assert.Equal("AUTH_INVALID", snapshot.Error);
+        Assert.Equal(id, snapshot.RefusedRequestId);
+        Assert.Equal(Fixtures.Data("registrationResponse").Text("credentialExpiresAt"), snapshot.CredentialExpiresAt);
     }
     [Fact]
     public async Task Actual_runtime_reports_while_study_configuration_waits_and_never_needs_manual_resume()
@@ -329,7 +349,7 @@ public sealed partial class RuntimeTests
         Assert.Equal(3, Volatile.Read(ref sends));
     }
 
-    private sealed class ReceiptTime : TimeProvider
+    internal sealed class ReceiptTime : TimeProvider
     {
         private long _ticks;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;

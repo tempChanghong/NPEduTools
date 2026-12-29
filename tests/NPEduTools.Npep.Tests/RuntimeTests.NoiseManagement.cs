@@ -21,13 +21,32 @@ public sealed partial class RuntimeTests
     { await NoiseManagementCycle(false, false, true, 1, 0); }
     [Fact]
     public async Task Noise_cycle_keeps_manual_stop_when_optional_registration_fails()
-    { await NoiseManagementCycle(false, false, false, 1, 0, registrationRejected: true, protectedStop: false); }
+    { await NoiseManagementCycle(false, false, false, 1, 0, registrationStatus: 500, protectedStop: false); }
+    [Fact]
+    public async Task Current_registration_refusal_suspends_device_without_executing_the_pending_command()
+    { await NoiseManagementCycle(false, false, false, 0, 0, registrationStatus: 401, protectedStop: false); }
+
+    [Theory]
+    [InlineData("noise-exchange", 200)]
+    [InlineData("noise-exchange", 401)]
+    [InlineData("status", 200)]
+    [InlineData("status", 401)]
+    [InlineData("authorize", 200)]
+    [InlineData("authorize", 403)]
+    public async Task Slow_noise_exchange_allows_heartbeat_and_cannot_execute_after_resume(string stage, int status)
+    {
+        await NoiseManagementCycle(status == 403, false, false, 0, 0, protectedStop: stage != "status",
+            delayStage: stage, unauthorized: status == 401);
+    }
 
     private async Task NoiseManagementCycle(bool denied, bool wrongScope, bool unsupported, int untrusted, int managed,
-        bool registrationRejected = false, bool protectedStop = true)
+        int registrationStatus = 200, bool protectedStop = true, string? delayStage = null, bool unauthorized = false)
     {
         using var dir = new TestDirectory(); var server = new FakeServer(); var noise = new ManagedNoise { Protected = protectedStop };
         var paths = new List<string>();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        NpepDevice? device = null;
         Task<HttpResponseMessage> Wrap(HttpRequestMessage request, JsonObject data, string version, string? error = null, int status = 200)
         {
             var response = Fixtures.Reply(request, data, error, status);
@@ -40,6 +59,12 @@ public sealed partial class RuntimeTests
             string path = request.RequestUri!.AbsolutePath;
             if (!path.Contains("/device/noise", StringComparison.Ordinal)) return await server.Send(request);
             paths.Add(path);
+            if (request.RequestUri.Segments[^1] == delayStage)
+            {
+                entered.TrySetResult();
+                await release.Task;
+                if (unauthorized) return new(HttpStatusCode.Unauthorized) { Content = new StringContent("") };
+            }
             var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync())!.AsObject();
             if (path.EndsWith("/noise-exchange", StringComparison.Ordinal))
             {
@@ -56,7 +81,8 @@ public sealed partial class RuntimeTests
             if (path.EndsWith("/status", StringComparison.Ordinal))
             {
                 NpepNoiseManagementProtocol.ValidateRequest("status", body);
-                if (registrationRejected) return await Wrap(request, new(), "0.8", "INTERNAL_ERROR", 500);
+                if (registrationStatus == 401) return new(HttpStatusCode.Unauthorized) { Content = new StringContent("") };
+                if (registrationStatus == 500) return await Wrap(request, new(), "0.8", "INTERNAL_ERROR", 500);
                 return await Wrap(request, new() { ["accepted"] = true }, "0.8");
             }
             NpepNoiseManagementProtocol.ValidateRequest("authorize", body);
@@ -65,12 +91,34 @@ public sealed partial class RuntimeTests
                 ["instanceId"] = body["instanceId"]!.DeepClone(), ["revision"] = body["revision"]!.DeepClone(),
                 ["sessionId"] = wrongScope ? JsonValue.Create(NpepProtocol.Id()) : body["sessionId"]!.DeepClone() }, "0.8");
         }
-        await using var runtime = new NpepRuntime(() => new(dir.Path, origin => new(origin, new Handler(Send))), "management-test", Sample);
+        await using var runtime = new NpepRuntime(() => device = new(dir.Path, origin => new(origin, new Handler(Send))), "management-test", Sample);
         await Command(runtime, "inspect"); await Command(runtime, "pair", server); await Command(runtime, "poll"); await Command(runtime, "confirm", server);
         await Until(() => runtime.Snapshot().Connection == "ONLINE");
-        if (wrongScope) Assert.Equal("INVALID_RESPONSE", (await Assert.ThrowsAsync<NpepException>(() => runtime.NoiseCycleAsync(noise, CancellationToken.None))).Code);
-        else await runtime.NoiseCycleAsync(noise, CancellationToken.None);
-        Assert.True(noise.Acknowledged); Assert.Equal(untrusted, noise.Untrusted); Assert.Equal(managed, noise.Managed);
+        var cycle = runtime.NoiseCycleAsync(noise, CancellationToken.None);
+        if (delayStage is not null)
+        {
+            try
+            {
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                var heartbeat = await device!.ReportAsync(NpepStatusReader.Map(Sample(), "test"), 0).WaitAsync(TimeSpan.FromSeconds(2));
+                Assert.Equal(2, heartbeat.Number("acceptedSequence"));
+                await Command(runtime, "pause"); await Command(runtime, "resume");
+                await Until(() => runtime.Snapshot().Connection == "ONLINE");
+            }
+            finally
+            {
+                release.TrySetResult();
+                await Record.ExceptionAsync(() => cycle);
+            }
+            Assert.Equal("SESSION_SUPERSEDED", (await Assert.ThrowsAsync<NpepException>(() => cycle)).Code);
+        }
+        else if (registrationStatus == 401) Assert.Equal(401, (await Assert.ThrowsAsync<NpepException>(() => cycle)).Status);
+        else if (wrongScope) Assert.Equal("INVALID_RESPONSE", (await Assert.ThrowsAsync<NpepException>(() => cycle)).Code);
+        else await cycle;
+        Assert.Equal(registrationStatus == 401 ? "SUSPENDED" : "ACTIVE", device!.View().Text("state"));
+        Assert.Equal(delayStage != "noise-exchange", noise.Acknowledged);
+        Assert.Equal(untrusted, noise.Untrusted); Assert.Equal(managed, noise.Managed);
+        if (delayStage == "noise-exchange") { Assert.Single(paths); return; }
         Assert.EndsWith("/noise-exchange", paths[0]); Assert.EndsWith("/noise-management/status", paths[1]);
         if (protectedStop) Assert.EndsWith("/noise-management/authorize", paths[2]);
         else Assert.Equal(2, paths.Count);
