@@ -7,6 +7,8 @@ namespace NPEduTools.Tests;
 public sealed class NpepDiagnosticsTests
 {
     [Theory]
+    [InlineData("27H1Pv2 · Shinji（碇真嗣） · v1.2.0-p.2+abcdef1", "1.2.0-p.2+abcdef1")]
+    [InlineData("27H1Pv2 · Shinji（碇真嗣） · v1.2.0-p.2+private", null)]
     [InlineData("27H1P · Shinji（碇真嗣） · v1.2.0-p.1", "1.2.0-p.1")]
     [InlineData("27H1P · Shinji（碇真嗣） · v1.2.0-p.1+abcdef1", "1.2.0-p.1+abcdef1")]
     [InlineData("27H1P · Shinji（碇真嗣） · v1.2.0-ap.1", null)]

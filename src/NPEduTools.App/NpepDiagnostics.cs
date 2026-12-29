@@ -69,6 +69,9 @@ public static class NpepDiagnostics
         if (Version(value) is { } plain) return plain;
         if (value is not { Length: > 0 and <= 160 }) return null;
         // Only the application's known build label is stripped; arbitrary metadata stays excluded.
+        const string previewV2 = "27H1Pv2 · Shinji（碇真嗣） · v";
+        if (value.StartsWith(previewV2, StringComparison.Ordinal))
+            return ShinjiVersion(value[previewV2.Length..], "-p.");
         const string preview = "27H1P · Shinji（碇真嗣） · v";
         const string alphaPreview = "27H1AP · Shinji（碇真嗣） · v";
         if (value.StartsWith(preview, StringComparison.Ordinal))
