@@ -207,7 +207,19 @@ function CheckLocalUpgradeHandoff {
     function WriteLocalUpgradeSignal([string]$Path,[string[]]$Lines,[bool]$Replace) {
         if ([IO.File]::Exists($Path) -and -not $Replace) { throw 'Local upgrade signal already exists.' }
         [IO.File]::WriteAllLines($Path,$Lines)
+        if ($Path -eq $signals.Request -or $Path -eq $signals.Commit) {
+            $exe=Join-Path $f.Root 'app\NPEduTools.App.exe'
+            $blocked=$false
+            try { [IO.File]::Open($exe,'Open','Write','ReadWrite').Dispose() }
+            catch [IO.IOException] { $blocked=$true }
+            Check 'handoff locks original files through commit' $blocked
+        }
         if ($Path -eq $signals.Request) {
+            if ($scenario -eq 'ADDED') {
+                $added=Join-Path $f.Root 'app\added.dll'
+                [IO.File]::WriteAllText($added,'changed')
+                [IO.File]::SetAttributes($added,'Hidden')
+            }
             Check 'local request is published while guard tasks are intact' ($f.Folder.Rows.Count -eq 4 -and
                 -not [IO.File]::Exists((Join-Path $f.Data 'stop.json')) -and $Lines[1] -eq [string]$setup.Id)
             [IO.File]::WriteAllLines($signals.Ready,[string[]]@($Lines[0],$decision))
@@ -243,8 +255,15 @@ function CheckLocalUpgradeHandoff {
         Throws 'running resident requires its rollback task' { PrepareGuardMaintenance $f.Root $f.Journal $f.Folder } 'no matching owned task group'
         Check 'no partial transaction when rollback impossible' ($f.Folder.Rows.Count -eq 3 -and -not [IO.File]::Exists($f.Journal))
     }
-    foreach ($scenario in @('BUSY','POLICY','UNAVAILABLE','HOST-ONLY','OTHER-SESSION','MAINTENANCE','READY','READY-COMPLETE','READY-INCOMPLETE')) {
-        $decision=if ($scenario -in @('MAINTENANCE','READY-COMPLETE','READY-INCOMPLETE')) { 'READY' } else { $scenario }
+    $budget=@{Ready=@{Elapsed=[TimeSpan]::FromSeconds(39)};Request=@{Elapsed=[TimeSpan]::FromSeconds(100)}}
+    CheckUpgradeBudget $budget
+    $budget.Ready.Elapsed=[TimeSpan]::FromSeconds(40)
+    Throws 'bound READY preparation before legacy grant expiry' { CheckUpgradeBudget $budget } 'LOCAL_UPGRADE_EXPIRED'
+    $budget.Ready.Elapsed=[TimeSpan]::FromSeconds(16)
+    $budget.Request.Elapsed=[TimeSpan]::FromSeconds(105)
+    Throws 'late READY cannot exceed request lifetime' { CheckUpgradeBudget $budget } 'LOCAL_UPGRADE_EXPIRED'
+    foreach ($scenario in @('EXPIRED','HELD','ADDED','MARKER','BUSY','POLICY','UNAVAILABLE','HOST-ONLY','OTHER-SESSION','MAINTENANCE','READY','READY-COMPLETE','READY-INCOMPLETE')) {
+        $decision=if ($scenario -in @('EXPIRED','HELD','ADDED','MARKER','MAINTENANCE','READY-COMPLETE','READY-INCOMPLETE')) { 'READY' } else { $scenario }
         $f=Fixture ('local-upgrade-'+$scenario) -Default
         $originalTasks=@($f.Folder.Rows.Values)
         $signals=LocalUpgradePaths $f.Root
@@ -253,7 +272,45 @@ function CheckLocalUpgradeHandoff {
             [pscustomobject]@{Name='NPEduTools.App.exe';SessionId=$setup.SessionId;ProcessId=761;CreationDate=1},
             [pscustomobject]@{Name='NPEduTools.Host.exe';SessionId=$setup.SessionId;ProcessId=762;CreationDate=2}
         )
-        if ($scenario -in @('HOST-ONLY','OTHER-SESSION')) {
+        if ($scenario -in @('EXPIRED','HELD')) {
+            $exe=Join-Path $f.Root 'app\NPEduTools.App.exe'
+            if ($scenario -eq 'EXPIRED') {
+                & {
+                    function CheckUpgradeBudget($Budget) {
+                        if ($f.Folder.Rows.Count -eq 0) { throw 'LOCAL_UPGRADE_EXPIRED: synthetic late prepare' }
+                    }
+                    Throws 'expiry after guardian pause prevents COMMIT' {
+                        PrepareLocalUpgrade $f.Root $f.Journal $f.Folder $setup
+                    } 'LOCAL_UPGRADE_EXPIRED'
+                }
+                Check 'expired preparation leaves app and host running' ($script:upgradeRuntime.Count -eq 2)
+            } else {
+                $reader=[IO.File]::OpenRead($exe)
+                try {
+                    Throws 'reader remains after runtime exit' {
+                        PrepareLocalUpgrade $f.Root $f.Journal $f.Folder $setup
+                    } 'LOCAL_UPGRADE_SNAPSHOT'
+                } finally { $reader.Dispose() }
+                Check 'release check follows commit' ($script:upgradeRuntime.Count -eq 0)
+            }
+            $beforeRuns=$script:runs
+            try { RestoreGuardMaintenance (ReadGuardJson $f.Journal) $f.Folder $f.Journal }
+            finally { $script:runs=$beforeRuns }
+            Check ('rollback restores tasks and cleans handoff on '+$scenario) ($f.Folder.Rows.Count -eq 4 -and
+                -not [IO.File]::Exists($signals.Request) -and -not [IO.File]::Exists($signals.Commit) -and
+                -not [IO.File]::Exists((Join-Path $f.Root 'app\guard-maintenance.json')))
+            [IO.File]::Open($exe,'Open','Write','None').Dispose()
+        } elseif ($scenario -in @('ADDED','MARKER')) {
+            $marker=Join-Path $f.Root 'app\guard-maintenance.json'
+            if ($scenario -eq 'MARKER') { [IO.File]::WriteAllText($marker,'prior') }
+            Throws ('snapshot rejects '+$scenario) {
+                PrepareLocalUpgrade $f.Root $f.Journal $f.Folder $setup
+            } 'LOCAL_UPGRADE_SNAPSHOT'
+            Check ('no tasks changed, journal or signal left on '+$scenario) ($f.Folder.Rows.Count -eq 4 -and
+                -not [IO.File]::Exists($signals.Request) -and -not [IO.File]::Exists($f.Journal))
+            if ($scenario -eq 'MARKER') { Check 'foreign maintenance retained' ([IO.File]::ReadAllText($marker) -ceq 'prior') }
+            [IO.File]::Open((Join-Path $f.Root 'app\NPEduTools.App.exe'),'Open','Write','None').Dispose()
+        } elseif ($scenario -in @('HOST-ONLY','OTHER-SESSION')) {
             if ($scenario -eq 'HOST-ONLY') { $script:upgradeRuntime=@($script:upgradeRuntime[1]) }
             else { $script:upgradeRuntime[0].SessionId=8 }
             Throws ('local upgrade must not take over '+$scenario) {

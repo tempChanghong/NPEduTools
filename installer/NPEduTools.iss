@@ -114,6 +114,7 @@ var
   MaintenanceScript, MaintenanceDirectory, MaintenanceFailure: String;
   MaintenanceActive, MaintenanceCompleted, ManagedUninstallFresh, ManagedUninstallLegacyUpgrade: Boolean;
   InstallHandoffStarted: Boolean;
+  UpgradeOrigin, UpgradeId, UpgradeSource: String;
   LocalUpgradeRequested, LocalUpgradeRestartAttempted, LocalUpgradeRestartUnconfirmed: Boolean;
 
 function GetCurrentProcessId: Cardinal;
@@ -126,16 +127,26 @@ end;
 
 { Diagnostic only. Never accept a caller-provided output path or read this as authorization. }
 procedure ReportUpgrade(Stage: String);
-var Id: String;
-    I: Integer;
+var I: Integer;
 begin
-  Log('Local upgrade: ' + Stage);
   if not LocalUpgradeRequested then Exit;
-  Id := ExpandConstant('{param:NPUPGRADEID|}');
-  if Length(Id) <> 32 then Exit;
-  for I := 1 to Length(Id) do
-    if Pos(Id[I], '0123456789abcdef') = 0 then Exit;
-  if not RegWriteStringValue(VersionRoot, VersionKey, 'LastLocalUpgrade', Id + ':' + Stage) then
+  if UpgradeId = '' then begin
+    UpgradeId := ExpandConstant('{param:NPUPGRADEID|}');
+    if Length(UpgradeId) <> 32 then UpgradeId := '';
+    for I := 1 to Length(UpgradeId) do
+      if Pos(UpgradeId[I], '0123456789abcdef') = 0 then begin
+        UpgradeId := '';
+        Break;
+      end;
+    if UpgradeId = '' then begin
+      UpgradeId := 'setup-' + ExtractFileName(ExpandConstant('{tmp}'));
+      if WizardSilent then UpgradeOrigin := 'silent' else UpgradeOrigin := 'interactive';
+    end else UpgradeOrigin := 'client';
+    RegQueryStringValue(VersionRoot, VersionKey, 'InstallerVersion', UpgradeSource);
+  end;
+  Log('Local upgrade: ' + UpgradeId + ' ' + UpgradeOrigin + ' ' + UpgradeSource +
+    ' -> {#InstallerVersion} protocol=1 ' + Stage);
+  if not RegWriteStringValue(VersionRoot, VersionKey, 'LastLocalUpgrade', UpgradeId + ':' + Stage) then
     Log('Could not record the local upgrade stage.');
 end;
 
@@ -299,6 +310,18 @@ begin
     end else if Pos('LOCAL_UPGRADE_POLICY:', MaintenanceFailure) > 0 then begin
       ReportUpgrade('POLICY');
       Result := '学校策略或现场验证未允许停止 NPEduTools，本次未更新。'
+    end else if Pos('LOCAL_UPGRADE_SNAPSHOT:', MaintenanceFailure) > 0 then begin
+      ReportUpgrade('SNAPSHOT');
+      Result := '原安装文件被占用或发生变化，未开始写入。请等待文件释放后重试。'
+    end else if Pos('LOCAL_UPGRADE_NO_REPLY:', MaintenanceFailure) > 0 then begin
+      ReportUpgrade('NO_REPLY');
+      Result := '未收到原桌面答复。请查看管理验证窗口及后台连接，本次未更新。'
+    end else if Pos('LOCAL_UPGRADE_EXPIRED:', MaintenanceFailure) > 0 then begin
+      ReportUpgrade('EXPIRED');
+      Result := '准备时间过长，本次未更新。请重新发起更新并完成验证。'
+    end else if Pos('LOCAL_UPGRADE_EXIT_TIMEOUT:', MaintenanceFailure) > 0 then begin
+      ReportUpgrade('EXIT_TIMEOUT');
+      Result := '原程序未及时退出，未开始写入。请核对原桌面与后台状态。'
     end else if Pos('LOCAL_UPGRADE_TIMEOUT:', MaintenanceFailure) > 0 then begin
       ReportUpgrade('TIMEOUT');
       Result := '等待教室端响应超时，请检查原桌面的管理验证窗口和后台状态。'
@@ -344,9 +367,15 @@ begin
     if not MaintenanceCommand('Restore') then
       SuppressibleMsgBox('守护未能自动恢复。' + #13#10 + MaintenanceFailure + #13#10 +
         '请保留记录并按 GUARD-MAINTENANCE.md 处理：' + MaintenanceDirectory, mbError, MB_OK, IDOK)
-    else if LocalUpgradeRequested and not LocalUpgradeRestartAttempted then begin
-      LocalUpgradeRestartAttempted := True;
-      if not MaintenanceCommand('RestartLocalUpgrade') then Log('Original application restart not confirmed: ' + MaintenanceFailure);
+    else begin
+      MaintenanceActive := False;
+      if LocalUpgradeRequested and not LocalUpgradeRestartAttempted then begin
+        LocalUpgradeRestartAttempted := True;
+        if not MaintenanceCommand('RestartLocalUpgrade') then begin
+          ReportUpgrade('RECOVERY');
+          Log('Original application restart not confirmed: ' + MaintenanceFailure);
+        end;
+      end;
     end;
   end;
 end;
@@ -449,6 +478,13 @@ begin
     if not RegWriteDWordValue(VersionRoot, VersionKey, 'ManagedUninstallLegacyUpgradePending', 1) then
       Result := '无法保留原绑定的升级状态，本次不继续。';
 #endif
+  { Interactive Setup may remain on the error page indefinitely. Unwind now. }
+  if (Result <> '') and LocalUpgradeRequested and MaintenanceActive then begin
+    RestoreGuardian;
+    if MaintenanceActive then ReportUpgrade('RECOVERY');
+    if MaintenanceActive or (MaintenanceFailure <> '') then
+      Result := Result + #13#10 + '原会话或守护恢复待核对，请检查维护记录。';
+  end;
 end;
 
 #ifndef InstallerTestId

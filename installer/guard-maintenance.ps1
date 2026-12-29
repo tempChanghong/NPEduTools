@@ -373,7 +373,57 @@ function CompleteInstalledGuard($Journal,$Folder,[string]$JournalPath) {
     catch { $Journal.Phase='Prepared';throw }
     [IO.File]::Delete($Journal.Marker)
 }
-function PrepareGuardMaintenance([string]$Root,[string]$JournalPath,$Folder,[switch]$RestoreTasksOnComplete) {
+# Hold ordinary files open without write/delete sharing across the legacy
+# READY window. Only path/hash pairs, never streams, belong in the journal.
+function UpgradeFiles([string]$App) {
+    $pending=[Collections.Generic.Stack[IO.DirectoryInfo]]::new()
+    $pending.Push([IO.DirectoryInfo]::new($App))
+    while ($pending.Count) {
+        $dir=$pending.Pop()
+        if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe application directory.' }
+        foreach ($child in $dir.EnumerateFileSystemInfos()) {
+            if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe application member.' }
+            if ($child -is [IO.DirectoryInfo]) { $pending.Push($child) } else { $child.FullName }
+        }
+    }
+}
+function OpenUpgradeSnapshot([string]$Root) {
+    $app=Join-Path $Root 'app'
+    $marker=Join-Path $app 'guard-maintenance.json'
+    $held=[Collections.Generic.Dictionary[string,IO.FileStream]]::new([StringComparer]::Ordinal)
+    $files=[Collections.Generic.List[object]]::new()
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try {
+        foreach ($path in (UpgradeFiles $app)) {
+            if ($path -ieq $marker) { throw 'Existing maintenance marker.' }
+            $stream=[IO.File]::Open($path,'Open','Read','Read')
+            $held.Add($path,$stream)
+            $digest=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','')
+            $files.Add([pscustomobject]@{Path=$path;Hash=$digest})
+        }
+        return [pscustomobject]@{App=$app;Marker=$marker;Held=$held;Files=$files.ToArray()}
+    } catch {
+        foreach ($stream in $held.Values) { $stream.Dispose() }
+        throw 'LOCAL_UPGRADE_SNAPSHOT: Cannot reserve the installed files for a safe upgrade.'
+    } finally { $sha.Dispose() }
+}
+function AssertUpgradeSnapshot($Snapshot,[switch]$Prepared) {
+    $count=0
+    foreach ($path in (UpgradeFiles $Snapshot.App)) {
+        if ($Prepared -and $path -ieq $Snapshot.Marker) { continue }
+        if (-not $Snapshot.Held.ContainsKey($path)) { throw 'LOCAL_UPGRADE_SNAPSHOT: Application files changed.' }
+        $count++
+    }
+    if ($count -ne $Snapshot.Held.Count) { throw 'LOCAL_UPGRADE_SNAPSHOT: Application files missing.' }
+}
+function CheckUpgradeBudget($Budget) {
+    # Protocol 1: a grant lives 60s from issue, the request 120s from publication.
+    # Keep headroom for a late READY and the final Host authorization check.
+    if ($Budget -and ($Budget.Ready.Elapsed.TotalSeconds -ge 40 -or $Budget.Request.Elapsed.TotalSeconds -ge 105)) {
+        throw 'LOCAL_UPGRADE_EXPIRED: Handoff preparation exceeded its safe window.'
+    }
+}
+function PrepareGuardMaintenance([string]$Root,[string]$JournalPath,$Folder,[switch]$RestoreTasksOnComplete,$Snapshot,$Budget) {
     $members=@(GuardPlans (CurrentGuardTasks $Folder) $Root)
     $processes=@(OwnedGuardProcesses $Root)
     $instances=@($processes | ForEach-Object { GuardProcessInstance $_ })
@@ -384,7 +434,9 @@ function PrepareGuardMaintenance([string]$Root,[string]$JournalPath,$Folder,[swi
         }
     }
     $journal=[pscustomobject]@{Id=[guid]::NewGuid().ToString('N');Root=$Root;Marker=(Join-Path $Root 'app\guard-maintenance.json');JournalPath=$JournalPath;Phase='Prepared';RestoreTasksOnComplete=[bool]$RestoreTasksOnComplete;Tasks=$members;Instances=@();Files=@()}
-    if ([IO.Directory]::Exists((Join-Path $Root 'app'))) {
+    if ($Snapshot) {
+        $journal.Files=$Snapshot.Files
+    } elseif ([IO.Directory]::Exists((Join-Path $Root 'app'))) {
         foreach($file in @(Get-ChildItem -LiteralPath (Join-Path $Root 'app') -File -Recurse -Force)) {
             $journal.Files+= [pscustomobject]@{Path=$file.FullName;Hash=(GuardFileFingerprint $file.FullName)}
         }
@@ -404,6 +456,7 @@ function PrepareGuardMaintenance([string]$Root,[string]$JournalPath,$Folder,[swi
         $journal.Instances+=[pscustomobject]@{Key=$first.Key;Data=$data;Generation=$generation;PreviousStop=(GuardFileSnapshot (Join-Path $data 'stop.json'));Written=$false;WasRunning=$running}
     }
     if ($processes.Count -gt 0 -and $members.Count -eq 0) { throw 'Running guardian has no owned tasks; use manual maintenance.' }
+    if ($Snapshot) { AssertUpgradeSnapshot $Snapshot; CheckUpgradeBudget $Budget }
     # CreateNew never takes over an earlier interrupted installer transaction.
     $parent=Split-Path $journal.Marker
     if (-not [IO.Directory]::Exists($parent)) { [IO.Directory]::CreateDirectory($parent) | Out-Null }
@@ -420,6 +473,7 @@ function PrepareGuardMaintenance([string]$Root,[string]$JournalPath,$Folder,[swi
                 WriteGuardJson (Join-Path $instance.Data 'stop.json') @{Generation=$instance.Generation;Reason='Maintenance';InstallerTransaction=$journal.Id}
             }
         }
+        CheckUpgradeBudget $Budget
         foreach($task in $members) { $Folder.DeleteTask($task.Name,0) }
         $deadline=[Diagnostics.Stopwatch]::StartNew()
         while (@(OwnedGuardProcesses $Root).Count -gt 0) {
@@ -565,6 +619,12 @@ function PrepareLocalUpgrade([string]$Root,[string]$JournalPath,$Folder,$Setup) 
         InvokeLocalUpgradeHandoff $Root $JournalPath $Folder $Setup $paths
     } finally { $lock.Dispose() }
 }
+function RecordHandoffStage([string]$Stage) {
+    if (-not $traceClock) { return }
+    try {
+        [IO.File]::AppendAllText($traceFile,("$($traceClock.ElapsedMilliseconds) $Stage" + [Environment]::NewLine))
+    } catch { } # Diagnostic only. Never change a maintenance decision.
+}
 function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$Setup,$Paths) {
     if ($Setup.HasExited) { throw 'The owning setup exited before maintenance began.' }
     $runtime=@(OwnedLocalUpgradeRuntime $Root)
@@ -593,41 +653,64 @@ function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$S
         Where-Object { $_.Role -eq 'App' -and $_.Endpoint -ceq 'default' -and $_.Sid -ceq $sid })
     if ($appTask.Count -ne 1) { throw 'LOCAL_UPGRADE_UNAVAILABLE: Cannot verify the original application task.' }
     $nonce=[guid]::NewGuid().ToString('N')
-    WriteLocalUpgradeSignal $Paths.Request @($nonce,[string]$Setup.Id) $false
+    $traceFile=Join-Path (Split-Path $JournalPath) 'handoff-ms.txt'
+    $traceClock=[Diagnostics.Stopwatch]::StartNew()
+    RecordHandoffStage 'SNAPSHOT'
+    $snapshot=OpenUpgradeSnapshot $Root
+    $published=$false
     try {
+        if ($Setup.HasExited) { throw 'The owning setup exited before handoff.' }
         $deadline=[Diagnostics.Stopwatch]::StartNew()
+        WriteLocalUpgradeSignal $Paths.Request @($nonce,[string]$Setup.Id) $false
+        $published=$true
+        RecordHandoffStage 'REQUEST'
         while ((ReadLocalUpgradeDecision $Paths.Ready $nonce) -ne 'READY') {
             if ($Setup.HasExited -or $deadline.Elapsed.TotalSeconds -ge 90) {
-                throw 'LOCAL_UPGRADE_TIMEOUT: Timed out waiting for the classroom desktop to reserve the local upgrade.'
+                throw 'LOCAL_UPGRADE_NO_REPLY: Timed out waiting for the classroom desktop to reserve the local upgrade.'
             }
             Start-Sleep -Milliseconds 150
         }
         if ($Setup.HasExited) { throw 'The owning setup exited before guardian maintenance.' }
-        PrepareGuardMaintenance $Root $JournalPath $Folder -RestoreTasksOnComplete
+        RecordHandoffStage 'READY'
+        $budget=@{Ready=[Diagnostics.Stopwatch]::StartNew();Request=$deadline}
+        PrepareGuardMaintenance $Root $JournalPath $Folder -RestoreTasksOnComplete -Snapshot $snapshot -Budget $budget
         $current=@(OwnedLocalUpgradeRuntime $Root)
         foreach ($original in $runtime) {
             if (-not @($current | Where-Object { $_.ProcessId -eq $original.ProcessId -and $_.CreationDate -eq $original.CreationDate }).Count) {
                 throw 'The original desktop or Host changed during the upgrade handoff.'
             }
         }
-        if ($current.Count -ne $runtime.Count -or $Setup.HasExited -or $deadline.Elapsed.TotalSeconds -ge 110 -or
+        AssertUpgradeSnapshot $snapshot -Prepared
+        CheckUpgradeBudget $budget
+        if ($current.Count -ne $runtime.Count -or $Setup.HasExited -or
             (ReadLocalUpgradeDecision $Paths.Ready $nonce) -ne 'READY') { throw 'The local upgrade handoff expired.' }
         WriteGuardJson (Join-Path (Split-Path $JournalPath) 'local-upgrade-restart.json') @{
             Sid=$sid;Session=$session;AppTask=$appTask[0];Nonce=$nonce
         }
+        CheckUpgradeBudget $budget
         WriteLocalUpgradeSignal $Paths.Commit @($nonce) $true
+        RecordHandoffStage 'COMMIT'
         $exitDeadline=[Diagnostics.Stopwatch]::StartNew()
         do {
             $null=ReadLocalUpgradeDecision $Paths.Ready $nonce
             if (@(OwnedLocalUpgradeRuntime $Root).Count -eq 0) { break }
             if ($Setup.HasExited -or $exitDeadline.Elapsed.TotalSeconds -ge 12) {
-                throw 'LOCAL_UPGRADE_TIMEOUT: Timed out waiting for the desktop and Host to exit. No process was forced to close.'
+                throw 'LOCAL_UPGRADE_EXIT_TIMEOUT: Timed out waiting for the desktop and Host to exit. No process was forced to close.'
             }
             Start-Sleep -Milliseconds 150
         } while ($true)
+        RecordHandoffStage 'EXITED'
+        AssertUpgradeSnapshot $snapshot -Prepared
     } finally {
-        RemoveLocalUpgradeSignals $Paths $nonce
+        foreach ($stream in $snapshot.Held.Values) { $stream.Dispose() }
+        if ($published) { RemoveLocalUpgradeSignals $Paths $nonce }
     }
+    # Fail before Setup writes anything if another reader still owns the files.
+    foreach ($file in $snapshot.Files) {
+        try { [IO.File]::Open($file.Path,'Open','Read','None').Dispose() }
+        catch { throw 'LOCAL_UPGRADE_SNAPSHOT: Application files still in use.' }
+    }
+    RecordHandoffStage 'RELEASED'
 }
 function RestartLocalUpgrade([string]$Root,$Journal,[string]$Directory,$Folder) {
     $path=Join-Path $Directory 'local-upgrade-restart.json'
