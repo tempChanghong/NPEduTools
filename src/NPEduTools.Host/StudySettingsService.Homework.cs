@@ -63,11 +63,18 @@ public sealed partial class StudySettingsService
     {
         lock (_sync)
         {
-            Tick();
-            if (ContinuingOffline && code is "HOMEWORK_OFFLINE" or "TEMPORARILY_UNAVAILABLE" or "RATE_LIMITED") return;
-            if (code == "HOMEWORK_REFRESH_UNAVAILABLE" && _homeworkId is not null &&
-                HomeworkContext() is { Eligible: true, Date: { } date } && date == _homeworkDate)
-                return; // Retain the last confirmed snapshot without renewing its age.
+            // The homework loop can observe the outage before the configuration loop.
+            // Only peek at execution here: a failed read must never start a due window.
+            Tick(false);
+            if (_homeworkId is not null && _settings?.Homework.Enabled == true &&
+                HomeworkContext() is { Eligible: true, Date: { } date } context && date == _homeworkDate)
+            {
+                if (code == "HOMEWORK_REFRESH_UNAVAILABLE") return;
+                if (code is "HOMEWORK_OFFLINE" or "TEMPORARILY_UNAVAILABLE" or "RATE_LIMITED" &&
+                    !context.Manual && _running is { Completed: false } running &&
+                    _state.Phase == "Active" && running.Window == _state.Window)
+                    return; // HomeworkState still enforces normal expiry while configuration is fresh.
+            }
             ClearHomework(code == "STUDY_HOMEWORK_UNSUPPORTED" ? "UNSUPPORTED" : "UNAVAILABLE");
         }
     }

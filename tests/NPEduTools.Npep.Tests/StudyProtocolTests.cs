@@ -28,7 +28,7 @@ public sealed class StudyProtocolTests
     }
     [Theory]
     [InlineData("valid", null)] [InlineData("correlation", "INVALID_RESPONSE")]
-    [InlineData("oversize", "INVALID_RESPONSE")] [InlineData("redirect", "REDIRECT_REJECTED")]
+    [InlineData("oversize", "INVALID_RESPONSE")] [InlineData("redirect", "TEMPORARILY_UNAVAILABLE")]
     [InlineData("old server", "STUDY_UNSUPPORTED")] [InlineData("wrong version", "INVALID_RESPONSE")]
     public async Task Transport_is_bounded_versioned_and_correlated(string fault, string? expected)
     {

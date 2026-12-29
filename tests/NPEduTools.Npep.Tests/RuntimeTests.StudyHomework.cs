@@ -22,8 +22,12 @@ public sealed partial class RuntimeTests
         { NpepStudyProtocol.Validate("homeworkSnapshot",payload); AppliedId = snapshotId; Interlocked.Increment(ref Applied); }
     }
 
-    [Fact]
-    public async Task Background_homework_refresh_honors_retry_after_and_recovers_before_normal_refresh_interval()
+    [Theory]
+    [InlineData(429)]
+    [InlineData(200)]
+    [InlineData(408)]
+    [InlineData(302)]
+    public async Task Background_homework_refresh_honors_retry_after_and_recovers_before_normal_refresh_interval(int status)
     {
         using var dir = new TestDirectory(); var server = new FakeServer(); var time = new ReceiptTime();
         using (var paired = new NpepDevice(dir.Path, server.Api)) await server.ActivateAsync(paired);
@@ -42,7 +46,8 @@ public sealed partial class RuntimeTests
             if (!path.EndsWith("/study-settings/homework", StringComparison.Ordinal)) return await server.Send(request);
             if (Interlocked.Increment(ref reads) == 1)
             {
-                var response = await HomeworkReply(request, new(), "RATE_LIMITED", 429);
+                var response = status == 429 ? await HomeworkReply(request, new(), "RATE_LIMITED", 429) :
+                    new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent("<html>gateway</html>") };
                 response.Headers.RetryAfter = new(TimeSpan.FromSeconds(9));
                 return response;
             }

@@ -126,6 +126,37 @@ public sealed class StudyHomeworkTests
         Assert.Throws<NpepException>(() => service.ApplyStudyHomework(JsonNode.Parse(bytes)!.AsObject(), bytes, id));
         service.BindStudy(null); Assert.Null(service.StudyHomeworkRequest()); Assert.Null(service.Snapshot().Homework!.SnapshotId);
     }
+    [Theory]
+    [InlineData("AUTH_INVALID")]
+    [InlineData("SESSION_SUPERSEDED")]
+    [InlineData("scope")]
+    [InlineData("disabled")]
+    public async Task A_same_version_refresh_cannot_restore_homework_after_invalidation(string reason)
+    {
+        var config = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures/study-device-cases.json")))![0]!["value"]!.AsObject();
+        var clock = new Clock();
+        await using var service = new StudySettingsService(() => SchoolClockFrame.Unavailable("test"), () => false, clock, false);
+        service.ManualHomeworkNow = () => new DateTimeOffset(2026, 10, 12, 19, 0, 0, TimeSpan.Zero);
+        service.BindStudy(config["identity"]!.ToJsonString());
+        service.ApplyStudy(config);
+        var snapshot = new StudyHomeworkSnapshot(config.Text("version"), "2026-10-12", [Work("one", "题 1")]);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, Protocol.Json);
+        service.ApplyStudyHomework(JsonNode.Parse(bytes)!.AsObject(), bytes,
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)));
+        Assert.Equal("READY", service.Snapshot().Homework!.State);
+        if (reason is "scope" or "disabled")
+        {
+            var updated = config.Copy();
+            if (reason == "scope") updated["scope"]!["classId"] = "other";
+            else updated["effective"]!["settings"]!["homework"]!["enabled"] = false;
+            service.ApplyStudy(updated);
+        }
+        else service.StudyFailed(reason);
+        // No UI poll between invalidation and recovery to clear the stale cache for us.
+        service.ApplyStudy(config);
+        Assert.Null(service.Snapshot().Homework!.SnapshotId);
+    }
+
     [Fact]
     public void Contract_rejects_duplicate_ids_fields_invalid_calendar_and_local_scope_injection()
     {

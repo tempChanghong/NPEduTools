@@ -59,6 +59,12 @@ public sealed partial class RuntimeTests
     [Theory]
     [InlineData("transport", 2, null)]
     [InlineData("gateway", 2, null)]
+    [InlineData("html", 2, null)]
+    [InlineData("timeout-page", 2, null)]
+    [InlineData("deadline", 2, null)]
+    [InlineData("redirect", 2, null)]
+    [InlineData("structured-timeout", 1, "INSTANCE_MISMATCH")]
+    [InlineData("gateway-backoff", 1, "TEMPORARILY_UNAVAILABLE")]
     [InlineData("rate-limited", 1, "RATE_LIMITED")]
     [InlineData("revoked", 1, "AUTH_INVALID")]
     public async Task Study_configuration_recovers_a_short_read_failure_without_replaying_receipts(string fault, int reads, string? expected)
@@ -76,6 +82,13 @@ public sealed partial class RuntimeTests
                 if (requests.Count == 1)
                 {
                     if (fault == "transport") throw new HttpRequestException("Isolated read reset");
+                    if (fault == "deadline") throw new OperationCanceledException("Synthetic read deadline");
+                    if (fault == "gateway-backoff") return new(HttpStatusCode.OK) {
+                        Content = new StringContent("<html>gateway</html>"), Headers = { RetryAfter = new(TimeSpan.FromSeconds(25)) } };
+                    if (fault == "html") return new(HttpStatusCode.OK) { Content = new StringContent("<html>gateway</html>") };
+                    if (fault == "timeout-page") return new(HttpStatusCode.RequestTimeout) { Content = new StringContent("<html>timeout</html>") };
+                    if (fault == "redirect") return new(HttpStatusCode.Redirect) { Headers = { Location = new Uri("https://other.invalid/") } };
+                    if (fault == "structured-timeout") return await StudyReply(request, new(), "INSTANCE_MISMATCH", 408);
                     if (fault == "gateway") return new(HttpStatusCode.BadGateway) { Content = new StringContent("<html>gateway restarting</html>") };
                     return await StudyReply(request, new(), fault == "revoked" ? "AUTH_INVALID" : "RATE_LIMITED", fault == "revoked" ? 401 : 429);
                 }
@@ -97,7 +110,7 @@ public sealed partial class RuntimeTests
         {
             var error = await Assert.ThrowsAsync<NpepException>(() => runtime.StudyCycleAsync(study, CancellationToken.None));
             Assert.Equal(expected, error.Code);
-            if (fault == "rate-limited")
+            if (fault is "rate-limited" or "gateway-backoff")
             {
                 Assert.Equal(25, error.RetryAfterSeconds);
                 await runtime.StudyCycleAsync(study, CancellationToken.None); // Normal cadence must respect the server's wait.
@@ -107,7 +120,7 @@ public sealed partial class RuntimeTests
         Assert.Equal(reads, requests.Distinct().Count());
         Assert.Equal(expected is null ? 1 : 0, receipts);
         Assert.Equal(expected is null ? 1 : 0, study.Applied);
-        if (fault == "rate-limited")
+        if (fault is "rate-limited" or "gateway-backoff")
         {
             time.Advance(TimeSpan.FromSeconds(25));
             await runtime.StudyCycleAsync(study, CancellationToken.None);
@@ -199,6 +212,8 @@ public sealed partial class RuntimeTests
     [InlineData("resume-exchange", "deadline", 0, true)]
     [InlineData("configuration", "TEMPORARILY_UNAVAILABLE", 503, false)]
     [InlineData("receipt", "POLICY_CHANGED", 409, false)]
+    [InlineData("receipt", "INVALID_RESPONSE", 200, false)]
+    [InlineData("execution", "REDIRECT_REJECTED", 307, false)]
     [InlineData("execution", "AUTH_INVALID", 401, false)]
     [InlineData("resume-exchange", "INVALID_RESPONSE", 503, true)]
     [InlineData("resume-exchange", "paused", 503, false)]
@@ -227,6 +242,7 @@ public sealed partial class RuntimeTests
                         Npep: new("pause", activeRuntime.Snapshot().Revision))).Outcome);
                 if (error == "transport") throw new HttpRequestException("Synthetic transport failure");
                 if (error == "deadline") throw new OperationCanceledException("Synthetic request deadline");
+                if (status is 200 or 307) return new((HttpStatusCode)status) { Content = new StringContent("<html>gateway</html>") };
                 response = Fixtures.Reply(request, new(), error == "paused" ? "TEMPORARILY_UNAVAILABLE" : error, status);
             }
             else
