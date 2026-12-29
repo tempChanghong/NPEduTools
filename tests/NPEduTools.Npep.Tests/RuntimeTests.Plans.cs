@@ -27,7 +27,7 @@ public sealed partial class RuntimeTests
         public JsonObject? Operation, Received;
         public bool LoseGrant, LoseResult, DifferentGrant;
         public NpepApi Api(string origin) => new(origin, new Handler(Send));
-        private async Task<HttpResponseMessage> Send(HttpRequestMessage request)
+        public async Task<HttpResponseMessage> Send(HttpRequestMessage request)
         {
             if (!request.Headers.GetValues("X-NPEP-Version").Contains("0.5")) return await server.Send(request);
             string path = request.RequestUri!.AbsolutePath["/api/v2/npep/".Length..];
@@ -68,6 +68,96 @@ public sealed partial class RuntimeTests
             return new(HttpStatusCode.OK) { Content = new StringContent(new JsonObject { ["protocolVersion"] = "0.5", ["requestId"] = request.Headers.GetValues("X-Request-Id").Single(),
                 ["serverTime"] = NpepRuntimeProtocol.UtcNow(), ["data"] = data }.ToJsonString()) };
         }
+    }
+
+    [Theory]
+    [InlineData("exam-plan-status", "resume")]
+    [InlineData("exam-plans", "resume")]
+    [InlineData("exam-plans", "cancel")]
+    [InlineData("exam-plans", "replace")]
+    [InlineData("exam-plans", "late-401")]
+    [InlineData("grant", "resume")]
+    [InlineData("grant", "late-network-error")]
+    [InlineData("grant", "cancel")]
+    [InlineData("result", "resume")]
+    public async Task Slow_plan_exchange_allows_heartbeat_and_discards_retired_replies(string stage, string change)
+    {
+        using var dir = new TestDirectory();
+        var server = new FakeServer(); var wire = new PlanWire(server); var effects = new PlanEffects();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancellation = new CancellationTokenSource();
+        NpepDevice? device = null;
+        async Task<HttpResponseMessage> Send(HttpRequestMessage request)
+        {
+            var reply = await wire.Send(request);
+            if (request.RequestUri!.Segments[^1] == stage && entered.TrySetResult())
+            {
+                await release.Task;
+                if (change == "late-401") reply.StatusCode = HttpStatusCode.Unauthorized;
+                if (change == "late-network-error")
+                {
+                    reply.Dispose();
+                    throw new HttpRequestException("Lost grant after replacement");
+                }
+            }
+            return reply;
+        }
+        await using var runtime = new NpepRuntime(() => device = new(dir.Path, origin => new(origin, new Handler(Send))),
+            "test", Sample, plans: effects);
+        async Task Connect()
+        {
+            await Command(runtime, "inspect"); await Command(runtime, "pair", server);
+            await Command(runtime, "poll"); await Command(runtime, "confirm", server);
+            await Until(() => runtime.PlanPolicy().CanEnable);
+        }
+        await Connect();
+        if (stage == "grant")
+        {
+            await runtime.PlanCycleAsync(default);
+            wire.Operation!["state"] = "START_REQUESTED"; wire.Operation["dataBase64"] = null;
+            wire.Received = null;
+        }
+        int prepared = effects.Prepares;
+        var cycle = runtime.PlanCycleAsync(cancellation.Token);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            var heartbeat = await device!.ReportAsync(NpepStatusReader.Map(Sample(), "test"), 0).WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(2, heartbeat.Number("acceptedSequence"));
+            if (change == "cancel") cancellation.Cancel();
+            else if (change == "resume")
+            {
+                await Command(runtime, "pause"); await Command(runtime, "resume");
+                await Until(() => runtime.PlanPolicy().CanEnable);
+            }
+            else
+            {
+                await Command(runtime, "unpair");
+                server = new FakeServer(); wire = new PlanWire(server);
+                await Connect();
+                await runtime.PlanCycleAsync(default); // New pairing completes before the old response.
+                prepared++;
+                Assert.Equal(prepared, effects.Prepares);
+            }
+        }
+        finally
+        {
+            release.TrySetResult();
+            await Record.ExceptionAsync(() => cycle); // Drain before disposing the journal even on timeout.
+        }
+        if (change == "cancel") await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cycle);
+        else Assert.Equal("SESSION_SUPERSEDED", (await Assert.ThrowsAsync<NpepException>(() => cycle)).Code);
+        Assert.Equal(stage == "result" ? 1 : prepared, effects.Prepares);
+        Assert.Equal(0, effects.Starts);
+        if (stage == "grant" && change != "late-network-error") Assert.Null(wire.Received);
+        if (change == "late-network-error")
+        {
+            var journal = new NpepPlanJournal(dir.Path).State!;
+            Assert.Equal(wire.Operation!.Text("operationId"), journal.Text("operationId"));
+            Assert.Equal("PREPARED", journal["result"]!.AsObject().Text("state"));
+        }
+        Assert.Equal("ACTIVE", device!.View().Text("state"));
     }
 
     [Theory]

@@ -22,7 +22,11 @@ public sealed partial class NpepRuntime
                         await NoiseCycleAsync(noise, _lifetime.Token);
                     else noise.Observe(); // Keeps bounded crash checkpoints while offline; never starts capture.
                 }
-                catch (Exception e) when (Handled(e) || e is InvalidDataException) { /* Retry transport; effects are journalled by the Host. */ }
+                catch (Exception e) when (Handled(e) || e is InvalidDataException)
+                {
+                    if (e is NpepException { Status: 401 } refusal)
+                        Publish("STOPPED", "设备授权已失效，学校互联已停止。", refusal.Code, requireSuspended: true);
+                }
                 try { await Task.Delay(TimeSpan.FromSeconds(3), _lifetime.Token); }
                 catch (OperationCanceledException) { break; }
             }
@@ -31,15 +35,17 @@ public sealed partial class NpepRuntime
 
     internal async Task NoiseCycleAsync(INpepNoise noise, CancellationToken token)
     {
+        long revision = Snapshot().Revision;
+        void RequireOriginalConnection() => RequireConnectionRevision(revision, token, requireOnline: true);
         var context = await _device!.ControlContextAsync(Guid.Empty, token);
+        RequireOriginalConnection();
         noise.Bind(context["identity"]!.ToJsonString());
         long sent = Stopwatch.GetTimestamp();
         var reply = await _device.NoiseAsync(new JsonObject {
             ["requestId"] = NpepProtocol.Id(), ["context"] = context.DeepClone(), ["sequence"] = ++_noiseSequence,
             ["status"] = noise.Observe(), ["reports"] = noise.Reports(), ["receipts"] = noise.Receipts()
         }, token);
-        var latest = await _device.ControlContextAsync(Guid.Empty, token);
-        if (!JsonNode.DeepEquals(context, latest)) throw new NpepException("SESSION_SUPERSEDED");
+        RequireOriginalConnection();
         noise.Acknowledge(reply);
         // Publish the new Host's 0.6 context first; management must not pin it to the previous Host's aggregate.
         if (noise is INpepNoiseManagement management)
@@ -49,14 +55,15 @@ public sealed partial class NpepRuntime
                 await _device.NoiseManagementAsync("status", new JsonObject { ["requestId"] = NpepProtocol.Id(),
                     ["context"] = context.DeepClone(), ["protection"] = management.ObserveProtection() }, token);
             }
-            catch (Exception e) when (Handled(e))
+            catch (Exception e) when (Handled(e) && e is not NpepException { Status: 401 }
+                and not NpepException { Code: "SESSION_SUPERSEDED" or "DEVICE_SUSPENDED" })
             {
                 // Registration is advisory, never authority. Its failure must not block
                 // manual commands; protected STOP still requires the separate online grant.
-                // Terminal authentication also changes Snapshot(), so Authorize fails closed.
             }
         }
         if (reply["command"] is not JsonObject command) return;
+        RequireOriginalConnection();
         double remaining = (DateTimeOffset.Parse(command.Text("expiresAt")) - DateTimeOffset.Parse(reply.Text("serverTime"))).TotalSeconds;
         bool managed = false;
         if (noise is INpepNoiseManagement protectedNoise && protectedNoise.RequiresManagement(command))
@@ -67,17 +74,16 @@ public sealed partial class NpepRuntime
                     ["context"] = context.DeepClone(), ["commandId"] = command["commandId"]!.DeepClone(),
                     ["instanceId"] = command["instanceId"]!.DeepClone(), ["revision"] = command["revision"]!.DeepClone(),
                     ["sessionId"] = command["sessionId"]!.DeepClone() }, token);
-                latest = await _device.ControlContextAsync(Guid.Empty, token);
-                if (!JsonNode.DeepEquals(context, latest)) throw new NpepException("SESSION_SUPERSEDED");
                 managed = true;
             }
-            catch (NpepException e) when (e.Code is "MANAGEMENT_REQUIRED" or "MANAGEMENT_UNSUPPORTED")
+            catch (NpepException e) when (e.Status != 401 && e.Code is "MANAGEMENT_REQUIRED" or "MANAGEMENT_UNSUPPORTED")
             { /* Execute the untrusted path to persist an explicit rejected receipt. */ }
         }
         void Authorize() {
-            if (Snapshot() is not { State: "ACTIVE", Connection: "ONLINE", ReportingPaused: false, Busy: false }) throw new NpepException("CONTROL_OFFLINE");
+            RequireOriginalConnection();
             if (Stopwatch.GetElapsedTime(sent).TotalSeconds >= remaining) throw new NpepException("COMMAND_EXPIRED");
         }
+        RequireOriginalConnection();
         if (managed) ((INpepNoiseManagement)noise).ExecuteManaged(command, Authorize);
         else noise.Execute(command, Authorize);
     }

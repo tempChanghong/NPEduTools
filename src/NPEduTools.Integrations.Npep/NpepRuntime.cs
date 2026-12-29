@@ -94,6 +94,20 @@ public sealed partial class NpepRuntime : IAsyncDisposable
     private bool HasFreshStatusReceipt() => _state.LastReceivedAt is not null && _receivedAt is { } timestamp &&
         _receiptTime.GetElapsedTime(timestamp) < TimeSpan.FromSeconds(60);
 
+    // A pause/resume or replacement can return to ACTIVE with identical wire IDs.
+    // Fence local effects as well as HTTP responses. Normal heartbeats keep the revision.
+    private void RequireConnectionRevision(long revision, CancellationToken token, bool requireOnline = false)
+    {
+        token.ThrowIfCancellationRequested();
+        lock (_sync)
+        {
+            if (_state.State != "ACTIVE" || _state.ReportingPaused) throw new NpepException("DEVICE_SUSPENDED");
+            if (_state.Revision != revision || _state.Busy) throw new NpepException("SESSION_SUPERSEDED");
+            if (requireOnline && (_state.Connection != "ONLINE" || !HasFreshStatusReceipt()))
+                throw new NpepException("CONTROL_OFFLINE");
+        }
+    }
+
     public HostResponse Handle(HostRequest request)
     {
         if (request.Capability == "npep.diagnostics") return new(Protocol.Version, request.RequestId, "Succeeded", null,

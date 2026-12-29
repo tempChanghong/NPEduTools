@@ -59,6 +59,8 @@ public sealed partial class NpepRuntime
                 {
                     // Transport failures retry only observation / result delivery. The journal fences effects.
                     if (e is IOException or UnauthorizedAccessException or InvalidDataException) _planError = "JOURNAL_UNAVAILABLE";
+                    if (e is NpepException { Status: 401 } refusal)
+                        Publish("STOPPED", "设备授权已失效，学校互联已停止。", refusal.Code, requireSuspended: true);
                 }
                 try { await Task.Delay(TimeSpan.FromSeconds(10), _lifetime.Token); }
                 catch (OperationCanceledException) { break; }
@@ -68,24 +70,29 @@ public sealed partial class NpepRuntime
 
     internal async Task PlanCycleAsync(CancellationToken token)
     {
+        long revision = Snapshot().Revision;
         var policy = PlanPolicy();
         var context = await _device!.ControlContextAsync(policy.ControlEpoch, token);
+        RequireConnectionRevision(revision, token);
         var status = _plans!.Observe();
         status["enabled"] = policy.Allowed;
         status["consentId"] = policy.ConsentId.ToString("D"); status["policyRevision"] = policy.Revision;
-        await _device.PlanAsync("device/exam-plan-status", "ack", new JsonObject
+        await _device.PlanAsync(context, "device/exam-plan-status", "ack", new JsonObject
         {
             ["requestId"] = NpepProtocol.Id(), ["context"] = context.DeepClone(), ["sequence"] = ++_planSequence, ["status"] = status
         }, "reportRequest", token);
         if (!policy.Allowed || !policy.CanEnable || _planJournal is null) return;
-        var poll = await _device.PlanAsync("device/exam-plans", "poll", null, null, token);
+        RequireConnectionRevision(revision, token);
+        var poll = await _device.PlanAsync(context, "device/exam-plans", "poll", null, null, token);
         if (poll["item"] is not JsonObject op || !JsonNode.DeepEquals(context, op["context"])) return;
         if (op.Text("state") == "PREPARED") return;
         bool start = op.Text("state") is "START_REQUESTED" or "START_AUTHORIZED";
         if (!start && op.Text("state") != "QUEUED") return;
         string stage = start ? "start" : "prepare";
+        RequireConnectionRevision(revision, token);
         var journal = _planJournal.State;
         bool recovery = journal?.Text("operationId") == op.Text("operationId") && journal.Text("stage") == stage;
+        if (recovery && !JsonNode.DeepEquals(journal!["context"], context)) throw new NpepException("SESSION_SUPERSEDED");
         JsonObject result;
         if (recovery && journal!["result"] is JsonObject saved) result = (JsonObject)saved.DeepClone();
         else
@@ -100,6 +107,7 @@ public sealed partial class NpepRuntime
             {
                 void Authorize()
                 {
+                    RequireConnectionRevision(revision, token);
                     var current = PlanPolicy();
                     if (!current.Allowed || !current.CanEnable || current.Revision != op.Number("policyRevision") ||
                         current.ConsentId.ToString("D") != op.Text("consentId") || current.ControlEpoch != policy.ControlEpoch)
@@ -112,7 +120,7 @@ public sealed partial class NpepRuntime
                     long began = Stopwatch.GetTimestamp(); double seconds = 25;
                     if (start)
                     {
-                        var grant = await _device.PlanAsync($"device/exam-plans/{op.Text("operationId")}/grant", "grantResponse",
+                        var grant = await _device.PlanAsync(context, $"device/exam-plans/{op.Text("operationId")}/grant", "grantResponse",
                             new() { ["requestId"] = NpepProtocol.Id(), ["context"] = context.DeepClone() }, "deviceRequest", token);
                         if (((JsonObject)grant["grant"]!).Text("operationId") != op.Text("operationId")) throw new NpepException("INVALID_RESPONSE");
                         result["grantId"] = grant["grant"]!["grantId"]!.DeepClone();
@@ -128,16 +136,24 @@ public sealed partial class NpepRuntime
                     }, token);
                     foreach (string field in new[] { "state", "summary", "sessionId", "reasonCode" }) result[field] = outcome[field]?.DeepClone();
                 }
+                // A retired exchange must not upload a result through a replacement connection.
+                // Leave the durable intent in place so a lost grant cannot cause a second start.
+                catch (NpepException e) when (e.Status == 401 || e.Code is "SESSION_SUPERSEDED" or "DEVICE_SUSPENDED") { throw; }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (NpepException e)
                 {
                     // A network failure during grant may already have authorized a start; never claim no effect.
-                    result["reasonCode"] = e.Code is "POLICY_CHANGED" or "SESSION_SUPERSEDED" or "EXPIRED" or "INITIATOR_NO_LONGER_AUTHORIZED" or
+                    result["reasonCode"] = e.Code is "POLICY_CHANGED" or "EXPIRED" or "INITIATOR_NO_LONGER_AUTHORIZED" or
                         "STATE_CHANGED" or "CONTROL_DISABLED" or "PLAN_EXPIRED" or "PLAYER_BUSY" or "PLAYER_UNKNOWN" ? e.Code : "UNKNOWN_RESULT";
                 }
                 catch (Exception e) when (Handled(e)) { }
             }
+            // A late transport failure has no response to validate. Do not overwrite
+            // another connection's journal with an UNKNOWN result from this cycle.
+            RequireConnectionRevision(revision, token);
             journal["result"] = result.DeepClone(); _planJournal.Save(journal);
         }
-        await _device.PlanAsync($"device/exam-plans/{op.Text("operationId")}/result", "ack", result, "resultRequest", token);
+        RequireConnectionRevision(revision, token);
+        await _device.PlanAsync(context, $"device/exam-plans/{op.Text("operationId")}/result", "ack", result, "resultRequest", token);
     }
 }
