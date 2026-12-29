@@ -161,6 +161,7 @@ jobs:
             NPEduTools/.artifacts/noise-schedule-tests/**/result.json
             NPEduTools/.artifacts/desktop-field-fixes/**/result.json
             NPEduTools/.artifacts/noise-schedule-tests/**/suite-*.log
+            NPEduTools/.artifacts/noise-schedule-tests/run-*/guard.trx
             NPEduTools/.artifacts/noise-schedule-tests/display-*/**/*.json
             NPEduTools/.artifacts/noise-schedule-tests/management-*/**/*.json
             NPEduTools/.artifacts/noise-schedule-tests/presence-*/**/*.json

@@ -65,7 +65,13 @@ if ($Display) {
     $env:NPEP_NOISE_DISPLAY_FIXTURES = $displayFixtures
 }
 try {
-    if ($Guard) { Suite $desktopRoot 'dotnet' @('test', 'tests/NPEduTools.Tests/NPEduTools.Tests.csproj', '--artifacts-path', '.artifacts/noise-schedule-tests', '-m:1', '--filter', 'FullyQualifiedName~GuardTests|FullyQualifiedName~GuardProcessTests|FullyQualifiedName~AppStartupTests|FullyQualifiedName~NoisePipeTests', '--verbosity', 'quiet') }
+    if ($Guard) {
+        Suite $desktopRoot 'dotnet' @(
+            'test', 'tests/NPEduTools.Tests/NPEduTools.Tests.csproj', '--artifacts-path', '.artifacts/noise-schedule-tests', '-m:1',
+            '--filter', 'FullyQualifiedName~GuardTests|FullyQualifiedName~GuardProcessTests|FullyQualifiedName~AppStartupTests|FullyQualifiedName~NoisePipeTests',
+            '--verbosity', 'quiet', '--logger', 'trx;LogFileName=guard.trx', '--results-directory', $runRoot
+        )
+    }
     Suite $desktopRoot 'dotnet' @('test', 'tests/NPEduTools.Tests/NPEduTools.Tests.csproj', '--artifacts-path', '.artifacts/noise-schedule-tests', '-m:1', '--filter', 'FullyQualifiedName~NoiseScheduleTests|FullyQualifiedName~NoiseScheduleHostTests|FullyQualifiedName~SchoolClockTests|FullyQualifiedName~NoiseTests|FullyQualifiedName~NoiseTransportTests|FullyQualifiedName~NoiseManagementTests|FullyQualifiedName~NoisePipeTests', '--verbosity', 'quiet')
 } finally { $env:NPEP_NOISE_DISPLAY_FIXTURES = $previousDisplayFixtures }
 Suite $BackendRoot 'node' @('--test', 'tests/noiseScheduleRules.test.js', 'tests/noiseScheduleSchema.test.js', 'tests/npepNoiseSchedules.test.js', 'tests/npepNoiseScheduleRuntime.test.js', 'tests/npepHttpErrors.test.js')

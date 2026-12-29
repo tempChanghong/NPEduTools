@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using System.Runtime.InteropServices;
 using NPEduTools.Core;
@@ -102,6 +103,15 @@ public sealed class GuardProcessTests(ITestOutputHelper output)
             await Until(() => guard.HasExited);
             Assert.Equal("Stopped", files.Read<GuardStatus>("status.json")!.Phase);
         }
+        catch
+        {
+            var state = files.Read<GuardStatus>("status.json");
+            var current = files.Read<GuardRegistration>("registration.json");
+            output.WriteLine($"sessionEnding={sessionEnding}, phase={state?.Phase}, restarts={state?.Restarts}, registered={current is not null}");
+            if (current is not null)
+                output.WriteLine($"stopReason={files.StopReason(current.Generation)}, pendingSessionEnd={files.SessionEnding(current.Generation)}");
+            throw;
+        }
         finally
         {
             if (files.Read<GuardRegistration>("registration.json") is { } finalRegistration) files.Stop(finalRegistration.Generation, "Maintenance");
@@ -175,10 +185,18 @@ public sealed class GuardProcessTests(ITestOutputHelper output)
         foreach (string path in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
         { string destination = Path.Combine(target, Path.GetRelativePath(source, path)); Directory.CreateDirectory(Path.GetDirectoryName(destination)!); File.Copy(path, destination); }
     }
-    private static async Task Until(Func<bool> predicate, int milliseconds = 18000)
+    private static async Task Until(Func<bool> predicate, int milliseconds = 18000,
+        [CallerArgumentExpression(nameof(predicate))] string? condition = null)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(milliseconds));
-        while (!predicate()) await Task.Delay(50, deadline.Token);
+        while (!predicate())
+        {
+            try { await Task.Delay(50, deadline.Token); }
+            catch (OperationCanceledException ex) when (deadline.IsCancellationRequested)
+            {
+                throw new TimeoutException($"Guard fixture waited {milliseconds} ms for {condition}.", ex);
+            }
+        }
     }
     private static async Task DeleteFixtureDirectory(string path, string parent)
     {
