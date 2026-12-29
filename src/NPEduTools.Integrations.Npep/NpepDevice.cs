@@ -56,6 +56,11 @@ public sealed partial class NpepDevice : IDisposable
                 ["screenName"] = saved["requestedScreenName"]?.DeepClone(), ["deviceName"] = saved["create"]?["deviceName"]?.DeepClone() };
             view["requestedServer"] = saved["info"]?.DeepClone();
         }
+        if (stage == "SUSPENDED")
+        {
+            if (saved?["suspensionCode"] is JsonValue reason) view["suspensionCode"] = reason.DeepClone();
+            if (saved?["refusedRequestId"] is JsonValue request) view["refusedRequestId"] = request.DeepClone();
+        }
         if (saved?["pairingError"] is JsonNode error) view["pairingError"] = error.DeepClone();
         return view;
     }
@@ -397,7 +402,13 @@ public sealed partial class NpepDevice : IDisposable
         if (TerminalConnectionError(error))
         {
             _suspended = true;
-            var next = Required().Copy(); next["stage"] = "SUSPENDED"; Save(next);
+            var next = Required().Copy();
+            next["stage"] = "SUSPENDED";
+            // Keep only a known reason and a locally generated request ID. Never store a gateway body.
+            if (error.Code is "AUTH_INVALID" or "CREDENTIAL_EXPIRED" or "CREDENTIAL_REVOKED" or "DEVICE_REVOKED" or "DEVICE_SUSPENDED")
+                next["suspensionCode"] = error.Code;
+            if (error.RefusedRequestId is Guid id) next["refusedRequestId"] = id.ToString("D");
+            Save(next);
         }
     }
     internal static bool TerminalConnectionError(NpepException error) => error.Status is 401 or 403 or 426 ||

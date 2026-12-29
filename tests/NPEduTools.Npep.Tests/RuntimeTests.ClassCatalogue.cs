@@ -42,6 +42,24 @@ public sealed partial class RuntimeTests
             ["items"] = rows, ["truncated"] = false };
     }
 
+    [Theory]
+    [InlineData(404)]
+    [InlineData(426)]
+    public async Task LegacyServerWithoutCatalogueStillAllowsAdministratorApproval(int status)
+    {
+        using var dir = new TestDirectory();
+        var server = new FakeServer();
+        await using var runtime = new NpepRuntime(() => new(dir.Path, origin => new NpepApi(origin, new Handler(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("/catalog", StringComparison.Ordinal)
+                ? Task.FromResult(new HttpResponseMessage((HttpStatusCode)status)) : server.Send(request)))), "test", Sample);
+        var state = await Command(runtime, "inspect");
+        Assert.Equal("VERIFIED", state.Connection);
+        Assert.Null(state.Catalogue);
+        Assert.Contains("管理员审批", state.Message);
+        Assert.Equal("PENDING", (await Command(runtime, "pair", server)).State);
+        Assert.Single(server.Requests, r => r.Path == "pairings");
+    }
+
     [Fact]
     public async Task LargeLegacyPreviewStillFitsStatusFrameAndDoesNotAdvertiseLookup()
     {

@@ -53,9 +53,9 @@ public sealed partial class NpepRuntime : IAsyncDisposable
             {
                 "UNPAIRED" => "尚未连接学校服务。只有完成配对后才会上报设备状态。",
                 "ACTIVE" => "已读取原配对，正在检查授权并恢复连接。",
-                "PENDING" => _device.View()["pairingSource"]?.GetValue<string>() == "SCREEN" ? "已恢复网页配对，正在读取学校预授权。" : "已恢复配对申请，等待管理员批准。",
+                "PENDING" => _device.View()["pairingSource"]?.GetValue<string>() == "SCREEN" ? "已恢复配对码申请，正在读取学校预授权。" : "已恢复配对申请，等待管理员批准。",
                 "APPROVED" => "学校已授权，请核对学校、班级和大屏后在本机确认。",
-                "SUSPENDED" => "原连接已停用，请解除旧绑定并重新配对。",
+                "SUSPENDED" => "学校连接已停用，请联系学校管理员核实设备授权。",
                 _ => "存在未完成的操作，请恢复原操作或解除绑定；不会创建新的配对。"
             });
         }
@@ -238,7 +238,7 @@ public sealed partial class NpepRuntime : IAsyncDisposable
                 }
                 catch (NpepException e) when (e.Status is 404 or 426) { }
                 lock (_sync) { _verified = info; _verifiedOrigin = NpepApi.ValidateOrigin(c.Origin!); _catalogue = preview; }
-                Publish("VERIFIED", "服务可连接。请核对服务地址与实例标识，再输入网页配对码或创建配对申请。"); break;
+                Publish("VERIFIED", "服务可连接。请核对地址与实例标识，再选择班级大屏或通过管理员审批接入。"); break;
             case "apply-class":
             case "password-class":
                 if (!MatchesVerified(c)) throw new NpepException("LOCAL_CONFIRMATION_REQUIRED");
@@ -368,6 +368,18 @@ public sealed partial class NpepRuntime : IAsyncDisposable
             var view = _device!.View(); string stage = view.Text("state");
             // A heartbeat received just before notification-driven suspension cannot restore an online message.
             if ((requireSuspended && stage != "SUSPENDED") || (connection == "ONLINE" && stage == "SUSPENDED")) return;
+            // Continue using the existing optional IPC object. Older apps reject new top-level fields.
+            JsonObject? metadata = view["replacementTarget"] is JsonObject target ? new() { ["replacementTarget"] = target.Copy() } : null;
+            if (stage is "ACTIVE" or "SUSPENDED" or "UNPAIRING" && view["registration"] is JsonObject registration)
+            {
+                (metadata ??= new())["credentialExpiresAt"] = registration["credentialExpiresAt"]?.DeepClone();
+            }
+            if (view["refusedRequestId"] is JsonValue id) (metadata ??= new())["refusedRequestId"] = id.DeepClone();
+            if (stage == "SUSPENDED")
+            {
+                error ??= view["suspensionCode"]?.GetValue<string>();
+                message = AuthorizationMessage(error) ?? message;
+            }
             bool paused = view["reportingPaused"]?.GetValue<bool>() == true;
             bool canReport = stage == "ACTIVE" && !paused && view["suspended"]?.GetValue<bool>() != true;
             // Discarding a local sample gives no new evidence about the school connection.
@@ -397,7 +409,7 @@ public sealed partial class NpepRuntime : IAsyncDisposable
                 Pairing = view["pairing"] as JsonObject, Approval = view["approval"] as JsonObject,
                 ReportingPaused = paused, LastReceivedAt = stage == "UNPAIRED" ? null : lastReceivedAt, Error = error,
                 PairingSource = view["pairingSource"]?.GetValue<string>(),
-                Catalogue = view["replacementTarget"] is JsonObject target ? new JsonObject { ["replacementTarget"] = target.Copy() } : null
+                Catalogue = metadata
             };
             if (error is null && view["pairingError"] is JsonValue rejection)
                 _state = _state with { Connection = "STOPPED", Error = rejection.GetValue<string>() };
@@ -405,6 +417,15 @@ public sealed partial class NpepRuntime : IAsyncDisposable
             if (connection is "DISABLED" or "PAUSED") _connectionFailed = false;
         }
     }
+    private static string? AuthorizationMessage(string? code) => code switch
+    {
+        "CREDENTIAL_EXPIRED" => "学校服务已确认设备授权到期。请联系学校管理员安排重新配对。",
+        "CREDENTIAL_REVOKED" or "DEVICE_REVOKED" => "学校服务已确认设备授权被撤销。请联系学校管理员核实设备归属。",
+        "AUTH_INVALID" => "连接被拒绝。请联系学校管理员核对学校服务地址和设备授权。",
+        "DEVICE_SUSPENDED" => "学校连接已停用，请联系学校管理员核实设备授权。",
+        _ => null
+    };
+
     private void Failure(Exception e, bool background = false)
     {
         bool tls = IsTlsFailure(e);
@@ -429,17 +450,17 @@ public sealed partial class NpepRuntime : IAsyncDisposable
                 statusSampleExpired: background);
             return;
         }
-        string stopped = code switch
+        string stopped = AuthorizationMessage(code) ?? code switch
         {
             "PAIRING_CANCELLED" => "原申请已取消或被学校拒绝。可以清除本机申请后重新接入。",
             "REPLACEMENT_UNSUPPORTED" => "学校服务暂不支持换机，请联系学校管理员升级 KV。",
             "PAIRING_EXPIRED" => "配对码已过期。请取消本次配对后重新创建；不会自动延长期限。",
-            "PAIRING_CODE_UNAVAILABLE" => "网页配对码已使用、过期或失效。请取消本次申请，再在班级大屏网页生成新码。",
-            "SCREEN_PAIRING_DISABLED" or "PREAUTHORIZATION_CHANGED" => "学校预授权已关闭或变更。请取消本次申请，联系管理员核对后重新生成配对码。",
-            "AUTH_INVALID" or "CREDENTIAL_EXPIRED" => "原授权已失效，请与学校管理员核对后解除旧绑定并重新配对。",
+            "PAIRING_CODE_UNAVAILABLE" => "已有配对码不可用。请取消本次申请，查找班级大屏或联系学校管理员审批。",
+            "SCREEN_PAIRING_DISABLED" or "PREAUTHORIZATION_CHANGED" => "学校预授权已关闭或变更。请联系管理员核对班级和接入方式。",
+            "BROWSER_SCREEN_RETIRED" => "网页大屏已停用。请在本机查找班级大屏或联系管理员审批。",
             "INSTANCE_MISMATCH" or "BINDING_CHANGED" => "学校服务或设备归属发生变化，连接已停止。请核对归属后重新配对。",
             "SESSION_SUPERSEDED" or "REVISION_CONFLICT" => "当前会话已被替换。请检查是否有另一实例使用该配对；此实例不会自动抢回会话。",
-            _ => "互联操作未完成或授权已失效，请查看错误并处理；不会自动重新配对。"
+            _ => "互联操作未完成，请核对错误原因。后台不会自动重新配对。"
         };
         Publish(retry ? "OFFLINE" : "STOPPED", tls ? "HTTPS 证书验证失败，将持续自动重试，证书恢复后自动连接。请核对学校地址、本机系统时间及服务器证书；每次重试仍严格验证证书。" : unconfirmedDeviceResponse
             ? "未能核实学校互联回执。后台会保留原配对并自动重试。" : retry

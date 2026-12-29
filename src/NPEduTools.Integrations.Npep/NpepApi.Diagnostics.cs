@@ -19,6 +19,8 @@ public sealed partial class NpepApi
             }
             try {
                 var response = await base.SendAsync(request, token);
+                // Retain the outgoing correlation ID even for a gateway reply with no usable body.
+                response.RequestMessage ??= request;
                 if (!response.IsSuccessStatusCode) Record("TransportFailure", null, (int)response.StatusCode);
                 else if (Stopwatch.GetElapsedTime(at).TotalMilliseconds >= 2000) Record("SlowRequest", null, (int)response.StatusCode);
                 return response;

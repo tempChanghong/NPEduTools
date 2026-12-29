@@ -64,7 +64,12 @@ public sealed partial class NpepApi
     {
         int status = (int)response.StatusCode;
         // A received authorization refusal stays terminal even if its body is lost.
-        if (status is 401 or 403) return new("AUTH_INVALID", status);
+        if (status is 401 or 403)
+        {
+            Guid? id = response.RequestMessage?.Headers.TryGetValues("X-Request-Id", out var ids) == true &&
+                Guid.TryParseExact(ids.FirstOrDefault(), "D", out var parsed) ? parsed : null;
+            return new("AUTH_INVALID", status) { RefusedRequestId = id };
+        }
         if (status is not (429 or >= 500 and <= 599)) return new("INVALID_RESPONSE");
         return new(status == 429 ? "RATE_LIMITED" : "TEMPORARILY_UNAVAILABLE", status, RetryAfterSeconds(response));
     }

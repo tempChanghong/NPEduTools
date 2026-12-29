@@ -18,6 +18,10 @@ public sealed record NpepState(long Revision, string State, string Connection, s
     // Optional data inside the existing JSON object keeps the strict local IPC envelope readable by older clients.
     private string? Target(string field) => Catalogue?["replacementTarget"] is JsonObject target &&
         target[field] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+    [JsonIgnore] public string? CredentialExpiresAt => Catalogue?["credentialExpiresAt"] is JsonValue expiry &&
+        expiry.TryGetValue<string>(out var text) ? text : null;
+    [JsonIgnore] public Guid? RefusedRequestId => Catalogue?["refusedRequestId"] is JsonValue id &&
+        id.TryGetValue<string>(out var text) && Guid.TryParseExact(text, "D", out var parsed) ? parsed : null;
     [JsonIgnore] public string? RequestedScreenBindingId => Target("screenBindingId");
     [JsonIgnore] public string? RequestedScreenName => Target("screenName");
     [JsonIgnore] public string? RequestedDeviceName => Target("deviceName");

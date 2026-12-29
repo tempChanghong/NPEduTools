@@ -76,7 +76,7 @@ public sealed partial class NpepRuntime
 
     internal static NpepInboxState InactiveNotificationInbox(NpepState state) => state switch
     {
-        { State: "SUSPENDED" } => new(null, "SUSPENDED", "设备授权已停用。请联系学校管理员核实授权。", 0, []),
+        { State: "SUSPENDED" } => new(null, "SUSPENDED", "学校连接已停用。请联系学校管理员核对服务地址和设备授权。", 0, []),
         { Busy: true } => new(null, "BUSY", "正在更新学校互联状态，请稍候。", 0, []),
         { State: "ACTIVE", ReportingPaused: true } => new(null, "PAUSED", "学校互联已暂停。请在「绑定管理」中选择「恢复互联」。", 0, []),
         { State: "UNPAIRED" } => new(null, "UNPAIRED", "此设备尚未配对。配对后即可接收学校通知。", 0, []),

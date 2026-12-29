@@ -15,7 +15,8 @@ internal static partial class Program
         RunSchoolAdmissionJourney(occupied: false);
         RunSchoolAdmissionJourney(occupied: true);
         NpepState state = new(1, "ACTIVE", "OFFLINE", "证书恢复后将自动连接。", Error: "TLS_VALIDATION_FAILED",
-            Origin: "https://school.example", LastReceivedAt: "2026-10-07T01:00:00Z");
+            Origin: "https://school.example", LastReceivedAt: "2026-10-07T01:00:00Z",
+            Catalogue: new() { ["credentialExpiresAt"] = "2027-01-04T06:00:00Z" });
         bool unavailable = false;
         bool invalidProtocol = false;
         bool accessDenied = false;
@@ -51,6 +52,7 @@ internal static partial class Program
                 Assert(((TextBlock)Find(view, "NpepStatusTitle")).Text.Contains("自动重试"), "retry title binding missing");
                 Assert(((TextBlock)Find(view, "NpepNextAction")).Text.Contains("每次仍验证证书"), "TLS validation advice missing");
                 Assert(((TextBlock)Find(view, "NpepError")).Text.Contains("证书验证失败"), "Chinese cause binding missing");
+                Assert(((TextBlock)Find(view, "NpepCredentialExpiry")).Text.Contains("2027-01"), "credential expiry missing");
                 Assert(((TextBlock)Find(view, "NpepReceipt")).Text.Contains("2026-10-07") &&
                     !((TextBlock)Find(view, "NpepMessage")).IsVisible && !((TextBlock)Find(view, "NpepPairingStage")).IsVisible,
                     "bound summary lost the last receipt or repeated normal polling/setup text");

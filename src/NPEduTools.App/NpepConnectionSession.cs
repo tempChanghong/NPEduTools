@@ -207,7 +207,7 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
             }
             if (HasLookupScope(ProviderCatalogue)) return "可重新查找，或返回快速列表。";
             if (ProviderCatalogue is not null && !HasClasses && !ShowClassLookup)
-                return "学校服务暂未列出可选大屏。可展开其他连接方式，使用网页配对码或发起申请。";
+                return "学校服务暂未列出可选大屏。请创建配对码并联系学校管理员审批。";
             if (!Flag(ProviderCatalogue, "truncated")) return "";
             return ShowClassLookup ? "快速列表只显示部分大屏。请用下方精确查找定位其他班级。"
                 : "快速列表只显示部分大屏。若找不到本班，请联系学校管理员升级学校服务。";
@@ -386,6 +386,7 @@ public sealed class NpepConnectionSession(Func<HostRequest, CancellationToken, T
     public string TechnicalDetails => NpepConnectionPresentation.Details(_state, _feedbackCode, _feedbackRequestId, _feedback) +
         (RequestExpiry.Length == 0 ? "" : $"\n服务器返回的截止时间：{RequestExpiry}");
     public bool HasConfirmedReceipt => !_admissionReplyUnconfirmed && NpepConnectionPresentation.HasConfirmedReceipt(_state);
+    public string CredentialExpiry => NpepConnectionPresentation.CredentialExpiry(_state, DateTimeOffset.Now).Detail;
     public string Receipt => NpepConnectionPresentation.Receipt(_state);
     public string BoundSchool => BindingField("schoolName");
     public string BoundClass => BindingField("administrativeClassName");

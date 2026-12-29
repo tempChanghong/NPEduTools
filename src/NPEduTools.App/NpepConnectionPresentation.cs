@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using NPEduTools.Contracts;
 
 namespace NPEduTools.App;
@@ -29,6 +30,34 @@ public static class NpepConnectionPresentation
     internal static string Receipt(NpepState? state) => TryReadReceipt(state, out var receivedAt)
         ? "最近有效回执：" + receivedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "（本机时间）"
         : IsBindingState(state) ? "最近有效回执：暂无" : "";
+
+    // Local estimates are for maintenance only. Only the school can suspend the registration.
+    internal static (string Detail, string Reminder) CredentialExpiry(NpepState? state, DateTimeOffset now)
+    {
+        if (state is null || !IsBindingState(state)) return ("", "");
+        if (!DateTimeOffset.TryParseExact(state.CredentialExpiresAt, ReceiptTimeFormats, CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal, out var expires))
+            return ("设备授权到期时间暂不可用，请向学校管理员核对。", "");
+
+        var date = "设备授权到期：" + expires.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + "（本机时间）";
+        if (state.State != "ACTIVE") return (date, "");
+        if (HasConfirmedReceipt(state) && TryReadReceipt(state, out var receipt) && (now - receipt).Duration() > TimeSpan.FromMinutes(5))
+            return (date + "。本机与学校回执时间不一致，请核对系统时间。", "请核对系统时间");
+
+        var remaining = expires - now;
+        if (remaining <= TimeSpan.Zero)
+            return (date + "。已到预计时间，请核对系统时间和学校授权状态。", "授权状态待核对");
+        if (remaining > TimeSpan.FromDays(7)) return (date, "");
+        var reminder = expires.LocalDateTime.Date == now.LocalDateTime.Date
+            ? "设备授权今天到期" : $"设备授权将在 {Math.Ceiling(remaining.TotalDays)} 天内到期";
+        return (date + "。" + reminder + "，请联系学校管理员安排到期前撤销旧登记并重新配对。", reminder);
+    }
+
+    internal static string HomeStatus(NpepState state, DateTimeOffset now)
+    {
+        var reminder = CredentialExpiry(state, now).Reminder;
+        return reminder.Length == 0 ? Title(state) : $"{Title(state)} · {reminder}";
+    }
 
     private static bool AutomaticRetry(NpepState state) => !state.ReportingPaused && state.Connection == "OFFLINE" &&
         (state.State is "UNPAIRED" or "CREATING" or "PENDING" or "APPROVED" or "CONFIRMING" or "ACTIVE") &&
@@ -78,8 +107,13 @@ public static class NpepConnectionPresentation
         };
     }
 
-    public static string Cause(string? code, NpepState? state = null) =>
-        code is null ? "" : (ReplacementReason(state, code) ?? Explain(code)).Cause;
+    public static string Cause(string? code, NpepState? state = null)
+    {
+        if (code is null) return "";
+        var cause = (ReplacementReason(state, code) ?? Explain(code)).Cause;
+        return code == "AUTH_INVALID" && state?.RefusedRequestId is Guid requestId
+            ? $"{cause}请求编号 {requestId.ToString("N")[..12]}" : cause;
+    }
 
     private static Reason? ReplacementReason(NpepState? state, string code) => state?.PairingSource != "REPLACEMENT" ||
         IsBindingState(state) ? null : code switch
@@ -97,7 +131,8 @@ public static class NpepConnectionPresentation
     {
         if (state is null) return "确认 NPEduTools 后台正在运行后点击“刷新”；未读取当前状态前不要重复配对或解绑。";
         if (state.State == "STORE_UNAVAILABLE") return Explain("CREDENTIAL_STORE_UNAVAILABLE").Advice;
-        if (state.State == "SUSPENDED") return "请联系学校管理员核实授权与归属。停用后不会自动恢复。";
+        if (state.State == "SUSPENDED") return state.Error is "AUTH_INVALID" or "CREDENTIAL_EXPIRED" or "DEVICE_REVOKED" or "CREDENTIAL_REVOKED"
+            ? Explain(state.Error).Advice + "停用后不会自动恢复。" : "请联系学校管理员核实授权与归属。停用后不会自动恢复。";
         if (state.State == "UNPAIRING") return state.Busy
             ? "请等待后台确认解绑结果。"
             : "请刷新核实解绑结果，必要时联系管理员检查远端撤销。互联不会自动恢复。";
@@ -127,7 +162,11 @@ public static class NpepConnectionPresentation
         }
         return state.State switch
         {
-            "UNPAIRED" => state.Connection == "VERIFIED" ? "核对学校服务，选择本班大屏后继续连接。" : "填写学校提供的服务地址，再点击“检查服务”。",
+            "UNPAIRED" => state.Connection != "VERIFIED" ? "填写学校提供的服务地址，再点击“检查服务”。"
+                : state.Catalogue is null || (state.Catalogue["items"] is JsonArray { Count: 0 } &&
+                    !(state.Catalogue["supportsLookup"] is JsonValue flag && flag.TryGetValue<bool>(out var lookup) && lookup))
+                    ? "核对学校服务后，创建配对码并请学校管理员审批。"
+                : "核对学校服务，查找班级大屏后按学校设置申请接入或使用班级管理口令。",
             "CREATING" or "CONFIRMING" => "点击“恢复未完成操作”核查原申请或确认结果；不要另建配对申请。",
             "PENDING" => state.Connection == "STOPPED" ? "核对错误原因，再点击“恢复未完成操作”；不会自动创建新申请。" :
                 state.PairingSource == "SCREEN" ? "等待后台读取学校预授权，再核对归属并确认连接。" : "请学校管理员在有效期内批准原申请；无需重复创建配对码。",
@@ -147,6 +186,7 @@ public static class NpepConnectionPresentation
     {
         string current = state is null ? "后台当前状态：未读取" :
             $"配对状态：{state.State}\n连接状态：{state.Connection}\n主动暂停：{state.ReportingPaused}\n状态版本：{state.Revision}\n后台最近操作编号：{state.OperationId?.ToString() ?? "无"}\n状态错误码：{state.Error ?? "无"}\n后台说明：{state.Message}";
+        if (state is { Error: "AUTH_INVALID", RefusedRequestId: Guid requestId }) current += $"\n被拒请求编号：{requestId:D}";
         return current + (feedbackCode is null ? "" : $"\n操作错误码：{feedbackCode}\n操作请求编号：{feedbackRequestId?.ToString() ?? "无"}\n操作说明：{feedback}");
     }
 
@@ -160,9 +200,13 @@ public static class NpepConnectionPresentation
         "RATE_LIMITED" => new("学校服务暂时限制了请求频率。", "等待后台按服务给出的间隔重试；未完成的手动操作先核查原结果，不要反复提交。"),
         "SAMPLE_TOO_OLD" => new("本次状态样本已过期，等待新的有效回执。", "后台将重新采样并自动重试；若持续发生，请保留技术详情，核对电脑负载和连接耗时。"),
         "PAIRING_EXPIRED" => new("配对码已过期。", "取消原申请后重新获取配对码；原申请不会自动延长有效期。"),
-        "PAIRING_CODE_UNAVAILABLE" => new("网页配对码已使用、过期或失效。", "取消原申请，再从对应班级的大屏网页获取新码。"),
-        "SCREEN_PAIRING_DISABLED" or "PREAUTHORIZATION_CHANGED" => new("学校预授权已关闭或变更。", "联系管理员核对班级预授权；处理后取消原申请并重新获取配对码。"),
-        "AUTH_INVALID" or "CREDENTIAL_EXPIRED" or "DEVICE_SUSPENDED" => new("原学校授权已失效或设备已停用。", "联系学校管理员核实；确认需要重新连接后解除旧绑定，再重新配对。"),
+        "PAIRING_CODE_UNAVAILABLE" => new("已有配对码不可用。", "取消原申请，查找班级大屏或联系学校管理员审批。"),
+        "SCREEN_PAIRING_DISABLED" or "PREAUTHORIZATION_CHANGED" => new("学校预授权已关闭或变更。", "联系学校管理员核对班级和接入方式。"),
+        "BROWSER_SCREEN_RETIRED" => new("网页大屏已停用。", "请在本机查找班级大屏或联系学校管理员审批。"),
+        "AUTH_INVALID" => new("连接被拒绝。", "请联系学校管理员核对学校服务地址和设备授权。"),
+        "CREDENTIAL_EXPIRED" => new("学校服务已确认设备授权到期。", "请联系学校管理员安排重新配对。"),
+        "DEVICE_REVOKED" or "CREDENTIAL_REVOKED" => new("学校服务已确认设备授权被撤销。", "请联系学校管理员核实设备归属后再申请接入。"),
+        "DEVICE_SUSPENDED" => new("学校连接已停用。", "请联系学校管理员核实设备授权。"),
         "INSTANCE_MISMATCH" or "BINDING_CHANGED" => new("学校服务实例或设备归属发生变化。", "先与学校核对服务及归属，再解除旧绑定并重新配对。"),
         "SESSION_SUPERSEDED" or "REVISION_CONFLICT" => new("当前会话已被另一会话替换。", "检查是否有另一实例使用原配对；不要反复重连争抢会话。"),
         "INVALID_SERVER_ORIGIN" => new("学校服务地址格式不正确。", "输入完整 HTTP 或 HTTPS 后端地址，按实际部署填写端口；不附加接口路径、查询参数或账号密码。"),
