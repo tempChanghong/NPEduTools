@@ -33,8 +33,7 @@ public sealed partial class NpepApi
         if (!response.IsSuccessStatusCode)
         {
             var error = envelope["error"] as JsonObject ?? throw new NpepException("INVALID_RESPONSE");
-            int? retry = error["retryAfterSeconds"]?.GetValue<int>();
-            if (response.Headers.RetryAfter?.Delta is { } delta) retry = (int)Math.Clamp(delta.TotalSeconds, 1, 3600);
+            int? retry = RetryAfterSeconds(response, error["retryAfterSeconds"]?.GetValue<int>());
             string code = error.Text("code");
             if (code.Length is 0 or > 120) throw new NpepException("INVALID_RESPONSE");
             throw new NpepException(code, status, retry);

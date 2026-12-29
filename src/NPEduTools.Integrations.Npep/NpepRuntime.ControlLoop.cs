@@ -46,7 +46,6 @@ public sealed partial class NpepRuntime
                 string code = IsTlsFailure(e) ? "TLS_VALIDATION_FAILED" : e is NpepException n ? n.Code : "TEMPORARILY_UNAVAILABLE";
                 lock (_sync) _controlMessage = code == "RUNTIME_UNSUPPORTED" ? "学校服务尚未支持 N3，请先更新后端。"
                     : $"N3 通道暂不可用（{code}），将自动重试；不会重放已接收操作。";
-                if (e is NpepException { RetryAfterSeconds: { } retry }) delay = Math.Max(delay, retry);
                 if (_device!.View().Text("state") == "SUSPENDED") Publish("STOPPED", "学校授权已失效，已停止互联。", code);
             }
             finally { lock (_sync) _controlCancellation = null; }
@@ -55,6 +54,7 @@ public sealed partial class NpepRuntime
 
     private async Task ControlCycleAsync(CancellationToken token)
     {
+        if (_device!.Cooling(NpepGroup.RuntimeDevice)) return;
         var policy = ControlPolicy();
         if (policy.Error is not null || policy.Scope is null) return;
         var context = await _device!.ControlContextAsync(policy.ControlEpoch, token);

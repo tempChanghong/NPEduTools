@@ -329,7 +329,7 @@ public sealed partial class RuntimeTests
         Assert.Equal(3, Volatile.Read(ref sends));
     }
 
-    private sealed class ReceiptTime : TimeProvider
+    internal sealed class ReceiptTime : TimeProvider
     {
         private long _ticks;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;

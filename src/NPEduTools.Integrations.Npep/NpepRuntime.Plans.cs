@@ -71,6 +71,8 @@ public sealed partial class NpepRuntime
     internal async Task PlanCycleAsync(CancellationToken token)
     {
         long revision = Snapshot().Revision;
+        var budget = _device!.RetryBudget();
+        if (budget.Cooling(NpepGroup.RuntimeDevice)) return;
         var policy = PlanPolicy();
         var context = await _device!.ControlContextAsync(policy.ControlEpoch, token);
         RequireConnectionRevision(revision, token);
@@ -154,6 +156,7 @@ public sealed partial class NpepRuntime
             journal["result"] = result.DeepClone(); _planJournal.Save(journal);
         }
         RequireConnectionRevision(revision, token);
+        if (budget.Cooling(NpepGroup.RuntimeDevice)) return; // A lost grant already has a durable UNKNOWN result.
         await _device.PlanAsync(context, $"device/exam-plans/{op.Text("operationId")}/result", "ack", result, "resultRequest", token);
     }
 }

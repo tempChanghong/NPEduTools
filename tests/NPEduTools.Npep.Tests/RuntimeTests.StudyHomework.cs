@@ -57,10 +57,13 @@ public sealed partial class RuntimeTests
         await using var runtime = new NpepRuntime(() => new(dir.Path, origin => new(origin, new Handler(Send))),
             "homework-short-retry", Sample, study: study, receiptTime: time);
         await Until(() => study.HomeworkError == "HOMEWORK_REFRESH_UNAVAILABLE", TimeSpan.FromSeconds(14));
+        await Command(runtime, "pause");
+        await Command(runtime, "resume");
+        await Until(() => runtime.Snapshot().Connection == "ONLINE");
         time.Advance(TimeSpan.FromSeconds(6));
         await Task.Delay(3250);
         Assert.Equal(1, Volatile.Read(ref reads));
-        time.Advance(TimeSpan.FromSeconds(3));
+        time.Advance(TimeSpan.FromSeconds(7));
         await Until(() => Volatile.Read(ref study.Applied) == 1);
         Assert.Equal(3, Volatile.Read(ref reads));
         Assert.Equal(current.Id, study.AppliedId);

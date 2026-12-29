@@ -88,7 +88,8 @@ public sealed partial class NpepDevice
         }, studyContext: context);
     internal Task<JsonObject> StudyHomeworkAsync(JsonObject body, CancellationToken token) =>
         WithBoundSchoolConnectionAsync(token, (api, bearer, _) => api.StudyHomeworkAsync(bearer, body, token),
-            studyContext: body["context"]?.AsObject() ?? throw new NpepException("INVALID_REQUEST"));
+            studyContext: body["context"]?.AsObject() ?? throw new NpepException("INVALID_REQUEST"),
+            group: body["index"]!.GetValue<int>() == 0 ? NpepGroup.HomeworkStart : NpepGroup.HomeworkChunks);
     internal Task<JsonObject> StudyResumeAsync(JsonObject context, JsonObject body, Action requireOriginalConnection, CancellationToken token) =>
         WithBoundSchoolConnectionAsync(token, (api, bearer, requireCurrent) =>
         {

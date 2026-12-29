@@ -33,7 +33,7 @@ public sealed partial class NpepApi
         if (!response.IsSuccessStatusCode)
         {
             var error = (JsonObject)envelope["error"]!;
-            throw new NpepException(error.Text("code"), status, error["retryAfterSeconds"]?.GetValue<int>());
+            throw new NpepException(error.Text("code"), status, RetryAfterSeconds(response, error["retryAfterSeconds"]?.GetValue<int>()));
         }
         return (JsonObject)envelope["data"]!.DeepClone();
     }

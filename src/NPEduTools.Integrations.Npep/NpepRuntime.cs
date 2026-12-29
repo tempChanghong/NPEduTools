@@ -45,6 +45,7 @@ public sealed partial class NpepRuntime : IAsyncDisposable
         try
         {
             _device = factory();
+            _device.RetryTime = _receiptTime;
             _controlPolicy = new(_device.DataDirectory);
             _planPolicy = new(_device.DataDirectory, "exam-plan-policy.json");
             _blocked = _device.View()["pairingError"] is not null;

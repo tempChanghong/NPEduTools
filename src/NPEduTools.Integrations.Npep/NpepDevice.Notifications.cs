@@ -41,7 +41,8 @@ public sealed partial class NpepDevice
     }
 
     private async Task<T> WithBoundSchoolConnectionAsync<T>(CancellationToken token,
-        Func<NpepApi, string, Action, Task<T>> exchange, string? notificationScope = null, JsonObject? studyContext = null)
+        Func<NpepApi, string, Action, Task<T>> exchange, string? notificationScope = null, JsonObject? studyContext = null,
+        NpepGroup? group = null)
     {
         JsonObject pairing;
         JsonObject? session;
@@ -78,7 +79,9 @@ public sealed partial class NpepDevice
             try
             {
                 RequireCurrent();
-                result = await exchange(api, bearer, RequireCurrent);
+                result = group is { } channel
+                    ? await RetryBudget(NotificationScope(pairing)).SendAsync(channel, token, () => exchange(api, bearer, RequireCurrent))
+                    : await exchange(api, bearer, RequireCurrent);
             }
             catch (NpepException error) when (error.Status == 401 || (studyContext is null && error.Status == 403))
             {
@@ -104,22 +107,24 @@ public sealed partial class NpepDevice
     internal Task<NpepNotificationSnapshot> FetchNotificationsAsync(CancellationToken token, string? scope = null) =>
         WithBoundSchoolConnectionAsync<NpepNotificationSnapshot>(token, async (api, bearer, requireCurrent) =>
         {
-            try { return await ReadNotificationsAsync(api, bearer, requireCurrent, token); }
+            var budget = RetryBudget(scope);
+            try { return await ReadNotificationsAsync(api, bearer, requireCurrent, budget, token); }
             catch (NpepException error) when (error.Code is "SNAPSHOT_INVALIDATED" or "SNAPSHOT_EXPIRED")
             {
                 // Start over once with a new cursor chain instead of showing or completing the old partial list.
-                return await ReadNotificationsAsync(api, bearer, requireCurrent, token);
+                return await ReadNotificationsAsync(api, bearer, requireCurrent, budget, token);
             }
         }, notificationScope: scope);
 
-    private static async Task<NpepNotificationSnapshot> ReadNotificationsAsync(NpepApi api, string bearer, Action requireCurrent, CancellationToken token)
+    private static async Task<NpepNotificationSnapshot> ReadNotificationsAsync(NpepApi api, string bearer, Action requireCurrent, NpepRetryBudget budget, CancellationToken token)
     {
         var items = new List<NpepNotice>(); var cursors = new HashSet<string>(); var ids = new HashSet<string>();
         string? cursor = null, snapshotId = null; DateTimeOffset serverTime = default; int poll = 10; long clockAt = 0;
         for (int page = 0; page < 26; page++)
         {
             requireCurrent();
-            var reply = await api.NotificationsAsync(bearer, cursor, null, token);
+            var reply = await budget.SendAsync(cursor is null ? NpepGroup.Notifications : NpepGroup.NotificationPages,
+                token, () => api.NotificationsAsync(bearer, cursor, null, token));
             if (!Guid.TryParseExact(reply.Text("snapshotId"), "D", out _) ||
                 snapshotId is not null && snapshotId != reply.Text("snapshotId")) throw new NpepException("INVALID_RESPONSE");
             snapshotId = reply.Text("snapshotId");

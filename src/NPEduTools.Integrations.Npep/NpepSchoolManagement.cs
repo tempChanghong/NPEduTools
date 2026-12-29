@@ -139,8 +139,6 @@ public sealed partial class NpepRuntime
     private Task _schoolManagementLoop = Task.CompletedTask;
     private INpepSchoolManagement? _schoolManagement;
     private long _schoolSequence;
-    private StudyRetry? _schoolReadRetry;
-    private StudyRetry? _schoolReceiptRetry;
     private readonly object _actionBindingSync = new();
     private string? _observedActionScope;
     private bool _observedActionBinding;
@@ -193,47 +191,32 @@ public sealed partial class NpepRuntime
     }
     internal async Task SchoolManagementCycleAsync(INpepSchoolManagement school, CancellationToken token)
     {
+        string binding = _device!.ActiveNotificationScope() ?? throw new NpepException("DEVICE_SUSPENDED");
         var context = await StudyContextAsync(token);
         string scope = context["identity"]!.ToJsonString();
-        if (StudyRetryPending(_schoolReadRetry, scope)) return;
+        var budget = _device.RetryBudget(binding);
+        if (budget.Cooling(NpepGroup.SchoolManagement)) return;
 
         school.BindSchool(scope);
-        (JsonObject policy, string origin) delivery;
-        try
-        {
-            delivery = await _device!.SchoolManagementAsync(context, null, token, school.SupportsWebsitePolicyAutomation,
-                school.SupportsWebsitePolicyTiming);
-        }
-        catch (NpepException error) when (error.Status is 429 or >= 500)
-        {
-            await RequireStudyContextAsync(context, token);
-            _schoolReadRetry = NewStudyRetry(scope, error);
-            throw;
-        }
+        var delivery = await budget.SendAsync(NpepGroup.SchoolManagement, token, () =>
+            _device.SchoolManagementAsync(context, null, token, school.SupportsWebsitePolicyAutomation,
+                school.SupportsWebsitePolicyTiming));
         await RequireStudyContextAsync(context, token);
-        if (!JsonNode.DeepEquals(context["identity"], delivery.policy["identity"])) throw new NpepException("SESSION_SUPERSEDED");
-        _schoolReadRetry = null;
-        school.ApplySchoolFrom(delivery.policy, delivery.origin);
+        if (!JsonNode.DeepEquals(context["identity"], delivery.Data["identity"])) throw new NpepException("SESSION_SUPERSEDED");
+        school.ApplySchoolFrom(delivery.Data, delivery.Origin);
 
-        // KV limits the policy read and the receipt independently. Keep applying
-        // new rules during receipt backoff, then observe again before reporting.
-        if (StudyRetryPending(_schoolReceiptRetry, scope)) return;
-        var body = school.ObserveSchool();
-        body["requestId"] = NpepProtocol.Id();
-        body["context"] = context.Copy();
-        body["sequence"] = ++_schoolSequence;
-        try
+        // Read new rules even while receipts cool down. Always observe the latest applied revision.
+        if (budget.Cooling(NpepGroup.SchoolManagementReceipts)) return;
+        await budget.SendAsync(NpepGroup.SchoolManagementReceipts, token, async () =>
         {
+            var body = school.ObserveSchool();
+            body["requestId"] = NpepProtocol.Id();
+            body["context"] = context.Copy();
+            body["sequence"] = ++_schoolSequence;
             var (reply, _) = await _device.SchoolManagementAsync(context, body, token);
             await RequireStudyContextAsync(context, token);
             if (reply["confirmed"]?.GetValue<bool>() != true) throw new NpepException("INVALID_RESPONSE");
-            _schoolReceiptRetry = null;
-        }
-        catch (NpepException error) when (error.Status is 429 or >= 500)
-        {
-            await RequireStudyContextAsync(context, token);
-            _schoolReceiptRetry = NewStudyRetry(scope, error);
-            throw;
-        }
+            return reply;
+        });
     }
 }

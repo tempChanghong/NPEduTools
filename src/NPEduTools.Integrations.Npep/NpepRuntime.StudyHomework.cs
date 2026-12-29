@@ -20,7 +20,8 @@ public sealed partial class NpepRuntime
                     if (Snapshot() is { State: "ACTIVE", Connection: "ONLINE", ReportingPaused: false, Busy: false } state && request is not null)
                     {
                         string key = state.Revision + ":" + request.ToJsonString();
-                        if (key != lastRequest || _receiptTime.GetElapsedTime(lastAt).TotalSeconds >= delay)
+                        if ((key != lastRequest || _receiptTime.GetElapsedTime(lastAt).TotalSeconds >= delay) &&
+                            !_device!.Cooling(NpepGroup.HomeworkStart))
                         {
                             lastRequest = key; lastAt = _receiptTime.GetTimestamp(); delay = 30;
                             try { await StudyHomeworkCycleAsync(study, request, _lifetime.Token); }

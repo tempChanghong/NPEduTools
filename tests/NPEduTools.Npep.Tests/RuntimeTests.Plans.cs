@@ -167,7 +167,8 @@ public sealed partial class RuntimeTests
     public async Task PlansRequireExplicitStartAndNeverReplayAfterLostGrantOrWrongGrant(bool loseGrant, bool differentGrant)
     {
         using var dir = new TestDirectory(); var server = new FakeServer(); var wire = new PlanWire(server); var effects = new PlanEffects();
-        await using var runtime = new NpepRuntime(() => new(dir.Path, wire.Api), "test", Sample, plans: effects);
+        var clock = new ReceiptTime();
+        await using var runtime = new NpepRuntime(() => new(dir.Path, wire.Api), "test", Sample, plans: effects, receiptTime: clock);
         await Command(runtime, "inspect"); await Command(runtime, "pair", server); await Command(runtime, "poll"); await Command(runtime, "confirm", server);
         await Until(() => runtime.PlanPolicy().CanEnable);
         Assert.True(runtime.PlanPolicy().Allowed); Assert.True(runtime.ControlPolicy().Allowed);
@@ -176,10 +177,19 @@ public sealed partial class RuntimeTests
         await Assert.ThrowsAsync<HttpRequestException>(() => runtime.PlanCycleAsync(default));
         Assert.Equal(1, effects.Prepares); Assert.Equal(0, effects.Starts);
         await runtime.PlanCycleAsync(default);
+        Assert.Null(wire.Received);
+        clock.Advance(TimeSpan.FromSeconds(7));
+        await runtime.PlanCycleAsync(default);
         Assert.Equal(1, effects.Prepares); Assert.Equal("PREPARED", wire.Received!.Text("state"));
         await runtime.PlanCycleAsync(default); Assert.Equal(0, effects.Starts);
         wire.Operation!["state"] = "START_REQUESTED"; wire.Operation["dataBase64"] = null; wire.LoseGrant = loseGrant; wire.DifferentGrant = differentGrant;
         await runtime.PlanCycleAsync(default);
+        if (loseGrant)
+        {
+            Assert.Equal("PREPARED", wire.Received!.Text("state"));
+            clock.Advance(TimeSpan.FromSeconds(7));
+            await runtime.PlanCycleAsync(default);
+        }
         Assert.Equal(loseGrant || differentGrant ? 0 : 1, effects.Starts);
         Assert.Equal(loseGrant || differentGrant ? "UNKNOWN" : "STARTED", wire.Received!.Text("state"));
         // Simulate the server having lost the final response; the persisted result is resent only.

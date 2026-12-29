@@ -274,6 +274,92 @@ public sealed class NotificationHistoryTests
     }
 
     private static string InboxPath(string path) => Path.Combine(path, "npep.notifications.dpapi");
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Five_hundred_notices_drain_in_bounded_batches_after_complete_pages(bool restartAfterLostAck)
+    {
+        using var directory = new TestDirectory();
+        var server = new FakeServer();
+        var clock = new RuntimeTests.ReceiptTime();
+        var notices = Enumerable.Range(0, 500).Select(i => Notice($"item-{i:D3}", null)).ToArray();
+        var batches = new List<int>();
+        var accepted = new Dictionary<string, string>();
+        var snapshot = Guid.NewGuid().ToString("D");
+        int pages = 0, duplicates = 0;
+        bool restarted = false;
+        var lost = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var complete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        NpepApi Api(string origin) => new(origin, new Handler(async request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/notifications"))
+            {
+                if (request.RequestUri.Query.Length == 0)
+                {
+                    pages = 0;
+                    batches.Add(0);
+                    snapshot = Guid.NewGuid().ToString("D");
+                }
+                // Withdraw an already received notice after restart.
+                var page = notices.Skip(restarted ? 1 : 0).Skip(20 * pages++).Take(20);
+                return Reply(request, new()
+                {
+                    ["snapshotId"] = snapshot, ["serverTime"] = Now.AddSeconds(batches.Count).ToString("O"),
+                    ["pollAfterSeconds"] = 10, ["items"] = JsonSerializer.SerializeToNode(page, Protocol.Json),
+                    ["nextCursor"] = pages < 25 ? $"more-{pages}" : null
+                });
+            }
+            if (!request.RequestUri.AbsolutePath.EndsWith("/notification-receipts")) return await server.Send(request);
+            Assert.Equal(25, pages);
+            Assert.InRange(++batches[^1], 1, 3);
+            var events = JsonNode.Parse(await request.Content!.ReadAsStringAsync())!["events"]!.Deserialize<NoticeReceipt[]>(Protocol.Json)!;
+            Assert.Equal(20, events.Length);
+            var results = new JsonArray();
+            foreach (var item in events)
+            {
+                Assert.Equal("RECEIVED", item.Stage);
+                bool fresh = accepted.TryAdd(item.PublicationId, item.EventId);
+                Assert.Equal(accepted[item.PublicationId], item.EventId);
+                if (!fresh) duplicates++;
+                results.Add(new JsonObject { ["eventId"] = item.EventId, ["status"] = fresh ? "ACCEPTED" : "DUPLICATE" });
+            }
+            if (restartAfterLostAck && !restarted && batches[^1] == 2)
+            {
+                lost.SetResult();
+                throw new HttpRequestException("ACK lost after commit");
+            }
+            if (accepted.Count == 500) complete.TrySetResult();
+            return Reply(request, new() { ["results"] = results });
+        }));
+        using (var device = new NpepDevice(directory.Path, Api)) await server.ActivateAsync(device);
+        NpepRuntime Open() => new(() => new(directory.Path, Api), "notice-backlog",
+            () => new(1, Guid.NewGuid(), "Succeeded", null, ""), receiptTime: clock);
+        if (restartAfterLostAck)
+        {
+            await using (var first = Open()) await lost.Task.WaitAsync(TimeSpan.FromSeconds(6));
+            Assert.Equal(480, Read(directory.Path).Outbox.Count);
+            Assert.Equal(2, Assert.Single(batches));
+            server.SessionRequest = null;
+            restarted = true;
+        }
+        await using (var runtime = Open())
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            while (!complete.Task.IsCompleted)
+            {
+                await Task.Delay(300, deadline.Token);
+                clock.Advance(TimeSpan.FromSeconds(10));
+            }
+            while (Read(directory.Path).Outbox.Count != 0) await Task.Delay(30, deadline.Token);
+        }
+        Assert.Equal(500, accepted.Count);
+        Assert.Equal(restarted ? 20 : 0, duplicates);
+        Assert.Equal(9, batches.Count);
+        Assert.Equal(restarted ? 2 : 3, batches[0]);
+        Assert.Equal(restarted ? 3 : 1, batches[^1]);
+        Assert.Equal(restarted ? 499 : 500, Read(directory.Path).Items.Count);
+    }
+
     private static NpepNotice Notice(string id, DateTimeOffset? expiresAt) =>
         new(id, 1, "测试通知", "测试正文", "NORMAL", Now.AddHours(-1), expiresAt, "学校", true);
     private static NpepInboxState Get(NpepInbox inbox, NpepNotice notice) =>

@@ -40,6 +40,11 @@ public sealed partial class NpepRuntime
         var context = await _device!.ControlContextAsync(Guid.Empty, token);
         RequireOriginalConnection();
         noise.Bind(context["identity"]!.ToJsonString());
+        if (_device.Cooling(NpepGroup.NoiseExchange))
+        {
+            noise.Observe(); // Keep local crash checkpoints running during transport backoff.
+            return;
+        }
         long sent = Stopwatch.GetTimestamp();
         var reply = await _device.NoiseAsync(new JsonObject {
             ["requestId"] = NpepProtocol.Id(), ["context"] = context.DeepClone(), ["sequence"] = ++_noiseSequence,
