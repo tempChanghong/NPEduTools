@@ -314,13 +314,18 @@ bool DesktopRunning()
     app.Dispose(); return true;
 }
 Func<NpepState>? updateConnection = null;
-bool LocalUpdateBusy() => recording.State is not { Active: false, Phase: "Idle" or "Saved" } ||
-    noise.CaptureBusy || manualStudy.Status().State is not ("Idle" or "Ended" or "Cancelled") ||
-    SchoolUpdateMaintenance.LocalStudyBusy(studySettings.DisplaySnapshot(), schoolManagement.ManagedBackground, updateConnection?.Invoke()) ||
-    studyClock.Mode == "Exam" || classroom.Snapshot.Phase != "Idle" || runtimeGate.Switching || runtimeGate.ExamRequested;
+string? LocalUpdateBlock()
+{
+    if (recording.State is not { Active: false, Phase: "Idle" or "Saved" }) return "RECORDING";
+    if (noise.CaptureBusy || manualStudy.Status().State is not ("Idle" or "Ended" or "Cancelled") ||
+        SchoolUpdateMaintenance.LocalStudyBusy(studySettings.DisplaySnapshot(), schoolManagement.ManagedBackground, updateConnection?.Invoke()))
+        return "STUDY";
+    return studyClock.Mode == "Exam" || classroom.Snapshot.Phase != "Idle" || runtimeGate.Switching || runtimeGate.ExamRequested
+        ? "ACTIVITY" : null;
+}
 var updates = pipeName == PipeEndpoint.DefaultName && !options.ContainsKey("--data-dir")
     ? new SchoolUpdateMaintenance(UpdateDeferral, ReserveUpdateAsync, DesktopRunning, () => guard.ExpectedStop(false),
-        guard.CancelExpectedStop, shutdown.Cancel, LocalUpdateBusy)
+        guard.CancelExpectedStop, shutdown.Cancel, LocalUpdateBlock)
     : null;
 await using var npep = new NpepRuntime(Path.Combine(dataDirectory, "npep"), npepVersion,
     () => new(Protocol.Version, Guid.Empty, "Succeeded", null, "已有本地缓存", SchoolClock: schoolClock.PeekSnapshot(),

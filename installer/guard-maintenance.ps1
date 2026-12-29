@@ -498,6 +498,7 @@ function LocalUpgradePaths([string]$Root) {
     return @{
         Request=(Join-Path $maintenance 'local-upgrade-request.txt')
         Ready=(Join-Path $maintenance 'local-upgrade-ready.txt')
+        Detail=(Join-Path $maintenance 'local-upgrade-detail.txt')
         Commit=(Join-Path $maintenance 'local-upgrade-commit.txt')
         Lock=(Join-Path $maintenance 'local-upgrade.lock')
     }
@@ -545,6 +546,11 @@ function LockLocalUpgrade([string]$Path) {
 }
 function RemoveLocalUpgradeSignals($Paths,[string]$Nonce) {
     try {
+        # The optional explanation is never a condition for withdrawal or rollback.
+        try {
+            $hint=@(ReadLocalUpgradeSignal $Paths.Detail)
+            if ($hint.Count -gt 0 -and $hint[0] -ceq $Nonce) { [IO.File]::Delete($Paths.Detail) }
+        } catch { }
         foreach ($file in @($Paths.Commit,$Paths.Ready)) {
             $signal=@(ReadLocalUpgradeSignal $file)
             if ($signal.Count -gt 0 -and $signal[0] -ceq $Nonce) { [IO.File]::Delete($file) }
@@ -579,12 +585,17 @@ function ClearAbandonedLocalUpgrade([string]$Root,$Paths) {
 function OwnedLocalUpgradeRuntime([string]$Root) {
     $app=Join-Path $Root 'app\NPEduTools.App.exe'
     $hostExe=Join-Path $Root 'app\Host\NPEduTools.Host.exe'
-    return @(Get-CimInstance Win32_Process -Filter "Name='NPEduTools.App.exe' OR Name='NPEduTools.Host.exe'" |
-        Where-Object { $_.ExecutablePath -ieq $app -or $_.ExecutablePath -ieq $hostExe })
+    # A second installation can still share the default endpoint and user state.
+    foreach ($process in @(Get-CimInstance Win32_Process -Filter "Name='NPEduTools.App.exe' OR Name='NPEduTools.Host.exe'" -ErrorAction Stop)) {
+        $expected=if ($process.Name -ieq 'NPEduTools.App.exe') { $app } else { $hostExe }
+        if ($process.ExecutablePath -ine $expected) { throw 'LOCAL_UPGRADE_RUNTIME: Cannot verify the running installation.' }
+        $process
+    }
 }
 function LocalUpgradeOwnerSid($Process) {
-    $owner=Invoke-CimMethod -InputObject $Process -MethodName GetOwnerSid
-    if ($owner.ReturnValue -ne 0 -or [string]$owner.Sid -notmatch '^S-1-[0-9-]+$') { throw 'Cannot verify the classroom session owner.' }
+    try { $owner=Invoke-CimMethod -InputObject $Process -MethodName GetOwnerSid -ErrorAction Stop }
+    catch { throw 'LOCAL_UPGRADE_RUNTIME: Cannot query the classroom session owner.' }
+    if ($owner.ReturnValue -ne 0 -or [string]$owner.Sid -notmatch '^S-1-[0-9-]+$') { throw 'LOCAL_UPGRADE_RUNTIME: Cannot verify the classroom session owner.' }
     return [string]$owner.Sid
 }
 function ReadLocalUpgradeDecision([string]$Path,[string]$Nonce) {
@@ -593,7 +604,16 @@ function ReadLocalUpgradeDecision([string]$Path,[string]$Nonce) {
     if ($ready.Count -ne 2) { throw 'The local upgrade reply is incomplete.' }
     switch -CaseSensitive ($ready[1]) {
         'READY' { return 'READY' }
-        'BUSY' { throw 'LOCAL_UPGRADE_BUSY: NPEduTools is busy or has unsaved work.' }
+        'BUSY' {
+            # Protocol 1 remains two lines. A hint can only explain an existing refusal.
+            try { $detail=@(ReadLocalUpgradeSignal (Join-Path (Split-Path $Path) 'local-upgrade-detail.txt')) }
+            catch { $detail=@() }
+            if ($detail.Count -eq 2 -and $detail[0] -ceq $Nonce -and
+                $detail[1] -cin @('DRAFT','WINDOW','RECORDING','STUDY','ACTIVITY')) {
+                throw ('LOCAL_UPGRADE_BUSY: '+$detail[1])
+            }
+            throw 'LOCAL_UPGRADE_BUSY: NPEduTools is busy or has unsaved work.'
+        }
         'POLICY' { throw 'LOCAL_UPGRADE_POLICY: School policy or the original exit verification did not authorize local shutdown.' }
         'UNAVAILABLE' { throw 'LOCAL_UPGRADE_UNAVAILABLE: The handoff was not completed. No files were replaced.' }
         default { throw 'The local upgrade reply has an unknown status.' }
@@ -635,13 +655,16 @@ function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$S
     }
     $app=@($runtime | Where-Object Name -eq 'NPEduTools.App.exe')
     $service=@($runtime | Where-Object Name -eq 'NPEduTools.Host.exe')
-    if ($app.Count -ne 1 -or $service.Count -ne 1) { throw 'LOCAL_UPGRADE_UNAVAILABLE: Cannot verify the running desktop and Host pair.' }
+    if ($app.Count -ne 1 -or $service.Count -ne 1) { throw 'LOCAL_UPGRADE_RUNTIME: Cannot verify the running desktop and Host pair.' }
+    if ($null -eq $app[0].CreationDate -or $null -eq $service[0].CreationDate) {
+        throw 'LOCAL_UPGRADE_RUNTIME: Cannot verify process start times.'
+    }
     $session=$Setup.SessionId
     if ($session -le 0 -or $app[0].SessionId -ne $session -or $service[0].SessionId -ne $session) {
-        throw 'LOCAL_UPGRADE_UNAVAILABLE: NPEduTools runs in a different Windows session.'
+        throw 'LOCAL_UPGRADE_RUNTIME: NPEduTools runs in a different Windows session.'
     }
     $sid=LocalUpgradeOwnerSid $app[0]
-    if ((LocalUpgradeOwnerSid $service[0]) -cne $sid) { throw 'The desktop and Host run under different Windows accounts.' }
+    if ((LocalUpgradeOwnerSid $service[0]) -cne $sid) { throw 'LOCAL_UPGRADE_RUNTIME: The desktop and Host run under different Windows accounts.' }
     $guardData=GuardData $sid 'default'
     $registration=ReadGuardJson (Join-Path $guardData 'registration.json')
     $stop=ReadGuardJson (Join-Path $guardData 'stop.json')
@@ -649,9 +672,13 @@ function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$S
         $null -ne $stop -and $stop.Generation -eq $registration.Generation -and $stop.Reason -eq 'Maintenance') {
         throw 'The original account is in guardian maintenance. Use the idle installer path to preserve the pause.'
     }
-    $appTask=@(GuardPlans (CurrentGuardTasks $Folder) $Root |
-        Where-Object { $_.Role -eq 'App' -and $_.Endpoint -ceq 'default' -and $_.Sid -ceq $sid })
-    if ($appTask.Count -ne 1) { throw 'LOCAL_UPGRADE_UNAVAILABLE: Cannot verify the original application task.' }
+    $originalTasks=@(GuardPlans (CurrentGuardTasks $Folder) $Root |
+        Where-Object { $_.Endpoint -ceq 'default' -and $_.Sid -ceq $sid })
+    $appTask=@($originalTasks | Where-Object Role -eq 'App')
+    $hostTask=@($originalTasks | Where-Object Role -eq 'Host')
+    if ($appTask.Count -ne 1 -or $hostTask.Count -ne 1 -or $originalTasks.Count -ne 4) {
+        throw 'LOCAL_UPGRADE_UNAVAILABLE: Cannot verify the original task group.'
+    }
     $nonce=[guid]::NewGuid().ToString('N')
     $traceFile=Join-Path (Split-Path $JournalPath) 'handoff-ms.txt'
     $traceClock=[Diagnostics.Stopwatch]::StartNew()
@@ -684,8 +711,14 @@ function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$S
         CheckUpgradeBudget $budget
         if ($current.Count -ne $runtime.Count -or $Setup.HasExited -or
             (ReadLocalUpgradeDecision $Paths.Ready $nonce) -ne 'READY') { throw 'The local upgrade handoff expired.' }
+        $prepared=ReadGuardJson $JournalPath
+        foreach ($task in $originalTasks) {
+            $matching=@($prepared.Tasks | Where-Object { $_.Name -ceq $task.Name -and $_.Xml -ceq $task.Xml })
+            if ($matching.Count -ne 1) { throw 'Original task changed during handoff.' }
+        }
         WriteGuardJson (Join-Path (Split-Path $JournalPath) 'local-upgrade-restart.json') @{
-            Sid=$sid;Session=$session;AppTask=$appTask[0];Nonce=$nonce
+            Sid=$sid;Session=$session;AppTask=$appTask[0];Nonce=$nonce;JournalId=$prepared.Id
+            AppPid=$app[0].ProcessId;AppStarted=([datetime]$app[0].CreationDate).Ticks
         }
         CheckUpgradeBudget $budget
         WriteLocalUpgradeSignal $Paths.Commit @($nonce) $true
@@ -714,6 +747,25 @@ function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$S
 }
 function RestartLocalUpgrade([string]$Root,$Journal,[string]$Directory,$Folder) {
     $path=Join-Path $Directory 'local-upgrade-restart.json'
+    if (-not [IO.File]::Exists($path)) { return }
+    $lock=LockLocalUpgrade (LocalUpgradePaths $Root).Lock
+    try { ResumeOriginalDesktop $Root $Journal $Directory $Folder }
+    finally { $lock.Dispose() }
+}
+function VerifiedDesktopRuntime($Root,$Restart) {
+    $runtime=@(OwnedLocalUpgradeRuntime $Root)
+    foreach ($process in $runtime) {
+        if ($process.SessionId -ne $Restart.Session -or (LocalUpgradeOwnerSid $process) -cne $Restart.Sid) {
+            throw 'This installation is already active in another Windows session.'
+        }
+    }
+    foreach ($name in @('NPEduTools.App.exe','NPEduTools.Host.exe')) {
+        if (@($runtime | Where-Object Name -eq $name).Count -gt 1) { throw 'Multiple application instances during recovery.' }
+    }
+    return $runtime
+}
+function ResumeOriginalDesktop([string]$Root,$Journal,[string]$Directory,$Folder) {
+    $path=Join-Path $Directory 'local-upgrade-restart.json'
     $restart=ReadGuardJson $path
     if ($null -eq $restart) { return }
     $paths=LocalUpgradePaths $Root
@@ -724,31 +776,50 @@ function RestartLocalUpgrade([string]$Root,$Journal,[string]$Directory,$Folder) 
     if ($task.Role -ne 'App' -or $task.Endpoint -cne 'default' -or $task.Sid -cne $restart.Sid -or [int]$restart.Session -le 0) {
         throw 'Cannot verify the original Windows session and task definition.'
     }
-    $runtime=@(OwnedLocalUpgradeRuntime $Root)
-    foreach ($process in $runtime) {
-        if ($process.SessionId -ne $restart.Session -or (LocalUpgradeOwnerSid $process) -cne $task.Sid) {
-            throw 'This installation is already active in another Windows session.'
-        }
+    if (-not $restart.JournalId -or $restart.JournalId -cne $Journal.Id) { throw 'Recovery transaction mismatch.' }
+    if (@($Journal.Tasks | Where-Object { $_.Name -ceq $task.Name -and $_.Xml -ceq $task.Xml }).Count -ne 1) {
+        throw 'Original desktop task mismatch.'
     }
+    $runtime=@(VerifiedDesktopRuntime $Root $restart)
+    $launch=$null
     if ($runtime.Name -notcontains 'NPEduTools.App.exe') {
-        AssertProtectedInstallerItem (Get-Item -LiteralPath (Join-Path $Root 'app\NPEduTools.App.exe')) $true
-        $existing=@(CurrentGuardTasks $Folder | Where-Object Name -eq $task.Name)
-        if ($existing.Count -gt 0) {
-            $null=GuardTaskInfo $existing[0].Name $existing[0].Xml $Root
-            if ($existing[0].Xml -cne $task.Xml) { throw 'The original application task changed; its definition was left in place.' }
-        } else {
-            $null=$Folder.RegisterTask($task.Name,$task.Xml,2,$task.Sid,$null,3,$null)
+        # Starting the desktop also starts the Host if its mutex is absent.
+        $launch=$task
+    } elseif ($runtime.Name -notcontains 'NPEduTools.Host.exe' -and $Journal.Phase -eq 'Restored') {
+        # Only the original, already authorized App may need its Host back.
+        # A new App must perform its own startup and agreement checks.
+        $app=$runtime[0]
+        if ($app.ProcessId -ne $restart.AppPid -or ([datetime]$app.CreationDate).Ticks -ne $restart.AppStarted) {
+            throw 'Desktop changed during rollback.'
         }
-        # TASK_RUN_USE_SESSION_ID | TASK_RUN_USER_SID. Preserve the original interactive token.
-        $null=$Folder.GetTask($task.Name).RunEx($null,12,[int]$restart.Session,$task.Sid)
+        $hosts=@($Journal.Tasks | Where-Object { $_.Key -ceq $task.Key -and $_.Role -ceq 'Host' })
+        if ($hosts.Count -ne 1) { throw 'Missing original Host task.' }
+        $launch=GuardTaskInfo $hosts[0].Name $hosts[0].Xml $Root
+        if ($launch.Key -cne $task.Key -or $launch.Role -cne 'Host') { throw 'Original Host task mismatch.' }
+    }
+    if ($launch) {
+        $relative=if ($launch.Role -eq 'App') { 'app\NPEduTools.App.exe' } else { 'app\Host\NPEduTools.Host.exe' }
+        AssertProtectedInstallerItem (Get-Item -LiteralPath (Join-Path $Root $relative)) $true
+        $existing=@(CurrentGuardTasks $Folder | Where-Object Name -eq $launch.Name)
+        if ($existing.Count -ne 1 -or $existing[0].Xml -cne $launch.Xml) {
+            throw 'The original launch task is missing or changed.'
+        }
+        $live=@(VerifiedDesktopRuntime $Root $restart)
+        if ($launch.Role -eq 'Host' -and
+            @($live | Where-Object { $_.ProcessId -eq $restart.AppPid -and ([datetime]$_.CreationDate).Ticks -eq $restart.AppStarted }).Count -ne 1) {
+            throw 'Original desktop exited during rollback.'
+        }
+        if ($live.Name -notcontains ('NPEduTools.'+$launch.Role+'.exe')) {
+            # TASK_RUN_USE_SESSION_ID | TASK_RUN_USER_SID. Preserve the original interactive token.
+            $null=$Folder.GetTask($launch.Name).RunEx($null,12,[int]$restart.Session,$task.Sid)
+        }
     }
     # RunEx may report success for a disabled or queued task. Confirm both exact
     # executable paths and the original user/session before reporting success.
     $deadline=[Diagnostics.Stopwatch]::StartNew()
     do {
-        $runtime=@(OwnedLocalUpgradeRuntime $Root | Where-Object SessionId -eq $restart.Session)
-        if ($runtime.Name -contains 'NPEduTools.App.exe' -and $runtime.Name -contains 'NPEduTools.Host.exe' -and
-            @($runtime | Where-Object { (LocalUpgradeOwnerSid $_) -cne $task.Sid }).Count -eq 0) { break }
+        $runtime=@(VerifiedDesktopRuntime $Root $restart)
+        if ($runtime.Name -contains 'NPEduTools.App.exe' -and $runtime.Name -contains 'NPEduTools.Host.exe') { break }
         if ($deadline.Elapsed.TotalSeconds -ge 15) { throw 'Cannot confirm both installed processes in the original Windows session.' }
         Start-Sleep -Milliseconds 250
     } while ($true)

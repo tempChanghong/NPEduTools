@@ -173,10 +173,15 @@ begin
       Name := Process.Name;
       Name := Lowercase(Name);
       if (Pos('npedutools.', Name) = 1) and (Copy(Name, Length(Name) - 3, 4) = '.exe') then begin
-        if AllowLocalRuntime and not VarIsNull(Process.ExecutablePath) then begin
-          Path := Lowercase(Process.ExecutablePath);
-          if (Path = InstallPrefix + 'app\npedutools.app.exe') or
-             (Path = InstallPrefix + 'app\host\npedutools.host.exe') then Continue;
+        if AllowLocalRuntime and ((Name = 'npedutools.app.exe') or (Name = 'npedutools.host.exe')) then begin
+          if not VarIsNull(Process.ExecutablePath) then begin
+            Path := Lowercase(Process.ExecutablePath);
+            if ((Name = 'npedutools.app.exe') and (Path = InstallPrefix + 'app\npedutools.app.exe')) or
+               ((Name = 'npedutools.host.exe') and (Path = InstallPrefix + 'app\host\npedutools.host.exe')) then Continue;
+          end;
+          ReportUpgrade('RUNTIME');
+          Result := '无法确认桌面或后台属于此安装。请核对其他安装副本和登录会话后重试。';
+          Exit;
         end;
         if LocalUpgradeRequested then begin
           ReportUpgrade('BUSY');
@@ -304,7 +309,25 @@ begin
   if UseLocalUpgrade then ReportUpgrade('HANDOFF');
   if not MaintenanceCommand(Action) then begin
     MaintenanceActive := FileExists(MaintenanceDirectory + '\journal.json');
-    if Pos('LOCAL_UPGRADE_BUSY:', MaintenanceFailure) > 0 then begin
+    if Pos('LOCAL_UPGRADE_BUSY: DRAFT', MaintenanceFailure) > 0 then begin
+      ReportUpgrade('DRAFT');
+      Result := '请先保存或还原 ClassIsland 路径，再更新。'
+    end else if Pos('LOCAL_UPGRADE_BUSY: WINDOW', MaintenanceFailure) > 0 then begin
+      ReportUpgrade('WINDOW');
+      Result := '请先处理桌面通知、关闭编辑或管理窗口，并移开侧栏焦点后重试。'
+    end else if Pos('LOCAL_UPGRADE_BUSY: RECORDING', MaintenanceFailure) > 0 then begin
+      ReportUpgrade('RECORDING');
+      Result := '正在录课或保存录像。请等待保存完成后重试。'
+    end else if Pos('LOCAL_UPGRADE_BUSY: STUDY', MaintenanceFailure) > 0 then begin
+      ReportUpgrade('STUDY');
+      Result := '自习或考试进行中。请在结束后重试。'
+    end else if Pos('LOCAL_UPGRADE_BUSY: ACTIVITY', MaintenanceFailure) > 0 then begin
+      ReportUpgrade('ACTIVITY');
+      Result := '课堂操作尚未完成。请等待操作结束后重试。'
+    end else if Pos('LOCAL_UPGRADE_RUNTIME:', MaintenanceFailure) > 0 then begin
+      ReportUpgrade('RUNTIME');
+      Result := '无法核实同一安装、同一会话的桌面与后台。请核对其他会话或副本，并在原会话中检查后台连接。'
+    end else if Pos('LOCAL_UPGRADE_BUSY:', MaintenanceFailure) > 0 then begin
       ReportUpgrade('BUSY');
       Result := 'NPEduTools 正在使用或有未保存内容，请处理后重新更新。'
     end else if Pos('LOCAL_UPGRADE_POLICY:', MaintenanceFailure) > 0 then begin

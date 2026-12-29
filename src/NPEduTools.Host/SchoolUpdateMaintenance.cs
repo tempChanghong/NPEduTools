@@ -6,7 +6,7 @@ namespace NPEduTools.Host;
 
 public sealed class SchoolUpdateMaintenance(Func<string?> check, Func<CancellationToken, Task<IDisposable?>> reserve,
     Func<bool> desktopRunning, Func<bool> expectedStop, Action cancelExpectedStop, Action stop,
-    Func<bool>? localBusy = null) : ISchoolUpdateHost
+    Func<string?>? localBlock = null) : ISchoolUpdateHost
 {
     internal sealed class Reservation(Action release) : IDisposable
     {
@@ -60,16 +60,17 @@ public sealed class SchoolUpdateMaintenance(Func<string?> check, Func<Cancellati
                 Reason: "NOT_ELIGIBLE" or "WAITING_CONFIGURATION" or "CONFIGURATION_STALE", Execution: null or { Owner: "None" } };
     }
 
-    internal async Task<bool> HandoffLocalAsync(Func<bool> current, Func<bool> commit, Func<string, bool> publish,
+    internal async Task<bool> HandoffLocalAsync(Func<bool> current, Func<bool> commit, Func<string, string?, bool> publish,
         Func<bool, bool> authorize, CancellationToken token)
     {
-        string? failure = localBusy is null ? "UNAVAILABLE" : null;
+        string? failure = localBlock is null ? "UNAVAILABLE" : null;
+        string? detail = null;
         IDisposable? hold = null;
         bool committed = false;
         try
         {
             if (failure is not null || !current()) return false;
-            if (localBusy!()) { failure = "BUSY"; return false; }
+            if ((detail = localBlock!()) is not null) { failure = "BUSY"; return false; }
             using (var reserveDeadline = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 reserveDeadline.CancelAfter(TimeSpan.FromSeconds(5));
@@ -77,16 +78,16 @@ public sealed class SchoolUpdateMaintenance(Func<string?> check, Func<Cancellati
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
                 { failure = "BUSY"; return false; }
             }
-            if (hold is null || localBusy()) { failure = "BUSY"; return false; }
+            if (hold is null || (detail = localBlock()) is not null) { failure = "BUSY"; return false; }
             if (!current()) return false;
             if (!authorize(false)) { failure = "POLICY"; return false; }
-            if (!publish("READY")) return false;
+            if (!publish("READY", null)) return false;
             var elapsed = Stopwatch.StartNew();
             while (current() && elapsed.Elapsed < TimeSpan.FromSeconds(75))
             {
                 if (commit())
                 {
-                    if (localBusy()) { failure = "BUSY"; return false; }
+                    if ((detail = localBlock()) is not null) { failure = "BUSY"; return false; }
                     if (!authorize(true)) { failure = "POLICY"; return false; }
                     committed = current();
                     return committed;
@@ -102,7 +103,7 @@ public sealed class SchoolUpdateMaintenance(Func<string?> check, Func<Cancellati
             if (!committed)
             {
                 hold?.Dispose();
-                if (failure is not null && current()) publish(failure);
+                if (failure is not null && current()) publish(failure, detail);
             }
         }
     }

@@ -76,9 +76,29 @@ public sealed class LocalUpgradeRequest
         catch (Exception e) when (IsReadFailure(e)) { return false; }
     }
 
-    public bool PublishState(string state)
+    public bool PublishState(string state, string? detail = null)
     {
         if (state is not ("READY" or "BUSY" or "POLICY" or "UNAVAILABLE") || !IsCurrent()) return false;
+        // Old installers accept exactly two lines. Keep diagnostic hints separate and optional.
+        if (state == "BUSY" && detail is ("DRAFT" or "WINDOW" or "RECORDING" or "STUDY" or "ACTIVITY"))
+            WriteSignal("local-upgrade-detail.txt", detail);
+        return WriteSignal("local-upgrade-ready.txt", state);
+    }
+
+    public void ReportMissingReply()
+    {
+        try
+        {
+            // The Host may already have supplied a more specific rejection.
+            if (ReadLines(new(Path.Combine(_directory, "local-upgrade-ready.txt")), 2) is [var nonce, var state] &&
+                nonce == Id.ToString("N") && state is ("BUSY" or "POLICY" or "UNAVAILABLE")) return;
+            PublishState("UNAVAILABLE");
+        }
+        catch (Exception e) when (IsReadFailure(e)) { }
+    }
+
+    private bool WriteSignal(string name, string state)
+    {
         string temporary = Path.Combine(_directory, "local-upgrade-" + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
@@ -88,7 +108,7 @@ public sealed class LocalUpgradeRequest
             security.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
             file.SetAccessControl(security);
             if (!IsCurrent()) return false;
-            File.Move(temporary, Path.Combine(_directory, "local-upgrade-ready.txt"), overwrite: true);
+            File.Move(temporary, Path.Combine(_directory, name), overwrite: true);
             return true;
         }
         catch (Exception e) when (IsReadFailure(e)) { return false; }

@@ -197,6 +197,15 @@ function CheckLocalUpgradeHandoff {
             throw 'Private local upgrade fixture path expected.'
         }
     }
+    & {
+        $instance=[pscustomobject]@{Name='NPEduTools.App.exe';ExecutablePath=(Join-Path $scratch 'app\NPEduTools.App.exe')}
+        function Get-CimInstance { return $instance }
+        Check 'exact path and role match' (@(OwnedLocalUpgradeRuntime $scratch).Count -eq 1)
+        foreach ($other in @((Join-Path $scratch 'app\Host\NPEduTools.Host.exe'),(Join-Path $scratch 'other\NPEduTools.App.exe'),$null)) {
+            $instance.ExecutablePath=$other
+            Throws 'unknown, mismatched or foreign runtime blocks handoff' { OwnedLocalUpgradeRuntime $scratch } 'LOCAL_UPGRADE_RUNTIME'
+        }
+    }
     function OwnedLocalUpgradeRuntime([string]$Root) {
         if ($Root -ne $script:active.Root) { throw 'Private local runtime scope mismatch.' }
         return $script:upgradeRuntime
@@ -254,6 +263,25 @@ function CheckLocalUpgradeHandoff {
         $f.Folder.Rows.Remove('NPEduTools.Guard.'+$f.Key+'.Guard')
         Throws 'running resident requires its rollback task' { PrepareGuardMaintenance $f.Root $f.Journal $f.Folder } 'no matching owned task group'
         Check 'no partial transaction when rollback impossible' ($f.Folder.Rows.Count -eq 3 -and -not [IO.File]::Exists($f.Journal))
+    }
+    & {
+        $folder=Join-Path $scratch 'details'
+        $null=[IO.Directory]::CreateDirectory($folder)
+        $ready=Join-Path $folder 'local-upgrade-ready.txt'
+        $hint=Join-Path $folder 'local-upgrade-detail.txt'
+        $id=[guid]::NewGuid().ToString('N')
+        [IO.File]::WriteAllLines($ready,[string[]]@($id,'BUSY'))
+        [IO.File]::WriteAllLines($hint,[string[]]@($id,'DRAFT'))
+        Throws 'correlated refusal hint' { ReadLocalUpgradeDecision $ready $id } 'BUSY: DRAFT'
+        foreach ($bad in @("other|DRAFT","$id|READY","$id|STUDY|other")) {
+            [IO.File]::WriteAllLines($hint,$bad.Split('|'))
+            Throws 'foreign or malformed hint cannot alter a refusal' { ReadLocalUpgradeDecision $ready $id } 'BUSY: NPEduTools'
+        }
+        [IO.File]::WriteAllText($hint,('x'*129))
+        $request=Join-Path $folder 'request.txt'
+        [IO.File]::WriteAllText($request,$id)
+        RemoveLocalUpgradeSignals @{Request=$request;Ready=$ready;Commit=(Join-Path $folder 'commit.txt');Detail=$hint} $id
+        Check 'unreadable optional hint cannot hold request or reply' (-not [IO.File]::Exists($request) -and -not [IO.File]::Exists($ready))
     }
     $budget=@{Ready=@{Elapsed=[TimeSpan]::FromSeconds(39)};Request=@{Elapsed=[TimeSpan]::FromSeconds(100)}}
     CheckUpgradeBudget $budget
@@ -315,7 +343,7 @@ function CheckLocalUpgradeHandoff {
             else { $script:upgradeRuntime[0].SessionId=8 }
             Throws ('local upgrade must not take over '+$scenario) {
                 PrepareLocalUpgrade $f.Root $f.Journal $f.Folder $setup
-            } 'LOCAL_UPGRADE_UNAVAILABLE'
+            } 'LOCAL_UPGRADE_RUNTIME'
             Check ('no signal or task mutation on '+$scenario) ($f.Folder.Rows.Count -eq 4 -and
                 -not [IO.File]::Exists($signals.Request) -and -not [IO.File]::Exists($f.Journal))
         } elseif ($scenario -eq 'MAINTENANCE') {
@@ -377,6 +405,44 @@ function CheckLocalUpgradeHandoff {
             }
             $launches=$f.Folder.Launched.Count
             $registrations=$f.Folder.Registered.Count
+            if ($scenario -eq 'READY') {
+                $resumeFile=Join-Path $f.Transaction 'local-upgrade-restart.json'
+                $record=ReadGuardJson $resumeFile
+                $app=[pscustomobject]@{Name='NPEduTools.App.exe';SessionId=7;ProcessId=761;CreationDate=1}
+                $service=[pscustomobject]@{Name='NPEduTools.Host.exe';SessionId=7;ProcessId=762;CreationDate=2}
+                $script:upgradeRuntime=@($app)
+                $app.ProcessId=888
+                Throws 'never start Host for replaced App' { RestartLocalUpgrade $f.Root $journal $f.Transaction $f.Folder } 'Desktop changed'
+                $app.ProcessId=761
+                $app.SessionId=9
+                Throws 'reject different rollback session' { RestartLocalUpgrade $f.Root $journal $f.Transaction $f.Folder } 'another Windows session'
+                $app.SessionId=7
+                & {
+                    function Invoke-CimMethod { return [pscustomobject]@{ReturnValue=0;Sid='S-1-5-18'} }
+                    Throws 'reject another account in same session' { RestartLocalUpgrade $f.Root $journal $f.Transaction $f.Folder } 'another Windows session'
+                }
+                $hostName='NPEduTools.Guard.'+$f.Key+'.Host'
+                $saved=$f.Folder.Rows[$hostName]
+                $f.Folder.Rows.Remove($hostName)
+                Throws 'missing Host definition cannot launch' { RestartLocalUpgrade $f.Root $journal $f.Transaction $f.Folder } 'missing or changed'
+                $f.Folder.Rows[$hostName]=$saved
+                Check 'no unsafe launch' ($f.Folder.Launched.Count -eq $launches)
+                foreach ($case in @('both','app','host')) {
+                    WriteGuardJson $resumeFile $record
+                    $script:upgradeRuntime=@($app,$service)
+                    if ($case -eq 'app') { $script:upgradeRuntime=@($app) }
+                    if ($case -eq 'host') { $script:upgradeRuntime=@($service) }
+                    RestartLocalUpgrade $f.Root $journal $f.Transaction $f.Folder
+                    if ($case -ne 'both') {
+                        $launches++
+                        $role=if ($case -eq 'app') { '.Host' } else { '.App' }
+                        Check ('relaunch only '+$role) ($f.Folder.Launched[-1].Name.EndsWith($role))
+                    }
+                    Check ('rollback survivor: '+$case) ($f.Folder.Launched.Count -eq $launches -and -not [IO.File]::Exists($resumeFile))
+                }
+                $script:upgradeRuntime=@()
+                WriteGuardJson $resumeFile $record
+            }
             if ($scenario -eq 'READY-INCOMPLETE') {
                 $loginTask='NPEduTools.Guard.'+$f.Key+'.Login'
                 $loginDefinition=$f.Folder.Rows[$loginTask]

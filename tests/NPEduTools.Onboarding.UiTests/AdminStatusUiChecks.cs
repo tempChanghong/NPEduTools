@@ -158,6 +158,30 @@ internal static partial class Program
                     LaunchConfigurationSnapshot(window, new(new(1, AdminFixturePath), null));
                     AdminSnapshot(window, AdminFixturePath, AdminFixtureStatus);
                     AdminRefreshControls(window);
+                    if (action == "create")
+                    {
+                        string? Block() => (string?)typeof(MainWindow).GetMethod("DesktopMaintenanceBlock",
+                            BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [true]);
+                        var input = (TextBox)window.FindName("ExecutablePathBox");
+                        input.Text = "  " + AdminFixturePath.ToLowerInvariant() + "  ";
+                        Assert(Block() is null, "equivalent path blocked local handoff");
+                        input.Text = @"C:\Unsaved\ClassIsland.exe";
+                        Assert(Block() == "DRAFT", "unsaved path did not block local handoff");
+                        input.Text = AdminFixturePath;
+                        foreach (var priority in new[] { SchoolNotificationPriority.Minor, SchoolNotificationPriority.Normal })
+                        {
+                            var preview = new SchoolNotificationWindow(SchoolNotification.Preview(priority));
+                            bool Passive() => (bool)typeof(MainWindow).GetMethod("PassiveNotificationPreview",
+                                BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [preview])!;
+                            Assert(!Passive(), "unrelated window was classified as a disposable preview");
+                            AdminField(window, "_notificationPreview", preview);
+                            Assert(Passive() == (priority == SchoolNotificationPriority.Minor), "interactive preview classification");
+                            preview.BeforeDismissAsync = () => Task.FromResult(false);
+                            Assert(!Passive(), "notification with a receipt was classified as disposable");
+                            AdminField(window, "_notificationPreview", null);
+                            preview.Shutdown();
+                        }
+                    }
                     void ReloadCaseVariant()
                     {
                         AdminField(window, "_configurationLoaded", false);

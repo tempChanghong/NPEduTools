@@ -109,7 +109,8 @@ public sealed class SchoolUpdateMaintenanceTests
     }
 
     [Theory]
-    [InlineData("busy", false, "BUSY")]
+    [InlineData("busy", false, "BUSY:RECORDING")]
+    [InlineData("late-busy", false, "READY,BUSY:STUDY")]
     [InlineData("cancel", false, "READY")]
     [InlineData("policy-before", false, "POLICY")]
     [InlineData("policy-at-commit", false, "READY,POLICY")]
@@ -123,14 +124,15 @@ public sealed class SchoolUpdateMaintenanceTests
         var maintenance = new SchoolUpdateMaintenance(() => null,
             _ => Task.FromResult(hold = gate.TryReserveMaintenance()), () => true,
             () => throw new InvalidOperationException("The local installer owns guardian maintenance."),
-            () => throw new InvalidOperationException(), () => throw new InvalidOperationException(), () => scenario == "busy");
+            () => throw new InvalidOperationException(), () => throw new InvalidOperationException(), () =>
+                scenario == "busy" ? "RECORDING" : scenario == "late-busy" && states.Contains("READY") ? "STUDY" : null);
         var authorizationChecks = new List<bool>();
         try
         {
             var stopped = await maintenance.HandoffLocalAsync(
                 () => scenario != "cancel" || !states.Contains("READY"),
                 () => states.Contains("READY"),
-                state => { states.Add(state); return true; },
+                (state, detail) => { states.Add(detail is null ? state : $"{state}:{detail}"); return true; },
                 consume =>
                 {
                     Assert.Null(gate.TryEnterMutation());

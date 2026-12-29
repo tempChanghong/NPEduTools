@@ -6,13 +6,34 @@ namespace NPEduTools.App;
 
 public partial class MainWindow
 {
-    private bool MaintenanceDesktopAvailable() =>
-        !_exiting && !_adminBusy && !_actionInProgress && !_touchBusy && IsEnabled &&
-        (!_configurationLoaded || ExecutablePathBox.Text == (_savedPath ?? "")) &&
-        !Application.Current.Windows.Cast<Window>().Any(w => w != this && w != _quick && w.IsVisible) &&
-        !(_quick?.IsKeyboardFocusWithin ?? false);
+    private bool PassiveNotificationPreview(Window window) =>
+        window == _notificationPreview && window is SchoolNotificationWindow
+            { RequiresResponse: false, IsActive: false, BeforeDismissAsync: null, Notification.IsPreview: true };
 
-    private bool DesktopIdleForMaintenance() => !IsVisible && !_exitBusy && MaintenanceDesktopAvailable();
+    private string? DesktopMaintenanceBlock(bool local)
+    {
+        if (_exiting || _adminBusy || _actionInProgress || _touchBusy || !IsEnabled) return "ACTIVITY";
+        if (_configurationLoaded && HasClassIslandPathDraft) return "DRAFT";
+        if (_quick?.IsKeyboardFocusWithin == true) return "WINDOW";
+        foreach (Window window in Application.Current.Windows)
+        {
+            if (window == this || window == _quick || !window.IsVisible) continue;
+            // Only a passive sample is disposable. Real notices own delivery/receipt state.
+            if (local && PassiveNotificationPreview(window)) continue;
+            return "WINDOW";
+        }
+        return null;
+    }
+
+    private bool DesktopIdleForMaintenance() => !IsVisible && !_exitBusy && DesktopMaintenanceBlock(false) is null;
+
+    private bool LocalDesktopReady(LocalUpgradeRequest request)
+    {
+        var reason = _recording.State.Active ? "RECORDING" : DesktopMaintenanceBlock(true);
+        if (reason is null) return true;
+        request.PublishState("BUSY", reason);
+        return false;
+    }
 
     private async Task WatchSchoolMaintenanceAsync()
     {
@@ -74,8 +95,8 @@ public partial class MainWindow
 
     private async Task RespondToLocalUpgradeAsync(LocalUpgradeRequest pending, CancellationToken token)
     {
-        if (_exitBusy || !MaintenanceDesktopAvailable() || _recording.State.Active)
-        { pending.PublishState("BUSY"); return; }
+        if (_exitBusy) { pending.PublishState("BUSY", "ACTIVITY"); return; }
+        if (!LocalDesktopReady(pending)) return;
 
         _exitBusy = true;
         try
@@ -87,7 +108,7 @@ public partial class MainWindow
             if (status is not { Outcome: "Succeeded", NoiseProtection: { } access })
             { pending.PublishState("UNAVAILABLE"); return; }
             var mode = ClassroomActionAccess.Mode(access, "maintenance");
-            if (access.Protected) { pending.PublishState("BUSY"); return; }
+            if (access.Protected) { pending.PublishState("BUSY", "STUDY"); return; }
             if (access.ManagedBackgroundPolicyPending || access.ManagedBackground && mode == "default" ||
                 ClassroomActionAccess.Blocked(access, mode) is not null)
             { pending.PublishState("POLICY"); return; }
@@ -98,8 +119,14 @@ public partial class MainWindow
                 forLocalUpgrade: true);
             if (authorized is null) { pending.PublishState("POLICY"); return; }
             if (!pending.IsCurrent()) return;
-            if (!MaintenanceDesktopAvailable() || _recording.State.Active) { pending.PublishState("BUSY"); return; }
+            if (!LocalDesktopReady(pending)) return;
             token.ThrowIfCancellationRequested();
+            // Closing the sample releases its runtime reservation before the Host reserves the upgrade.
+            if (_notificationPreview is { } preview && PassiveNotificationPreview(preview))
+            {
+                preview.Shutdown();
+                if (!pending.IsCurrent() || !LocalDesktopReady(pending)) return;
+            }
             IsEnabled = false;
             if (_quick is not null) _quick.IsEnabled = false;
             // The Host also closes its watch subscription during an accepted stop.
@@ -112,9 +139,10 @@ public partial class MainWindow
                 _exiting = true;
                 Close();
             }
+            else pending.ReportMissingReply();
         }
         catch (Exception e) when (IsManagementError(e) || e is System.ComponentModel.Win32Exception or ArgumentException or InvalidOperationException)
-        { pending.PublishState("UNAVAILABLE"); }
+        { pending.ReportMissingReply(); }
         finally
         {
             if (!_exiting)
