@@ -378,7 +378,8 @@ function PrepareGuardMaintenance([string]$Root,[string]$JournalPath,$Folder,[swi
     $processes=@(OwnedGuardProcesses $Root)
     $instances=@($processes | ForEach-Object { GuardProcessInstance $_ })
     foreach($instance in $instances) {
-        if ($instance.Resident -and @($members | Where-Object { $_.Sid -eq $instance.Sid -and $_.Endpoint -ceq $instance.Endpoint }).Count -eq 0) {
+        # Rollback can restart a resident only from its original Guard task.
+        if ($instance.Resident -and @($members | Where-Object { $_.Role -eq 'Guard' -and $_.Sid -eq $instance.Sid -and $_.Endpoint -ceq $instance.Endpoint }).Count -ne 1) {
             throw 'Running guardian has no matching owned task group; use manual maintenance.'
         }
     }
@@ -546,7 +547,18 @@ function ReadLocalUpgradeDecision([string]$Path,[string]$Nonce) {
 }
 function PrepareLocalUpgrade([string]$Root,[string]$JournalPath,$Folder,$Setup) {
     $paths=LocalUpgradePaths $Root
-    AssertProtectedInstallerItem (Get-Item -LiteralPath (Split-Path $paths.Request)) $true
+    $directory=Split-Path $paths.Request
+    # A partial removal can leave the registry protocol but no handshake directory.
+    # Only an idle installation can rebuild it. Keep the usual lock and journal.
+    if (-not [IO.Directory]::Exists($directory)) {
+        if ($Setup.HasExited -or @(OwnedLocalUpgradeRuntime $Root).Count -ne 0) {
+            throw 'LOCAL_UPGRADE_UNAVAILABLE: Close the running installation before repairing its missing maintenance directory.'
+        }
+        AssertProtectedInstallerTree $Root
+        [IO.Directory]::CreateDirectory($directory) | Out-Null
+        AssertProtectedInstallerTree $Root
+    }
+    AssertProtectedInstallerItem (Get-Item -LiteralPath $directory) $true
     $lock=LockLocalUpgrade $paths.Lock
     try {
         ClearAbandonedLocalUpgrade $Root $paths
