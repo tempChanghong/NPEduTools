@@ -78,7 +78,10 @@ public sealed class Dly2202Reader : IAsyncDisposable
 
     public bool IsConnected => Volatile.Read(ref _connected) != 0;
 
-    public async Task ConnectAsync(string devicePath, CancellationToken cancellationToken = default)
+    public Task ConnectAsync(string devicePath, CancellationToken cancellationToken = default) =>
+        ConnectAsync(devicePath, cancellationToken, null);
+
+    internal async Task ConnectAsync(string devicePath, CancellationToken cancellationToken, Action? checkDeadline)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(devicePath);
@@ -97,6 +100,7 @@ public sealed class Dly2202Reader : IAsyncDisposable
                 "Selected reference meter identity is ambiguous.");
             ValidateIdentity(matches[0], devicePath);
             linked.Token.ThrowIfCancellationRequested();
+            checkDeadline?.Invoke();
             var connection = _backend.Open(matches[0]);
             try
             {

@@ -347,8 +347,11 @@ public sealed class NotificationHistoryTests
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
             while (!complete.Task.IsCompleted)
             {
-                await Task.Delay(300, deadline.Token);
-                clock.Advance(TimeSpan.FromSeconds(10));
+                // Stop advancing the poll clock once the last batch reaches the server.
+                // Otherwise a slow test continuation can trigger an extra empty snapshot.
+                await Task.WhenAny(complete.Task, Task.Delay(300, deadline.Token));
+                deadline.Token.ThrowIfCancellationRequested();
+                if (!complete.Task.IsCompleted) clock.Advance(TimeSpan.FromSeconds(10));
             }
             while (Read(directory.Path).Outbox.Count != 0) await Task.Delay(30, deadline.Token);
         }
