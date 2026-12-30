@@ -582,15 +582,49 @@ function ClearAbandonedLocalUpgrade([string]$Root,$Paths) {
     }
     RemoveLocalUpgradeSignals $Paths $request[0]
 }
-function OwnedLocalUpgradeRuntime([string]$Root) {
+function OwnedLocalUpgradeRuntime([string]$Root,[switch]$WaitForExit) {
     $app=Join-Path $Root 'app\NPEduTools.App.exe'
     $hostExe=Join-Path $Root 'app\Host\NPEduTools.Host.exe'
     # A second installation can still share the default endpoint and user state.
     foreach ($process in @(Get-CimInstance Win32_Process -Filter "Name='NPEduTools.App.exe' OR Name='NPEduTools.Host.exe'" -ErrorAction Stop)) {
         $expected=if ($process.Name -ieq 'NPEduTools.App.exe') { $app } else { $hostExe }
+        # During teardown WMI may still list a PID after its image becomes
+        # unreadable. It still counts as busy. Only a later empty scan releases
+        # Setup. Never use an unidentified process for selection or recovery.
+        if ($WaitForExit -and !$process.ExecutablePath) { $process; continue }
         if ($process.ExecutablePath -ine $expected) { throw 'LOCAL_UPGRADE_RUNTIME: Cannot verify the running installation.' }
         $process
     }
+}
+function PrimaryLocalUpgradeRuntime([string]$Root) {
+    # ClassIsland probes are child instances of Host.exe. Exclude them only
+    # from pair selection, never from the final wait for every image to exit.
+    $all=@(OwnedLocalUpgradeRuntime $Root)
+    $workers=@()
+    $servers=@()
+    foreach ($item in $all) {
+        if ($item.Name -ine 'NPEduTools.Host.exe') { $item; continue }
+        if (!$item.CommandLine) { throw 'LOCAL_UPGRADE_RUNTIME: Missing Host command line.' }
+        if ($item.CommandLine -match '^\s*(?:"[^"]+"|\S+)\s+--(?:ipc|monitor|schedule|calendar|bridge|powerpoint)-worker(?:\s|$)') {
+            $workers+=$item
+        } else { $servers+=$item }
+    }
+    if ($servers.Count -gt 1) { throw 'LOCAL_UPGRADE_RUNTIME: Multiple Host instances.' }
+    foreach ($child in $workers) {
+        if ($servers.Count -ne 1 -or $child.ParentProcessId -ne $servers[0].ProcessId -or
+            $child.SessionId -ne $servers[0].SessionId -or $null -eq $child.CreationDate -or
+            $null -eq $servers[0].CreationDate -or $child.CreationDate -lt $servers[0].CreationDate) {
+            throw 'LOCAL_UPGRADE_RUNTIME: Cannot associate the worker with the original Host.'
+        }
+        try { $owner=LocalUpgradeOwnerSid $child }
+        catch {
+            # A short-lived query may finish between the process and SID lookups.
+            if (@(OwnedLocalUpgradeRuntime $Root | Where-Object ProcessId -eq $child.ProcessId).Count -eq 0) { continue }
+            throw
+        }
+        if ($owner -cne (LocalUpgradeOwnerSid $servers[0])) { throw 'LOCAL_UPGRADE_RUNTIME: Worker account mismatch.' }
+    }
+    $servers
 }
 function LocalUpgradeOwnerSid($Process) {
     try { $owner=Invoke-CimMethod -InputObject $Process -MethodName GetOwnerSid -ErrorAction Stop }
@@ -647,7 +681,7 @@ function RecordHandoffStage([string]$Stage) {
 }
 function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$Setup,$Paths) {
     if ($Setup.HasExited) { throw 'The owning setup exited before maintenance began.' }
-    $runtime=@(OwnedLocalUpgradeRuntime $Root)
+    $runtime=@(PrimaryLocalUpgradeRuntime $Root)
     if ($runtime.Count -eq 0) {
         # No original session will be restarted to register its tasks again.
         PrepareGuardMaintenance $Root $JournalPath $Folder -RestoreTasksOnComplete
@@ -701,7 +735,7 @@ function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$S
         RecordHandoffStage 'READY'
         $budget=@{Ready=[Diagnostics.Stopwatch]::StartNew();Request=$deadline}
         PrepareGuardMaintenance $Root $JournalPath $Folder -RestoreTasksOnComplete -Snapshot $snapshot -Budget $budget
-        $current=@(OwnedLocalUpgradeRuntime $Root)
+        $current=@(PrimaryLocalUpgradeRuntime $Root)
         foreach ($original in $runtime) {
             if (-not @($current | Where-Object { $_.ProcessId -eq $original.ProcessId -and $_.CreationDate -eq $original.CreationDate }).Count) {
                 throw 'The original desktop or Host changed during the upgrade handoff.'
@@ -726,7 +760,7 @@ function InvokeLocalUpgradeHandoff([string]$Root,[string]$JournalPath,$Folder,$S
         $exitDeadline=[Diagnostics.Stopwatch]::StartNew()
         do {
             $null=ReadLocalUpgradeDecision $Paths.Ready $nonce
-            if (@(OwnedLocalUpgradeRuntime $Root).Count -eq 0) { break }
+            if (@(OwnedLocalUpgradeRuntime $Root -WaitForExit).Count -eq 0) { break }
             if ($Setup.HasExited -or $exitDeadline.Elapsed.TotalSeconds -ge 12) {
                 throw 'LOCAL_UPGRADE_EXIT_TIMEOUT: Timed out waiting for the desktop and Host to exit. No process was forced to close.'
             }
@@ -753,7 +787,7 @@ function RestartLocalUpgrade([string]$Root,$Journal,[string]$Directory,$Folder) 
     finally { $lock.Dispose() }
 }
 function VerifiedDesktopRuntime($Root,$Restart) {
-    $runtime=@(OwnedLocalUpgradeRuntime $Root)
+    $runtime=@(PrimaryLocalUpgradeRuntime $Root)
     foreach ($process in $runtime) {
         if ($process.SessionId -ne $Restart.Session -or (LocalUpgradeOwnerSid $process) -cne $Restart.Sid) {
             throw 'This installation is already active in another Windows session.'

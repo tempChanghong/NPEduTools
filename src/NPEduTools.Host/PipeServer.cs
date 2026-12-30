@@ -1,5 +1,8 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.Json;
@@ -31,6 +34,39 @@ public sealed partial class PipeServer(string pipeName, ILessonStatusReader read
             catch { lifetime.Cancel(); throw; }
         }
         await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => RunLoopAsync()));
+    }
+
+    // An elevated Host's CurrentUserOnly control pipe may reject the same user's
+    // medium-integrity software center. Never grant it write access to that pipe.
+    internal static async Task ServeVersionAsync(string name, CancellationToken token)
+    {
+        try
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            if (identity.User is null) return;
+            var bytes = Encoding.ASCII.GetBytes(typeof(SchoolUpdateMaintenance).Assembly.GetName().Version!.ToString(4));
+            byte[] frame = [(byte)bytes.Length, .. bytes];
+            var acl = new PipeSecurity();
+            acl.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null),
+                PipeAccessRights.FullControl, AccessControlType.Deny));
+            acl.AddAccessRule(new PipeAccessRule(identity.User, PipeAccessRights.Read, AccessControlType.Allow));
+            while (!token.IsCancellationRequested)
+            {
+                await using var pipe = NamedPipeServerStreamAcl.Create(name + ".running-version", PipeDirection.Out,
+                    1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance,
+                    0, 256, acl);
+                await pipe.WaitForConnectionAsync(token);
+                if (!IsCurrentSession(pipe)) continue;
+                try { await pipe.WriteAsync(frame, token); }
+                catch (IOException) { /* Reader disconnected. */ }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+        {
+            // Optional probe. Its name being occupied must not stop the control pipe.
+            Console.Error.WriteLine($"Version probe unavailable: {ex.GetType().Name}");
+        }
     }
 
     private async Task AcceptLoopAsync(CancellationToken token)
@@ -448,16 +484,16 @@ public sealed partial class PipeServer(string pipeName, ILessonStatusReader read
 
     private static bool IsCurrentSession(NamedPipeServerStream pipe)
     {
-        if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint pid)) return false;
-        try
-        {
-            using var client = Process.GetProcessById(checked((int)pid));
-            using var host = Process.GetCurrentProcess();
-            return client.SessionId == host.SessionId;
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
-        { return false; }
+        // Ask the connected pipe for its peer session. A legitimate client may
+        // disallow opening its process. Keep executable checks separate.
+        using var host = Process.GetCurrentProcess();
+        return GetNamedPipeClientSessionId(pipe.SafePipeHandle, out uint session)
+            && session == host.SessionId;
     }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetNamedPipeClientSessionId(SafePipeHandle pipe, out uint clientSessionId);
 
     private static bool IsClientExecutable(NamedPipeServerStream pipe, string expectedPath)
     {

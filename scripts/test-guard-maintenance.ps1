@@ -205,10 +205,38 @@ function CheckLocalUpgradeHandoff {
             $instance.ExecutablePath=$other
             Throws 'unknown, mismatched or foreign runtime blocks handoff' { OwnedLocalUpgradeRuntime $scratch } 'LOCAL_UPGRADE_RUNTIME'
         }
+        $instance.ExecutablePath=$null
+        Check 'exiting process without image is still busy' (@(OwnedLocalUpgradeRuntime $scratch -WaitForExit).Count -eq 1)
+        $instance.ExecutablePath=Join-Path $scratch 'other\NPEduTools.App.exe'
+        Throws 'visible foreign image still blocks exit' { OwnedLocalUpgradeRuntime $scratch -WaitForExit } 'LOCAL_UPGRADE_RUNTIME'
+        $instance=@()
+        Check 'exit requires a fresh empty scan' (@(OwnedLocalUpgradeRuntime $scratch -WaitForExit).Count -eq 0)
     }
-    function OwnedLocalUpgradeRuntime([string]$Root) {
+    function OwnedLocalUpgradeRuntime([string]$Root,[switch]$WaitForExit) {
         if ($Root -ne $script:active.Root) { throw 'Private local runtime scope mismatch.' }
         return $script:upgradeRuntime
+    }
+    & {
+        $f=Fixture 'worker-pair' -Default
+        $main=[pscustomobject]@{Name='NPEduTools.Host.exe';CommandLine='"C:\Program Files\Host.exe"';SessionId=7;ProcessId=19;CreationDate=1}
+        $probe=[pscustomobject]@{Name=$main.Name;CommandLine='';ParentProcessId=19;SessionId=7;ProcessId=20;CreationDate=2}
+        $script:upgradeRuntime=@($probe,$main)
+        foreach ($mode in 'bridge','monitor','ipc','calendar','schedule','powerpoint') {
+            $probe.CommandLine=$main.CommandLine+' --'+$mode+'-worker --observe-ms 3000'
+            Check ('same-image child is not a second Host: '+$mode) (
+                @(PrimaryLocalUpgradeRuntime $f.Root).Count -eq 1 -and @(OwnedLocalUpgradeRuntime $f.Root).Count -eq 2)
+        }
+        $probe.ParentProcessId=10
+        Throws 'foreign parent rejected' { PrimaryLocalUpgradeRuntime $f.Root } 'LOCAL_UPGRADE_RUNTIME'
+        $probe.ParentProcessId=19
+        $probe.CreationDate=0
+        Throws 'reused parent rejected' { PrimaryLocalUpgradeRuntime $f.Root } 'LOCAL_UPGRADE_RUNTIME'
+        $probe.CreationDate=2
+        $probe.CommandLine=$main.CommandLine+' --pipe --monitor-worker'
+        Throws 'worker token inside argument is not a worker' { PrimaryLocalUpgradeRuntime $f.Root } 'Multiple Host'
+        $probe.CommandLine=$main.CommandLine+' --monitor-worker'
+        $script:upgradeRuntime=@($probe)
+        Throws 'orphan is not a desktop Host' { PrimaryLocalUpgradeRuntime $f.Root } 'LOCAL_UPGRADE_RUNTIME'
     }
     function LocalUpgradePublisherExists([int]$ProcessId,[datetime]$Written) {
         return $ProcessId -eq $setup.Id
@@ -298,7 +326,7 @@ function CheckLocalUpgradeHandoff {
         [IO.Directory]::CreateDirectory((Split-Path $signals.Request)) | Out-Null
         $script:upgradeRuntime=@(
             [pscustomobject]@{Name='NPEduTools.App.exe';SessionId=$setup.SessionId;ProcessId=761;CreationDate=1},
-            [pscustomobject]@{Name='NPEduTools.Host.exe';SessionId=$setup.SessionId;ProcessId=762;CreationDate=2}
+            [pscustomobject]@{Name='NPEduTools.Host.exe';CommandLine='"C:\Program Files\NPEduTools\app\Host\NPEduTools.Host.exe"';SessionId=$setup.SessionId;ProcessId=762;CreationDate=2}
         )
         if ($scenario -in @('EXPIRED','HELD')) {
             $exe=Join-Path $f.Root 'app\NPEduTools.App.exe'
@@ -398,7 +426,7 @@ function CheckLocalUpgradeHandoff {
                     $this.Folder.Launched+= [pscustomobject]@{Name=$this.Name;Flags=$flags;Session=$session;Sid=$sid}
                     $script:upgradeRuntime=@(
                         [pscustomobject]@{Name='NPEduTools.App.exe';SessionId=$session;ProcessId=763;CreationDate=3},
-                        [pscustomobject]@{Name='NPEduTools.Host.exe';SessionId=$session;ProcessId=764;CreationDate=4}
+                        [pscustomobject]@{Name='NPEduTools.Host.exe';CommandLine='"C:\Program Files\NPEduTools\app\Host\NPEduTools.Host.exe"';SessionId=$session;ProcessId=764;CreationDate=4}
                     )
                 }
                 return $task
@@ -409,7 +437,7 @@ function CheckLocalUpgradeHandoff {
                 $resumeFile=Join-Path $f.Transaction 'local-upgrade-restart.json'
                 $record=ReadGuardJson $resumeFile
                 $app=[pscustomobject]@{Name='NPEduTools.App.exe';SessionId=7;ProcessId=761;CreationDate=1}
-                $service=[pscustomobject]@{Name='NPEduTools.Host.exe';SessionId=7;ProcessId=762;CreationDate=2}
+                $service=[pscustomobject]@{Name='NPEduTools.Host.exe';CommandLine='"C:\Program Files\NPEduTools\app\Host\NPEduTools.Host.exe"';SessionId=7;ProcessId=762;CreationDate=2}
                 $script:upgradeRuntime=@($app)
                 $app.ProcessId=888
                 Throws 'never start Host for replaced App' { RestartLocalUpgrade $f.Root $journal $f.Transaction $f.Folder } 'Desktop changed'

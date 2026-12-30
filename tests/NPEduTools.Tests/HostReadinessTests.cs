@@ -63,6 +63,27 @@ public sealed class HostReadinessTests
     }
 
     [Fact]
+    public async Task VersionProbeIsReadOnlyAndAcceptsRepeatedChecks()
+    {
+        string host = UniquePipe();
+        await using var server = await TestProcess.StartAsync("NPEduTools.Host", false,
+            "--pipe", host, "--classisland-pipe", UniquePipe());
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        for (int i = 0; i < 2; i++)
+        {
+            using var pipe = new NamedPipeClientStream(".", host + ".running-version", PipeDirection.In, PipeOptions.Asynchronous);
+            await pipe.ConnectAsync(3000, deadline.Token);
+            Assert.False(pipe.CanWrite);
+            var size = new byte[1];
+            await pipe.ReadExactlyAsync(size, deadline.Token);
+            Assert.InRange((int)size[0], 1, 128);
+            var version = new byte[size[0]];
+            await pipe.ReadExactlyAsync(version, deadline.Token);
+            Assert.True(Version.TryParse(System.Text.Encoding.UTF8.GetString(version), out _));
+        }
+    }
+
+    [Fact]
     public async Task ReadyHostImmediatelyAcceptsPing()
     {
         string host = UniquePipe();
