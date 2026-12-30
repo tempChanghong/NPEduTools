@@ -13,5 +13,65 @@
         "DebugTarget": "隔离调试 App"
       }
     ]
+  },
+  {
+    "Name": "NPEduTools · App + Host（模拟课表）",
+    "Projects": [
+      {
+        "Path": "tests\\NPEduTools.ClassIsland.TestPeer\\NPEduTools.ClassIsland.TestPeer.csproj",
+        "Action": "Start",
+        "DebugTarget": "模拟课表"
+      },
+      {
+        "Path": "src\\NPEduTools.Host\\NPEduTools.Host.csproj",
+        "Action": "Start",
+        "DebugTarget": "模拟课表 Host"
+      },
+      {
+        "Path": "src\\NPEduTools.App\\NPEduTools.App.csproj",
+        "Action": "Start",
+        "DebugTarget": "模拟课表 App"
+      }
+    ]
+  },
+  {
+    "Name": "NPEduTools · 仅 Host（隔离调试）",
+    "Projects": [
+      {
+        "Path": "src\\NPEduTools.Host\\NPEduTools.Host.csproj",
+        "Action": "Start",
+        "DebugTarget": "隔离调试 Host"
+      }
+    ]
+  },
+  {
+    "Name": "NPEduTools · 仅 App（连接已启动的隔离 Host）",
+    "Projects": [
+      {
+        "Path": "src\\NPEduTools.App\\NPEduTools.App.csproj",
+        "Action": "Start",
+        "DebugTarget": "隔离调试 App"
+      }
+    ]
+  },
+  {
+    "Name": "NPEduTools · 班笺返回检查",
+    "Projects": [
+      {
+        "Path": "tests\\NPEduTools.Onboarding.UiTests\\NPEduTools.Onboarding.UiTests.csproj",
+        "Action": "Start",
+        "DebugTarget": "班笺返回检查"
+      }
+    ]
+  },
+  {
+    "Name": "NPEduTools · 自习抢占检查",
+    "Projects": [
+      {
+        "Path": "tests\\NPEduTools.Onboarding.UiTests\\NPEduTools.Onboarding.UiTests.csproj",
+        "Action": "Start",
+        "DebugTarget": "自习抢占检查"
+      }
+    ]
   }
 ]

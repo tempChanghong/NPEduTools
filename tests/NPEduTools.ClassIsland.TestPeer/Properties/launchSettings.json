@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "模拟课表": {
+      "commandName": "Project",
+      "workingDirectory": "$(ProjectDir)..\\..",
+      "commandLineArgs": "NPEduTools.Debug.VisualStudio.Schedule.ClassIsland schedule"
+    }
+  }
+}

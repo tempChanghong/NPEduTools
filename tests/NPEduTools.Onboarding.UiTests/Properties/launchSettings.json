@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "班笺返回检查": {
+      "commandName": "Project",
+      "workingDirectory": "$(ProjectDir)..\\..",
+      "commandLineArgs": ".artifacts\\visual-studio-debug\\checks\\banjian-exit --banjian-exit"
+    },
+    "自习抢占检查": {
+      "commandName": "Project",
+      "workingDirectory": "$(ProjectDir)..\\..",
+      "commandLineArgs": ".artifacts\\visual-studio-debug\\checks\\study-preemption --study-preemption"
+    }
+  }
+}

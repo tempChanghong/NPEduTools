@@ -9,7 +9,11 @@ using dotnetCampus.Ipc.Pipes;
 using NPEduTools.ClassIsland.Bridge.Contracts;
 
 // Test-only server. Never occupy the real ClassIsland endpoint.
-if (args.Length != 2 || !args[0].StartsWith("NPEduTools.Test.", StringComparison.Ordinal) ||
+bool vsSchedule = false;
+#if DEBUG
+vsSchedule = args is ["NPEduTools.Debug.VisualStudio.Schedule.ClassIsland", "schedule"];
+#endif
+if (args.Length != 2 || (!vsSchedule && !args[0].StartsWith("NPEduTools.Test.", StringComparison.Ordinal)) ||
     args[1] is not ("bridge" or "healthy" or "hang" or "drop" or "error" or "empty" or "schedule" or "schedule-clock" or "schedule-switch" or "schedule-undefined" or "website")) return 2;
 using var provider = new IpcProvider(args[0]);
 var routed = new JsonIpcDirectRoutedProvider(provider);
@@ -32,7 +36,9 @@ provider.StartServer();
 routed.StartServer();
 Console.WriteLine("READY");
 // Safety net for interrupted test runners; parents normally dispose this process immediately.
-using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(args[1] == "website" ? 480 : args[1] == "bridge" ? 180 : 60));
+using var lifetime = new CancellationTokenSource(vsSchedule
+    ? TimeSpan.FromHours(2)
+    : TimeSpan.FromSeconds(args[1] == "website" ? 480 : args[1] == "bridge" ? 180 : 60));
 try
 {
     while (!lifetime.IsCancellationRequested)

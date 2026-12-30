@@ -1,9 +1,15 @@
 {
+  "$schema": "https://json.schemastore.org/launchsettings.json",
   "profiles": {
     "隔离调试 Host": {
       "commandName": "Project",
       "workingDirectory": "$(ProjectDir)..\\..",
       "commandLineArgs": "--pipe NPEduTools.Debug.VisualStudio --classisland-pipe NPEduTools.Debug.VisualStudio.ClassIsland --data-dir .artifacts\\visual-studio-debug\\host"
+    },
+    "模拟课表 Host": {
+      "commandName": "Project",
+      "workingDirectory": "$(ProjectDir)..\\..",
+      "commandLineArgs": "--pipe NPEduTools.Debug.VisualStudio.Schedule --classisland-pipe NPEduTools.Debug.VisualStudio.Schedule.ClassIsland --data-dir .artifacts\\visual-studio-debug\\schedule-host"
     }
   }
 }

@@ -14,7 +14,17 @@ NPEduTools.App 使用 [MiSans 4.009](../src/NPEduTools.App/Assets/Fonts/MiSans/S
 2. 以管理员身份开启 Visual Studio，打开 [NPEduTools.sln](../NPEduTools.sln)，选择 **Debug**。在启动下拉列表选 **NPEduTools · App + Host（隔离调试）**，按 **F5**。可以分别在 App 的 `OnStartup` 和 Host 的 `PipeServer` 请求入口下断点。按 **Shift+F5** 停止会话。
 3. 首次启动时在调试实例完成协议确认。App、Host 和 ClassIsland 测试端点均使用专用管道，Host 数据保存在工作区 `.artifacts/visual-studio-debug/host`。Visual Studio 管理两个进程，App 跳过自动启动 Host 和登记守护任务的步骤。
 
-隔离调试适合页面和 IPC 开发。需要长时间停在 Host 建立管道监听之前时，可以先单独调试 **隔离调试 Host**，继续执行到它开始监听，再在项目菜单中调试 **隔离调试 App**。需要调试 Recorder 时，在「调试 → 附加到进程」按 PID 选择本次启动的 Recorder。
+| 共享配置 | 调试场景 |
+| --- | --- |
+| App + Host（隔离调试） | 日常页面与消息调试。使用专用的 ClassIsland 管道，默认没有课表服务。 |
+| App + Host（模拟课表） | 同时启动 TestPeer、Host 和 App。模拟课表包含「预演数学」，可在课表读取和录课安排处下断点。 |
+| 仅 Host（隔离调试） | 等待后台就绪后再接入前端，适合长时间停在初始化断点。 |
+| 仅 App（连接已启动的隔离 Host） | 在已启动普通隔离 Host 的前提下单独调试界面。 |
+| 班笺返回检查、自习抢占检查 | 使用独立 WPF 测试窗口检查关闭反馈、借用释放和展示抢占，结果在仓库的 `.artifacts/visual-studio-debug/checks`。 |
+
+模拟课表使用单独的 `NPEduTools.Debug.VisualStudio.Schedule` 管道、后缀为 `.ClassIsland` 的模拟端点和 `.artifacts/visual-studio-debug/schedule-host` 目录。TestPeer 仅在 Debug 构建接受这一组模拟参数，最多运行两小时。**Shift+F5** 结束整组调试。若要分别调试 App 和 Host，在两个 VS 实例中先后选「仅 Host」和「仅 App」。需要调试 Recorder 时，在「调试 → 附加到进程」按 PID 选择本次启动的 Recorder。
+
+App 项目的首个启动配置是「隔离调试 App」，需要配套 Host。用命令行启动常规实例时请显式指定 `--no-launch-profile`。自习检查无需安装班笺，实际安装版的跨进程验收仍须单独进行。
 
 要检查正常启动、守护或安装场景，在启动项目 `NPEduTools.App` 下选 **NPEduTools.App** 启动配置。在测试配置中保存外部软件路径，按需安装插件和连接本地学校服务。软件切换、录屏和麦克风操作会产生实际效果。
 

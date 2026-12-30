@@ -1,11 +1,18 @@
 {
+  "$schema": "https://json.schemastore.org/launchsettings.json",
   "profiles": {
-    "NPEduTools.App": {
-      "commandName": "Project"
-    },
     "隔离调试 App": {
       "commandName": "Project",
+      "workingDirectory": "$(ProjectDir)..\\..",
       "commandLineArgs": "--debug-external-host --pipe NPEduTools.Debug.VisualStudio --classisland-pipe NPEduTools.Debug.VisualStudio.ClassIsland"
+    },
+    "模拟课表 App": {
+      "commandName": "Project",
+      "workingDirectory": "$(ProjectDir)..\\..",
+      "commandLineArgs": "--debug-external-host --pipe NPEduTools.Debug.VisualStudio.Schedule --classisland-pipe NPEduTools.Debug.VisualStudio.Schedule.ClassIsland"
+    },
+    "NPEduTools.App": {
+      "commandName": "Project"
     }
   }
 }
