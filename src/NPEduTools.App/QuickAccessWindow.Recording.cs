@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -208,9 +209,10 @@ public partial class QuickAccessWindow
         bool targetChanged = _recordingTarget is null ? next is not null : !_recordingTarget.Matches(next);
         _recordingTarget = next;
         bool missingFile = stateAvailable && state.Phase == "Saved" && string.IsNullOrWhiteSpace(state.OutputFile);
-        bool review = result == SidebarStopPhase.Unconfirmed || missingFile;
+        bool review = result == SidebarStopPhase.Unconfirmed || missingFile || state.Phase == "Unconfirmed" ||
+            !stateAvailable && state.Active;
         var link = !stateAvailable || review && active ? new RecordingLink("核对状态") :
-            review || state.Phase == "Unconfirmed" ? new RecordingLink("核对状态", true) :
+            review ? new RecordingLink("核对状态", true) :
             state.Phase switch
             {
                 "Saved" => new RecordingLink("查看本场", true, state),
@@ -230,8 +232,17 @@ public partial class QuickAccessWindow
         RefreshTaskOrder();
 
         var phase = HomeRecordingPresentation.Phase(state.Phase, stateAvailable);
-        if (result == SidebarStopPhase.Requesting) phase = HomeRecordingPresentation.Phase("Saving", true);
-        HomeRecordingPresentation.ShowMark(QuickRecordingPhaseMark, review ? "?" : phase.Mark, review ? "TeacherWarningBrush" : phase.Brush);
+        if (review)
+        {
+            // A lost stop reply does not override a fresh live report for the same session.
+            bool stillLive = active && state.Control is not null && state.Phase is "Recording" or "Paused";
+            phase = (stillLive ? phase.Text : "待核对", "?", "TeacherWarningBrush");
+        }
+        else if (result == SidebarStopPhase.Requesting)
+            phase = ("停止中", "…", "TeacherProgressBrush");
+        HomeRecordingPresentation.ShowMark(QuickRecordingPhaseMark, phase.Mark, phase.Brush);
+        UpdateHandleRecording(phase, active || review || result == SidebarStopPhase.Requesting,
+            stateAvailable && state.Phase is "Saved" or "Failed");
         RecordingStatus.SetResourceReference(TextBlock.ForegroundProperty, review ? "TeacherWarningBrush" : "TeacherMutedBrush");
         bool showOwner = active && state.Control is { Owner: "Manual" or "Automatic" };
         RecordingTitle.Text = showOwner ? HomeRecordingPresentation.Owner(state) : "录课";
@@ -265,6 +276,42 @@ public partial class QuickAccessWindow
             DismissRecordingConfirmation(refocus: RecordingStopConfirmation.IsKeyboardFocusWithin);
         }
         RefreshRecordingControlSlot();
+    }
+
+    private (string Text, string Mark, string Brush)? _handleRecording;
+    private long? _handleResultAt;
+
+    private void UpdateHandleRecording((string Text, string Mark, string Brush) phase, bool ongoing, bool finished)
+    {
+        // The Host repeats the last result on every poll, including at startup.
+        // Only acknowledge a transition we saw, and never restart its timeout on a repeat.
+        if (ongoing) _handleResultAt = null;
+        else if (finished && _handleRecording is not null)
+            _handleResultAt ??= Stopwatch.GetTimestamp();
+        else
+        {
+            ClearHandleRecording();
+            return;
+        }
+        if (_handleRecording == phase) return;
+        _handleRecording = phase;
+        HandleLogo.Visibility = RailModeText.Visibility = Visibility.Collapsed;
+        HandleRecordingMark.Visibility = HandleRecordingText.Visibility = Visibility.Visible;
+        HomeRecordingPresentation.ShowMark(HandleRecordingMark, phase.Mark, phase.Brush);
+        HandleRecordingText.Text = phase.Text;
+        RefreshHandleLabel();
+        RefreshHandleOpacity();
+    }
+
+    private void ClearHandleRecording()
+    {
+        if (_handleRecording is null) return;
+        _handleRecording = null;
+        _handleResultAt = null;
+        HandleRecordingMark.Visibility = HandleRecordingText.Visibility = Visibility.Collapsed;
+        HandleLogo.Visibility = RailModeText.Visibility = Visibility.Visible;
+        RefreshHandleLabel();
+        RefreshHandleOpacity();
     }
 
     private void RefreshRecordingControlSlot()

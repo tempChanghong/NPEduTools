@@ -78,10 +78,14 @@ internal static partial class Program
             var back = Button(quick, "RecordingCancelStop");
             var ppt = Button(quick, "PauseButton");
             var status = (TextBlock)quick.FindName("RecordingStatus");
+            var handleStatus = (TextBlock)quick.FindName("HandleRecordingText");
+            void VerifyHandle(string text) => Assert(handleStatus.IsVisible && handleStatus.Text == text,
+                $"expected {text} on recording handle, got {handleStatus.Text} ({handleStatus.Visibility})");
             var prompt = (TextBlock)quick.FindName("RecordingConfirmationText");
             PumpUntil(() => status.Text.Contains("第一场录课"), "recording status did not reach the normal quick card");
             quick.ShowEntry();
             quick.UpdateLayout();
+            VerifyHandle("录制中");
             var rail = new WindowInteropHelper(quick).Handle;
             if (nativeInput)
             {
@@ -210,6 +214,7 @@ internal static partial class Program
             {
                 Publish(Volatile.Read(ref backend) with { Phase = "Paused" });
                 PumpUntil(() => Equals(pause.Content, "继续"), "fresh paused state did not reach the held button");
+                VerifyHandle("已暂停");
             }
             finally
             {
@@ -255,15 +260,19 @@ internal static partial class Program
             PumpUntil(() => Volatile.Read(ref queries) >= readBeforeSaving + 2,
                 "the accepted stop did not continue observing the worker");
             Assert(status.Text.Contains("正在请求停止"), "acceptance was presented as saving before the worker reports it");
+            VerifyHandle("停止中");
             Publish(Volatile.Read(ref backend) with { Phase = "Saving", Message = "正在写出" });
             PumpUntil(() => status.Text.Contains("正在保存本场"), "matching saving state was not shown");
+            VerifyHandle("保存中");
             CapHeight();
             Snapshot(quick, "03-recording-saving-short.png");
             Publish(Volatile.Read(ref backend) with { Phase = "Saved", Message = "曾称已保存" });
             PumpUntil(() => status.Text.Contains("无法确认录课是否已停止"), "Saved without an output path was reported as a verified save");
+            VerifyHandle("待核对");
             var verifiedOutput = Path.Combine(_output, "fixture-output.mp4");
             Publish(Volatile.Read(ref backend) with { OutputFile = verifiedOutput });
             PumpUntil(() => status.Text == "本场录课已保存", "verified completion for the bound session was not shown");
+            VerifyHandle("已保存");
 
             Publish(new("Recording", "第三场录课", Seconds: 5, Control: next));
             PumpUntil(() => status.Text.Contains("第三场录课") && stopButton.IsEnabled, "new live recording did not win over the completed recording");
@@ -271,6 +280,7 @@ internal static partial class Program
             Publish(new("Saved", "迟到的第二场回执", Control: later, OutputFile: verifiedOutput));
             PumpUntil(() => Volatile.Read(ref queries) >= readBeforeLate + 2, "late snapshots were not requested");
             Assert(status.Text.Contains("第三场录课") && stopButton.IsEnabled, "a late save receipt replaced the next recording");
+            VerifyHandle("录制中");
             Publish(new("Recording", "第三场录课", Seconds: 7, Control: next));
             Checks.Add("Requesting, backend Saving, missing output and confirmed Saved were distinguished. Two stale reads could not replace the later live recording.");
 
@@ -280,6 +290,7 @@ internal static partial class Program
             Assert(GeometryIsReachable(stopButton), "stop is outside the short panel after a new recording");
             StartStop();
             PumpUntil(() => Volatile.Read(ref stops) == 2 && status.Text.Contains("无法确认录课是否已停止"), "a lost stop response did not show a result to verify");
+            VerifyHandle("待核对");
             Assert(!pause.IsEnabled && !stopButton.IsEnabled, "disconnect enabled unsafe writes");
             quick.Collapse();
             if (nativeInput) PumpUntil(() => QuickForeground() == slide, "collapse did not return to PowerPoint");
@@ -294,6 +305,7 @@ internal static partial class Program
             Publish(new("Saved", "原场次已经保存", Control: next, OutputFile: verifiedOutput));
             Volatile.Write(ref unavailable, 0);
             PumpUntil(() => status.Text == "本场录课已保存", "read-only reconciliation did not find the original recording");
+            VerifyHandle("已保存");
             Assert(calls.Select(command => (command.Action, command.Control?.SessionId)).SequenceEqual(
                 new[] { ("resume", (Guid?)original.SessionId), ("stop", (Guid?)later.SessionId), ("stop", (Guid?)next.SessionId) }),
                 "a stop was duplicated or was routed to the wrong session");

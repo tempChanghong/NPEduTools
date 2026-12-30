@@ -127,6 +127,8 @@ public partial class QuickAccessWindow : Window
         _idleTimer.Tick += (_, _) =>
         {
             ExpireQuickActions();
+            if (_handleResultAt is { } resultAt && Stopwatch.GetElapsedTime(resultAt).TotalSeconds >= 5)
+                ClearHandleRecording();
             if (_placementFailureAt is { } failureAt && Stopwatch.GetElapsedTime(failureAt).TotalSeconds >= 4)
                 ClearPlacementFailure();
             RefreshHandleOpacity();
@@ -788,7 +790,7 @@ public partial class QuickAccessWindow : Window
     private void HandleActivity() { _handleActivity = Stopwatch.GetTimestamp(); SetRailDimmed(false); }
     private void RefreshHandleOpacity()
     {
-        SetRailDimmed(!FullRailVisible && !_autoHidden && _moveOrigin is null && _handlePressStart is null && _placementFailureAt is null &&
+        SetRailDimmed(_handleRecording is null && !FullRailVisible && !_autoHidden && _moveOrigin is null && _handlePressStart is null && _placementFailureAt is null &&
             !EdgeHandle.IsMouseOver && !EdgeHandle.IsKeyboardFocusWithin && Stopwatch.GetElapsedTime(_handleActivity).TotalSeconds >= 3);
     }
     private void RefreshShortcutColumns()
@@ -1182,9 +1184,15 @@ public partial class QuickAccessWindow : Window
         HandleDirection.Margin = _placement.LeftSide ? new Thickness(0, 0, 5, 0) : new Thickness(5, 0, 0, 0);
         string? status = _onboardingPending ? "初始设置待完成" : _handleStatus;
         string hint = _moveOrigin is not null ? action : $"轻点{action} · 上下拖动调整位置";
+        if (_handleRecording is { } recording)
+        {
+            string summary = $"录课 · {recording.Text}";
+            status = status is null ? summary : $"{summary}\n{status}";
+        }
         EdgeHandle.ToolTip = status is null ? hint : $"{hint}\n{status}";
-        System.Windows.Automation.AutomationProperties.SetHelpText(EdgeHandle, hint);
-        System.Windows.Automation.AutomationProperties.SetName(EdgeHandle, action);
+        AutomationProperties.SetHelpText(EdgeHandle, (string)EdgeHandle.ToolTip);
+        AutomationProperties.SetName(EdgeHandle, action);
+        AutomationProperties.SetItemStatus(EdgeHandle, _handleRecording is { } item ? $"录课 · {item.Text}" : "");
     }
     private void ShortcutClicked(object sender, RoutedEventArgs e)
     { if (sender is FrameworkElement { DataContext: ShortcutEntry entry }) _openShortcut(entry); }

@@ -296,6 +296,47 @@ internal static partial class Program
             Checks.Add("Left and right compact handles drag and toggle at the top, middle and bottom without moving the anchor");
             quick.SetSide(System.Windows.Forms.Cursor.Position.X > System.Windows.Forms.Screen.PrimaryScreen!.Bounds.Width / 2); quick.UpdateLayout();
             Field("_handleActivity", Stopwatch.GetTimestamp() - 5 * Stopwatch.Frequency);
+            var edge = Control<Button>("EdgeHandle");
+            var anchorBefore = quick.PointToScreen(QuickHandleCenter(quick));
+            void CheckPhase(string text)
+            {
+                quick.UpdateLayout();
+                var caption = Control<TextBlock>("HandleRecordingText");
+                Assert(caption.IsVisible && caption.Text == text && Control<TextBlock>("HandleRecordingMark").IsVisible &&
+                    !Control<TextBlock>("RailModeText").IsVisible && !Control<Image>("HandleLogo").IsVisible &&
+                    System.Windows.Automation.AutomationProperties.GetItemStatus(edge).Contains(text) &&
+                    (quick.PointToScreen(QuickHandleCenter(quick)) - anchorBefore).Length <= 2 &&
+                    Control<Border>("Rail").Opacity == 1, "compact handle lost or moved its recording status: " + text);
+            }
+            foreach (var (phase, text) in new[] { ("Starting", "准备中"), ("Recording", "录制中"), ("Pausing", "暂停中"),
+                ("Paused", "已暂停"), ("Saving", "保存中"), ("Unconfirmed", "待核对"), ("Failed", "未完成") })
+            {
+                quick.UpdateRecording(active with { Phase = phase });
+                Invoke("RefreshHandleOpacity");
+                CheckPhase(text);
+            }
+            quick.UpdateRecording(timed);
+            quick.UpdateClassroomMode(new("考试模式", "自动录课暂停", "考试", false));
+            CheckPhase("录制中");
+            Assert(edge.ToolTip.ToString()!.Contains("考试模式"), "recording hid the current classroom mode");
+            Snapshot(quick, "quick-handle-recording.png", Control<Grid>("SidebarFrame"));
+            quick.UpdateRecording(timed, false);
+            CheckPhase("待核对");
+            quick.UpdateRecording(timed with { Phase = "Saved" });
+            CheckPhase("待核对");
+            var saved = timed with { Phase = "Saved", OutputFile = "test.mp4" };
+            quick.UpdateRecording(saved);
+            CheckPhase("已保存");
+            Field("_handleResultAt", Stopwatch.GetTimestamp() - 6 * Stopwatch.Frequency);
+            quick.UpdateRecording(saved);
+            PumpUntil(() => Control<TextBlock>("RailModeText").IsVisible, "repeated result kept the recording mark forever");
+            quick.UpdateRecording(saved);
+            Assert(Control<TextBlock>("RailModeText").Text == "考试" && Control<Image>("HandleLogo").IsVisible &&
+                !Control<TextBlock>("HandleRecordingText").IsVisible &&
+                string.IsNullOrEmpty(System.Windows.Automation.AutomationProperties.GetItemStatus(edge)),
+                "settled recording did not restore the latest mode");
+            Checks.Add("Compact rail shows recording phases without displacing the handle, then restores the latest classroom mode.");
+            quick.UpdateRecording(new("Idle", "就绪"));
             PumpUntil(() => Control<Border>("Rail").Opacity == .6, "idle timer did not fade compact handle");
             Assert(Control<Border>("Rail").Opacity == .6, "idle compact handle is not translucent");
             Snapshot(quick, "quick-idle-handle.png");
